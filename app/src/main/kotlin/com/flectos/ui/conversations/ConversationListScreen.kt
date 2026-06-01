@@ -3,11 +3,13 @@ package com.flectos.ui.conversations
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -187,16 +189,16 @@ fun RelayStatusBar(statuses: Map<String, RelayStatus>) {
     val connected = statuses.values.count { it == RelayStatus.CONNECTED }
     val total = statuses.size
     val allOk = connected == total && total > 0
-    val allDown = connected == 0
+    val allDown = connected == 0 && total > 0
 
-    val dotColor = when {
+    val chipColor = when {
         allOk   -> Color(0xFF22C55E)
         allDown -> Color(0xFFEF4444)
         else    -> Color(0xFFFACC15)
     }
 
     val infiniteTransition = rememberInfiniteTransition(label = "relay_pulse")
-    val alpha by infiniteTransition.animateFloat(
+    val pulseAlpha by infiniteTransition.animateFloat(
         initialValue = 1f, targetValue = if (allOk) 1f else 0.3f,
         animationSpec = infiniteRepeatable(
             animation = tween(800, easing = FastOutSlowInEasing),
@@ -205,22 +207,86 @@ fun RelayStatusBar(statuses: Map<String, RelayStatus>) {
         label = "relay_alpha"
     )
 
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(end = 4.dp)
-    ) {
-        Box(
+    var expanded by remember { mutableStateOf(false) }
+
+    Box(modifier = Modifier.padding(end = 4.dp)) {
+        Row(
             modifier = Modifier
-                .size(8.dp)
-                .clip(CircleShape)
-                .background(dotColor.copy(alpha = if (allOk) 1f else alpha))
-        )
-        Spacer(Modifier.width(4.dp))
-        Text(
-            text = "$connected/$total",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                .clickable { expanded = true }
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(chipColor.copy(alpha = if (allOk) 1f else pulseAlpha))
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = "$connected/$total",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.widthIn(min = 220.dp)
+        ) {
+            Text(
+                text = "Relay",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+            )
+            HorizontalDivider()
+            // Connessi prima, poi connecting, poi errore
+            statuses.entries
+                .sortedByDescending { it.value == RelayStatus.CONNECTED }
+                .forEach { (url, status) ->
+                    val dotColor = when (status) {
+                        RelayStatus.CONNECTED  -> Color(0xFF22C55E)
+                        RelayStatus.CONNECTING -> Color(0xFFFACC15)
+                        RelayStatus.ERROR      -> Color(0xFFEF4444)
+                    }
+                    val statusLabel = when (status) {
+                        RelayStatus.CONNECTED  -> "connesso"
+                        RelayStatus.CONNECTING -> "connessione…"
+                        RelayStatus.ERROR      -> "errore"
+                    }
+                    DropdownMenuItem(
+                        leadingIcon = {
+                            Box(
+                                Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(dotColor)
+                            )
+                        },
+                        text = {
+                            Column {
+                                Text(
+                                    url.removePrefix("wss://").removePrefix("ws://"),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    statusLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = dotColor
+                                )
+                            }
+                        },
+                        onClick = { expanded = false }
+                    )
+                }
+        }
     }
 }
 
