@@ -96,6 +96,11 @@ class Nip17 @Inject constructor(
         val seal = gson.fromJson(sealJson, NostrEvent::class.java)
         require(seal.kind == 13) { "decryption failed" }
 
+        // Fix SEC-1: verifica firma Schnorr del Seal prima di fidarsi del mittente.
+        // Senza questo, un relay malevolo può costruire un gift wrap con seal.pubkey
+        // arbitrario → impersonazione totale del mittente.
+        require(verifySeal(seal)) { "decryption failed" }
+
         val rumorJson = nip44.decrypt(seal.content, recipientPrivkeyHex, seal.pubkey)
         val rumor = gson.fromJson(rumorJson, NostrEvent::class.java)
         require(rumor.kind == 14) { "decryption failed" }
@@ -104,6 +109,9 @@ class Nip17 @Inject constructor(
         // un mittente può incapsulare un Rumor che dichiara un pubkey arbitrario,
         // permettendo impersonazione di mittente nelle metadata interne all'evento.
         require(rumor.pubkey == seal.pubkey) { "decryption failed" }
+        // Fix SEC-7: verifica integrità hash del Rumor. Rileva manomissione del
+        // contenuto dopo la cifratura (relay o MITM che modifica il payload).
+        require(rumor.id == computeEventId(rumor)) { "decryption failed" }
 
         val intendedRecipient = giftWrap.tags
             .firstOrNull { it.firstOrNull() == "intended" }?.getOrNull(1)
@@ -168,12 +176,18 @@ class Nip17 @Inject constructor(
         val seal = gson.fromJson(sealJson, NostrEvent::class.java)
         require(seal.kind == 13) { "decryption failed" }
 
+        // Fix SEC-1: stessa verifica firma Seal del path locale.
+        // Amber non verifica l'autenticità del Seal che decifra — dobbiamo farlo noi.
+        require(verifySeal(seal)) { "decryption failed" }
+
         // Step 2: Seal (kind:13) cifrato dal mittente reale → mittente = seal.pubkey
         val rumorJson = signer.nip44Decrypt(seal.content, seal.pubkey)
         val rumor = gson.fromJson(rumorJson, NostrEvent::class.java)
         require(rumor.kind == 14) { "decryption failed" }
         // SECURITY NIP-17 MUST: stesso check del path locale (vedi unwrapGiftWrap).
         require(rumor.pubkey == seal.pubkey) { "decryption failed" }
+        // Fix SEC-7: stesso check hash Rumor del path locale.
+        require(rumor.id == computeEventId(rumor)) { "decryption failed" }
 
         val intendedRecipient = giftWrap.tags
             .firstOrNull { it.firstOrNull() == "intended" }?.getOrNull(1)
@@ -284,6 +298,61 @@ class Nip17 @Inject constructor(
         val privBytes = hexToBytes(privkeyHex)
         val msgBytes  = hexToBytes(event.id)
         return schnorrSign(privBytes, msgBytes)
+    }
+
+    /**
+     * Fix SEC-1: verifica che id e firma Schnorr del Seal siano coerenti e validi.
+     * Ricalcola l'id dalla serializzazione NIP-01 e poi controlla la firma BIP340.
+     */
+    private fun verifySeal(seal: NostrEvent): Boolean {
+        if (seal.id != computeEventId(seal)) return false
+        return schnorrVerify(seal.pubkey, seal.id, seal.sig)
+    }
+
+    /**
+     * BIP340 Schnorr signature verification.
+     * @param pubkeyHex  coordinata x della chiave del firmatario (hex 64 chars)
+     * @param msgHex     hash del messaggio, ovvero event.id (hex 64 chars)
+     * @param sigHex     firma (hex 128 chars)
+     */
+    private fun schnorrVerify(pubkeyHex: String, msgHex: String, sigHex: String): Boolean {
+        if (pubkeyHex.length != 64 || msgHex.length != 64 || sigHex.length != 128) return false
+        return try {
+            val domain = NostrCurveParams.DOMAIN
+            val curve  = domain.curve
+            val n      = domain.n
+            val p      = curve.field.characteristic
+
+            // lift_x: ricava il punto EC con y pari dalla coordinata x (BIP340)
+            val px = BigInteger(pubkeyHex, 16)
+            if (px >= p) return false
+            val y2 = px.modPow(BigInteger.valueOf(3), p).add(BigInteger.valueOf(7)).mod(p)
+            val y  = y2.modPow(p.add(BigInteger.ONE).divide(BigInteger.valueOf(4)), p)
+            if (y.modPow(BigInteger.valueOf(2), p) != y2) return false  // x non sulla curva
+            val yEven = if (y.testBit(0)) p.subtract(y) else y
+            val P = curve.createPoint(px, yEven).normalize()
+
+            val r = BigInteger(sigHex.substring(0, 64), 16)
+            val s = BigInteger(sigHex.substring(64, 128), 16)
+            if (r >= p || s >= n) return false
+
+            // e = taggedHash("BIP0340/challenge", r || px || msg) mod n
+            val e = BigInteger(1, taggedHash(
+                "BIP0340/challenge",
+                r.toByteArray32() + px.toByteArray32() + hexToBytes(msgHex)
+            )).mod(n)
+
+            // R = s·G - e·P = s·G + (n−e)·P
+            val sG  = domain.g.multiply(s).normalize()
+            val neP = P.multiply(n.subtract(e)).normalize()
+            val R   = sG.add(neP).normalize()
+
+            !R.isInfinity &&
+                R.yCoord.encoded.last().toInt() and 1 == 0 &&  // y pari
+                BigInteger(1, R.xCoord.encoded) == r
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun schnorrSign(privBytes: ByteArray, msgBytes: ByteArray): String {

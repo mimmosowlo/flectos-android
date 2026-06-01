@@ -14,6 +14,18 @@ import javax.inject.Singleton
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "flectos_settings")
 
+// Fix SEC-8: URL relay valido = wss: + hostname non vuoto.
+// Usa java.net.URI (disponibile su tutti gli API level Android) invece di URL,
+// perché URL risolve il DNS nel costruttore su alcune versioni VM.
+private fun isValidRelayUrl(url: String): Boolean {
+    return try {
+        val uri = java.net.URI(url)
+        uri.scheme == "wss" && !uri.host.isNullOrEmpty()
+    } catch (_: Exception) {
+        false
+    }
+}
+
 @Singleton
 class RelayRepository @Inject constructor(
     @ApplicationContext private val context: Context
@@ -28,12 +40,17 @@ class RelayRepository @Inject constructor(
         private val RELAY_KEY = stringSetPreferencesKey("relay_list")
     }
 
+    // Fix SEC-12: filtra URL invalidi al restore da DataStore — un'app malevola
+    // o un backup corrotto potrebbero aver scritto URL non-wss nel datastore.
     val relays: Flow<List<String>> = context.dataStore.data
         .map { prefs ->
-            prefs[RELAY_KEY]?.toList()?.sorted() ?: DEFAULT_RELAYS
+            val stored = prefs[RELAY_KEY]?.filter { isValidRelayUrl(it) }?.toList()?.sorted()
+            if (stored.isNullOrEmpty()) DEFAULT_RELAYS else stored
         }
 
     suspend fun addRelay(url: String) {
+        // Fix SEC-8: validazione URL più rigorosa — controlla schema e hostname.
+        if (!isValidRelayUrl(url)) throw IllegalArgumentException("URL relay non valido: richiesto wss://<hostname>")
         context.dataStore.edit { prefs ->
             val current = prefs[RELAY_KEY] ?: DEFAULT_RELAYS.toSet()
             prefs[RELAY_KEY] = current + url

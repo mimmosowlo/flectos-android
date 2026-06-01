@@ -20,6 +20,19 @@ private const val NORMAL_CLOSURE = 1000
 private const val MAX_RETRY_DELAY_MS = 32_000L
 private const val INITIAL_RETRY_MS = 1_000L
 
+// Fix SEC-13: bucket per relay — max 20 eventi kind:1059 al secondo.
+// Previene flooding da relay malevoli (N decrypt NIP-44 + N write DB al secondo).
+private class EventBucket(private val maxPerSecond: Int = 20) {
+    private var count = 0
+    private var resetAt = 0L
+    fun tryConsume(): Boolean {
+        val now = System.currentTimeMillis()
+        if (now > resetAt) { count = 0; resetAt = now + 1000 }
+        return (++count) <= maxPerSecond
+    }
+    fun reset() { count = 0; resetAt = 0 }
+}
+
 enum class RelayStatus { CONNECTING, CONNECTED, ERROR }
 
 /** Relay di discovery sempre connessi, indipendentemente dai relay utente. */
@@ -50,6 +63,9 @@ class NostrRelayConnection(
     // FIX S54: tracciamo gli ID degli eventi AUTH inviati
     // così handleOk può distinguerli dagli OK di pubblicazione normali
     private val pendingAuthEventIds = mutableSetOf<String>()
+
+    // Fix SEC-13: rate limiter per questo relay specifico
+    private val eventBucket = EventBucket()
 
     fun connect() {
         intentionallyClosed = false
@@ -112,7 +128,13 @@ class NostrRelayConnection(
         try {
             val array = JsonParser.parseString(text).asJsonArray
             when (array[0].asString) {
-                "EVENT"  -> onEvent(gson.fromJson(array[2], NostrEvent::class.java))
+                "EVENT"  -> {
+                    if (!eventBucket.tryConsume()) {
+                        Log.w(TAG, "[$url] rate limit raggiunto — evento scartato")
+                        return
+                    }
+                    onEvent(gson.fromJson(array[2], NostrEvent::class.java))
+                }
                 "AUTH"   -> handleAuth(array[1].asString)
                 "NOTICE" -> Log.d(TAG, "[$url] NOTICE: ${array[1].asString}")
                 "EOSE"   -> Log.d(TAG, "[$url] EOSE subId=${array[1].asString}")
@@ -174,6 +196,7 @@ class NostrRelayConnection(
             retryDelayMs = minOf(retryDelayMs * 2, MAX_RETRY_DELAY_MS)
             // FIX S54: puliamo gli AUTH pendenti alla riconnessione
             pendingAuthEventIds.clear()
+            eventBucket.reset()
             onStatusChange(url, RelayStatus.CONNECTING)
             openSocket()
         }
