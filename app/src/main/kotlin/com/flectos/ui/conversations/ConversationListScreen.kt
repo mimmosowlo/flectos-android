@@ -2,6 +2,7 @@ package com.flectos.ui.conversations
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -225,6 +226,7 @@ fun RelayStatusBar(statuses: Map<String, RelayStatus>) {
 
 // ─── ConversationItem ─────────────────────────────────────────────────────────
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ConversationItem(
     item: ConversationItem,
