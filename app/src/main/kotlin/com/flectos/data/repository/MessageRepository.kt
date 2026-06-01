@@ -85,17 +85,23 @@ class MessageRepository @Inject constructor(
         ))
     }
 
-    fun subscribeToMessages(publicKey: String) {
+    suspend fun subscribeToMessages(publicKey: String) {
         // NIP-01 limita subscription_id a 64 char. "dm-inbox-" (9) + 64 hex pubkey = 73
         // → strfry-based relays (nos.lol, nostr.wine, ecc.) silenziosamente droppano
         // la REQ e la subscription non si attiva. Tronchiamo a 16 char (64 bit di
         // entropia, più che sufficiente per il singolo utente locale).
-        wsClient.subscribe(inboxSubId(publicKey), mapOf(
-            "kinds" to listOf(1059),
-            // since: ultimi 30 giorni — riduce la pressione sui relay e matcha il web.
-            "since" to (System.currentTimeMillis() / 1000 - 30L * 24 * 60 * 60),
-            "#p" to listOf(publicKey)
-        ))
+        //
+        // since dinamico: se il DB ha messaggi, chiedi solo ciò che è più recente
+        // dell'ultimo in cache (evita di riprocessare eventi già noti). Se il DB è
+        // vuoto (primo avvio o dopo reset SQLCipher), `since` è assente → il relay
+        // consegna tutta la storia disponibile.
+        val latest = messageDao.getLatestTimestamp()
+        val filter = buildMap<String, Any> {
+            put("kinds", listOf(1059))
+            put("#p", listOf(publicKey))
+            if (latest > 0L) put("since", latest)
+        }
+        wsClient.subscribe(inboxSubId(publicKey), filter)
     }
 
     fun unsubscribe(publicKey: String) = wsClient.unsubscribe(inboxSubId(publicKey))

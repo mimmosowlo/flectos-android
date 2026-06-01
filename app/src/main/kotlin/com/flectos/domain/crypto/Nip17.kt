@@ -109,9 +109,13 @@ class Nip17 @Inject constructor(
         // un mittente può incapsulare un Rumor che dichiara un pubkey arbitrario,
         // permettendo impersonazione di mittente nelle metadata interne all'evento.
         require(rumor.pubkey == seal.pubkey) { "decryption failed" }
-        // Fix SEC-7: verifica integrità hash del Rumor. Rileva manomissione del
-        // contenuto dopo la cifratura (relay o MITM che modifica il payload).
-        require(rumor.id == computeEventId(rumor)) { "decryption failed" }
+        // Fix SEC-7: verifica integrità hash del Rumor quando il mittente lo ha incluso.
+        // Alcuni client non impostano l'id del Rumor (kind:14 è non firmato — l'id è
+        // opzionale in pratica). Se l'id è presente MA diverso → rigetta (possibile
+        // manomissione). Se assente (stringa vuota) → skip del check (nulla da verificare).
+        if (rumor.id.isNotEmpty()) {
+            require(rumor.id == computeEventId(rumor)) { "decryption failed" }
+        }
 
         val intendedRecipient = giftWrap.tags
             .firstOrNull { it.firstOrNull() == "intended" }?.getOrNull(1)
@@ -186,8 +190,10 @@ class Nip17 @Inject constructor(
         require(rumor.kind == 14) { "decryption failed" }
         // SECURITY NIP-17 MUST: stesso check del path locale (vedi unwrapGiftWrap).
         require(rumor.pubkey == seal.pubkey) { "decryption failed" }
-        // Fix SEC-7: stesso check hash Rumor del path locale.
-        require(rumor.id == computeEventId(rumor)) { "decryption failed" }
+        // Fix SEC-7: stesso check hash Rumor del path locale (vedi unwrapGiftWrap).
+        if (rumor.id.isNotEmpty()) {
+            require(rumor.id == computeEventId(rumor)) { "decryption failed" }
+        }
 
         val intendedRecipient = giftWrap.tags
             .firstOrNull { it.firstOrNull() == "intended" }?.getOrNull(1)
