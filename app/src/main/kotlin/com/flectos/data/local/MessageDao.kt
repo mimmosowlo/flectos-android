@@ -1,0 +1,45 @@
+package com.flectos.data.local
+
+import androidx.room.*
+import com.flectos.data.local.entities.MessageEntity
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface MessageDao {
+
+    @Query("SELECT * FROM messages WHERE conversationId = :pubkey ORDER BY createdAt ASC")
+    fun getMessagesForConversation(pubkey: String): Flow<List<MessageEntity>>
+
+    @Query("""
+        SELECT * FROM messages 
+        WHERE id IN (
+            SELECT id FROM messages 
+            GROUP BY conversationId 
+            HAVING createdAt = MAX(createdAt)
+        )
+        ORDER BY createdAt DESC
+    """)
+    fun getLatestMessagePerConversation(): Flow<List<MessageEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(message: MessageEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAll(messages: List<MessageEntity>)
+
+    @Query("DELETE FROM messages WHERE conversationId = :pubkey")
+    suspend fun deleteConversation(pubkey: String)
+
+    @Query("DELETE FROM messages WHERE id = :messageId")
+    suspend fun deleteMessage(messageId: String)
+
+    @Query("SELECT * FROM messages WHERE content LIKE '%' || :query || '%' ORDER BY createdAt DESC LIMIT 50")
+    suspend fun searchMessages(query: String): List<MessageEntity>
+
+    @Query("SELECT COUNT(*) FROM messages WHERE conversationId = :pubkey AND isOwn = 0 AND createdAt > :since")
+    suspend fun countUnread(pubkey: String, since: Long): Int
+
+    /** Cancella TUTTI i messaggi. Usato dal logout per non lasciare storia sul disco. */
+    @Query("DELETE FROM messages")
+    suspend fun clearAll()
+}

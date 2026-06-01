@@ -1,0 +1,107 @@
+package com.flectos.data.notifications
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlin.math.absoluteValue
+
+@Singleton
+class NotificationHelper @Inject constructor(
+    @ApplicationContext private val context: Context
+) {
+    companion object {
+        const val CHANNEL_MESSAGES = "messages"
+        const val CHANNEL_SERVICE  = "service"
+        const val SERVICE_NOTIFICATION_ID = 1001
+        const val EXTRA_OPEN_CHAT = "open_chat"
+    }
+
+    private val manager = context.getSystemService(NotificationManager::class.java)
+
+    /** Crea i due channel. Idempotente: può essere chiamata più volte. */
+    fun ensureChannels() {
+        val messages = NotificationChannel(
+            CHANNEL_MESSAGES,
+            "Messaggi",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Notifiche per i nuovi messaggi ricevuti"
+            enableVibration(true)
+            enableLights(true)
+            // SECURITY: contenuto messaggio MAI mostrato sulla lock screen.
+            // L'utente sblocca → poi vede il body dentro l'app.
+            lockscreenVisibility = Notification.VISIBILITY_SECRET
+        }
+        val service = NotificationChannel(
+            CHANNEL_SERVICE,
+            "Servizio in background",
+            NotificationManager.IMPORTANCE_LOW   // silenzioso, nessun suono
+        ).apply {
+            description = "Mantiene FLECTOS connesso per ricevere i messaggi"
+            setShowBadge(false)
+            lockscreenVisibility = Notification.VISIBILITY_SECRET
+        }
+        manager.createNotificationChannel(messages)
+        manager.createNotificationChannel(service)
+    }
+
+    /** Notifica persistente richiesta dal Foreground Service. */
+    fun buildServiceNotification(): Notification =
+        NotificationCompat.Builder(context, CHANNEL_SERVICE)
+            .setContentTitle("FLECTOS attivo")
+            .setContentText("In ascolto di nuovi messaggi")
+            .setSmallIcon(android.R.drawable.ic_dialog_email)
+            .setOngoing(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setContentIntent(openAppIntent(null))
+            .build()
+
+    /**
+     * Mostra una notifica per un nuovo messaggio.
+     * [conversationId] = pubkey del mittente (o destinatario reale): usato come tag
+     * per raggruppare e per aprire la chat giusta al tap.
+     * [body] = testo del messaggio, oppure null → mostra "Nuovo messaggio" (es. con
+     * Amber quando la decifratura in background non è disponibile).
+     */
+    fun showMessageNotification(conversationId: String, title: String, body: String?) {
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
+            .setContentTitle(title)
+            .setContentText(body ?: "Nuovo messaggio")
+            .setSmallIcon(android.R.drawable.ic_dialog_email)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            // SECURITY: doppia difesa. Il channel ha già VISIBILITY_SECRET, ma su
+            // alcune ROM/launcher questa flag è ignorata se non impostata sul builder.
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            .setContentIntent(openAppIntent(conversationId))
+            .build()
+
+        // Tag = conversationId → una notifica per conversazione (le nuove sostituiscono).
+        manager.notify(conversationId, conversationId.hashCode().absoluteValue, notification)
+    }
+
+    private fun openAppIntent(conversationId: String?): PendingIntent {
+        val intent = Intent(context, Class.forName("com.flectos.MainActivity")).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (conversationId != null) putExtra(EXTRA_OPEN_CHAT, conversationId)
+        }
+        val requestCode = conversationId?.hashCode() ?: 0
+        return PendingIntent.getActivity(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+}

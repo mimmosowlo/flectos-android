@@ -1,0 +1,92 @@
+package com.flectos.data.remote
+
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.os.IBinder
+import android.util.Log
+import com.flectos.data.local.RelayRepository
+import com.flectos.data.notifications.NotificationHelper
+import com.flectos.data.repository.MessageRepository
+import com.flectos.domain.crypto.KeyManager
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+@AndroidEntryPoint
+class NostrWebSocketService : Service() {
+
+    @Inject lateinit var wsClient: NostrWebSocketClient
+    @Inject lateinit var messageRepository: MessageRepository
+    @Inject lateinit var relayRepository: RelayRepository
+    @Inject lateinit var keyManager: KeyManager
+    @Inject lateinit var notificationHelper: NotificationHelper
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var started = false
+
+    companion object {
+        private const val TAG = "NostrWSService"
+
+        /** Avvia il Service se l'utente è loggato. Idempotente. */
+        fun start(context: Context) {
+            val intent = Intent(context, NostrWebSocketService::class.java)
+            context.startForegroundService(intent)
+        }
+
+        fun stop(context: Context) {
+            context.stopService(Intent(context, NostrWebSocketService::class.java))
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        notificationHelper.ensureChannels()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Va chiamato entro pochi secondi dall'avvio, altrimenti ANR/crash.
+        startForeground(
+            NotificationHelper.SERVICE_NOTIFICATION_ID,
+            notificationHelper.buildServiceNotification()
+        )
+
+        // Se non loggato, non c'è nulla da ascoltare: fermati.
+        val pubkey = keyManager.getPublicKeyHex()
+        if (pubkey == null) {
+            Log.w(TAG, "Nessuna identità: arresto del service")
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        if (!started) {
+            started = true
+            scope.launch {
+                // Stesso ordine del ViewModel (FIX S55): registra la sub PRIMA di
+                // connettere i relay, così è sempre presente quando arriva l'OK dell'AUTH.
+                messageRepository.subscribeToMessages(pubkey)
+                val relays = relayRepository.relays.first()
+                wsClient.updateRelays(relays)
+                Log.d(TAG, "Service avviato: subscription attiva su ${relays.size} relay utente + discovery")
+            }
+        }
+
+        // START_STICKY: se il SO uccide il service per memoria, lo ricrea appena può.
+        return START_STICKY
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        super.onDestroy()
+        // NON chiudiamo le connessioni: il NostrWebSocketClient è @Singleton e può
+        // essere ancora usato dalla UI. La disconnessione avviene solo al logout.
+        scope.cancel()
+        started = false
+    }
+}

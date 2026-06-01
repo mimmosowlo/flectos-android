@@ -1,0 +1,358 @@
+package com.flectos.ui.conversations
+
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import com.flectos.data.remote.RelayStatus
+import com.flectos.domain.crypto.Bech32
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.*
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ConversationListScreen(
+    onOpenChat: (String) -> Unit,
+    onOpenSettings: () -> Unit,
+    viewModel: ConversationViewModel = hiltViewModel()
+) {
+    val conversations by viewModel.conversations.collectAsState()
+    val relayStatuses by viewModel.relayStatuses.collectAsState()
+    val nicknames by viewModel.nicknames.collectAsState()
+    var showNewChatDialog by remember { mutableStateOf(false) }
+    var showNicknameDialogFor by remember { mutableStateOf<String?>(null) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("FLECTOS", fontWeight = FontWeight.Bold) },
+                actions = {
+                    RelayStatusBar(relayStatuses)
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(Icons.Default.Settings, "Impostazioni")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                )
+            )
+        },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { showNewChatDialog = true },
+                containerColor = MaterialTheme.colorScheme.primary
+            ) { Icon(Icons.Default.Add, "Nuova chat") }
+        }
+    ) { padding ->
+        if (conversations.isEmpty()) {
+            Box(Modifier.fillMaxSize().padding(padding), Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("⚡", fontSize = 48.sp)
+                    Spacer(Modifier.height(16.dp))
+                    Text("Nessuna conversazione", style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Tocca + per iniziare una chat", style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.outline)
+                }
+            }
+        } else {
+            LazyColumn(Modifier.fillMaxSize().padding(padding)) {
+                items(conversations, key = { it.contactPubkey }) { conv ->
+                    val displayName = nicknames[conv.contactPubkey]?.ifBlank { null }
+                        ?: viewModel.npubShort(conv.contactPubkey)
+                    var showDeleteConfirm by remember { mutableStateOf(false) }
+                    val dismissState = rememberSwipeToDismissBoxState(
+                        confirmValueChange = { it == SwipeToDismissBoxValue.EndToStart }
+                    )
+                    val scope = rememberCoroutineScope()
+                    val haptic = LocalHapticFeedback.current
+
+                    LaunchedEffect(dismissState.currentValue) {
+                        if (dismissState.currentValue == SwipeToDismissBoxValue.EndToStart) {
+                            showDeleteConfirm = true
+                        }
+                    }
+
+                    SwipeToDismissBox(
+                        state = dismissState,
+                        enableDismissFromStartToEnd = false,
+                        backgroundContent = {
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .background(MaterialTheme.colorScheme.errorContainer)
+                                    .padding(horizontal = 20.dp),
+                                contentAlignment = Alignment.CenterEnd
+                            ) {
+                                Icon(
+                                    Icons.Default.Delete, "Elimina",
+                                    tint = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            }
+                        }
+                    ) {
+                        ConversationItem(
+                            item = conv,
+                            displayName = displayName,
+                            onClick = { onOpenChat(conv.contactPubkey) },
+                            onLongClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                showNicknameDialogFor = conv.contactPubkey
+                            }
+                        )
+                    }
+
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
+                        thickness = 0.5.dp, modifier = Modifier.padding(start = 72.dp)
+                    )
+
+                    if (showDeleteConfirm) {
+                        AlertDialog(
+                            onDismissRequest = {
+                                showDeleteConfirm = false
+                                scope.launch { dismissState.reset() }
+                            },
+                            title = { Text("Rimuovi chat") },
+                            text = { Text("I messaggi verranno eliminati dal dispositivo. La conversazione è recuperabile riaprendo la chat.") },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    showDeleteConfirm = false
+                                    viewModel.deleteConversation(conv.contactPubkey)
+                                }) {
+                                    Text("Rimuovi", color = MaterialTheme.colorScheme.error)
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = {
+                                    showDeleteConfirm = false
+                                    scope.launch { dismissState.reset() }
+                                }) { Text("Annulla") }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showNewChatDialog) {
+        NewChatDialog(
+            onDismiss = { showNewChatDialog = false },
+            onConfirm = { pubkey -> showNewChatDialog = false; onOpenChat(pubkey) }
+        )
+    }
+
+    showNicknameDialogFor?.let { pubkey ->
+        NicknameDialog(
+            title = "Imposta nickname",
+            currentNickname = nicknames[pubkey] ?: "",
+            onDismiss = { showNicknameDialogFor = null },
+            onConfirm = { nick ->
+                viewModel.setNickname(pubkey, nick)
+                showNicknameDialogFor = null
+            }
+        )
+    }
+}
+
+// ─── RelayStatusBar ──────────────────────────────────────────────────────────
+
+@Composable
+fun RelayStatusBar(statuses: Map<String, RelayStatus>) {
+    val connected = statuses.values.count { it == RelayStatus.CONNECTED }
+    val total = statuses.size
+    val allOk = connected == total && total > 0
+    val allDown = connected == 0
+
+    val dotColor = when {
+        allOk   -> Color(0xFF22C55E)
+        allDown -> Color(0xFFEF4444)
+        else    -> Color(0xFFFACC15)
+    }
+
+    val infiniteTransition = rememberInfiniteTransition(label = "relay_pulse")
+    val alpha by infiniteTransition.animateFloat(
+        initialValue = 1f, targetValue = if (allOk) 1f else 0.3f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "relay_alpha"
+    )
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(end = 4.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(dotColor.copy(alpha = if (allOk) 1f else alpha))
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = "$connected/$total",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+// ─── ConversationItem ─────────────────────────────────────────────────────────
+
+@Composable
+private fun ConversationItem(
+    item: ConversationItem,
+    displayName: String,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .background(MaterialTheme.colorScheme.background)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier.size(48.dp).clip(CircleShape).background(avatarColor(item.contactPubkey)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(displayName.take(2).uppercase(), color = MaterialTheme.colorScheme.onPrimary,
+                fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                Text(displayName, style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text(formatTimestamp(item.lastTimestamp), style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.outline)
+            }
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = if (item.isOwn) "Tu: ${item.lastMessage}" else item.lastMessage,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+// ─── NicknameDialog ───────────────────────────────────────────────────────────
+
+@Composable
+fun NicknameDialog(
+    title: String,
+    currentNickname: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    var input by remember(currentNickname) { mutableStateOf(currentNickname) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                value = input,
+                onValueChange = { input = it },
+                label = { Text("Nickname (vuoto per rimuovere)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(input) }) { Text("Salva") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Annulla") }
+        }
+    )
+}
+
+// ─── NewChatDialog ────────────────────────────────────────────────────────────
+
+@Composable
+private fun NewChatDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+    var input by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Nuova chat") },
+        text = {
+            OutlinedTextField(
+                value = input, onValueChange = { input = it; error = null },
+                label = { Text("npub o hex pubkey") },
+                isError = error != null,
+                supportingText = error?.let { { Text(it) } },
+                singleLine = true, modifier = Modifier.fillMaxWidth()
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val t = input.trim()
+                when {
+                    t.startsWith("npub1") -> {
+                        try {
+                            val hex = Bech32.decode(t)
+                            require(hex.length == 64) { "Lunghezza hex non valida" }
+                            onConfirm(hex)
+                        } catch (e: Exception) {
+                            error = "npub non valida: ${e.message}"
+                        }
+                    }
+                    t.length == 64 && t.all { it.isLetterOrDigit() } -> onConfirm(t)
+                    else -> error = "Inserisci una npub1… o hex pubkey valida"
+                }
+            }) { Text("Apri") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla") } }
+    )
+}
+
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+
+private fun avatarColor(pubkey: String): Color {
+    val colors = listOf(0xFF6B21A8L, 0xFF7C3AEDL, 0xFF2563EBL, 0xFF059669L,
+        0xFFD97706L, 0xFFDC2626L, 0xFF0891B2L, 0xFF7C2D12L)
+    val index = pubkey.hashCode().let { if (it < 0) -it else it } % colors.size
+    return Color(colors[index])
+}
+
+private fun formatTimestamp(epochSeconds: Long): String {
+    val diff = System.currentTimeMillis() / 1000 - epochSeconds
+    return when {
+        diff < 60 -> "adesso"
+        diff < 3600 -> "${diff / 60}min"
+        diff < 86400 -> "${diff / 3600}h"
+        else -> SimpleDateFormat("d MMM", Locale.ITALIAN).format(Date(epochSeconds * 1000))
+    }
+}

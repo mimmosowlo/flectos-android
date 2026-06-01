@@ -1,0 +1,21 @@
+# Gradle
+.gradle/
+build/
+app/build/
+
+# IDE
+.idea/
+*.iml
+*.iws
+*.ipr
+
+# Local config
+local.properties
+
+# Keystore (mai committare)
+*.keystore
+*.jks
+
+# OS
+.DS_Store
+Thumbs.db

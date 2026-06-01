@@ -1,0 +1,304 @@
+package com.flectos.ui.settings
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
+
+// Helper: genera Bitmap QR da stringa — sfondo bianco, moduli neri
+private fun generateQrBitmap(content: String, size: Int = 512): Bitmap? {
+    return try {
+        val hints = mapOf(EncodeHintType.MARGIN to 2)
+        val writer = QRCodeWriter()
+        val matrix = writer.encode(content, BarcodeFormat.QR_CODE, size, size, hints)
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.RGB_565)
+        for (x in 0 until size) {
+            for (y in 0 until size) {
+                bmp.setPixel(x, y, if (matrix[x, y]) Color.BLACK else Color.WHITE)
+            }
+        }
+        bmp
+    } catch (e: Exception) {
+        null
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(
+    onBack: () -> Unit,
+    onLogout: () -> Unit,
+    viewModel: SettingsViewModel = hiltViewModel()
+) {
+    val relays by viewModel.relays.collectAsState()
+    val npub = viewModel.npub
+    var newRelayInput by remember { mutableStateOf("") }
+    var inputError by remember { mutableStateOf<String?>(null) }
+    var showLogoutDialog by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
+    var copiedFeedback by remember { mutableStateOf(false) }
+
+    // Genera il QR una sola volta (o quando npub cambia)
+    val qrBitmap: Bitmap? = remember(npub) {
+        if (npub.isNotBlank()) generateQrBitmap(npub) else null
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Impostazioni") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.Default.ArrowBack, "Indietro")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                )
+            )
+        }
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+
+            // ── Sezione Identità ────────────────────────────────────
+            item {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Identità",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        // QR Code
+                        if (qrBitmap != null) {
+                            Text(
+                                "Scansiona per inviarti un messaggio",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(200.dp)
+                                    .background(
+                                        androidx.compose.ui.graphics.Color.White,
+                                        RoundedCornerShape(12.dp)
+                                    )
+                                    .border(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.outlineVariant,
+                                        RoundedCornerShape(12.dp)
+                                    )
+                                    .padding(8.dp)
+                            ) {
+                                Image(
+                                    bitmap = qrBitmap.asImageBitmap(),
+                                    contentDescription = "QR code della tua npub",
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            Spacer(Modifier.height(16.dp))
+                        }
+
+                        // npub label e copia — allineati a sinistra
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                "Chiave pubblica (npub)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                npub,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedButton(
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(npub))
+                                    copiedFeedback = true
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(if (copiedFeedback) "✓ Copiata!" else "Copia npub")
+                            }
+                            LaunchedEffect(copiedFeedback) {
+                                if (copiedFeedback) {
+                                    kotlinx.coroutines.delay(2000)
+                                    copiedFeedback = false
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ── Sezione Relay ───────────────────────────────────────
+            item {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Relay",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            items(relays, key = { it }) { url ->
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            url,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        IconButton(
+                            onClick = { viewModel.removeRelay(url) },
+                            enabled = relays.size > 1
+                        ) {
+                            Icon(
+                                Icons.Default.Delete,
+                                contentDescription = "Rimuovi relay",
+                                tint = if (relays.size > 1)
+                                    MaterialTheme.colorScheme.error
+                                else
+                                    MaterialTheme.colorScheme.outline
+                            )
+                        }
+                    }
+                }
+            }
+
+            item {
+                Column {
+                    OutlinedTextField(
+                        value = newRelayInput,
+                        onValueChange = { newRelayInput = it; inputError = null },
+                        label = { Text("Aggiungi relay (wss://...)") },
+                        isError = inputError != null,
+                        supportingText = inputError?.let { { Text(it) } },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                val url = newRelayInput.trim()
+                                when {
+                                    // SECURITY: SOLO wss:// (cleartext rivela metadata
+                                    // AUTH NIP-42 con la pubkey dell'utente + subscription
+                                    // filters → un attaccante in rete locale identifica
+                                    // l'utente e le sue conversazioni).
+                                    !url.startsWith("wss://") ->
+                                        inputError = "L'URL deve iniziare con wss:// (cleartext non ammesso)"
+                                    relays.contains(url) ->
+                                        inputError = "Relay già presente"
+                                    else -> {
+                                        viewModel.addRelay(url)
+                                        newRelayInput = ""
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Aggiungi") }
+                        OutlinedButton(
+                            onClick = { viewModel.resetRelays() },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Ripristina") }
+                    }
+                }
+            }
+
+            // ── Sezione Account ────────────────────────────────────
+            item {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Account",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            item {
+                Button(
+                    onClick = { showLogoutDialog = true },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Logout") }
+                Spacer(Modifier.height(16.dp))
+            }
+        }
+    }
+
+    if (showLogoutDialog) {
+        AlertDialog(
+            onDismissRequest = { showLogoutDialog = false },
+            title = { Text("Logout") },
+            text = { Text("Sei sicuro? La chiave privata verrà rimossa dal dispositivo. Assicurati di averla salvata.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showLogoutDialog = false
+                    viewModel.logout(onLogout)
+                }) { Text("Logout", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLogoutDialog = false }) { Text("Annulla") }
+            }
+        )
+    }
+}

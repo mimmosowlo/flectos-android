@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SECURITY: vieta tassativamente traffico cleartext (ws://, http://).
+  - cleartextTrafficPermitted="false" impone wss:// e https:// solo
+    anche su API 26-27 (dove il default OS sarebbe permissive).
+  - trust-anchors a system: usa il keystore Android. NESSUNA CA utente
+    (impedisce MITM facili tramite installazione di certificate root in dev mode).
+  - Su debug build mantieniamo trust-anchors user/system per consentire
+    proxy locali (mitmproxy, charles) durante lo sviluppo.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+
+    <debug-overrides>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </debug-overrides>
+</network-security-config>

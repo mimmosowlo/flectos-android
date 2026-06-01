@@ -1,0 +1,262 @@
+package com.flectos.data.remote
+
+import android.util.Log
+import com.flectos.domain.model.NostrEvent
+import com.google.gson.Gson
+import com.google.gson.JsonParser
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import okhttp3.*
+import javax.inject.Inject
+import javax.inject.Singleton
+
+private const val TAG = "NostrWS"
+private const val NORMAL_CLOSURE = 1000
+private const val MAX_RETRY_DELAY_MS = 32_000L
+private const val INITIAL_RETRY_MS = 1_000L
+
+enum class RelayStatus { CONNECTING, CONNECTED, ERROR }
+
+/** Relay di discovery sempre connessi, indipendentemente dai relay utente. */
+private val DISCOVERY_RELAYS = listOf(
+    "wss://relay.damus.io",
+    "wss://nos.lol",
+    "wss://relay.nostr.band",
+    "wss://relay.primal.net",
+    "wss://nostr.wine"
+)
+
+class NostrRelayConnection(
+    private val url: String,
+    private val okHttpClient: OkHttpClient,
+    private val scope: CoroutineScope,
+    private val gson: Gson,
+    private val onEvent: (NostrEvent) -> Unit,
+    private val onAuthChallenge: suspend (challenge: String, relayUrl: String) -> NostrEvent?,
+    private val getActiveSubscriptions: () -> Map<String, Map<String, Any>>,
+    private val onStatusChange: (url: String, status: RelayStatus) -> Unit
+) {
+    private var ws: WebSocket? = null
+    private var retryDelayMs = INITIAL_RETRY_MS
+    private var intentionallyClosed = false
+    private val pendingMessages = ArrayDeque<String>()
+    private var isConnected = false
+
+    // FIX S54: tracciamo gli ID degli eventi AUTH inviati
+    // così handleOk può distinguerli dagli OK di pubblicazione normali
+    private val pendingAuthEventIds = mutableSetOf<String>()
+
+    fun connect() {
+        intentionallyClosed = false
+        onStatusChange(url, RelayStatus.CONNECTING)
+        openSocket()
+    }
+
+    fun disconnect() {
+        intentionallyClosed = true
+        ws?.close(NORMAL_CLOSURE, "Disconnessione volontaria")
+        ws = null; isConnected = false
+        onStatusChange(url, RelayStatus.ERROR)
+    }
+
+    fun send(message: String) {
+        if (isConnected) ws?.send(message)
+        else pendingMessages.addLast(message)
+    }
+
+    private fun openSocket() {
+        val request = Request.Builder().url(url).build()
+        ws = okHttpClient.newWebSocket(request, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                Log.d(TAG, "[$url] Connesso")
+                isConnected = true; retryDelayMs = INITIAL_RETRY_MS
+                onStatusChange(url, RelayStatus.CONNECTED)
+
+                // FIX S55: ri-emetti TUTTE le subscription attive a questo relay
+                // appena si connette. Copre il caso in cui subscribe() è stata
+                // chiamata PRIMA che questa connessione esistesse (es. DISCOVERY_RELAYS
+                // aggiunti da updateRelays dopo la registrazione della sub).
+                val subs = getActiveSubscriptions()
+                subs.forEach { (subId, filter) ->
+                    pendingMessages.addLast(gson.toJson(listOf("REQ", subId, filter)))
+                }
+
+                while (pendingMessages.isNotEmpty()) webSocket.send(pendingMessages.removeFirst())
+            }
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                scope.launch { handleMessage(text) }
+            }
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                Log.w(TAG, "[$url] Errore: ${t.message}")
+                isConnected = false
+                onStatusChange(url, RelayStatus.ERROR)
+                scheduleReconnect()
+            }
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                Log.d(TAG, "[$url] Chiuso ($code)")
+                isConnected = false
+                if (!intentionallyClosed) {
+                    onStatusChange(url, RelayStatus.ERROR)
+                    scheduleReconnect()
+                }
+            }
+        })
+    }
+
+    private suspend fun handleMessage(text: String) {
+        try {
+            val array = JsonParser.parseString(text).asJsonArray
+            when (array[0].asString) {
+                "EVENT"  -> onEvent(gson.fromJson(array[2], NostrEvent::class.java))
+                "AUTH"   -> handleAuth(array[1].asString)
+                "NOTICE" -> Log.d(TAG, "[$url] NOTICE: ${array[1].asString}")
+                "EOSE"   -> Log.d(TAG, "[$url] EOSE subId=${array[1].asString}")
+                "OK"     -> handleOk(array[1].asString, array[2].asBoolean,
+                               if (array.size() > 3) array[3].asString else "")
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "[$url] Parse fallito: ${e.message}")
+        }
+    }
+
+    private suspend fun handleAuth(challenge: String) {
+        Log.d(TAG, "[$url] AUTH challenge ricevuto: $challenge")
+        val authEvent = onAuthChallenge(challenge, url) ?: run {
+            Log.w(TAG, "[$url] AUTH: nessun handler disponibile")
+            return
+        }
+        // FIX S54: registro l'id PRIMA di inviare, per essere pronti quando arriva OK
+        pendingAuthEventIds.add(authEvent.id)
+        // FIX S55: l'AUTH va inviato direttamente sul socket, bypassando la coda
+        // pendingMessages, perché deve precedere qualsiasi altra cosa in attesa di OK.
+        ws?.send(gson.toJson(listOf("AUTH", authEvent)))
+        Log.d(TAG, "[$url] AUTH inviato, id=${authEvent.id}")
+    }
+
+    private fun handleOk(eventId: String, success: Boolean, message: String) {
+        if (success) {
+            Log.d(TAG, "[$url] OK eventId=$eventId message=$message")
+        } else {
+            // Errori di pubblicazione (id mismatch, bad signature, rate limit, AUTH richiesta,
+            // ecc.) sono il sintomo principale di "messaggi non arrivano". Log a WARN per
+            // renderli visibili in logcat senza filtri custom.
+            Log.w(TAG, "[$url] EVENT REJECTED eventId=$eventId reason=\"$message\"")
+        }
+        // FIX S54: re-subscribe SOLO se questo OK è la risposta all'AUTH firmato
+        if (eventId in pendingAuthEventIds) {
+            pendingAuthEventIds.remove(eventId)
+            if (success) {
+                val subs = getActiveSubscriptions()
+                if (subs.isNotEmpty()) {
+                    Log.d(TAG, "[$url] Re-subscribing ${subs.size} subscription(s) post-AUTH")
+                    subs.forEach { (subId, filter) ->
+                        ws?.send(gson.toJson(listOf("REQ", subId, filter)))
+                    }
+                } else {
+                    Log.w(TAG, "[$url] AUTH OK ma activeSubscriptions è vuoto — sub non ancora registrata?")
+                }
+            } else {
+                Log.w(TAG, "[$url] AUTH rifiutato dal relay: $message")
+            }
+        }
+        // OK di pubblicazione normali: nessuna azione (già loggati sopra)
+    }
+
+    private fun scheduleReconnect() {
+        if (intentionallyClosed) return
+        scope.launch {
+            delay(retryDelayMs)
+            retryDelayMs = minOf(retryDelayMs * 2, MAX_RETRY_DELAY_MS)
+            // FIX S54: puliamo gli AUTH pendenti alla riconnessione
+            pendingAuthEventIds.clear()
+            onStatusChange(url, RelayStatus.CONNECTING)
+            openSocket()
+        }
+    }
+}
+
+@Singleton
+class NostrWebSocketClient @Inject constructor(
+    private val okHttpClient: OkHttpClient,
+    private val gson: Gson
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val _events = MutableSharedFlow<NostrEvent>(extraBufferCapacity = 128)
+    val events: SharedFlow<NostrEvent> = _events
+
+    private val connections = mutableMapOf<String, NostrRelayConnection>()
+    private val activeSubscriptions = mutableMapOf<String, Map<String, Any>>()
+
+    /** Stato di ogni relay: url → CONNECTING / CONNECTED / ERROR */
+    private val _relayStatuses = MutableStateFlow<Map<String, RelayStatus>>(emptyMap())
+    val relayStatuses: StateFlow<Map<String, RelayStatus>> = _relayStatuses.asStateFlow()
+
+    var authHandler: (suspend (challenge: String, relayUrl: String) -> NostrEvent?)? = null
+
+    fun updateRelays(relayUrls: List<String>) {
+        val allNext = (relayUrls + DISCOVERY_RELAYS).toSet()
+        val current = connections.keys.toSet()
+        (current - allNext).forEach {
+            connections[it]?.disconnect()
+            connections.remove(it)
+            _relayStatuses.update { m -> m - it }
+        }
+        (allNext - current).forEach { addRelay(it) }
+    }
+
+    fun disconnectAll() {
+        connections.values.forEach { it.disconnect() }
+        connections.clear()
+        activeSubscriptions.clear()
+        _relayStatuses.value = emptyMap()
+    }
+
+    fun publish(event: NostrEvent) {
+        val msg = gson.toJson(listOf("EVENT", event))
+        Log.d(TAG, "Publish kind=${event.kind} id=${event.id} su ${connections.size} relay")
+        connections.values.forEach { it.send(msg) }
+    }
+
+    fun subscribe(subscriptionId: String, filter: Map<String, Any>) {
+        // FIX S55: registra la sub PRIMA dell'invio. Se nessun relay è ancora
+        // connesso, send() la accoda in pendingMessages e parte su onOpen; se i
+        // relay vengono aggiunti dopo (updateRelays), onOpen ri-emette dalla
+        // activeSubscriptions. In entrambi i casi la REQ non si perde.
+        activeSubscriptions[subscriptionId] = filter
+        val msg = gson.toJson(listOf("REQ", subscriptionId, filter))
+        // SECURITY: NON logghiamo il filter intero perché include la pubkey utente
+        // (#p tag) → linkable identifier che identifica l'utente in logcat/bug reports.
+        Log.d(TAG, "Subscribe subId=$subscriptionId kinds=${filter["kinds"]} su ${connections.size} relay")
+        connections.values.forEach { it.send(msg) }
+    }
+
+    fun unsubscribe(subscriptionId: String) {
+        activeSubscriptions.remove(subscriptionId)
+        val msg = gson.toJson(listOf("CLOSE", subscriptionId))
+        connections.values.forEach { it.send(msg) }
+    }
+
+    private fun addRelay(url: String) {
+        _relayStatuses.update { it + (url to RelayStatus.CONNECTING) }
+        val conn = NostrRelayConnection(
+            url = url,
+            okHttpClient = okHttpClient,
+            scope = scope,
+            gson = gson,
+            onEvent = { event -> scope.launch { _events.emit(event) } },
+            onAuthChallenge = { challenge, relayUrl ->
+                authHandler?.invoke(challenge, relayUrl)
+            },
+            getActiveSubscriptions = { activeSubscriptions.toMap() },
+            onStatusChange = { relayUrl, status ->
+                _relayStatuses.update { it + (relayUrl to status) }
+            }
+        )
+        connections[url] = conn; conn.connect()
+    }
+}

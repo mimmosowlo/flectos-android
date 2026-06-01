@@ -1,0 +1,82 @@
+package com.flectos.ui.settings
+
+import android.app.NotificationManager
+import android.content.Context
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.flectos.data.local.MessageDao
+import com.flectos.data.local.RelayRepository
+import com.flectos.data.remote.NostrWebSocketClient
+import com.flectos.data.remote.NostrWebSocketService
+import com.flectos.domain.crypto.Bech32
+import com.flectos.domain.crypto.KeyManager
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import javax.inject.Inject
+
+@HiltViewModel
+class SettingsViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val relayRepository: RelayRepository,
+    private val wsClient: NostrWebSocketClient,
+    private val keyManager: KeyManager,
+    private val messageDao: MessageDao
+) : ViewModel() {
+
+    val relays: StateFlow<List<String>> = relayRepository.relays
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), RelayRepository.DEFAULT_RELAYS)
+
+    val npub: String get() = runCatching {
+        val pubkey = keyManager.getPublicKeyHex() ?: return@runCatching "—"
+        Bech32.encode("npub", pubkey)
+    }.getOrElse { "—" }
+
+    fun addRelay(url: String) {
+        viewModelScope.launch {
+            relayRepository.addRelay(url)
+            wsClient.updateRelays(relays.value + url)
+        }
+    }
+
+    fun removeRelay(url: String) {
+        viewModelScope.launch {
+            relayRepository.removeRelay(url)
+            wsClient.updateRelays(relays.value - url)
+        }
+    }
+
+    fun resetRelays() {
+        viewModelScope.launch {
+            relayRepository.resetToDefaults()
+            wsClient.updateRelays(RelayRepository.DEFAULT_RELAYS)
+        }
+    }
+
+    /**
+     * SECURITY: rimuovere identità + TUTTI gli artifatti residui.
+     *  - chiavi: EncryptedSharedPreferences.clear()
+     *  - connessioni websocket aperte: chiuse
+     *  - Foreground Service: fermato (altrimenti continuerebbe a girare senza identità)
+     *  - messaggi storici: cancellati dal DB (non più leggibili da chi prende il device)
+     *  - notifiche residue: cancellate
+     */
+    fun logout(onDone: () -> Unit) {
+        viewModelScope.launch {
+            wsClient.disconnectAll()
+            withContext(Dispatchers.IO) {
+                messageDao.clearAll()
+            }
+            keyManager.clear()
+            NostrWebSocketService.stop(context)
+            (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
+                .cancelAll()
+            onDone()
+        }
+    }
+}

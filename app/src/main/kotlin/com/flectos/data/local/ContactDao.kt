@@ -1,0 +1,21 @@
+package com.flectos.data.local
+
+import androidx.room.*
+import com.flectos.data.local.entities.ContactEntity
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface ContactDao {
+
+    @Query("SELECT * FROM contacts WHERE pubkey = :pubkey")
+    fun getContact(pubkey: String): Flow<ContactEntity?>
+
+    @Query("SELECT * FROM contacts")
+    fun getAllContacts(): Flow<List<ContactEntity>>
+
+    @Upsert
+    suspend fun upsert(contact: ContactEntity)
+
+    @Query("DELETE FROM contacts WHERE pubkey = :pubkey")
+    suspend fun delete(pubkey: String)
+}

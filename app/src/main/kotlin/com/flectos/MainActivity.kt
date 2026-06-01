@@ -1,0 +1,198 @@
+package com.flectos
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import com.flectos.data.notifications.AppStateTracker
+import com.flectos.data.notifications.NotificationHelper
+import com.flectos.data.remote.NostrWebSocketService
+import com.flectos.domain.crypto.AmberOp
+import com.flectos.domain.crypto.AmberSignerManager
+import com.flectos.domain.crypto.AmberSignerRequest
+import com.flectos.domain.crypto.AmberSignerUtil
+import com.flectos.domain.crypto.KeyManager
+import com.flectos.ui.navigation.FlectosNavHost
+import com.flectos.ui.theme.FlectosTheme
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import javax.inject.Inject
+
+@AndroidEntryPoint
+class MainActivity : ComponentActivity() {
+
+    @Inject lateinit var signerManager: AmberSignerManager
+    @Inject lateinit var keyManager: KeyManager
+    @Inject lateinit var appState: AppStateTracker
+
+    // Richiesta attualmente in volo verso Amber (il foreground è seriale).
+    private var pending: AmberSignerRequest? = null
+    private lateinit var amberLauncher: ActivityResultLauncher<Intent>
+
+    // Pubkey della chat da aprire in seguito al tap su una notifica.
+    private val _openChat = MutableStateFlow<String?>(null)
+    val openChat: StateFlow<String?> = _openChat
+    fun consumeOpenChat() { _openChat.value = null }
+
+    /** Avvia il Foreground Service subito dopo un login riuscito (S59). */
+    fun onLoggedIn() { NostrWebSocketService.start(this) }
+
+    private lateinit var notifPermLauncher: ActivityResultLauncher<String>
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // SECURITY: FLAG_SECURE blocca screenshot, screen recording, mirroring e
+        // l'anteprima nella schermata "Recent apps". L'app gestisce nsec in chiaro
+        // (schermata backup) e contenuti DM in chiaro: tutto deve essere off-screen.
+        window.setFlags(
+            WindowManager.LayoutParams.FLAG_SECURE,
+            WindowManager.LayoutParams.FLAG_SECURE
+        )
+        enableEdgeToEdge()
+
+        amberLauncher = registerForActivityResult(
+            ActivityResultContracts.StartActivityForResult()
+        ) { result ->
+            val req = pending
+            pending = null
+            if (req == null) return@registerForActivityResult
+            if (result.resultCode == Activity.RESULT_OK) {
+                val value = AmberSignerUtil.extractEventOrResult(result.data)
+                if (value != null) req.deferred.complete(value)
+                else req.deferred.completeExceptionally(
+                    IllegalStateException("Amber non ha restituito un risultato per ${req.op}")
+                )
+            } else {
+                req.deferred.completeExceptionally(
+                    IllegalStateException("Operazione ${req.op} annullata in Amber")
+                )
+            }
+        }
+
+        notifPermLauncher = registerForActivityResult(
+            ActivityResultContracts.RequestPermission()
+        ) { /* l'esito non blocca l'avvio: senza permesso le notifiche sono solo silenziate */ }
+
+        // Osserva le richieste di fallback foreground dal SignerManager.
+        signerManager.requests
+            .onEach { req -> dispatchToAmber(req) }
+            .launchIn(lifecycleScope)
+
+        // Notifiche + Foreground Service (S59).
+        requestNotificationPermissionIfNeeded()
+        requestIgnoreBatteryOptimizations()
+        if (keyManager.hasKeys()) NostrWebSocketService.start(this)
+
+        handleNotificationIntent(intent)
+
+        setContent {
+            FlectosTheme {
+                FlectosNavHost(
+                    openChat = openChat,
+                    onChatOpened = { consumeOpenChat() },
+                    onLoggedIn = { onLoggedIn() }
+                )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleNotificationIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        appState.isForeground = true
+    }
+
+    override fun onStop() {
+        super.onStop()
+        appState.isForeground = false
+    }
+
+    private fun handleNotificationIntent(intent: Intent?) {
+        // SECURITY: MainActivity è exported (deve esserlo: action MAIN + LAUNCHER).
+        // Qualunque app può lanciarci con un Intent contenente "open_chat" arbitrario.
+        // Senza validazione, un'app malevola potrebbe:
+        //   - aprire una chat con la propria pubkey → user pensa di parlare con un contatto noto
+        //   - iniettare stringhe non-hex con '/' / '?' che rompono il routing Compose
+        // Filtriamo: solo 64 char hex lowercase (formato pubkey Nostr).
+        val chat = intent?.getStringExtra(NotificationHelper.EXTRA_OPEN_CHAT) ?: return
+        if (!chat.matches(Regex("^[0-9a-f]{64}$"))) return
+        _openChat.value = chat
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                this, Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    /**
+     * Per "sempre attivo" il Foreground Service non deve essere sospeso da Doze.
+     * Chiediamo all'utente di esentare FLECTOS dall'ottimizzazione batteria.
+     */
+    private fun requestIgnoreBatteryOptimizations() {
+        val pm = getSystemService(PowerManager::class.java)
+        if (!pm.isIgnoringBatteryOptimizations(packageName)) {
+            try {
+                startActivity(Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:$packageName")
+                ))
+            } catch (_: Exception) { /* alcuni OEM non espongono l'intent: ignora */ }
+        }
+    }
+
+    private fun dispatchToAmber(req: AmberSignerRequest) {
+        // Se c'è già una richiesta in volo, rifiuta questa: il foreground è seriale.
+        // (Le richieste in background non passano mai di qui.)
+        if (pending != null) {
+            req.deferred.completeExceptionally(
+                IllegalStateException("Un'altra operazione Amber è già in corso")
+            )
+            return
+        }
+        val pkg = signerManager.signerPackage()
+        val user = signerManager.userPubkeyHex()
+        if (user == null) {
+            req.deferred.completeExceptionally(IllegalStateException("Nessuna pubkey utente"))
+            return
+        }
+        val intent = when (req.op) {
+            AmberOp.SIGN_EVENT ->
+                AmberSignerUtil.buildSignEventIntent(req.payload, user, pkg)
+            AmberOp.NIP44_ENCRYPT ->
+                AmberSignerUtil.buildNip44EncryptIntent(req.payload, req.counterparty, user, pkg)
+            AmberOp.NIP44_DECRYPT ->
+                AmberSignerUtil.buildNip44DecryptIntent(req.payload, req.counterparty, user, pkg)
+        }
+        pending = req
+        try {
+            amberLauncher.launch(intent)
+        } catch (e: Exception) {
+            pending = null
+            req.deferred.completeExceptionally(e)
+        }
+    }
+}
