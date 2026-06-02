@@ -4,9 +4,11 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.flectos.data.local.entities.MessageEntity
+import com.flectos.data.local.entities.ProfileEntity
 import com.flectos.data.notifications.AppStateTracker
 import com.flectos.data.repository.ContactRepository
 import com.flectos.data.repository.MessageRepository
+import com.flectos.data.repository.ProfileRepository
 import com.flectos.domain.crypto.Bech32
 import com.flectos.domain.crypto.KeyManager
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -18,6 +20,7 @@ import javax.inject.Inject
 class ChatViewModel @Inject constructor(
     private val repository: MessageRepository,
     private val contactRepository: ContactRepository,
+    private val profileRepository: ProfileRepository,
     private val keyManager: KeyManager,
     private val appState: AppStateTracker,
     savedStateHandle: SavedStateHandle
@@ -27,6 +30,17 @@ class ChatViewModel @Inject constructor(
 
     init {
         appState.activeChat = contactPubkey
+        // L'utente potrebbe aprire la chat di un contatto non ancora nelle
+        // conversazioni (deep link, "Nuova chat"): assicuriamoci che il
+        // profilo del contatto venga tracciato anche da qui, non solo dalla
+        // lista. Idempotente nel repository.
+        viewModelScope.launch {
+            profileRepository.setTrackedContacts(
+                contactPubkeys = setOf(contactPubkey),
+                mySelfPubkey = keyManager.getPublicKeyHex()
+            )
+            profileRepository.verifyNip05IfNeeded(contactPubkey)
+        }
     }
 
     val messages: StateFlow<List<MessageEntity>> =
@@ -36,6 +50,10 @@ class ChatViewModel @Inject constructor(
     val myPublicKey: String? get() = keyManager.getPublicKeyHex()
 
     val contactNickname: StateFlow<String?> = contactRepository.getNickname(contactPubkey)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    /** Profilo NIP-01 del contatto (nome/picture/nip05 + verifica). Null = non ancora in cache. */
+    val contactProfile: StateFlow<ProfileEntity?> = profileRepository.getProfile(contactPubkey)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val npubDisplayName: String get() = runCatching {

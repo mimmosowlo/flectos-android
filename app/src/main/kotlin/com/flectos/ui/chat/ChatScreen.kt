@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.flectos.data.local.entities.MessageEntity
 import com.flectos.ui.conversations.NicknameDialog
+import com.flectos.ui.conversations.ProfileAvatar
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -66,9 +67,14 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     val sending by viewModel.sending.collectAsState()
     val sendError by viewModel.sendError.collectAsState()
     val nickname by viewModel.contactNickname.collectAsState()
+    val contactProfile by viewModel.contactProfile.collectAsState()
     val conversationsForForward by viewModel.conversationsForForward.collectAsState()
 
-    val title = nickname?.ifBlank { null } ?: viewModel.npubDisplayName
+    // Precedenza: nickname → display_name → name → npub corta.
+    val title = nickname?.ifBlank { null }
+        ?: contactProfile?.displayName?.ifBlank { null }
+        ?: contactProfile?.name?.ifBlank { null }
+        ?: viewModel.npubDisplayName
 
     val listState = rememberLazyListState()
     var inputText by remember { mutableStateOf("") }
@@ -122,10 +128,32 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                     )
                 )
             } else {
-                // Barra normale
+                // Barra normale: avatar + nome + (eventuale) nip05 con check
                 TopAppBar(
                     title = {
-                        Text(title, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            ProfileAvatar(
+                                pubkey = viewModel.contactPubkey,
+                                pictureUrl = contactProfile?.picture,
+                                displayName = title,
+                                size = 36.dp
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    title,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                                contactProfile?.nip05?.takeIf { it.isNotBlank() }?.let { nip05 ->
+                                    Nip05Line(
+                                        nip05 = nip05,
+                                        verified = contactProfile?.nip05Verified
+                                    )
+                                }
+                            }
+                        }
                     },
                     navigationIcon = {
                         IconButton(onClick = onBack) {
@@ -377,6 +405,41 @@ private fun MessageInputBar(
                     Icon(Icons.AutoMirrored.Filled.Send, "Invia")
                 }
             }
+        }
+    }
+}
+
+// ─── NIP-05 line ─────────────────────────────────────────────────────────────
+
+/**
+ * Mostra il nip05 sotto al nome con un indicatore visivo della verifica:
+ *  - true  → verde + ✓ (mappatura .well-known confermata)
+ *  - false → grigio + ✕ (server irraggiungibile o pubkey diversa)
+ *  - null  → grigio chiaro (verifica in corso)
+ *
+ * Lo `_@` prefix è una convenzione NIP-05 per "il root del dominio": viene
+ * nascosto al display per leggibilità, mostrando solo il dominio.
+ */
+@Composable
+private fun Nip05Line(nip05: String, verified: Boolean?) {
+    val display = if (nip05.startsWith("_@")) nip05.removePrefix("_@") else nip05
+    val color = when (verified) {
+        true -> Color(0xFF22C55E)
+        false -> MaterialTheme.colorScheme.outline
+        null -> MaterialTheme.colorScheme.outline
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            display,
+            style = MaterialTheme.typography.labelSmall,
+            color = color,
+            maxLines = 1
+        )
+        Spacer(Modifier.width(4.dp))
+        when (verified) {
+            true -> Text("✓", style = MaterialTheme.typography.labelSmall, color = color)
+            false -> Text("✕", style = MaterialTheme.typography.labelSmall, color = color)
+            null -> { /* verifica in corso: nessun glifo, evita flash */ }
         }
     }
 }

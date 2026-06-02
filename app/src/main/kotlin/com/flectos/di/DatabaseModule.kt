@@ -8,6 +8,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.flectos.data.local.AppDatabase
 import com.flectos.data.local.ContactDao
 import com.flectos.data.local.MessageDao
+import com.flectos.data.local.ProfileDao
 import com.flectos.domain.crypto.KeyManager
 import dagger.Module
 import dagger.Provides
@@ -47,6 +48,31 @@ private val MIGRATION_1_2 = object : Migration(1, 2) {
     }
 }
 
+/**
+ * Aggiunge la tabella `profiles` per la cache dei kind:0 dei contatti
+ * (NIP-01 metadata + NIP-05 verification cache). Non tocca le tabelle
+ * esistenti: i messaggi cifrati restano dove sono. Senza migration esplicita,
+ * `fallbackToDestructiveMigration` cancellerebbe TUTTI i messaggi degli
+ * utenti — comportamento inaccettabile per una chat.
+ */
+private val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS profiles (
+                pubkey TEXT NOT NULL PRIMARY KEY,
+                name TEXT,
+                displayName TEXT,
+                picture TEXT,
+                about TEXT,
+                nip05 TEXT,
+                nip05Verified INTEGER,
+                nip05VerifiedAt INTEGER NOT NULL DEFAULT 0,
+                fetchedAt INTEGER NOT NULL DEFAULT 0
+            )
+        """.trimIndent())
+    }
+}
+
 @Module
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
@@ -74,7 +100,7 @@ object DatabaseModule {
         val factory = SupportFactory(passphrase, null, true)
         return Room.databaseBuilder(context, AppDatabase::class.java, DB_NAME)
             .openHelperFactory(factory)
-            .addMigrations(MIGRATION_1_2)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
             .fallbackToDestructiveMigration()
             .build()
     }
@@ -84,4 +110,7 @@ object DatabaseModule {
 
     @Provides
     fun provideContactDao(db: AppDatabase): ContactDao = db.contactDao()
+
+    @Provides
+    fun provideProfileDao(db: AppDatabase): ProfileDao = db.profileDao()
 }

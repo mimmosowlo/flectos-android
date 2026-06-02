@@ -3,10 +3,12 @@ package com.flectos.ui.conversations
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.flectos.data.local.RelayRepository
+import com.flectos.data.local.entities.ProfileEntity
 import com.flectos.data.remote.NostrWebSocketClient
 import com.flectos.data.remote.RelayStatus
 import com.flectos.data.repository.ContactRepository
 import com.flectos.data.repository.MessageRepository
+import com.flectos.data.repository.ProfileRepository
 import com.flectos.domain.crypto.Bech32
 import com.flectos.domain.crypto.KeyManager
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -25,6 +27,7 @@ data class ConversationItem(
 class ConversationViewModel @Inject constructor(
     private val repository: MessageRepository,
     private val contactRepository: ContactRepository,
+    private val profileRepository: ProfileRepository,
     private val wsClient: NostrWebSocketClient,
     private val keyManager: KeyManager,
     private val relayRepository: RelayRepository
@@ -40,8 +43,25 @@ class ConversationViewModel @Inject constructor(
 
     val publicKey: String? get() = keyManager.getPublicKeyHex()
 
+    /**
+     * Mappa pubkey → profilo NIP-01 (nome/picture/nip05/verificato). Costruita
+     * reattivamente dall'insieme corrente dei contatti: ogni volta che cambia
+     * la lista delle conversazioni, ri-sottoscriviamo a `getProfiles(pubkeys)`.
+     */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val profiles: StateFlow<Map<String, ProfileEntity>> = _conversations
+        .map { convs -> convs.map { it.contactPubkey }.distinct() }
+        .distinctUntilChanged()
+        .flatMapLatest { pubkeys ->
+            if (pubkeys.isEmpty()) flowOf(emptyMap())
+            else profileRepository.getProfiles(pubkeys)
+                .map { list -> list.associateBy { it.pubkey } }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
     init {
         loadConversations()
+        observeConversationsForProfileSub()
         connectAndSubscribe()
     }
 
@@ -61,6 +81,21 @@ class ConversationViewModel @Inject constructor(
             .launchIn(viewModelScope)
     }
 
+    /**
+     * Quando l'insieme dei contatti cambia, aggiorna la subscription kind:0
+     * tracciando i nuovi authors. ProfileRepository è idempotente: se l'insieme
+     * non cambia non riemette la REQ.
+     */
+    private fun observeConversationsForProfileSub() {
+        _conversations
+            .map { it.map { c -> c.contactPubkey }.toSet() }
+            .distinctUntilChanged()
+            .onEach { contacts ->
+                profileRepository.setTrackedContacts(contacts, keyManager.getPublicKeyHex())
+            }
+            .launchIn(viewModelScope)
+    }
+
     private fun connectAndSubscribe() {
         val pubkey = keyManager.getPublicKeyHex() ?: return
         viewModelScope.launch {
@@ -76,9 +111,20 @@ class ConversationViewModel @Inject constructor(
         "${npub.take(10)}…${npub.takeLast(6)}"
     }.getOrElse { "${pubkey.take(8)}…${pubkey.takeLast(6)}" }
 
+    /**
+     * Ordine di precedenza per il nome visualizzato:
+     *  1. Nickname locale (manualmente impostato dall'utente)
+     *  2. display_name dal kind:0
+     *  3. name dal kind:0
+     *  4. npub abbreviata
+     */
     fun displayName(pubkey: String): String {
-        val nick = nicknames.value[pubkey]
-        return nick?.ifBlank { null } ?: npubShort(pubkey)
+        val nick = nicknames.value[pubkey]?.ifBlank { null }
+        if (nick != null) return nick
+        val profile = profiles.value[pubkey]
+        return profile?.displayName?.ifBlank { null }
+            ?: profile?.name?.ifBlank { null }
+            ?: npubShort(pubkey)
     }
 
     fun setNickname(pubkey: String, nickname: String) {

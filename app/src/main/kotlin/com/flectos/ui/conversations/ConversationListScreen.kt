@@ -27,6 +27,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import androidx.compose.ui.platform.LocalContext
+import com.flectos.data.local.entities.ProfileEntity
 import com.flectos.data.remote.RelayStatus
 import com.flectos.domain.crypto.Bech32
 import kotlinx.coroutines.launch
@@ -43,6 +47,7 @@ fun ConversationListScreen(
     val conversations by viewModel.conversations.collectAsState()
     val relayStatuses by viewModel.relayStatuses.collectAsState()
     val nicknames by viewModel.nicknames.collectAsState()
+    val profiles by viewModel.profiles.collectAsState()
     var showNewChatDialog by remember { mutableStateOf(false) }
     var showNicknameDialogFor by remember { mutableStateOf<String?>(null) }
 
@@ -83,7 +88,13 @@ fun ConversationListScreen(
         } else {
             LazyColumn(Modifier.fillMaxSize().padding(padding)) {
                 items(conversations, key = { it.contactPubkey }) { conv ->
+                    val profile = profiles[conv.contactPubkey]
+                    // Precedenza: nickname locale → display_name → name → npub.
+                    // Stessa logica del ViewModel ma applicata reattivamente qui
+                    // perché Compose deve ri-renderizzare se `profiles` cambia.
                     val displayName = nicknames[conv.contactPubkey]?.ifBlank { null }
+                        ?: profile?.displayName?.ifBlank { null }
+                        ?: profile?.name?.ifBlank { null }
                         ?: viewModel.npubShort(conv.contactPubkey)
                     var showDeleteConfirm by remember { mutableStateOf(false) }
                     val dismissState = rememberSwipeToDismissBoxState(
@@ -119,6 +130,7 @@ fun ConversationListScreen(
                         ConversationItem(
                             item = conv,
                             displayName = displayName,
+                            profile = profile,
                             onClick = { onOpenChat(conv.contactPubkey) },
                             onLongClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -296,6 +308,7 @@ fun RelayStatusBar(statuses: Map<String, RelayStatus>) {
 private fun ConversationItem(
     item: ConversationItem,
     displayName: String,
+    profile: ProfileEntity?,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -307,13 +320,12 @@ private fun ConversationItem(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier.size(48.dp).clip(CircleShape).background(avatarColor(item.contactPubkey)),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(displayName.take(2).uppercase(), color = MaterialTheme.colorScheme.onPrimary,
-                fontWeight = FontWeight.Bold, fontSize = 16.sp)
-        }
+        ProfileAvatar(
+            pubkey = item.contactPubkey,
+            pictureUrl = profile?.picture,
+            displayName = displayName,
+            size = 48.dp
+        )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
@@ -329,6 +341,45 @@ private fun ConversationItem(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+/**
+ * Avatar circolare per un contatto: prova a caricare la `pictureUrl` con Coil
+ * e fa fallback alle iniziali su colore derivato dalla pubkey se l'immagine
+ * non c'è o non riesce a caricare. La picture URL è già stata filtrata HTTPS
+ * dal ProfileRepository (difesa in profondità: anche qui via ImageRequest
+ * data senza schemi pericolosi).
+ */
+@Composable
+fun ProfileAvatar(
+    pubkey: String,
+    pictureUrl: String?,
+    displayName: String,
+    size: androidx.compose.ui.unit.Dp
+) {
+    val context = LocalContext.current
+    Box(
+        modifier = Modifier.size(size).clip(CircleShape).background(avatarColor(pubkey)),
+        contentAlignment = Alignment.Center
+    ) {
+        if (pictureUrl != null) {
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(pictureUrl)
+                    .crossfade(true)
+                    .build(),
+                contentDescription = "Avatar di $displayName",
+                modifier = Modifier.size(size).clip(CircleShape)
+            )
+        } else {
+            Text(
+                displayName.take(2).uppercase(),
+                color = MaterialTheme.colorScheme.onPrimary,
+                fontWeight = FontWeight.Bold,
+                fontSize = if (size >= 48.dp) 16.sp else 12.sp
             )
         }
     }

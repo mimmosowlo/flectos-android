@@ -1,0 +1,203 @@
+package com.flectos.data.repository
+
+import android.util.Log
+import com.flectos.data.local.ProfileDao
+import com.flectos.data.local.entities.ProfileEntity
+import com.flectos.data.remote.Nip05Verifier
+import com.flectos.data.remote.NostrWebSocketClient
+import com.flectos.domain.crypto.Nip17
+import com.flectos.domain.model.NostrEvent
+import com.google.gson.JsonParser
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import javax.inject.Inject
+import javax.inject.Singleton
+
+private const val TAG = "ProfileRepo"
+
+// TTL del kind:0: dopo questo intervallo riapriamo la sub per ri-pubblicare
+// la REQ e prendere eventuali aggiornamenti. La sub persistente è già live
+// quindi gli update arrivano subito, ma se si è stati offline a lungo questa
+// è la rete di sicurezza.
+private const val PROFILE_FETCH_TTL_SECONDS = 6 * 60 * 60L  // 6 ore
+
+// TTL della verifica NIP-05: la chiamata HTTPS al .well-known costa; 24h
+// è l'intervallo standard di rinfresco.
+private const val NIP05_VERIFY_TTL_SECONDS = 24 * 60 * 60L
+
+// Cap di sicurezza: i kind:0 sono tipicamente piccoli (~500 byte). Un content
+// multi-MB è un tentativo di flooding o un evento corrotto — non vogliamo
+// allocare strutture giganti e processare JSON enormi nel thread del WS.
+private const val MAX_KIND0_CONTENT_BYTES = 16 * 1024
+
+private const val PROFILE_SUB_PREFIX = "dm-profiles-"
+
+@Singleton
+class ProfileRepository @Inject constructor(
+    private val wsClient: NostrWebSocketClient,
+    private val profileDao: ProfileDao,
+    private val nip17: Nip17,
+    private val nip05Verifier: Nip05Verifier
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * Mutex per `currentAuthors` e l'invio della REQ: senza, due chiamate
+     * concorrenti di `setTrackedContacts` (es. due update flow consecutivi)
+     * possono interleavare e mandare REQ con il set vecchio.
+     */
+    private val subMutex = Mutex()
+    private var currentAuthors: Set<String> = emptySet()
+    private var subIdSeed: String? = null
+
+    init {
+        wsClient.events
+            .filter { it.kind == 0 }
+            .onEach { handleKind0(it) }
+            .launchIn(scope)
+    }
+
+    fun getProfile(pubkey: String): Flow<ProfileEntity?> = profileDao.getProfile(pubkey)
+
+    fun getProfiles(pubkeys: List<String>): Flow<List<ProfileEntity>> =
+        profileDao.getProfiles(pubkeys)
+
+    /**
+     * Aggiorna la subscription kind:0 con l'insieme corrente dei contatti.
+     * Idempotente: se l'insieme non cambia, non riemette la REQ.
+     *
+     * `mySelfPubkey` se non null viene incluso negli authors: vogliamo il
+     * profilo dell'utente stesso (per identità/avatar nel proprio panel).
+     */
+    suspend fun setTrackedContacts(contactPubkeys: Set<String>, mySelfPubkey: String?) {
+        val next = (contactPubkeys + listOfNotNull(mySelfPubkey))
+            .filter { it.matches(Regex("^[0-9a-f]{64}$")) }
+            .toSet()
+        if (next.isEmpty()) return
+
+        subMutex.withLock {
+            if (next == currentAuthors) return
+            currentAuthors = next
+
+            // Subscription id stabile fra le iterazioni (così la REQ rimpiazza
+            // la precedente sullo stesso id sul relay), ma legata a `mySelfPubkey`
+            // per non confondersi tra utenti diversi al logout/login.
+            val seed = subIdSeed ?: (mySelfPubkey ?: "shared").take(16).also { subIdSeed = it }
+            val subId = "$PROFILE_SUB_PREFIX$seed"
+
+            wsClient.subscribe(subId, mapOf(
+                "kinds" to listOf(0),
+                "authors" to next.toList()
+            ))
+            Log.d(TAG, "Sub kind:0 aggiornata: ${next.size} authors")
+        }
+    }
+
+    /**
+     * Trigger esplicito di verifica NIP-05 per un singolo profilo. Utile per
+     * forzare il refresh se il profilo è già in cache ma non era ancora stato
+     * verificato. Idempotente sui TTL.
+     */
+    fun verifyNip05IfNeeded(pubkey: String) {
+        scope.launch {
+            val profile = profileDao.getProfileOnce(pubkey) ?: return@launch
+            val nip05 = profile.nip05 ?: return@launch
+            val now = System.currentTimeMillis() / 1000
+            val fresh = profile.nip05Verified != null &&
+                (now - profile.nip05VerifiedAt) < NIP05_VERIFY_TTL_SECONDS
+            if (fresh) return@launch
+            val ok = nip05Verifier.verify(nip05, pubkey)
+            profileDao.updateNip05Verified(pubkey, ok, now)
+        }
+    }
+
+    private suspend fun handleKind0(event: NostrEvent) {
+        // Filtro authors: i relay rispettano la REQ ma una connessione condivisa
+        // potrebbe ricevere kind:0 anche di pubkey non più tracciate (dopo un
+        // update). Scartiamo per evitare di scrivere voci spurie.
+        if (event.pubkey !in currentAuthors) return
+
+        // Cap di sicurezza sul payload prima di qualsiasi parsing.
+        if (event.content.length > MAX_KIND0_CONTENT_BYTES) {
+            Log.w(TAG, "kind:0 content troppo grande (${event.content.length}) — scartato")
+            return
+        }
+
+        // SECURITY: un relay malevolo potrebbe consegnare kind:0 con pubkey
+        // legittima ma content forgiato. La firma Schnorr autentica l'evento
+        // originale → la pubkey dichiarata controlla davvero il payload.
+        if (!nip17.verifyEventSignature(event)) {
+            Log.w(TAG, "kind:0 con firma non valida da ${event.pubkey.take(8)} — scartato")
+            return
+        }
+
+        // Evita il rewrite se il fetched in cache è più recente: i relay possono
+        // consegnare kind:0 vecchi se l'utente ne ha pubblicati più copie.
+        val existing = profileDao.getProfileOnce(event.pubkey)
+        if (existing != null && existing.fetchedAt > event.createdAt) {
+            Log.d(TAG, "kind:0 più vecchio del cache per ${event.pubkey.take(8)} — ignorato")
+            return
+        }
+
+        val meta = try {
+            JsonParser.parseString(event.content).asJsonObject
+        } catch (e: Exception) {
+            Log.w(TAG, "kind:0 content non-JSON da ${event.pubkey.take(8)}: ${e.message}")
+            return
+        }
+
+        fun str(field: String): String? =
+            meta[field]?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.isNotBlank() }
+
+        // Picture HTTPS-only (difesa in profondità sopra NetworkSecurityConfig):
+        // evita di mostrare http:// che fallirebbe il caricamento e blocca
+        // schemi arbitrari (data:, javascript: in WebView eventuali).
+        val pictureRaw = str("picture")
+        val picture = pictureRaw?.takeIf { it.startsWith("https://") }
+        if (pictureRaw != null && picture == null) {
+            Log.d(TAG, "kind:0 picture non https da ${event.pubkey.take(8)} — scartata")
+        }
+
+        val now = System.currentTimeMillis() / 1000
+        val nip05New = str("nip05")
+        // Mantieni la verifica precedente se il nip05 non è cambiato — evita
+        // di costringere una re-verify ad ogni update del kind:0 (es. cambio
+        // avatar che non tocca il nip05).
+        val nip05Unchanged = existing != null && existing.nip05 == nip05New
+        val newProfile = ProfileEntity(
+            pubkey = event.pubkey,
+            name = str("name"),
+            displayName = str("display_name"),
+            picture = picture,
+            about = str("about"),
+            nip05 = nip05New,
+            nip05Verified = if (nip05Unchanged) existing?.nip05Verified else null,
+            nip05VerifiedAt = if (nip05Unchanged) existing?.nip05VerifiedAt ?: 0L else 0L,
+            fetchedAt = now
+        )
+
+        profileDao.upsert(newProfile)
+
+        // Verifica NIP-05 in background — non blocca la propagazione del profilo.
+        // Riusa lo stesso path con TTL già protetto.
+        if (nip05New != null) {
+            verifyNip05IfNeeded(event.pubkey)
+        }
+    }
+
+    suspend fun clearAll() {
+        subMutex.withLock {
+            currentAuthors = emptySet()
+            subIdSeed = null
+        }
+        profileDao.clearAll()
+    }
+}

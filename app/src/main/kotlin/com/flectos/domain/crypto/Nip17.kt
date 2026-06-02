@@ -316,9 +316,21 @@ class Nip17 @Inject constructor(
      * false e scarteremmo messaggi legittimi. La firma Schnorr su seal.id è la
      * prova crittograficamente sufficiente di autenticità.
      */
-    private fun verifySeal(seal: NostrEvent): Boolean {
-        if (seal.id.length != 64 || seal.sig.length != 128 || seal.pubkey.length != 64) return false
-        return schnorrVerify(seal.pubkey, seal.id, seal.sig)
+    private fun verifySeal(seal: NostrEvent): Boolean = verifyEventSignature(seal)
+
+    /**
+     * Verifica firma Schnorr BIP340 di un qualsiasi evento Nostr usando l'id
+     * dichiarato come messaggio. Stessa policy di `verifySeal`: non ricalcoliamo
+     * l'id localmente per evitare di rifiutare eventi serializzati con piccole
+     * differenze (HTML-escaping, ordine campi) da client diversi.
+     *
+     * Usato da ProfileRepository per validare i kind:0 ricevuti dai relay
+     * prima di trattarli come autentici (un relay malevolo potrebbe altrimenti
+     * iniettare un profilo finto per qualsiasi pubkey richiesta nei filtri).
+     */
+    fun verifyEventSignature(event: NostrEvent): Boolean {
+        if (event.id.length != 64 || event.sig.length != 128 || event.pubkey.length != 64) return false
+        return schnorrVerify(event.pubkey, event.id, event.sig)
     }
 
     /**

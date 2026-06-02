@@ -8,6 +8,7 @@ import com.flectos.data.local.MessageDao
 import com.flectos.data.local.RelayRepository
 import com.flectos.data.remote.NostrWebSocketClient
 import com.flectos.data.remote.NostrWebSocketService
+import com.flectos.data.repository.ProfileRepository
 import com.flectos.domain.crypto.Bech32
 import com.flectos.domain.crypto.KeyManager
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -26,7 +27,8 @@ class SettingsViewModel @Inject constructor(
     private val relayRepository: RelayRepository,
     private val wsClient: NostrWebSocketClient,
     private val keyManager: KeyManager,
-    private val messageDao: MessageDao
+    private val messageDao: MessageDao,
+    private val profileRepository: ProfileRepository
 ) : ViewModel() {
 
     val relays: StateFlow<List<String>> = relayRepository.relays
@@ -71,6 +73,10 @@ class SettingsViewModel @Inject constructor(
             wsClient.disconnectAll()
             withContext(Dispatchers.IO) {
                 messageDao.clearAll()
+                // Anche i profili cachati vanno via col logout: contengono
+                // nickname/picture URL/nip05 dei contatti dell'utente, ovvero
+                // metadata che identificano la sua rete sociale.
+                profileRepository.clearAll()
             }
             keyManager.clear()
             NostrWebSocketService.stop(context)
