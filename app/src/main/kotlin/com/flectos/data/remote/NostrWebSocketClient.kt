@@ -20,17 +20,29 @@ private const val NORMAL_CLOSURE = 1000
 private const val MAX_RETRY_DELAY_MS = 32_000L
 private const val INITIAL_RETRY_MS = 1_000L
 
-// Fix SEC-13: bucket per relay — max 20 eventi kind:1059 al secondo.
-// Previene flooding da relay malevoli (N decrypt NIP-44 + N write DB al secondo).
-private class EventBucket(private val maxPerSecond: Int = 20) {
-    private var count = 0
-    private var resetAt = 0L
-    fun tryConsume(): Boolean {
-        val now = System.currentTimeMillis()
-        if (now > resetAt) { count = 0; resetAt = now + 1000 }
-        return (++count) <= maxPerSecond
+// Fix SEC-13 (rev): dedup in-memory degli event.id già visti in questa sessione.
+// Sostituisce il vecchio rate limit hard a 20 eventi/s per relay che dropava
+// silenziosamente il burst storico di kind:1059 (con subscription senza `since`
+// + relay multipli il primo secondo supera abbondantemente 20/s → conversazioni
+// e messaggi mancanti). Il dedup elimina i duplicati cross-relay (cheap) senza
+// perdere eventi unici. La protezione anti-flood resta a livello applicativo:
+// `messageDao.existsById` salta DB-hit prima del decrypt e la verifica Schnorr
+// scarta i Seal forgiati.
+private class SeenIdSet(private val capacity: Int = 50_000) {
+    private val set = LinkedHashSet<String>()
+    @Synchronized
+    fun isDuplicate(id: String): Boolean {
+        if (!set.add(id)) return true
+        if (set.size > capacity) {
+            val it = set.iterator()
+            val toDrop = capacity / 2
+            var i = 0
+            while (i < toDrop && it.hasNext()) { it.next(); it.remove(); i++ }
+        }
+        return false
     }
-    fun reset() { count = 0; resetAt = 0 }
+    @Synchronized
+    fun reset() { set.clear() }
 }
 
 enum class RelayStatus { CONNECTING, CONNECTED, ERROR }
@@ -52,7 +64,9 @@ class NostrRelayConnection(
     private val onEvent: (NostrEvent) -> Unit,
     private val onAuthChallenge: suspend (challenge: String, relayUrl: String) -> NostrEvent?,
     private val getActiveSubscriptions: () -> Map<String, Map<String, Any>>,
-    private val onStatusChange: (url: String, status: RelayStatus) -> Unit
+    private val onStatusChange: (url: String, status: RelayStatus) -> Unit,
+    /** Fix SEC-13 (rev): predicato di dedup condiviso tra tutte le connessioni. */
+    private val isDuplicate: (id: String) -> Boolean
 ) {
     private var ws: WebSocket? = null
     private var retryDelayMs = INITIAL_RETRY_MS
@@ -63,9 +77,6 @@ class NostrRelayConnection(
     // FIX S54: tracciamo gli ID degli eventi AUTH inviati
     // così handleOk può distinguerli dagli OK di pubblicazione normali
     private val pendingAuthEventIds = mutableSetOf<String>()
-
-    // Fix SEC-13: rate limiter per questo relay specifico
-    private val eventBucket = EventBucket()
 
     fun connect() {
         intentionallyClosed = false
@@ -129,11 +140,13 @@ class NostrRelayConnection(
             val array = JsonParser.parseString(text).asJsonArray
             when (array[0].asString) {
                 "EVENT"  -> {
-                    if (!eventBucket.tryConsume()) {
-                        Log.w(TAG, "[$url] rate limit raggiunto — evento scartato")
+                    val event = gson.fromJson(array[2], NostrEvent::class.java)
+                    if (isDuplicate(event.id)) {
+                        // Stesso evento già consegnato in questa sessione (da un
+                        // altro relay) → niente di nuovo, ma non è una perdita.
                         return
                     }
-                    onEvent(gson.fromJson(array[2], NostrEvent::class.java))
+                    onEvent(event)
                 }
                 "AUTH"   -> handleAuth(array[1].asString)
                 "NOTICE" -> Log.d(TAG, "[$url] NOTICE: ${array[1].asString}")
@@ -196,7 +209,9 @@ class NostrRelayConnection(
             retryDelayMs = minOf(retryDelayMs * 2, MAX_RETRY_DELAY_MS)
             // FIX S54: puliamo gli AUTH pendenti alla riconnessione
             pendingAuthEventIds.clear()
-            eventBucket.reset()
+            // Il set di dedup `seenIds` è condiviso e gestito a livello
+            // NostrWebSocketClient: non va resettato qui (un evento già
+            // ricevuto resta noto anche se questo specifico relay rinasce).
             onStatusChange(url, RelayStatus.CONNECTING)
             openSocket()
         }
@@ -214,6 +229,13 @@ class NostrWebSocketClient @Inject constructor(
 
     private val connections = mutableMapOf<String, NostrRelayConnection>()
     private val activeSubscriptions = mutableMapOf<String, Map<String, Any>>()
+
+    /**
+     * Fix SEC-13 (rev): dedup cross-relay degli event.id. Lo stesso evento
+     * arriva tipicamente da più relay; lo lasciamo passare la prima volta e
+     * ignoriamo le repliche. Reset solo su disconnectAll (logout/cambio chiave).
+     */
+    private val seenIds = SeenIdSet()
 
     /** Stato di ogni relay: url → CONNECTING / CONNECTED / ERROR */
     private val _relayStatuses = MutableStateFlow<Map<String, RelayStatus>>(emptyMap())
@@ -236,6 +258,7 @@ class NostrWebSocketClient @Inject constructor(
         connections.values.forEach { it.disconnect() }
         connections.clear()
         activeSubscriptions.clear()
+        seenIds.reset()
         _relayStatuses.value = emptyMap()
     }
 
@@ -278,7 +301,8 @@ class NostrWebSocketClient @Inject constructor(
             getActiveSubscriptions = { activeSubscriptions.toMap() },
             onStatusChange = { relayUrl, status ->
                 _relayStatuses.update { it + (relayUrl to status) }
-            }
+            },
+            isDuplicate = { id -> seenIds.isDuplicate(id) }
         )
         connections[url] = conn; conn.connect()
     }
