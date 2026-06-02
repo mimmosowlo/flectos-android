@@ -26,7 +26,12 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -295,7 +300,8 @@ private fun MessageBubble(
             modifier = Modifier.widthIn(max = 280.dp)
         ) {
             Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                Text(message.content, color = textColor,
+                val annotated = remember(message.content) { message.content.annotateMarkdown() }
+                Text(annotated, color = textColor,
                     style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(2.dp))
                 Text(
@@ -440,6 +446,60 @@ private fun Nip05Line(nip05: String, verified: Boolean?) {
             true -> Text("✓", style = MaterialTheme.typography.labelSmall, color = color)
             false -> Text("✕", style = MaterialTheme.typography.labelSmall, color = color)
             null -> { /* verifica in corso: nessun glifo, evita flash */ }
+        }
+    }
+}
+
+// ─── Markdown parser ──────────────────────────────────────────────────────────
+
+/**
+ * Gestisce inline markdown (**grassetto**, *corsivo*) all'interno di un blocco
+ * AnnotatedString.Builder. Riconosce `**testo**` come bold e `*testo*` come
+ * italic; il bold viene cercato per primo così `**` non collide con `*`.
+ */
+private fun AnnotatedString.Builder.appendInlineMarkdown(text: String) {
+    var i = 0
+    while (i < text.length) {
+        when {
+            i + 1 < text.length && text[i] == '*' && text[i + 1] == '*' -> {
+                val end = text.indexOf("**", i + 2)
+                if (end != -1) {
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                        append(text.substring(i + 2, end))
+                    }
+                    i = end + 2
+                } else { append(text[i]); i++ }
+            }
+            text[i] == '*' -> {
+                val end = text.indexOf('*', i + 1)
+                if (end != -1) {
+                    withStyle(SpanStyle(fontStyle = FontStyle.Italic)) {
+                        append(text.substring(i + 1, end))
+                    }
+                    i = end + 1
+                } else { append(text[i]); i++ }
+            }
+            else -> { append(text[i]); i++ }
+        }
+    }
+}
+
+/**
+ * Converte una stringa con markdown minimo in AnnotatedString per Compose.
+ * Supporta: `# Titolo`, `## Titolo 2`, `### Titolo 3` (grassetto + dimensione),
+ * `**grassetto**`, `*corsivo*`.
+ */
+private fun String.annotateMarkdown(): AnnotatedString = buildAnnotatedString {
+    lines().forEachIndexed { idx, line ->
+        if (idx > 0) append('\n')
+        val hashes = line.length - line.trimStart('#').length
+        if (hashes in 1..3 && hashes < line.length && line[hashes] == ' ') {
+            val headingSize = (18 - (hashes - 1) * 2).sp
+            withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontSize = headingSize)) {
+                appendInlineMarkdown(line.substring(hashes + 1))
+            }
+        } else {
+            appendInlineMarkdown(line)
         }
     }
 }

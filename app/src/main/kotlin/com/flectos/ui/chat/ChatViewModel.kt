@@ -3,6 +3,7 @@ package com.flectos.ui.chat
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.flectos.data.local.ReadStatusRepository
 import com.flectos.data.local.entities.MessageEntity
 import com.flectos.data.local.entities.ProfileEntity
 import com.flectos.data.notifications.AppStateTracker
@@ -23,6 +24,7 @@ class ChatViewModel @Inject constructor(
     private val profileRepository: ProfileRepository,
     private val keyManager: KeyManager,
     private val appState: AppStateTracker,
+    private val readStatusRepository: ReadStatusRepository,
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
 
@@ -30,16 +32,15 @@ class ChatViewModel @Inject constructor(
 
     init {
         appState.activeChat = contactPubkey
-        // L'utente potrebbe aprire la chat di un contatto non ancora nelle
-        // conversazioni (deep link, "Nuova chat"): assicuriamoci che il
-        // profilo del contatto venga tracciato anche da qui, non solo dalla
-        // lista. Idempotente nel repository.
         viewModelScope.launch {
             profileRepository.setTrackedContacts(
                 contactPubkeys = setOf(contactPubkey),
                 mySelfPubkey = keyManager.getPublicKeyHex()
             )
             profileRepository.verifyNip05IfNeeded(contactPubkey)
+            // Segna la conversazione come letta: azzera il badge non letti
+            // nella lista conversazioni per questo contatto.
+            readStatusRepository.markAsRead(contactPubkey)
         }
     }
 
