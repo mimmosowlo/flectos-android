@@ -39,6 +39,9 @@ interface MessageDao {
     @Query("SELECT COUNT(*) FROM messages WHERE conversationId = :pubkey AND isOwn = 0 AND createdAt > :since")
     suspend fun countUnread(pubkey: String, since: Long): Int
 
+    @Query("SELECT COUNT(*) > 0 FROM messages WHERE id = :id")
+    suspend fun existsById(id: String): Boolean
+
     /** Timestamp (epoch seconds) del messaggio più recente in cache, o 0 se il DB è vuoto. */
     @Query("SELECT COALESCE(MAX(createdAt), 0) FROM messages")
     suspend fun getLatestTimestamp(): Long

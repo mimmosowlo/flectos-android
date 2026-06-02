@@ -91,17 +91,13 @@ class MessageRepository @Inject constructor(
         // la REQ e la subscription non si attiva. Tronchiamo a 16 char (64 bit di
         // entropia, più che sufficiente per il singolo utente locale).
         //
-        // since dinamico: se il DB ha messaggi, chiedi solo ciò che è più recente
-        // dell'ultimo in cache (evita di riprocessare eventi già noti). Se il DB è
-        // vuoto (primo avvio o dopo reset SQLCipher), `since` è assente → il relay
-        // consegna tutta la storia disponibile.
-        val latest = messageDao.getLatestTimestamp()
-        val filter = buildMap<String, Any> {
-            put("kinds", listOf(1059))
-            put("#p", listOf(publicKey))
-            if (latest > 0L) put("since", latest)
-        }
-        wsClient.subscribe(inboxSubId(publicKey), filter)
+        // Nessun `since`: il relay consegna tutta la storia disponibile. Gli eventi
+        // già in cache vengono scartati in handleGiftWrap prima di qualsiasi decrypt
+        // (existsById), quindi il re-fetch non causa duplicati né lavoro inutile.
+        wsClient.subscribe(inboxSubId(publicKey), mapOf(
+            "kinds" to listOf(1059),
+            "#p" to listOf(publicKey)
+        ))
     }
 
     fun unsubscribe(publicKey: String) = wsClient.unsubscribe(inboxSubId(publicKey))
@@ -116,6 +112,9 @@ class MessageRepository @Inject constructor(
 
     private suspend fun handleGiftWrap(event: NostrEvent) {
         val pubHex = keyManager.getPublicKeyHex() ?: return
+        // Scarta subito gli eventi già in cache: evita di decrypt inutilmente
+        // tutta la storia ad ogni connessione al relay.
+        if (messageDao.existsById(event.id)) return
         try {
             // unwrapGiftWrapAny sceglie Amber o chiave locale internamente (suspend).
             val unwrapped = nip17.unwrapGiftWrapAny(event)
