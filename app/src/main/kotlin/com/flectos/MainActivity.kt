@@ -17,6 +17,11 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import com.flectos.data.local.ThemePreference
+import com.flectos.data.local.ThemeRepository
 import com.flectos.data.notifications.AppStateTracker
 import com.flectos.data.notifications.NotificationHelper
 import com.flectos.data.remote.NostrWebSocketService
@@ -40,6 +45,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var signerManager: AmberSignerManager
     @Inject lateinit var keyManager: KeyManager
     @Inject lateinit var appState: AppStateTracker
+    @Inject lateinit var themeRepository: ThemeRepository
 
     // Richiesta attualmente in volo verso Amber (il foreground è seriale).
     private var pending: AmberSignerRequest? = null
@@ -102,7 +108,14 @@ class MainActivity : ComponentActivity() {
         handleNotificationIntent(intent)
 
         setContent {
-            FlectosTheme {
+            val themePreference by themeRepository.getTheme()
+                .collectAsState(initial = ThemePreference.SYSTEM)
+            val darkTheme = when (themePreference) {
+                ThemePreference.SYSTEM -> isSystemInDarkTheme()
+                ThemePreference.LIGHT  -> false
+                ThemePreference.DARK   -> true
+            }
+            FlectosTheme(darkTheme = darkTheme) {
                 FlectosNavHost(
                     openChat = openChat,
                     onChatOpened = { consumeOpenChat() },

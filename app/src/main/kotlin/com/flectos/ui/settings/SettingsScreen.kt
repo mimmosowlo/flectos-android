@@ -17,6 +17,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import com.flectos.data.local.ThemePreference
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,6 +65,7 @@ fun SettingsScreen(
 ) {
     val relays by viewModel.relays.collectAsState()
     val relayStatuses by viewModel.relayStatuses.collectAsState()
+    val themePreference by viewModel.themePreference.collectAsState()
     val npub = viewModel.npub
     var newRelayInput by remember { mutableStateOf("") }
     var inputError by remember { mutableStateOf<String?>(null) }
@@ -300,6 +302,50 @@ fun SettingsScreen(
                             onClick = { viewModel.resetRelays() },
                             modifier = Modifier.weight(1f)
                         ) { Text("Ripristina") }
+                    }
+                }
+            }
+
+            // ── Sezione Aspetto ─────────────────────────────────────
+            item {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Aspetto",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant
+                    )
+                ) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Text(
+                            "Tema",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            SegmentedButton(
+                                selected = themePreference == ThemePreference.SYSTEM,
+                                onClick = { viewModel.setTheme(ThemePreference.SYSTEM) },
+                                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3)
+                            ) { Text("Sistema") }
+                            SegmentedButton(
+                                selected = themePreference == ThemePreference.LIGHT,
+                                onClick = { viewModel.setTheme(ThemePreference.LIGHT) },
+                                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3)
+                            ) { Text("Chiaro") }
+                            SegmentedButton(
+                                selected = themePreference == ThemePreference.DARK,
+                                onClick = { viewModel.setTheme(ThemePreference.DARK) },
+                                shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3)
+                            ) { Text("Scuro") }
+                        }
                     }
                 }
             }

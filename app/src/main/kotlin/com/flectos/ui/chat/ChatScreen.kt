@@ -94,10 +94,35 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     val haptic = LocalHapticFeedback.current
 
     val chatItems = remember(messages) { messages.toChatListItems() }
+    val firstUnreadTs by viewModel.firstUnreadTimestamp.collectAsState()
+    var initialScrollDone by remember { mutableStateOf(false) }
 
+    // Primo scroll: istantaneo, al primo messaggio non letto o all'ultimo.
+    // Si attiva una sola volta, quando sia i messaggi sia il timestamp sono pronti.
+    LaunchedEffect(chatItems.size, firstUnreadTs) {
+        if (initialScrollDone || chatItems.isEmpty() || firstUnreadTs == null) return@LaunchedEffect
+        val ts = firstUnreadTs!!
+        val targetIdx = if (ts > 0L) {
+            chatItems.indexOfFirst { item ->
+                item is ChatListItem.MessageItem &&
+                !item.message.isOwn &&
+                item.message.createdAt > ts
+            }.takeIf { it >= 0 }
+        } else null
+        listState.scrollToItem(targetIdx ?: (chatItems.size - 1))
+        initialScrollDone = true
+    }
+
+    // Auto-scroll per nuovi messaggi: solo se l'utente è già in fondo
+    // oppure ha appena inviato (optimisticText presente).
     LaunchedEffect(chatItems.size, optimisticText) {
+        if (!initialScrollDone) return@LaunchedEffect
         val lastIndex = chatItems.size + (if (optimisticText != null) 1 else 0) - 1
-        if (lastIndex >= 0) listState.animateScrollToItem(lastIndex)
+        if (lastIndex < 0) return@LaunchedEffect
+        val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+        if (optimisticText != null || lastVisible >= lastIndex - 2) {
+            listState.animateScrollToItem(lastIndex)
+        }
     }
 
     LaunchedEffect(sending) { if (!sending) optimisticText = null }

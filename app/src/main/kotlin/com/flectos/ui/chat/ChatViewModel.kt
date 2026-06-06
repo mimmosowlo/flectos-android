@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+// Sentinel: null = non ancora caricato (attendi prima di scrollare)
+
 @HiltViewModel
 class ChatViewModel @Inject constructor(
     private val repository: MessageRepository,
@@ -30,16 +32,25 @@ class ChatViewModel @Inject constructor(
 
     val contactPubkey: String = checkNotNull(savedStateHandle["pubkey"])
 
+    // Epoch del momento in cui la chat è stata aperta l'ultima volta, prima
+    // del markAsRead corrente. Usato da ChatScreen per il primo scroll
+    // istantaneo al primo messaggio non letto.
+    private val _firstUnreadTimestamp = MutableStateFlow<Long?>(null)
+    val firstUnreadTimestamp: StateFlow<Long?> = _firstUnreadTimestamp
+
     init {
         appState.activeChat = contactPubkey
         viewModelScope.launch {
+            // Leggi il lastRead PRIMA di aggiornarlo: serve per calcolare il
+            // primo messaggio non letto al momento dell'apertura della chat.
+            val lastRead = readStatusRepository.getAllLastRead().first()
+            _firstUnreadTimestamp.value = lastRead[contactPubkey] ?: 0L
+
             profileRepository.setTrackedContacts(
                 contactPubkeys = setOf(contactPubkey),
                 mySelfPubkey = keyManager.getPublicKeyHex()
             )
             profileRepository.verifyNip05IfNeeded(contactPubkey)
-            // Segna la conversazione come letta: azzera il badge non letti
-            // nella lista conversazioni per questo contatto.
             readStatusRepository.markAsRead(contactPubkey)
         }
     }

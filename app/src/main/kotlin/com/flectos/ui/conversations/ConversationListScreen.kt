@@ -12,7 +12,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -25,6 +27,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,14 +58,73 @@ fun ConversationListScreen(
     var showNewChatDialog by remember { mutableStateOf(false) }
     var showNicknameDialogFor by remember { mutableStateOf<String?>(null) }
 
+    var searchActive by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    val searchFocusRequester = remember { FocusRequester() }
+
+    val filteredConversations by remember {
+        derivedStateOf {
+            if (searchQuery.isBlank()) conversations
+            else conversations.filter { conv ->
+                val name = nicknames[conv.contactPubkey]?.ifBlank { null }
+                    ?: profiles[conv.contactPubkey]?.displayName?.ifBlank { null }
+                    ?: profiles[conv.contactPubkey]?.name?.ifBlank { null }
+                    ?: viewModel.npubShort(conv.contactPubkey)
+                name.contains(searchQuery, ignoreCase = true) ||
+                conv.lastMessage.contains(searchQuery, ignoreCase = true)
+            }
+        }
+    }
+
+    LaunchedEffect(searchActive) {
+        if (searchActive) searchFocusRequester.requestFocus()
+    }
+
+    BackHandler(enabled = searchActive) {
+        searchActive = false
+        searchQuery = ""
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("FLECTOS", fontWeight = FontWeight.Bold) },
+                title = {
+                    if (searchActive) {
+                        TextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = { Text("Cerca conversazioni…") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(searchFocusRequester),
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = Color.Transparent,
+                                unfocusedContainerColor = Color.Transparent,
+                                focusedIndicatorColor = Color.Transparent,
+                                unfocusedIndicatorColor = Color.Transparent
+                            )
+                        )
+                    } else {
+                        Text("FLECTOS", fontWeight = FontWeight.Bold)
+                    }
+                },
+                navigationIcon = {
+                    if (searchActive) {
+                        IconButton(onClick = { searchActive = false; searchQuery = "" }) {
+                            Icon(Icons.Default.Close, "Chiudi ricerca")
+                        }
+                    }
+                },
                 actions = {
-                    RelayStatusBar(relayStatuses)
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Default.Settings, "Impostazioni")
+                    if (!searchActive) {
+                        IconButton(onClick = { searchActive = true }) {
+                            Icon(Icons.Default.Search, "Cerca")
+                        }
+                        RelayStatusBar(relayStatuses)
+                        IconButton(onClick = onOpenSettings) {
+                            Icon(Icons.Default.Settings, "Impostazioni")
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -71,40 +133,56 @@ fun ConversationListScreen(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = { showNewChatDialog = true },
-                containerColor = MaterialTheme.colorScheme.primary
-            ) { Icon(Icons.Default.Add, "Nuova chat") }
+            if (!searchActive) {
+                FloatingActionButton(
+                    onClick = { showNewChatDialog = true },
+                    containerColor = MaterialTheme.colorScheme.primary
+                ) { Icon(Icons.Default.Add, "Nuova chat") }
+            }
         }
     ) { padding ->
-        if (conversations.isEmpty()) {
+        if (filteredConversations.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(padding), Alignment.Center) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.padding(horizontal = 32.dp)
                 ) {
-                    Text("⚡", fontSize = 48.sp)
-                    Spacer(Modifier.height(16.dp))
-                    Text("Nessuna conversazione", style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "Condividi il tuo QR o scrivi la npub di un contatto",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.outline,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(Modifier.height(24.dp))
-                    Button(onClick = { showNewChatDialog = true }) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Inizia una chat")
+                    if (searchActive && conversations.isNotEmpty()) {
+                        Text("🔍", fontSize = 40.sp)
+                        Spacer(Modifier.height(16.dp))
+                        Text("Nessun risultato", style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "Nessuna conversazione corrisponde a "$searchQuery"",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.outline,
+                            textAlign = TextAlign.Center
+                        )
+                    } else {
+                        Text("⚡", fontSize = 48.sp)
+                        Spacer(Modifier.height(16.dp))
+                        Text("Nessuna conversazione", style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "Condividi il tuo QR o scrivi la npub di un contatto",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.outline,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(Modifier.height(24.dp))
+                        Button(onClick = { showNewChatDialog = true }) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Inizia una chat")
+                        }
                     }
                 }
             }
         } else {
             LazyColumn(Modifier.fillMaxSize().padding(padding)) {
-                items(conversations, key = { it.contactPubkey }) { conv ->
+                items(filteredConversations, key = { it.contactPubkey }) { conv ->
                     val profile = profiles[conv.contactPubkey]
                     // Precedenza: nickname locale → display_name → name → npub.
                     // Stessa logica del ViewModel ma applicata reattivamente qui

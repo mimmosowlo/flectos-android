@@ -6,6 +6,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.flectos.data.local.MessageDao
 import com.flectos.data.local.RelayRepository
+import com.flectos.data.local.ThemePreference
+import com.flectos.data.local.ThemeRepository
 import com.flectos.data.remote.NostrWebSocketClient
 import com.flectos.data.remote.NostrWebSocketService
 import com.flectos.data.remote.RelayStatus
@@ -29,13 +31,21 @@ class SettingsViewModel @Inject constructor(
     private val wsClient: NostrWebSocketClient,
     private val keyManager: KeyManager,
     private val messageDao: MessageDao,
-    private val profileRepository: ProfileRepository
+    private val profileRepository: ProfileRepository,
+    private val themeRepository: ThemeRepository
 ) : ViewModel() {
 
     val relays: StateFlow<List<String>> = relayRepository.relays
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), RelayRepository.DEFAULT_RELAYS)
 
     val relayStatuses: StateFlow<Map<String, RelayStatus>> = wsClient.relayStatuses
+
+    val themePreference: StateFlow<ThemePreference> = themeRepository.getTheme()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ThemePreference.SYSTEM)
+
+    fun setTheme(pref: ThemePreference) {
+        viewModelScope.launch { themeRepository.setTheme(pref) }
+    }
 
     val npub: String get() = runCatching {
         val pubkey = keyManager.getPublicKeyHex() ?: return@runCatching "—"
