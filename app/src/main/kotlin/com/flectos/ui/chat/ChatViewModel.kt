@@ -109,6 +109,9 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    val initialDraft: String = savedStateHandle["draft"] ?: ""
+    fun saveDraft(text: String) { savedStateHandle["draft"] = text }
+
     fun clearError() { _sendError.value = null }
 
     override fun onCleared() {

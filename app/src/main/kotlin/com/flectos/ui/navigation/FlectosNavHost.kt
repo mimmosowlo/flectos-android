@@ -26,7 +26,7 @@ fun FlectosNavHost(
     onLoggedIn: () -> Unit = {}
 ) {
     val navController = rememberNavController()
-    val isLoggedIn = loginViewModel.isLoggedIn
+    val isLoggedIn by loginViewModel.isLoggedIn.collectAsState()
     val chatToOpen by openChat.collectAsState()
 
     // Deep-link da notifica (S59): naviga alla chat richiesta, poi consuma l'evento.

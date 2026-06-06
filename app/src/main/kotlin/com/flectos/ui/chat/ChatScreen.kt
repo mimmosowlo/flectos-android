@@ -1,6 +1,7 @@
 package com.flectos.ui.chat
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -17,6 +18,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -82,7 +84,8 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
         ?: viewModel.npubDisplayName
 
     val listState = rememberLazyListState()
-    var inputText by remember { mutableStateOf("") }
+    var inputText by remember { mutableStateOf(viewModel.initialDraft) }
+    var optimisticText by remember { mutableStateOf<String?>(null) }
     var selectedMessage by remember { mutableStateOf<MessageEntity?>(null) }
     var forwardContent by remember { mutableStateOf<String?>(null) }
     var showNicknameDialog by remember { mutableStateOf(false) }
@@ -92,9 +95,14 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
 
     val chatItems = remember(messages) { messages.toChatListItems() }
 
-    LaunchedEffect(chatItems.size) {
-        if (chatItems.isNotEmpty()) listState.animateScrollToItem(chatItems.size - 1)
+    LaunchedEffect(chatItems.size, optimisticText) {
+        val lastIndex = chatItems.size + (if (optimisticText != null) 1 else 0) - 1
+        if (lastIndex >= 0) listState.animateScrollToItem(lastIndex)
     }
+
+    LaunchedEffect(sending) { if (!sending) optimisticText = null }
+
+    LaunchedEffect(inputText) { viewModel.saveDraft(inputText) }
 
     BackHandler(enabled = selectedMessage != null) { selectedMessage = null }
 
@@ -178,14 +186,35 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
         },
         bottomBar = {
             Column {
+                if (selectedMessage != null) {
+                    Surface(color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)) {
+                        Box(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                "Usa la barra in alto per copiare, inoltrare o eliminare",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
                 sendError?.let { error ->
                     Surface(color = MaterialTheme.colorScheme.errorContainer) {
                         Row(
                             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                             Arrangement.SpaceBetween, Alignment.CenterVertically
                         ) {
+                            Icon(
+                                Icons.Default.Warning, contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
                             Text(error, color = MaterialTheme.colorScheme.onErrorContainer,
-                                style = MaterialTheme.typography.labelMedium)
+                                style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.weight(1f))
                             TextButton(onClick = viewModel::clearError) { Text("OK") }
                         }
                     }
@@ -193,7 +222,12 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                 MessageInputBar(
                     text = inputText,
                     onTextChange = { inputText = it },
-                    onSend = { viewModel.sendMessage(inputText); inputText = "" },
+                    onSend = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        optimisticText = inputText
+                        viewModel.sendMessage(inputText)
+                        inputText = ""
+                    },
                     sending = sending,
                     enabled = !sending && selectedMessage == null
                 )
@@ -232,6 +266,39 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                                 selectedMessage = msg
                             }
                         )
+                    }
+                }
+            }
+            // Optimistic bubble: shown while the message is being sent
+            optimisticText?.let { pendingText ->
+                item(key = "optimistic") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
+                            modifier = Modifier.widthIn(max = 280.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    pendingText,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(12.dp),
+                                    strokeWidth = 1.5.dp,
+                                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -306,7 +373,7 @@ private fun MessageBubble(
                 Spacer(Modifier.height(2.dp))
                 Text(
                     formatMessageTime(message.createdAt),
-                    color = textColor.copy(alpha = 0.6f),
+                    color = textColor.copy(alpha = 0.75f),
                     style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.align(Alignment.End)
                 )
@@ -445,7 +512,18 @@ private fun Nip05Line(nip05: String, verified: Boolean?) {
         when (verified) {
             true -> Text("✓", style = MaterialTheme.typography.labelSmall, color = color)
             false -> Text("✕", style = MaterialTheme.typography.labelSmall, color = color)
-            null -> { /* verifica in corso: nessun glifo, evita flash */ }
+            null -> {
+                val nip05Pulse = rememberInfiniteTransition(label = "nip05_pulse")
+                val nip05Alpha by nip05Pulse.animateFloat(
+                    initialValue = 0.3f, targetValue = 1f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(600, easing = FastOutSlowInEasing),
+                        repeatMode = RepeatMode.Reverse
+                    ),
+                    label = "nip05_alpha"
+                )
+                Text("…", style = MaterialTheme.typography.labelSmall, color = color.copy(alpha = nip05Alpha))
+            }
         }
     }
 }

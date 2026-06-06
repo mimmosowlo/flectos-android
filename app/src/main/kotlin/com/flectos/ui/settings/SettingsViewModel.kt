@@ -8,6 +8,7 @@ import com.flectos.data.local.MessageDao
 import com.flectos.data.local.RelayRepository
 import com.flectos.data.remote.NostrWebSocketClient
 import com.flectos.data.remote.NostrWebSocketService
+import com.flectos.data.remote.RelayStatus
 import com.flectos.data.repository.ProfileRepository
 import com.flectos.domain.crypto.Bech32
 import com.flectos.domain.crypto.KeyManager
@@ -33,6 +34,8 @@ class SettingsViewModel @Inject constructor(
 
     val relays: StateFlow<List<String>> = relayRepository.relays
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), RelayRepository.DEFAULT_RELAYS)
+
+    val relayStatuses: StateFlow<Map<String, RelayStatus>> = wsClient.relayStatuses
 
     val npub: String get() = runCatching {
         val pubkey = keyManager.getPublicKeyHex() ?: return@runCatching "—"

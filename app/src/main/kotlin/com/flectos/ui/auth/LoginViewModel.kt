@@ -30,7 +30,8 @@ class LoginViewModel @Inject constructor(
     private val _uiState = MutableStateFlow<LoginUiState>(LoginUiState.Idle)
     val uiState: StateFlow<LoginUiState> = _uiState.asStateFlow()
 
-    val isLoggedIn: Boolean get() = keyManager.hasKeys()
+    private val _isLoggedIn = MutableStateFlow(keyManager.hasKeys())
+    val isLoggedIn: StateFlow<Boolean> = _isLoggedIn
 
     fun generateNewKeys() {
         viewModelScope.launch {
@@ -50,6 +51,7 @@ class LoginViewModel @Inject constructor(
         val current = _uiState.value
         if (current is LoginUiState.ShowNewIdentity) {
             _uiState.value = LoginUiState.Success(current.keyPair)
+            _isLoggedIn.value = true
         }
     }
 
@@ -57,7 +59,7 @@ class LoginViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.value = LoginUiState.Loading
             runCatching { keyManager.importPrivateKey(input.trim()) }
-                .onSuccess { _uiState.value = LoginUiState.Success(it) }
+                .onSuccess { _uiState.value = LoginUiState.Success(it); _isLoggedIn.value = true }
                 .onFailure { _uiState.value = LoginUiState.Error(it.message ?: "Chiave non valida") }
         }
     }
@@ -83,7 +85,7 @@ class LoginViewModel @Inject constructor(
             // SECURITY: saveAmberLogin lancia SecurityException se il signerPackage
             // non è nell'allowlist o non è effettivamente installato → bocca il login.
             runCatching { keyManager.saveAmberLogin(pubkey, signerPackage) }
-                .onSuccess { _uiState.value = LoginUiState.Success(it) }
+                .onSuccess { _uiState.value = LoginUiState.Success(it); _isLoggedIn.value = true }
                 .onFailure { _uiState.value = LoginUiState.Error(it.message ?: "Errore salvataggio Amber") }
         }
     }

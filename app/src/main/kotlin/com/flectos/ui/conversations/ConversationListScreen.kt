@@ -22,7 +22,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -75,14 +79,27 @@ fun ConversationListScreen(
     ) { padding ->
         if (conversations.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(padding), Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(horizontal = 32.dp)
+                ) {
                     Text("⚡", fontSize = 48.sp)
                     Spacer(Modifier.height(16.dp))
                     Text("Nessuna conversazione", style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(8.dp))
-                    Text("Tocca + per iniziare una chat", style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.outline)
+                    Text(
+                        "Condividi il tuo QR o scrivi la npub di un contatto",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.outline,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(24.dp))
+                    Button(onClick = { showNewChatDialog = true }) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Inizia una chat")
+                    }
                 }
             }
         } else {
@@ -120,10 +137,17 @@ fun ConversationListScreen(
                                     .padding(horizontal = 20.dp),
                                 contentAlignment = Alignment.CenterEnd
                             ) {
-                                Icon(
-                                    Icons.Default.Delete, "Elimina",
-                                    tint = MaterialTheme.colorScheme.onErrorContainer
-                                )
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Icon(
+                                        Icons.Default.Delete, contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                    Text(
+                                        "Elimina",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                }
                             }
                         }
                     ) {
@@ -237,7 +261,7 @@ fun RelayStatusBar(statuses: Map<String, RelayStatus>) {
             )
             Spacer(Modifier.width(4.dp))
             Text(
-                text = "$connected/$total",
+                text = if (allDown) "Offline" else "$connected/$total",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -349,10 +373,20 @@ private fun ConversationItem(
                     modifier = Modifier.weight(1f)
                 )
                 if (item.unreadCount > 0) {
+                    val badgePulse = rememberInfiniteTransition(label = "badge_pulse")
+                    val badgeScale by badgePulse.animateFloat(
+                        initialValue = 1f, targetValue = 1.12f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(600, easing = FastOutSlowInEasing),
+                            repeatMode = RepeatMode.Reverse
+                        ),
+                        label = "badge_scale"
+                    )
                     Spacer(Modifier.width(8.dp))
                     Box(
                         modifier = Modifier
                             .defaultMinSize(minWidth = 20.dp, minHeight = 20.dp)
+                            .scale(badgeScale)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.primary),
                         contentAlignment = Alignment.Center
@@ -419,6 +453,8 @@ fun NicknameDialog(
     onConfirm: (String) -> Unit
 ) {
     var input by remember(currentNickname) { mutableStateOf(currentNickname) }
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focusRequester.requestFocus() }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
@@ -428,7 +464,7 @@ fun NicknameDialog(
                 onValueChange = { input = it },
                 label = { Text("Nickname (vuoto per rimuovere)") },
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester)
             )
         },
         confirmButton = {

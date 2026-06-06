@@ -1,13 +1,16 @@
 package com.flectos.ui.settings
 
+import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.Color
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -16,6 +19,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -27,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.flectos.data.remote.RelayStatus
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
@@ -40,7 +46,7 @@ private fun generateQrBitmap(content: String, size: Int = 512): Bitmap? {
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.RGB_565)
         for (x in 0 until size) {
             for (y in 0 until size) {
-                bmp.setPixel(x, y, if (matrix[x, y]) Color.BLACK else Color.WHITE)
+                bmp.setPixel(x, y, if (matrix[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
             }
         }
         bmp
@@ -49,7 +55,7 @@ private fun generateQrBitmap(content: String, size: Int = 512): Bitmap? {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
@@ -57,6 +63,7 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val relays by viewModel.relays.collectAsState()
+    val relayStatuses by viewModel.relayStatuses.collectAsState()
     val npub = viewModel.npub
     var newRelayInput by remember { mutableStateOf("") }
     var inputError by remember { mutableStateOf<String?>(null) }
@@ -125,20 +132,29 @@ fun SettingsScreen(
                             Box(
                                 modifier = Modifier
                                     .size(200.dp)
-                                    .background(
-                                        androidx.compose.ui.graphics.Color.White,
-                                        RoundedCornerShape(12.dp)
-                                    )
+                                    .background(Color.White, RoundedCornerShape(12.dp))
                                     .border(
                                         1.dp,
                                         MaterialTheme.colorScheme.outlineVariant,
                                         RoundedCornerShape(12.dp)
                                     )
+                                    .combinedClickable(
+                                        onClick = {},
+                                        onLongClick = {
+                                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                                putExtra(Intent.EXTRA_TEXT, npub)
+                                                type = "text/plain"
+                                            }
+                                            context.startActivity(
+                                                Intent.createChooser(shareIntent, "Condividi npub")
+                                            )
+                                        }
+                                    )
                                     .padding(8.dp)
                             ) {
                                 Image(
                                     bitmap = qrBitmap.asImageBitmap(),
-                                    contentDescription = "QR code della tua npub",
+                                    contentDescription = "QR code della tua npub — tieni premuto per condividere",
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }
@@ -198,6 +214,13 @@ fun SettingsScreen(
             }
 
             items(relays, key = { it }) { url ->
+                val status = relayStatuses[url]
+                val dotColor = when (status) {
+                    RelayStatus.CONNECTED  -> Color(0xFF22C55E)
+                    RelayStatus.CONNECTING -> Color(0xFFFACC15)
+                    RelayStatus.ERROR      -> Color(0xFFEF4444)
+                    null                   -> MaterialTheme.colorScheme.outline
+                }
                 Card(
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceVariant
@@ -209,6 +232,13 @@ fun SettingsScreen(
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(dotColor)
+                        )
+                        Spacer(Modifier.width(8.dp))
                         Text(
                             url,
                             style = MaterialTheme.typography.bodySmall,
@@ -301,7 +331,20 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showLogoutDialog = false },
             title = { Text("Logout") },
-            text = { Text("Sei sicuro? La chiave privata verrà rimossa dal dispositivo. Assicurati di averla salvata.") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Questa operazione:", style = MaterialTheme.typography.bodyMedium)
+                    Text("• Rimuove la chiave privata dal dispositivo")
+                    Text("• Elimina tutti i messaggi locali")
+                    Text("• Chiude tutte le connessioni ai relay")
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Assicurati di aver salvato la tua nsec.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
             confirmButton = {
                 TextButton(onClick = {
                     showLogoutDialog = false
