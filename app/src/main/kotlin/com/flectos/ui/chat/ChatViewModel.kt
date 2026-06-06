@@ -31,6 +31,7 @@ class ChatViewModel @Inject constructor(
 ) : ViewModel() {
 
     val contactPubkey: String = checkNotNull(savedStateHandle["pubkey"])
+    val scrollToMessageId: String? = savedStateHandle["messageId"]
 
     // Epoch del momento in cui la chat è stata aperta l'ultima volta, prima
     // del markAsRead corrente. Usato da ChatScreen per il primo scroll

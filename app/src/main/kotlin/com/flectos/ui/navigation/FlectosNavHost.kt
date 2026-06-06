@@ -53,14 +53,27 @@ fun FlectosNavHost(
 
         composable("conversations") {
             ConversationListScreen(
-                onOpenChat = { pubkey -> navController.navigate("chat/$pubkey") },
+                onOpenChat = { pubkey, messageId ->
+                    if (messageId != null) {
+                        navController.navigate("chat/$pubkey?messageId=$messageId")
+                    } else {
+                        navController.navigate("chat/$pubkey")
+                    }
+                },
                 onOpenSettings = { navController.navigate("settings") }
             )
         }
 
         composable(
-            route = "chat/{pubkey}",
-            arguments = listOf(navArgument("pubkey") { type = NavType.StringType })
+            route = "chat/{pubkey}?messageId={messageId}",
+            arguments = listOf(
+                navArgument("pubkey") { type = NavType.StringType },
+                navArgument("messageId") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                }
+            )
         ) { backStackEntry ->
             val pubkey = backStackEntry.arguments?.getString("pubkey") ?: return@composable
             ChatScreen(

@@ -26,6 +26,14 @@ data class ConversationItem(
     val unreadCount: Int = 0
 )
 
+data class MessageSearchResult(
+    val messageId: String,
+    val conversationId: String,
+    val content: String,
+    val createdAt: Long,
+    val isOwn: Boolean
+)
+
 @HiltViewModel
 class ConversationViewModel @Inject constructor(
     private val repository: MessageRepository,
@@ -159,6 +167,22 @@ class ConversationViewModel @Inject constructor(
 
     fun deleteConversation(pubkey: String) {
         viewModelScope.launch { repository.deleteConversation(pubkey) }
+    }
+
+    private val _messageSearchResults = MutableStateFlow<List<MessageSearchResult>>(emptyList())
+    val messageSearchResults: StateFlow<List<MessageSearchResult>> = _messageSearchResults
+
+    fun searchInMessages(query: String) {
+        viewModelScope.launch {
+            val results = messageDao.searchMessages(query)
+            _messageSearchResults.value = results.map {
+                MessageSearchResult(it.id, it.conversationId, it.content, it.createdAt, it.isOwn)
+            }
+        }
+    }
+
+    fun clearMessageSearch() {
+        _messageSearchResults.value = emptyList()
     }
 
     override fun onCleared() {

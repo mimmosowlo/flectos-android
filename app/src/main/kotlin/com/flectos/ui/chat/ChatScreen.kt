@@ -1,6 +1,7 @@
 package com.flectos.ui.chat
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -42,6 +43,7 @@ import com.flectos.ui.conversations.NicknameDialog
 import com.flectos.ui.conversations.ProfileAvatar
 import java.text.SimpleDateFormat
 import java.util.*
+import kotlinx.coroutines.delay
 
 // ─── Modello lista chat (messaggi + separatori data) ─────────────────────────
 
@@ -89,6 +91,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     var selectedMessage by remember { mutableStateOf<MessageEntity?>(null) }
     var forwardContent by remember { mutableStateOf<String?>(null) }
     var showNicknameDialog by remember { mutableStateOf(false) }
+    var highlightedMessageId by remember { mutableStateOf<String?>(null) }
 
     val clipboard = LocalClipboardManager.current
     val haptic = LocalHapticFeedback.current
@@ -97,20 +100,28 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     val firstUnreadTs by viewModel.firstUnreadTimestamp.collectAsState()
     var initialScrollDone by remember { mutableStateOf(false) }
 
-    // Primo scroll: istantaneo, al primo messaggio non letto o all'ultimo.
-    // Si attiva una sola volta, quando sia i messaggi sia il timestamp sono pronti.
+    // Primo scroll: al messaggio target dalla ricerca, o al primo non letto, o all'ultimo.
     LaunchedEffect(chatItems.size, firstUnreadTs) {
         if (initialScrollDone || chatItems.isEmpty() || firstUnreadTs == null) return@LaunchedEffect
-        val ts = firstUnreadTs!!
-        val targetIdx = if (ts > 0L) {
-            chatItems.indexOfFirst { item ->
+        val targetId = viewModel.scrollToMessageId
+        val targetIdx = when {
+            targetId != null -> chatItems.indexOfFirst {
+                it is ChatListItem.MessageItem && it.message.id == targetId
+            }.takeIf { it >= 0 }
+            firstUnreadTs!! > 0L -> chatItems.indexOfFirst { item ->
                 item is ChatListItem.MessageItem &&
                 !item.message.isOwn &&
-                item.message.createdAt > ts
+                item.message.createdAt > firstUnreadTs!!
             }.takeIf { it >= 0 }
-        } else null
+            else -> null
+        }
         listState.scrollToItem(targetIdx ?: (chatItems.size - 1))
         initialScrollDone = true
+        if (targetId != null && targetIdx != null) {
+            highlightedMessageId = targetId
+            delay(1800)
+            highlightedMessageId = null
+        }
     }
 
     // Auto-scroll per nuovi messaggi: solo se l'utente è già in fondo
@@ -285,6 +296,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                             message = msg,
                             isOwn = msg.isOwn,
                             isSelected = selectedMessage?.id == msg.id,
+                            isHighlighted = highlightedMessageId == msg.id,
                             onClick = { if (selectedMessage != null) selectedMessage = null },
                             onLongClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -364,6 +376,7 @@ private fun MessageBubble(
     message: MessageEntity,
     isOwn: Boolean,
     isSelected: Boolean,
+    isHighlighted: Boolean = false,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -372,13 +385,20 @@ private fun MessageBubble(
     val textColor = if (isOwn) MaterialTheme.colorScheme.onPrimary
     else MaterialTheme.colorScheme.onSurfaceVariant
 
+    val rowBackground by animateColorAsState(
+        targetValue = when {
+            isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+            isHighlighted -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)
+            else -> Color.Transparent
+        },
+        animationSpec = tween(durationMillis = 400),
+        label = "bubble_bg"
+    )
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(
-                if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-                else Color.Transparent
-            )
+            .background(rowBackground)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         horizontalArrangement = if (isOwn) Arrangement.End else Arrangement.Start
     ) {

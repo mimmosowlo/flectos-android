@@ -28,6 +28,9 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -40,6 +43,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.flectos.data.local.entities.ProfileEntity
 import com.flectos.data.remote.RelayStatus
 import com.flectos.domain.crypto.Bech32
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.*
@@ -47,7 +51,7 @@ import java.util.*
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ConversationListScreen(
-    onOpenChat: (String) -> Unit,
+    onOpenChat: (pubkey: String, messageId: String?) -> Unit,
     onOpenSettings: () -> Unit,
     viewModel: ConversationViewModel = hiltViewModel()
 ) {
@@ -55,6 +59,7 @@ fun ConversationListScreen(
     val relayStatuses by viewModel.relayStatuses.collectAsState()
     val nicknames by viewModel.nicknames.collectAsState()
     val profiles by viewModel.profiles.collectAsState()
+    val messageSearchResults by viewModel.messageSearchResults.collectAsState()
     var showNewChatDialog by remember { mutableStateOf(false) }
     var showNicknameDialogFor by remember { mutableStateOf<String?>(null) }
 
@@ -76,6 +81,16 @@ fun ConversationListScreen(
         }
     }
 
+    // Ricerca nei messaggi con debounce di 300ms
+    LaunchedEffect(searchQuery) {
+        if (searchQuery.length >= 2) {
+            delay(300)
+            viewModel.searchInMessages(searchQuery)
+        } else {
+            viewModel.clearMessageSearch()
+        }
+    }
+
     LaunchedEffect(searchActive) {
         if (searchActive) searchFocusRequester.requestFocus()
     }
@@ -83,6 +98,7 @@ fun ConversationListScreen(
     BackHandler(enabled = searchActive) {
         searchActive = false
         searchQuery = ""
+        viewModel.clearMessageSearch()
     }
 
     Scaffold(
@@ -111,7 +127,11 @@ fun ConversationListScreen(
                 },
                 navigationIcon = {
                     if (searchActive) {
-                        IconButton(onClick = { searchActive = false; searchQuery = "" }) {
+                        IconButton(onClick = {
+                            searchActive = false
+                            searchQuery = ""
+                            viewModel.clearMessageSearch()
+                        }) {
                             Icon(Icons.Default.Close, "Chiudi ricerca")
                         }
                     }
@@ -141,7 +161,8 @@ fun ConversationListScreen(
             }
         }
     ) { padding ->
-        if (filteredConversations.isEmpty()) {
+        val hasResults = filteredConversations.isNotEmpty() || messageSearchResults.isNotEmpty()
+        if (!hasResults) {
             Box(Modifier.fillMaxSize().padding(padding), Alignment.Center) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -154,7 +175,7 @@ fun ConversationListScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            "Nessuna conversazione corrisponde a \"$searchQuery\"",
+                            "Nessuna conversazione o messaggio corrisponde a \"$searchQuery\"",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.outline,
                             textAlign = TextAlign.Center
@@ -182,6 +203,45 @@ fun ConversationListScreen(
             }
         } else {
             LazyColumn(Modifier.fillMaxSize().padding(padding)) {
+                if (searchActive && messageSearchResults.isNotEmpty()) {
+                    item(key = "msg_header") {
+                        Text(
+                            "Messaggi",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        )
+                    }
+                    items(messageSearchResults, key = { "msg_${it.messageId}" }) { result ->
+                        val contactName = nicknames[result.conversationId]?.ifBlank { null }
+                            ?: profiles[result.conversationId]?.displayName?.ifBlank { null }
+                            ?: profiles[result.conversationId]?.name?.ifBlank { null }
+                            ?: viewModel.npubShort(result.conversationId)
+                        MessageSearchResultItem(
+                            result = result,
+                            contactName = contactName,
+                            profile = profiles[result.conversationId],
+                            query = searchQuery,
+                            onClick = { onOpenChat(result.conversationId, result.messageId) }
+                        )
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
+                            thickness = 0.5.dp, modifier = Modifier.padding(start = 72.dp)
+                        )
+                    }
+                    item(key = "conv_header") {
+                        if (filteredConversations.isNotEmpty()) {
+                            Text(
+                                "Conversazioni",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+                }
                 items(filteredConversations, key = { it.contactPubkey }) { conv ->
                     val profile = profiles[conv.contactPubkey]
                     // Precedenza: nickname locale → display_name → name → npub.
@@ -233,7 +293,7 @@ fun ConversationListScreen(
                             item = conv,
                             displayName = displayName,
                             profile = profile,
-                            onClick = { onOpenChat(conv.contactPubkey) },
+                            onClick = { onOpenChat(conv.contactPubkey, null) },
                             onLongClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 showNicknameDialogFor = conv.contactPubkey
@@ -278,7 +338,7 @@ fun ConversationListScreen(
     if (showNewChatDialog) {
         NewChatDialog(
             onDismiss = { showNewChatDialog = false },
-            onConfirm = { pubkey -> showNewChatDialog = false; onOpenChat(pubkey) }
+            onConfirm = { pubkey -> showNewChatDialog = false; onOpenChat(pubkey, null) }
         )
     }
 
@@ -592,6 +652,93 @@ private fun NewChatDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla") } }
     )
+}
+
+// ─── MessageSearchResultItem ──────────────────────────────────────────────────
+
+@Composable
+private fun MessageSearchResultItem(
+    result: MessageSearchResult,
+    contactName: String,
+    profile: ProfileEntity?,
+    query: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .background(MaterialTheme.colorScheme.background)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ProfileAvatar(
+            pubkey = result.conversationId,
+            pictureUrl = profile?.picture,
+            displayName = contactName,
+            size = 40.dp
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                Text(
+                    contactName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    formatTimestamp(result.createdAt),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.outline
+                )
+            }
+            Spacer(Modifier.height(2.dp))
+            val snippet = highlightedSnippet(
+                content = result.content,
+                query = query,
+                highlightColor = MaterialTheme.colorScheme.primaryContainer,
+                highlightTextColor = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+            Text(
+                snippet,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+private fun highlightedSnippet(
+    content: String,
+    query: String,
+    highlightColor: Color,
+    highlightTextColor: Color,
+    contextChars: Int = 35
+): AnnotatedString {
+    val lowerContent = content.lowercase()
+    val lowerQuery = query.lowercase()
+    val matchIdx = lowerContent.indexOf(lowerQuery)
+    if (matchIdx == -1) return AnnotatedString(content.take(80))
+
+    val start = maxOf(0, matchIdx - contextChars)
+    val end = minOf(content.length, matchIdx + query.length + contextChars)
+    val prefix = if (start > 0) "…" else ""
+    val suffix = if (end < content.length) "…" else ""
+
+    return buildAnnotatedString {
+        append(prefix)
+        append(content.substring(start, matchIdx))
+        pushStyle(SpanStyle(background = highlightColor, color = highlightTextColor, fontWeight = FontWeight.SemiBold))
+        append(content.substring(matchIdx, matchIdx + query.length))
+        pop()
+        append(content.substring(matchIdx + query.length, end))
+        append(suffix)
+    }
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
