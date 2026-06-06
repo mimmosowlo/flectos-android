@@ -135,7 +135,7 @@ class ProfileRepository @Inject constructor(
         // legittima ma content forgiato. La firma Schnorr autentica l'evento
         // originale → la pubkey dichiarata controlla davvero il payload.
         if (!nip17.verifyEventSignature(event)) {
-            Log.w(TAG, "kind:0 con firma non valida da ${event.pubkey.take(8)} — scartato")
+            Log.w(TAG, "kind:0 con firma non valida — scartato")
             return
         }
 
@@ -143,14 +143,14 @@ class ProfileRepository @Inject constructor(
         // consegnare kind:0 vecchi se l'utente ne ha pubblicati più copie.
         val existing = profileDao.getProfileOnce(event.pubkey)
         if (existing != null && existing.fetchedAt > event.createdAt) {
-            Log.d(TAG, "kind:0 più vecchio del cache per ${event.pubkey.take(8)} — ignorato")
+            Log.d(TAG, "kind:0 più vecchio del cache — ignorato")
             return
         }
 
         val meta = try {
             JsonParser.parseString(event.content).asJsonObject
         } catch (e: Exception) {
-            Log.w(TAG, "kind:0 content non-JSON da ${event.pubkey.take(8)}: ${e.message}")
+            Log.w(TAG, "kind:0 content non-JSON: ${e.message}")
             return
         }
 
@@ -163,7 +163,7 @@ class ProfileRepository @Inject constructor(
         val pictureRaw = str("picture")
         val picture = pictureRaw?.takeIf { it.startsWith("https://") }
         if (pictureRaw != null && picture == null) {
-            Log.d(TAG, "kind:0 picture non https da ${event.pubkey.take(8)} — scartata")
+            Log.d(TAG, "kind:0 picture non https — scartata")
         }
 
         val now = System.currentTimeMillis() / 1000

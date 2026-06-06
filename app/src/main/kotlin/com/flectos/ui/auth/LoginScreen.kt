@@ -21,6 +21,8 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -204,6 +206,7 @@ private fun NewIdentityBackupScreen(
 ) {
     var copied by remember { mutableStateOf(false) }
     var confirmed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     Box(
         modifier = Modifier
@@ -264,6 +267,12 @@ private fun NewIdentityBackupScreen(
                         }
                         clipboard.setPrimaryClip(clip)
                         copied = true
+                        // SECURITY: cancella la clipboard dopo 30s per ridurre la
+                        // finestra in cui app con accesso alla history possono leggere la nsec.
+                        scope.launch {
+                            delay(30_000)
+                            clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
+                        }
                     }) {
                         Icon(Icons.Default.ContentCopy, contentDescription = "Copia nsec")
                     }

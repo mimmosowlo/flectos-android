@@ -14,7 +14,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.runBlocking
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -30,14 +29,12 @@ class MessageRepository @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     init {
-        // NIP-42 AUTH: con Amber la firma è delegata al signer (suspend → runBlocking IO).
+        // NIP-42 AUTH: authHandler è suspend — chiamata diretta senza runBlocking.
         wsClient.authHandler = { challenge, relayUrl ->
             val pubHex = keyManager.getPublicKeyHex()
             if (pubHex != null) {
                 try {
-                    runBlocking(Dispatchers.IO) {
-                        nip17.createAuthEventAny(challenge, relayUrl)
-                    }
+                    nip17.createAuthEventAny(challenge, relayUrl)
                 } catch (e: Exception) {
                     android.util.Log.w("MessageRepo", "AUTH fallita: ${e.message}")
                     null

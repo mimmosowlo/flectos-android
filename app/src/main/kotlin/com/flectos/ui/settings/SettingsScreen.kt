@@ -17,8 +17,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -57,7 +61,9 @@ fun SettingsScreen(
     var newRelayInput by remember { mutableStateOf("") }
     var inputError by remember { mutableStateOf<String?>(null) }
     var showLogoutDialog by remember { mutableStateOf(false) }
-    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    val scope = rememberCoroutineScope()
     var copiedFeedback by remember { mutableStateOf(false) }
 
     // Genera il QR una sola volta (o quando npub cambia)
@@ -156,8 +162,14 @@ fun SettingsScreen(
                             Spacer(Modifier.height(8.dp))
                             OutlinedButton(
                                 onClick = {
-                                    clipboard.setText(AnnotatedString(npub))
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("npub", npub))
                                     copiedFeedback = true
+                                    // SECURITY: auto-clear dopo 30s (la npub è pubblica,
+                                    // ma limitare la finestra riduce il rischio clipboard history).
+                                    scope.launch {
+                                        delay(30_000)
+                                        clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
+                                    }
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
