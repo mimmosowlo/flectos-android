@@ -25,7 +25,7 @@ class ChatViewModel @Inject constructor(
     private val keyManager: KeyManager,
     private val appState: AppStateTracker,
     private val readStatusRepository: ReadStatusRepository,
-    savedStateHandle: SavedStateHandle
+    private val savedStateHandle: SavedStateHandle
 ) : ViewModel() {
 
     val contactPubkey: String = checkNotNull(savedStateHandle["pubkey"])
