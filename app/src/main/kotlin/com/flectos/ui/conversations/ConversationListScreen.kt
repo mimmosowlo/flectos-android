@@ -154,7 +154,7 @@ fun ConversationListScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            "Nessuna conversazione corrisponde a "$searchQuery"",
+                            "Nessuna conversazione corrisponde a \"$searchQuery\"",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.outline,
                             textAlign = TextAlign.Center
