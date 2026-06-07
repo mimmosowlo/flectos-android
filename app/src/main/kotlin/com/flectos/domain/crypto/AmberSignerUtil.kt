@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.UUID
 
 /**
  * Utility per comunicare con Amber (external signer NIP-55) via Intent.
@@ -76,19 +77,23 @@ object AmberSignerUtil {
             `package` = signerPackage
             putExtra("type", "sign_event")
             putExtra("current_user", pubkey)
-            putExtra("id", "sign_${System.currentTimeMillis()}")
+            putExtra("id", UUID.randomUUID().toString())
         }.applyNip55Flags()
 
     /** Intent per nip44_encrypt (foreground fallback). pubkey = destinatario. */
     fun buildNip44EncryptIntent(
         plaintext: String, recipientPubkey: String, currentUser: String, signerPackage: String
     ): Intent =
-        Intent(Intent.ACTION_VIEW, Uri.parse("nostrsigner:$plaintext")).apply {
+        // Uri.encode() previene la troncatura del payload quando il testo contiene '#'
+        // (fragment separator valido anche negli URI opachi). '?' non è un problema
+        // negli URI opachi (nostrsigner: senza //), ma codificarlo non rompe nulla.
+        // Amber 3.x decodifica i pattern %XX automaticamente.
+        Intent(Intent.ACTION_VIEW, Uri.parse("nostrsigner:${Uri.encode(plaintext)}")).apply {
             `package` = signerPackage
             putExtra("type", "nip44_encrypt")
             putExtra("pubkey", recipientPubkey)
             putExtra("current_user", currentUser)
-            putExtra("id", "enc_${System.currentTimeMillis()}")
+            putExtra("id", UUID.randomUUID().toString())
         }.applyNip55Flags()
 
     /** Intent per nip44_decrypt (foreground fallback). pubkey = mittente. */
@@ -100,7 +105,7 @@ object AmberSignerUtil {
             putExtra("type", "nip44_decrypt")
             putExtra("pubkey", senderPubkey)
             putExtra("current_user", currentUser)
-            putExtra("id", "dec_${System.currentTimeMillis()}")
+            putExtra("id", UUID.randomUUID().toString())
         }.applyNip55Flags()
 
     /**

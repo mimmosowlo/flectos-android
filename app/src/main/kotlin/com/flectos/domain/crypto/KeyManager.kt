@@ -73,9 +73,10 @@ class KeyManager @Inject constructor(
         }
         val random = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
         val hex = random.toHex()
-        prefs.edit()
+        val persisted = prefs.edit()
             .putString(KEY_DB_PASSPHRASE, hex)
-            .apply()
+            .commit()
+        if (!persisted) error("Impossibile persistere la passphrase del DB")
         return hex.toByteArray(Charsets.UTF_8)
     }
 
