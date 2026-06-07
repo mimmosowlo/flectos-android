@@ -10,8 +10,8 @@ import com.flectos.data.notifications.AppStateTracker
 import com.flectos.data.repository.ContactRepository
 import com.flectos.data.repository.MessageRepository
 import com.flectos.data.repository.ProfileRepository
-import com.flectos.domain.crypto.Bech32
 import com.flectos.domain.crypto.KeyManager
+import com.flectos.domain.crypto.NpubUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -69,10 +69,7 @@ class ChatViewModel @Inject constructor(
     val contactProfile: StateFlow<ProfileEntity?> = profileRepository.getProfile(contactPubkey)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    val npubDisplayName: String get() = runCatching {
-        val npub = Bech32.encode("npub", contactPubkey)
-        "${npub.take(10)}…${npub.takeLast(6)}"
-    }.getOrElse { "${contactPubkey.take(8)}…${contactPubkey.takeLast(6)}" }
+    val npubDisplayName: String get() = NpubUtils.npubShort(contactPubkey)
 
     val conversationsForForward: StateFlow<List<Pair<String, String>>> = combine(
         repository.getConversations(),
@@ -85,10 +82,7 @@ class ChatViewModel @Inject constructor(
             }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    private fun npubShort(pubkey: String): String = runCatching {
-        val npub = Bech32.encode("npub", pubkey)
-        "${npub.take(10)}…${npub.takeLast(6)}"
-    }.getOrElse { "${pubkey.take(8)}…${pubkey.takeLast(6)}" }
+    private fun npubShort(pubkey: String): String = NpubUtils.npubShort(pubkey)
 
     private val _sending = MutableStateFlow(false)
     val sending: StateFlow<Boolean> = _sending
@@ -101,7 +95,10 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             _sending.value = true; _sendError.value = null
             try { repository.sendMessage(content.trim(), contactPubkey) }
-            catch (e: Exception) { _sendError.value = "Invio fallito: ${e.message}" }
+            catch (e: Exception) {
+                android.util.Log.e("ChatVM", "sendMessage error", e)
+                _sendError.value = "Invio fallito. Controlla la connessione ai relay."
+            }
             finally { _sending.value = false }
         }
     }
@@ -117,7 +114,10 @@ class ChatViewModel @Inject constructor(
     fun forwardMessage(content: String, targetPubkey: String) {
         viewModelScope.launch {
             try { repository.sendMessage(content, targetPubkey) }
-            catch (e: Exception) { _sendError.value = "Inoltro fallito: ${e.message}" }
+            catch (e: Exception) {
+                android.util.Log.e("ChatVM", "forwardMessage error", e)
+                _sendError.value = "Inoltro fallito. Controlla la connessione ai relay."
+            }
         }
     }
 

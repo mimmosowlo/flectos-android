@@ -55,8 +55,10 @@ class ProfileRepository @Inject constructor(
      * possono interleavare e mandare REQ con il set vecchio.
      */
     private val subMutex = Mutex()
-    private var currentAuthors: Set<String> = emptySet()
-    private var subIdSeed: String? = null
+    // @Volatile garantisce visibilità cross-thread per la lettura in handleKind0
+    // (che non acquisisce il mutex per non bloccare il flusso eventi in ingresso).
+    @Volatile private var currentAuthors: Set<String> = emptySet()
+    @Volatile private var subIdSeed: String? = null
 
     init {
         wsClient.events

@@ -26,7 +26,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -53,7 +57,7 @@ private sealed interface ChatListItem {
 }
 
 private fun List<MessageEntity>.toChatListItems(): List<ChatListItem> {
-    val formatter = SimpleDateFormat("d MMMM yyyy", Locale.ITALIAN)
+    val formatter = SimpleDateFormat("d MMMM yyyy", Locale.getDefault())
     var lastDate = ""
     return buildList {
         for (msg in this@toChatListItems) {
@@ -94,7 +98,9 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     var highlightedMessageId by remember { mutableStateOf<String?>(null) }
 
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
 
     val chatItems = remember(messages) { messages.toChatListItems() }
     val firstUnreadTs by viewModel.firstUnreadTimestamp.collectAsState()
@@ -138,7 +144,11 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
 
     LaunchedEffect(sending) { if (!sending) optimisticText = null }
 
-    LaunchedEffect(inputText) { viewModel.saveDraft(inputText) }
+    // Debounce 300ms: evita una scrittura su SavedStateHandle ad ogni carattere.
+    LaunchedEffect(inputText) {
+        delay(300)
+        viewModel.saveDraft(inputText)
+    }
 
     BackHandler(enabled = selectedMessage != null) { selectedMessage = null }
 
@@ -156,6 +166,14 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                     actions = {
                         IconButton(onClick = {
                             clipboard.setText(AnnotatedString(selectedMessage!!.content))
+                            // Auto-clear clipboard dopo 30s: i listener di notifica
+                            // potrebbero leggere il contenuto se restasse in memoria.
+                            val sysCb = context.getSystemService(Context.CLIPBOARD_SERVICE)
+                                    as ClipboardManager
+                            scope.launch {
+                                delay(30_000)
+                                sysCb.setPrimaryClip(ClipData.newPlainText("", ""))
+                            }
                             selectedMessage = null
                         }) { Icon(Icons.Default.ContentCopy, "Copia") }
 
@@ -509,11 +527,20 @@ private fun MessageInputBar(
                 .padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.Bottom
         ) {
+            val maxLen = 2000
             OutlinedTextField(
-                value = text, onValueChange = onTextChange,
+                value = text,
+                onValueChange = { if (it.length <= maxLen) onTextChange(it) },
                 placeholder = { Text("Scrivi un messaggio…") },
                 modifier = Modifier.weight(1f), enabled = enabled,
-                maxLines = 5, shape = RoundedCornerShape(24.dp)
+                maxLines = 5, shape = RoundedCornerShape(24.dp),
+                supportingText = if (text.length > maxLen - 200) {
+                    { Text("${text.length}/$maxLen",
+                        color = if (text.length >= maxLen)
+                            MaterialTheme.colorScheme.error
+                        else
+                            MaterialTheme.colorScheme.outline) }
+                } else null
             )
             Spacer(Modifier.width(8.dp))
             if (sending) {
@@ -579,26 +606,29 @@ private fun Nip05Line(nip05: String, verified: Boolean?) {
  * Gestisce inline markdown (**grassetto**, *corsivo*) all'interno di un blocco
  * AnnotatedString.Builder. Riconosce `**testo**` come bold e `*testo*` come
  * italic; il bold viene cercato per primo così `**` non collide con `*`.
+ *
+ * Protezione URL: se l'asterisco è preceduto da `://` o si trova dentro
+ * una sequenza di caratteri non-spazio che contiene `://`, non viene
+ * interpretato come markup per evitare di spezzare URL con asterischi.
  */
 private fun AnnotatedString.Builder.appendInlineMarkdown(text: String) {
     var i = 0
     while (i < text.length) {
         when {
             i + 1 < text.length && text[i] == '*' && text[i + 1] == '*' -> {
+                // Verifica che non siamo dentro un URL
                 val end = text.indexOf("**", i + 2)
-                if (end != -1) {
-                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
-                        append(text.substring(i + 2, end))
-                    }
+                val inner = if (end != -1) text.substring(i + 2, end) else null
+                if (end != -1 && inner != null && !inner.contains("://")) {
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(inner) }
                     i = end + 2
                 } else { append(text[i]); i++ }
             }
             text[i] == '*' -> {
                 val end = text.indexOf('*', i + 1)
-                if (end != -1) {
-                    withStyle(SpanStyle(fontStyle = FontStyle.Italic)) {
-                        append(text.substring(i + 1, end))
-                    }
+                val inner = if (end != -1) text.substring(i + 1, end) else null
+                if (end != -1 && inner != null && !inner.contains("://") && !inner.contains(' ')) {
+                    withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(inner) }
                     i = end + 1
                 } else { append(text[i]); i++ }
             }
@@ -630,4 +660,4 @@ private fun String.annotateMarkdown(): AnnotatedString = buildAnnotatedString {
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 private fun formatMessageTime(epochSeconds: Long): String =
-    SimpleDateFormat("HH:mm", Locale.ITALIAN).format(Date(epochSeconds * 1000))
+    SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(epochSeconds * 1000))

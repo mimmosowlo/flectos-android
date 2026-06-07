@@ -9,7 +9,7 @@ import com.flectos.data.local.entities.ProfileEntity
 @Database(
     entities = [MessageEntity::class, ContactEntity::class, ProfileEntity::class],
     version = 3,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun messageDao(): MessageDao

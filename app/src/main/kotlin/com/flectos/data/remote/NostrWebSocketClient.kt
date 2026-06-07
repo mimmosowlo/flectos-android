@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import okhttp3.*
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedDeque
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -70,13 +72,14 @@ class NostrRelayConnection(
 ) {
     private var ws: WebSocket? = null
     private var retryDelayMs = INITIAL_RETRY_MS
-    private var intentionallyClosed = false
-    private val pendingMessages = ArrayDeque<String>()
-    private var isConnected = false
+    @Volatile private var intentionallyClosed = false
+    // ConcurrentLinkedDeque è thread-safe: send() e onOpen() accedono da thread diversi.
+    private val pendingMessages = ConcurrentLinkedDeque<String>()
+    @Volatile private var isConnected = false
 
-    // FIX S54: tracciamo gli ID degli eventi AUTH inviati
-    // così handleOk può distinguerli dagli OK di pubblicazione normali
-    private val pendingAuthEventIds = mutableSetOf<String>()
+    // ConcurrentHashMap.newKeySet() è thread-safe: handleAuth e handleOk corrono
+    // su coroutine che possono essere schedulati su thread diversi dell'IO pool.
+    private val pendingAuthEventIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     fun connect() {
         intentionallyClosed = false
@@ -93,7 +96,7 @@ class NostrRelayConnection(
 
     fun send(message: String) {
         if (isConnected) ws?.send(message)
-        else pendingMessages.addLast(message)
+        else pendingMessages.add(message)
     }
 
     private fun openSocket() {
@@ -113,7 +116,8 @@ class NostrRelayConnection(
                     pendingMessages.addLast(gson.toJson(listOf("REQ", subId, filter)))
                 }
 
-                while (pendingMessages.isNotEmpty()) webSocket.send(pendingMessages.removeFirst())
+                var queued = pendingMessages.poll()
+                while (queued != null) { webSocket.send(queued); queued = pendingMessages.poll() }
             }
             override fun onMessage(webSocket: WebSocket, text: String) {
                 scope.launch { handleMessage(text) }
@@ -227,8 +231,10 @@ class NostrWebSocketClient @Inject constructor(
     private val _events = MutableSharedFlow<NostrEvent>(extraBufferCapacity = 128)
     val events: SharedFlow<NostrEvent> = _events
 
-    private val connections = mutableMapOf<String, NostrRelayConnection>()
-    private val activeSubscriptions = mutableMapOf<String, Map<String, Any>>()
+    // ConcurrentHashMap: updateRelays/subscribe/publish sono chiamati da thread diversi
+    // (UI thread, IO dispatcher) e devono vedere sempre lo stato più aggiornato.
+    private val connections = ConcurrentHashMap<String, NostrRelayConnection>()
+    private val activeSubscriptions = ConcurrentHashMap<String, Map<String, Any>>()
 
     /**
      * Fix SEC-13 (rev): dedup cross-relay degli event.id. Lo stesso evento

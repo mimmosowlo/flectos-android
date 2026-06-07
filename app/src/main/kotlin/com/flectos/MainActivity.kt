@@ -20,6 +20,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import com.flectos.data.local.BiometricRepository
 import com.flectos.data.local.ThemePreference
 import com.flectos.data.local.ThemeRepository
 import com.flectos.data.notifications.AppStateTracker
@@ -46,6 +47,21 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var keyManager: KeyManager
     @Inject lateinit var appState: AppStateTracker
     @Inject lateinit var themeRepository: ThemeRepository
+    @Inject lateinit var biometricRepository: BiometricRepository
+
+    // Stato del blocco biometrico: true = schermata di lock attiva
+    private val _isLocked = MutableStateFlow(false)
+    val isLocked: StateFlow<Boolean> = _isLocked
+
+    // Timestamp (ms) dell'ultimo onStop: usato per ri-bloccare dopo inattività.
+    private var backgroundedAt = 0L
+
+    companion object {
+        // Ri-blocca dopo 5 minuti di background (0 = non ri-bloccare)
+        private const val LOCK_AFTER_BG_MS = 5 * 60 * 1000L
+    }
+
+    fun onBiometricUnlocked() { _isLocked.value = false }
 
     // Richiesta attualmente in volo verso Amber (il foreground è seriale).
     private var pending: AmberSignerRequest? = null
@@ -100,12 +116,22 @@ class MainActivity : ComponentActivity() {
             .onEach { req -> dispatchToAmber(req) }
             .launchIn(lifecycleScope)
 
+        // Biometric lock: attiva il lock all'avvio se l'utente ha abilitato la funzione.
+        lifecycleScope.launch {
+            if (biometricRepository.isEnabled.first() && keyManager.hasKeys()) {
+                _isLocked.value = true
+            }
+        }
+
         // Notifiche + Foreground Service (S59).
         requestNotificationPermissionIfNeeded()
         requestIgnoreBatteryOptimizations()
         if (keyManager.hasKeys()) NostrWebSocketService.start(this)
 
         handleNotificationIntent(intent)
+
+        // Aggiunge isLocked e onUnlocked al NavHost
+        val isLockedState: StateFlow<Boolean> = isLocked
 
         setContent {
             val themePreference by themeRepository.getTheme()
@@ -119,7 +145,9 @@ class MainActivity : ComponentActivity() {
                 FlectosNavHost(
                     openChat = openChat,
                     onChatOpened = { consumeOpenChat() },
-                    onLoggedIn = { onLoggedIn() }
+                    onLoggedIn = { onLoggedIn() },
+                    isLocked = isLockedState,
+                    onUnlocked = { onBiometricUnlocked() }
                 )
             }
         }
@@ -135,9 +163,24 @@ class MainActivity : ComponentActivity() {
         appState.isForeground = true
     }
 
+    override fun onStart() {
+        super.onStart()
+        // Ri-blocca se l'app è stata in background più di LOCK_AFTER_BG_MS.
+        val elapsed = if (backgroundedAt > 0) System.currentTimeMillis() - backgroundedAt else 0L
+        if (elapsed > LOCK_AFTER_BG_MS) {
+            lifecycleScope.launch {
+                if (biometricRepository.isEnabled.first() && keyManager.hasKeys()) {
+                    _isLocked.value = true
+                }
+            }
+        }
+        backgroundedAt = 0L
+    }
+
     override fun onStop() {
         super.onStop()
         appState.isForeground = false
+        backgroundedAt = System.currentTimeMillis()
     }
 
     private fun handleNotificationIntent(intent: Intent?) {
@@ -164,17 +207,21 @@ class MainActivity : ComponentActivity() {
     /**
      * Per "sempre attivo" il Foreground Service non deve essere sospeso da Doze.
      * Chiediamo all'utente di esentare FLECTOS dall'ottimizzazione batteria.
+     * Il dialog viene mostrato al massimo una volta: se l'utente lo ha già visto
+     * (e rifiutato) non viene riproposto ad ogni avvio.
      */
     private fun requestIgnoreBatteryOptimizations() {
         val pm = getSystemService(PowerManager::class.java)
-        if (!pm.isIgnoringBatteryOptimizations(packageName)) {
-            try {
-                startActivity(Intent(
-                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                    Uri.parse("package:$packageName")
-                ))
-            } catch (_: Exception) { /* alcuni OEM non espongono l'intent: ignora */ }
-        }
+        if (pm.isIgnoringBatteryOptimizations(packageName)) return
+        val prefs = getSharedPreferences("flectos_ui", MODE_PRIVATE)
+        if (prefs.getBoolean("battery_opt_asked", false)) return
+        prefs.edit().putBoolean("battery_opt_asked", true).apply()
+        try {
+            startActivity(Intent(
+                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                Uri.parse("package:$packageName")
+            ))
+        } catch (_: Exception) { /* alcuni OEM non espongono l'intent: ignora */ }
     }
 
     private fun dispatchToAmber(req: AmberSignerRequest) {

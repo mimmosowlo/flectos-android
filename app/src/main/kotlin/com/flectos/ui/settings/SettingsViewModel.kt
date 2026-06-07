@@ -2,8 +2,10 @@ package com.flectos.ui.settings
 
 import android.app.NotificationManager
 import android.content.Context
+import androidx.biometric.BiometricManager
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.flectos.data.local.BiometricRepository
 import com.flectos.data.local.MessageDao
 import com.flectos.data.local.RelayRepository
 import com.flectos.data.local.ThemePreference
@@ -32,7 +34,8 @@ class SettingsViewModel @Inject constructor(
     private val keyManager: KeyManager,
     private val messageDao: MessageDao,
     private val profileRepository: ProfileRepository,
-    private val themeRepository: ThemeRepository
+    private val themeRepository: ThemeRepository,
+    private val biometricRepository: BiometricRepository
 ) : ViewModel() {
 
     val relays: StateFlow<List<String>> = relayRepository.relays
@@ -45,6 +48,22 @@ class SettingsViewModel @Inject constructor(
 
     fun setTheme(pref: ThemePreference) {
         viewModelScope.launch { themeRepository.setTheme(pref) }
+    }
+
+    val biometricEnabled: StateFlow<Boolean> = biometricRepository.isEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    /** True se il dispositivo supporta biometrica forte o PIN di sblocco. */
+    val isBiometricAvailable: Boolean by lazy {
+        val mgr = BiometricManager.from(context)
+        mgr.canAuthenticate(
+            BiometricManager.Authenticators.BIOMETRIC_STRONG or
+            BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        ) == BiometricManager.BIOMETRIC_SUCCESS
+    }
+
+    fun setBiometricEnabled(enabled: Boolean) {
+        viewModelScope.launch { biometricRepository.setEnabled(enabled) }
     }
 
     val npub: String get() = runCatching {

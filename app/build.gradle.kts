@@ -64,6 +64,12 @@ android {
         buildConfig = true
     }
 
+    // Room schema export: genera un JSON della struttura DB ad ogni versione.
+    // Utile per audit delle migrazioni e debugging.
+    ksp {
+        arg("room.schemaLocation", "$projectDir/schemas")
+    }
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -91,7 +97,7 @@ dependencies {
     ksp(libs.room.compiler)
 
     implementation(libs.okhttp)
-    implementation(libs.okhttp.logging)
+    debugImplementation(libs.okhttp.logging)
     implementation(libs.retrofit)
     implementation(libs.retrofit.gson)
 
@@ -112,4 +118,6 @@ dependencies {
 
     // QR Code (S49)
     implementation("com.google.zxing:core:3.5.3")
+
+    implementation(libs.biometric)
 }

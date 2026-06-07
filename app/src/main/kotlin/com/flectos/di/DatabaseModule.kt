@@ -101,7 +101,10 @@ object DatabaseModule {
         return Room.databaseBuilder(context, AppDatabase::class.java, DB_NAME)
             .openHelperFactory(factory)
             .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
-            .fallbackToDestructiveMigration()
+            // SECURITY: NON usare fallbackToDestructiveMigration — cancellerebbe
+            // silenziosamente tutti i messaggi in caso di migrazione mancante.
+            // Se una versione futura aggiunge schema senza migration esplicita,
+            // Room lancerà un'eccezione chiara invece di distruggere i dati.
             .build()
     }
 

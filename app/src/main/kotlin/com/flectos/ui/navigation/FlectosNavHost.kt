@@ -1,15 +1,19 @@
 package com.flectos.ui.navigation
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.flectos.ui.auth.LockScreen
 import com.flectos.ui.auth.LoginScreen
 import com.flectos.ui.auth.LoginViewModel
 import com.flectos.ui.chat.ChatScreen
@@ -23,11 +27,14 @@ fun FlectosNavHost(
     loginViewModel: LoginViewModel = hiltViewModel(),
     openChat: StateFlow<String?> = MutableStateFlow(null),
     onChatOpened: () -> Unit = {},
-    onLoggedIn: () -> Unit = {}
+    onLoggedIn: () -> Unit = {},
+    isLocked: StateFlow<Boolean> = MutableStateFlow(false),
+    onUnlocked: () -> Unit = {}
 ) {
     val navController = rememberNavController()
     val isLoggedIn by loginViewModel.isLoggedIn.collectAsState()
     val chatToOpen by openChat.collectAsState()
+    val isAppLocked by isLocked.collectAsState()
 
     // Deep-link da notifica (S59): naviga alla chat richiesta, poi consuma l'evento.
     LaunchedEffect(chatToOpen, isLoggedIn) {
@@ -38,58 +45,64 @@ fun FlectosNavHost(
         }
     }
 
-    NavHost(
-        navController = navController,
-        startDestination = if (isLoggedIn) "conversations" else "login"
-    ) {
-        composable("login") {
-            LoginScreen(onLoginSuccess = {
-                onLoggedIn()   // S59: avvia il Foreground Service appena loggati
-                navController.navigate("conversations") {
-                    popUpTo("login") { inclusive = true }
-                }
-            })
-        }
-
-        composable("conversations") {
-            ConversationListScreen(
-                onOpenChat = { pubkey, messageId ->
-                    if (messageId != null) {
-                        navController.navigate("chat/$pubkey?messageId=$messageId")
-                    } else {
-                        navController.navigate("chat/$pubkey")
+    Box(modifier = Modifier.fillMaxSize()) {
+        NavHost(
+            navController = navController,
+            startDestination = if (isLoggedIn) "conversations" else "login"
+        ) {
+            composable("login") {
+                LoginScreen(onLoginSuccess = {
+                    onLoggedIn()   // S59: avvia il Foreground Service appena loggati
+                    navController.navigate("conversations") {
+                        popUpTo("login") { inclusive = true }
                     }
-                },
-                onOpenSettings = { navController.navigate("settings") }
-            )
-        }
+                })
+            }
 
-        composable(
-            route = "chat/{pubkey}?messageId={messageId}",
-            arguments = listOf(
-                navArgument("pubkey") { type = NavType.StringType },
-                navArgument("messageId") {
-                    type = NavType.StringType
-                    nullable = true
-                    defaultValue = null
-                }
-            )
-        ) { backStackEntry ->
-            val pubkey = backStackEntry.arguments?.getString("pubkey") ?: return@composable
-            ChatScreen(
-                onBack = { navController.popBackStack() }
-            )
-        }
+            composable("conversations") {
+                ConversationListScreen(
+                    onOpenChat = { pubkey, messageId ->
+                        if (messageId != null) {
+                            navController.navigate("chat/$pubkey?messageId=$messageId")
+                        } else {
+                            navController.navigate("chat/$pubkey")
+                        }
+                    },
+                    onOpenSettings = { navController.navigate("settings") }
+                )
+            }
 
-        composable("settings") {
-            SettingsScreen(
-                onBack = { navController.popBackStack() },
-                onLogout = {
-                    navController.navigate("login") {
-                        popUpTo(0) { inclusive = true }
+            composable(
+                route = "chat/{pubkey}?messageId={messageId}",
+                arguments = listOf(
+                    navArgument("pubkey") { type = NavType.StringType },
+                    navArgument("messageId") {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
                     }
-                }
-            )
+                )
+            ) { backStackEntry ->
+                val pubkey = backStackEntry.arguments?.getString("pubkey") ?: return@composable
+                ChatScreen(
+                    onBack = { navController.popBackStack() }
+                )
+            }
+
+            composable("settings") {
+                SettingsScreen(
+                    onBack = { navController.popBackStack() },
+                    onLogout = {
+                        navController.navigate("login") {
+                            popUpTo(0) { inclusive = true }
+                        }
+                    }
+                )
+            }
+        }
+
+        if (isAppLocked) {
+            LockScreen(onUnlocked = onUnlocked)
         }
     }
 }

@@ -1,12 +1,14 @@
 package com.flectos.data.repository
 
 import com.flectos.data.local.MessageDao
+import com.flectos.data.local.ProfileDao
 import com.flectos.data.local.entities.MessageEntity
 import com.flectos.data.notifications.AppStateTracker
 import com.flectos.data.notifications.NotificationHelper
 import com.flectos.data.remote.NostrWebSocketClient
 import com.flectos.domain.crypto.KeyManager
 import com.flectos.domain.crypto.Nip17
+import com.flectos.domain.crypto.NpubUtils
 import com.flectos.domain.model.NostrEvent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +23,7 @@ import javax.inject.Singleton
 class MessageRepository @Inject constructor(
     private val wsClient: NostrWebSocketClient,
     private val messageDao: MessageDao,
+    private val profileDao: ProfileDao,
     private val keyManager: KeyManager,
     private val nip17: Nip17,
     private val notificationHelper: NotificationHelper,
@@ -129,11 +132,8 @@ class MessageRepository @Inject constructor(
             ))
             // Notifica S59: solo messaggi altrui e solo se non stai già guardando quella chat.
             if (!isOwn && appState.shouldNotify(conversationId)) {
-                notificationHelper.showMessageNotification(
-                    conversationId = conversationId,
-                    title = npubShort(conversationId),
-                    body = unwrapped.content
-                )
+                val senderName = getDisplayName(conversationId)
+                notificationHelper.showMessageNotification(conversationId, senderName)
             }
         } catch (e: Exception) {
             android.util.Log.e("MessageRepo", "Unwrap fallito ${event.id}: ${e.message}")
@@ -141,18 +141,16 @@ class MessageRepository @Inject constructor(
             // Per non perdere l'avviso, mostra una notifica generica senza contenuto.
             // Il messaggio resta sul relay e verrà decifrato alla riapertura dell'app.
             if (keyManager.isAmberLogin() && !appState.isForeground) {
-                notificationHelper.showMessageNotification(
-                    conversationId = event.id,   // tag univoco: non conosciamo il mittente reale
-                    title = "Nuovo messaggio",
-                    body = null
-                )
+                notificationHelper.showMessageNotification(event.id, "Nuovo messaggio")
             }
         }
     }
 
-    /** npub abbreviata per il titolo della notifica. */
-    private fun npubShort(pubkeyHex: String): String = runCatching {
-        val npub = com.flectos.domain.crypto.Bech32.encode("npub", pubkeyHex)
-        "${npub.take(10)}…${npub.takeLast(6)}"
-    }.getOrElse { "${pubkeyHex.take(8)}…${pubkeyHex.takeLast(6)}" }
+    /** Risolve display_name/name dal profilo in cache, fallback a npub breve. */
+    private suspend fun getDisplayName(pubkeyHex: String): String {
+        val profile = profileDao.getProfileOnce(pubkeyHex)
+        return profile?.displayName?.ifBlank { null }
+            ?: profile?.name?.ifBlank { null }
+            ?: NpubUtils.npubShort(pubkeyHex)
+    }
 }

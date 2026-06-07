@@ -1,5 +1,6 @@
 package com.flectos.data.notifications
 
+import com.flectos.R
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -58,7 +59,7 @@ class NotificationHelper @Inject constructor(
         NotificationCompat.Builder(context, CHANNEL_SERVICE)
             .setContentTitle("FLECTOS attivo")
             .setContentText("In ascolto di nuovi messaggi")
-            .setSmallIcon(android.R.drawable.ic_dialog_email)
+            .setSmallIcon(R.drawable.ic_notification)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setContentIntent(openAppIntent(null))
@@ -68,16 +69,20 @@ class NotificationHelper @Inject constructor(
      * Mostra una notifica per un nuovo messaggio.
      * [conversationId] = pubkey del mittente (o destinatario reale): usato come tag
      * per raggruppare e per aprire la chat giusta al tap.
-     * [body] = testo del messaggio, oppure null → mostra "Nuovo messaggio" (es. con
-     * Amber quando la decifratura in background non è disponibile).
+     * [senderName] = nome del mittente (display_name/name dal profilo NIP-01, oppure
+     * npub abbreviata se il profilo non è ancora in cache).
+     *
+     * PRIVACY: il contenuto del messaggio NON viene mai incluso nella notifica.
+     * App con BIND_NOTIFICATION_LISTENER_SERVICE potrebbero leggere il body;
+     * mostriamo solo "Nuovo messaggio" per non vanificare la cifratura E2E.
      */
-    fun showMessageNotification(conversationId: String, title: String, body: String?) {
+    fun showMessageNotification(conversationId: String, senderName: String) {
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
 
         val notification = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
-            .setContentTitle(title)
-            .setContentText(body ?: "Nuovo messaggio")
-            .setSmallIcon(android.R.drawable.ic_dialog_email)
+            .setContentTitle(senderName)
+            .setContentText("Nuovo messaggio")
+            .setSmallIcon(R.drawable.ic_notification)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)

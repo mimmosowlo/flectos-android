@@ -36,3 +36,7 @@
 -keep class net.sqlcipher.** { *; }
 -keep class net.sqlcipher.database.* { *; }
 -dontwarn net.sqlcipher.**
+
+# Biometric (androidx.biometric): FragmentActivity cast e callback interni
+-keep class androidx.biometric.** { *; }
+-dontwarn androidx.biometric.**

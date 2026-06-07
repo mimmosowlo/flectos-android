@@ -11,8 +11,8 @@ import com.flectos.data.remote.RelayStatus
 import com.flectos.data.repository.ContactRepository
 import com.flectos.data.repository.MessageRepository
 import com.flectos.data.repository.ProfileRepository
-import com.flectos.domain.crypto.Bech32
 import com.flectos.domain.crypto.KeyManager
+import com.flectos.domain.crypto.NpubUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -140,10 +140,7 @@ class ConversationViewModel @Inject constructor(
             .launchIn(viewModelScope)
     }
 
-    fun npubShort(pubkey: String): String = runCatching {
-        val npub = Bech32.encode("npub", pubkey)
-        "${npub.take(10)}…${npub.takeLast(6)}"
-    }.getOrElse { "${pubkey.take(8)}…${pubkey.takeLast(6)}" }
+    fun npubShort(pubkey: String): String = NpubUtils.npubShort(pubkey)
 
     /**
      * Ordine di precedenza per il nome visualizzato:

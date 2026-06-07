@@ -1,6 +1,11 @@
 package com.flectos.ui.conversations
 
-import androidx.compose.animation.core.*
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
@@ -24,7 +29,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.activity.compose.BackHandler
@@ -511,20 +515,10 @@ private fun ConversationItem(
                     modifier = Modifier.weight(1f)
                 )
                 if (item.unreadCount > 0) {
-                    val badgePulse = rememberInfiniteTransition(label = "badge_pulse")
-                    val badgeScale by badgePulse.animateFloat(
-                        initialValue = 1f, targetValue = 1.12f,
-                        animationSpec = infiniteRepeatable(
-                            animation = tween(600, easing = FastOutSlowInEasing),
-                            repeatMode = RepeatMode.Reverse
-                        ),
-                        label = "badge_scale"
-                    )
                     Spacer(Modifier.width(8.dp))
                     Box(
                         modifier = Modifier
                             .defaultMinSize(minWidth = 20.dp, minHeight = 20.dp)
-                            .scale(badgeScale)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.primary),
                         contentAlignment = Alignment.Center
@@ -645,7 +639,7 @@ private fun NewChatDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
                             error = "npub non valida: ${e.message}"
                         }
                     }
-                    t.length == 64 && t.all { it.isLetterOrDigit() } -> onConfirm(t)
+                    t.matches(Regex("^[0-9a-fA-F]{64}$")) -> onConfirm(t.lowercase())
                     else -> error = "Inserisci una npub1… o hex pubkey valida"
                 }
             }) { Text("Apri") }
@@ -746,7 +740,9 @@ private fun highlightedSnippet(
 private fun avatarColor(pubkey: String): Color {
     val colors = listOf(0xFF6B21A8L, 0xFF7C3AEDL, 0xFF2563EBL, 0xFF059669L,
         0xFFD97706L, 0xFFDC2626L, 0xFF0891B2L, 0xFF7C2D12L)
-    val index = pubkey.hashCode().let { if (it < 0) -it else it } % colors.size
+    // Usa i primi 8 hex chars della pubkey (32 bit) come indice deterministico
+    // cross-platform — evita String.hashCode() che non è stabile tra JVM versioni.
+    val index = (pubkey.take(8).toLongOrNull(16) ?: 0L).mod(colors.size.toLong()).toInt()
     return Color(colors[index])
 }
 

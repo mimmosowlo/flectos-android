@@ -16,7 +16,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.*
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.runtime.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.flectos.data.local.ThemePreference
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,6 +69,7 @@ fun SettingsScreen(
     val relays by viewModel.relays.collectAsState()
     val relayStatuses by viewModel.relayStatuses.collectAsState()
     val themePreference by viewModel.themePreference.collectAsState()
+    val biometricEnabled by viewModel.biometricEnabled.collectAsState()
     val npub = viewModel.npub
     var newRelayInput by remember { mutableStateOf("") }
     var inputError by remember { mutableStateOf<String?>(null) }
@@ -75,9 +79,13 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     var copiedFeedback by remember { mutableStateOf(false) }
 
-    // Genera il QR una sola volta (o quando npub cambia)
-    val qrBitmap: Bitmap? = remember(npub) {
-        if (npub.isNotBlank()) generateQrBitmap(npub) else null
+    // Genera il QR in background (Default dispatcher): 512×512 setPixel
+    // chiamati sul composition thread causano jank misurabile.
+    var qrBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(npub) {
+        qrBitmap = withContext(Dispatchers.Default) {
+            if (npub.isNotBlank()) generateQrBitmap(npub) else null
+        }
     }
 
     Scaffold(
@@ -345,6 +353,51 @@ fun SettingsScreen(
                                 onClick = { viewModel.setTheme(ThemePreference.DARK) },
                                 shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3)
                             ) { Text("Scuro") }
+                        }
+                    }
+                }
+            }
+
+            // ── Sezione Privacy ─────────────────────────────────────
+            if (viewModel.isBiometricAvailable) {
+                item {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Privacy",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "Blocco biometrico",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    "Richiede impronta digitale o PIN all'avvio",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = biometricEnabled,
+                                onCheckedChange = { viewModel.setBiometricEnabled(it) }
+                            )
                         }
                     }
                 }

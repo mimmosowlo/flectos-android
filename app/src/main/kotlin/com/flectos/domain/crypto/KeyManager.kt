@@ -179,7 +179,9 @@ class KeyManager @Inject constructor(
     }
 
     fun clear() {
-        prefs.edit().clear().apply()
+        // commit() è sincrono: garantisce che le chiavi vengano cancellate
+        // prima che il processo possa essere terminato post-logout.
+        prefs.edit().clear().commit()
     }
 
     private fun generatePrivateKey(): ByteArray {
