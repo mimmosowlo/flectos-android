@@ -163,7 +163,7 @@ fun SettingsScreen(
                                     .padding(8.dp)
                             ) {
                                 Image(
-                                    bitmap = qrBitmap.asImageBitmap(),
+                                    bitmap = qrBitmap!!.asImageBitmap(),
                                     contentDescription = "QR code della tua npub — tieni premuto per condividere",
                                     modifier = Modifier.fillMaxSize()
                                 )

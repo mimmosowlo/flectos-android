@@ -48,6 +48,7 @@ import com.flectos.ui.conversations.ProfileAvatar
 import java.text.SimpleDateFormat
 import java.util.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 // ─── Modello lista chat (messaggi + separatori data) ─────────────────────────
 
