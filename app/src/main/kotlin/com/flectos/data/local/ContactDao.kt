@@ -10,6 +10,9 @@ interface ContactDao {
     @Query("SELECT * FROM contacts WHERE pubkey = :pubkey")
     fun getContact(pubkey: String): Flow<ContactEntity?>
 
+    @Query("SELECT * FROM contacts WHERE pubkey = :pubkey")
+    suspend fun getContactOnce(pubkey: String): ContactEntity?
+
     @Query("SELECT * FROM contacts")
     fun getAllContacts(): Flow<List<ContactEntity>>
 

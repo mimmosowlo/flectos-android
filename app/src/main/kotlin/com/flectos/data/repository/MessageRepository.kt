@@ -1,5 +1,6 @@
 package com.flectos.data.repository
 
+import com.flectos.data.local.ContactDao
 import com.flectos.data.local.MessageDao
 import com.flectos.data.local.ProfileDao
 import com.flectos.data.local.entities.MessageEntity
@@ -24,6 +25,7 @@ class MessageRepository @Inject constructor(
     private val wsClient: NostrWebSocketClient,
     private val messageDao: MessageDao,
     private val profileDao: ProfileDao,
+    private val contactDao: ContactDao,
     private val keyManager: KeyManager,
     private val nip17: Nip17,
     private val notificationHelper: NotificationHelper,
@@ -197,11 +199,18 @@ class MessageRepository @Inject constructor(
         return url to type
     }
 
-    /** Risolve display_name/name dal profilo in cache, fallback a npub breve. */
+    /**
+     * Priorità: nickname locale → display_name NIP-01 → name NIP-01
+     *           → nip05 (solo se non falsificato) → npub abbreviata.
+     */
     private suspend fun getDisplayName(pubkeyHex: String): String {
+        contactDao.getContactOnce(pubkeyHex)?.nickname?.ifBlank { null }?.let { return it }
         val profile = profileDao.getProfileOnce(pubkeyHex)
-        return profile?.displayName?.ifBlank { null }
-            ?: profile?.name?.ifBlank { null }
-            ?: NpubUtils.npubShort(pubkeyHex)
+        profile?.displayName?.ifBlank { null }?.let { return it }
+        profile?.name?.ifBlank { null }?.let { return it }
+        // nip05Verified == false significa che il domain ha esplicitamente
+        // rifiutato la mappatura → non mostrarlo come identità.
+        profile?.nip05?.ifBlank { null }?.takeIf { profile.nip05Verified != false }?.let { return it }
+        return NpubUtils.npubShort(pubkeyHex)
     }
 }
