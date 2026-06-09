@@ -33,10 +33,13 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextAlign
@@ -431,7 +434,10 @@ private fun MessageBubble(
             modifier = Modifier.widthIn(max = 280.dp)
         ) {
             Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                val annotated = remember(message.content) { message.content.annotateMarkdown() }
+                val linkColor = if (isOwn) textColor else MaterialTheme.colorScheme.primary
+                val annotated = remember(message.content, linkColor) {
+                    message.content.annotateMarkdown(linkColor)
+                }
                 Text(annotated, color = textColor,
                     style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(2.dp))
@@ -604,20 +610,33 @@ private fun Nip05Line(nip05: String, verified: Boolean?) {
 // ─── Markdown parser ──────────────────────────────────────────────────────────
 
 /**
- * Gestisce inline markdown (**grassetto**, *corsivo*) all'interno di un blocco
- * AnnotatedString.Builder. Riconosce `**testo**` come bold e `*testo*` come
- * italic; il bold viene cercato per primo così `**` non collide con `*`.
- *
- * Protezione URL: se l'asterisco è preceduto da `://` o si trova dentro
- * una sequenza di caratteri non-spazio che contiene `://`, non viene
- * interpretato come markup per evitare di spezzare URL con asterischi.
+ * Gestisce inline markdown e URL cliccabili all'interno di un AnnotatedString.Builder.
+ * Ordine di priorità: URL → **grassetto** → *corsivo* → testo normale.
+ * Gli asterischi dentro URL non vengono interpretati come markup.
+ * I link sono annotati con LinkAnnotation.Url (Compose 1.7+) e si aprono
+ * nel browser via LocalUriHandler senza bisogno di Intent espliciti.
  */
-private fun AnnotatedString.Builder.appendInlineMarkdown(text: String) {
+private fun AnnotatedString.Builder.appendInlineMarkdown(text: String, linkColor: Color) {
     var i = 0
     while (i < text.length) {
         when {
+            text.startsWith("https://", i) || text.startsWith("http://", i) -> {
+                var end = i
+                while (end < text.length && !text[end].isWhitespace()) end++
+                val raw = text.substring(i, end)
+                // Rimuovi punteggiatura finale che non fa parte dell'URL
+                val url = raw.trimEnd('.', ',', '!', '?', ')', ']', ';', ':')
+                val trailing = raw.substring(url.length)
+                pushLink(LinkAnnotation.Url(
+                    url,
+                    TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline))
+                ))
+                append(url)
+                pop()
+                if (trailing.isNotEmpty()) append(trailing)
+                i = end
+            }
             i + 1 < text.length && text[i] == '*' && text[i + 1] == '*' -> {
-                // Verifica che non siamo dentro un URL
                 val end = text.indexOf("**", i + 2)
                 val inner = if (end != -1) text.substring(i + 2, end) else null
                 if (end != -1 && inner != null && !inner.contains("://")) {
@@ -641,19 +660,19 @@ private fun AnnotatedString.Builder.appendInlineMarkdown(text: String) {
 /**
  * Converte una stringa con markdown minimo in AnnotatedString per Compose.
  * Supporta: `# Titolo`, `## Titolo 2`, `### Titolo 3` (grassetto + dimensione),
- * `**grassetto**`, `*corsivo*`.
+ * `**grassetto**`, `*corsivo*`, URL http/https cliccabili.
  */
-private fun String.annotateMarkdown(): AnnotatedString = buildAnnotatedString {
+private fun String.annotateMarkdown(linkColor: Color): AnnotatedString = buildAnnotatedString {
     lines().forEachIndexed { idx, line ->
         if (idx > 0) append('\n')
         val hashes = line.length - line.trimStart('#').length
         if (hashes in 1..3 && hashes < line.length && line[hashes] == ' ') {
             val headingSize = (18 - (hashes - 1) * 2).sp
             withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontSize = headingSize)) {
-                appendInlineMarkdown(line.substring(hashes + 1))
+                appendInlineMarkdown(line.substring(hashes + 1), linkColor)
             }
         } else {
-            appendInlineMarkdown(line)
+            appendInlineMarkdown(line, linkColor)
         }
     }
 }
