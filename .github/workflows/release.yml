@@ -38,8 +38,23 @@ jobs:
           echo "KEY_ALIAS=${{ secrets.KEY_ALIAS }}" >> local.properties
           echo "KEY_PASSWORD=${{ secrets.KEY_PASSWORD }}" >> local.properties
 
+      - name: Compute version
+        id: version
+        run: |
+          TAG="${{ github.ref_name }}"          # e.g. v0.1.1.a
+          VERSION_NAME="${TAG#v}"               # e.g. 0.1.1.a
+          IFS='.' read -r MAJOR MINOR PATCH LETTER <<< "$VERSION_NAME"
+          LETTER_NUM=$(python3 -c "print(ord('$LETTER') - ord('a') + 1)")
+          VERSION_CODE=$(( MAJOR * 1000000 + MINOR * 10000 + PATCH * 100 + LETTER_NUM ))
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE"  >> "$GITHUB_OUTPUT"
+
       - name: Build release APK
-        run: ./gradlew assembleRelease --no-daemon
+        run: |
+          ./gradlew assembleRelease \
+            -PversionCode=${{ steps.version.outputs.version_code }} \
+            -PversionName=${{ steps.version.outputs.version_name }} \
+            --no-daemon
 
       - name: Rename APK
         run: |
