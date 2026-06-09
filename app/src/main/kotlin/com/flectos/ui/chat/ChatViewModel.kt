@@ -8,6 +8,7 @@ import com.flectos.data.local.entities.MessageEntity
 import com.flectos.data.local.entities.ProfileEntity
 import com.flectos.data.notifications.AppStateTracker
 import com.flectos.data.repository.ContactRepository
+import com.flectos.data.remote.Nip96Uploader
 import com.flectos.data.repository.MessageRepository
 import com.flectos.data.repository.ProfileRepository
 import com.flectos.domain.crypto.KeyManager
@@ -27,7 +28,8 @@ class ChatViewModel @Inject constructor(
     private val keyManager: KeyManager,
     private val appState: AppStateTracker,
     private val readStatusRepository: ReadStatusRepository,
-    private val savedStateHandle: SavedStateHandle
+    private val savedStateHandle: SavedStateHandle,
+    private val nip96: Nip96Uploader
 ) : ViewModel() {
 
     val contactPubkey: String = checkNotNull(savedStateHandle["pubkey"])
@@ -125,6 +127,36 @@ class ChatViewModel @Inject constructor(
     fun saveDraft(text: String) { savedStateHandle["draft"] = text }
 
     fun clearError() { _sendError.value = null }
+
+    private val _uploading = MutableStateFlow(false)
+    val uploading: StateFlow<Boolean> = _uploading
+
+    private val _uploadError = MutableStateFlow<String?>(null)
+    val uploadError: StateFlow<String?> = _uploadError
+
+    fun sendMedia(bytes: ByteArray, mimeType: String, fileName: String) {
+        if (_uploading.value) return
+        viewModelScope.launch {
+            _uploading.value = true; _uploadError.value = null
+            try {
+                val url = nip96.upload(bytes, mimeType, fileName)
+                val mediaType = when {
+                    mimeType.startsWith("image/") -> "image"
+                    mimeType.startsWith("audio/") -> "audio"
+                    mimeType.startsWith("video/") -> "video"
+                    else -> "file"
+                }
+                repository.sendMediaMessage(url, mediaType, contactPubkey)
+            } catch (e: Exception) {
+                android.util.Log.e("ChatVM", "sendMedia error", e)
+                _uploadError.value = "Upload fallito. Controlla la connessione."
+            } finally {
+                _uploading.value = false
+            }
+        }
+    }
+
+    fun clearUploadError() { _uploadError.value = null }
 
     override fun onCleared() {
         super.onCleared()

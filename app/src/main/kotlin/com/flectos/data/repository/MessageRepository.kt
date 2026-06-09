@@ -85,6 +85,27 @@ class MessageRepository @Inject constructor(
         ))
     }
 
+    suspend fun sendMediaMessage(url: String, mediaType: String, recipientPubkeyHex: String) {
+        val pubHex = keyManager.getPublicKeyHex() ?: error("Nessuna chiave pubblica")
+        val pair = nip17.createGiftWrapsAny(
+            content = url,
+            senderPubkeyHex = pubHex,
+            recipientPubkeyHex = recipientPubkeyHex
+        )
+        wsClient.publish(pair.toRecipient)
+        wsClient.publish(pair.toSelf)
+        messageDao.insert(MessageEntity(
+            id = pair.toSelf.id,
+            conversationId = recipientPubkeyHex,
+            senderPubkey = pubHex,
+            content = "",
+            createdAt = System.currentTimeMillis() / 1000,
+            isOwn = true,
+            mediaUrl = url,
+            mediaType = mediaType
+        ))
+    }
+
     suspend fun subscribeToMessages(publicKey: String) {
         // NIP-01 limita subscription_id a 64 char. "dm-inbox-" (9) + 64 hex pubkey = 73
         // → strfry-based relays (nos.lol, nostr.wine, ecc.) silenziosamente droppano
@@ -122,13 +143,16 @@ class MessageRepository @Inject constructor(
                 ?.takeIf { unwrapped.senderPubkey == pubHex }
                 ?: unwrapped.senderPubkey
             val isOwn = unwrapped.senderPubkey == pubHex
+            val media = detectMediaFromContent(unwrapped.content)
             messageDao.insert(MessageEntity(
                 id = event.id,
                 conversationId = conversationId,
                 senderPubkey = unwrapped.senderPubkey,
-                content = unwrapped.content,
+                content = if (media != null) "" else unwrapped.content,
                 createdAt = unwrapped.createdAt,
-                isOwn = isOwn
+                isOwn = isOwn,
+                mediaUrl = media?.first,
+                mediaType = media?.second
             ))
             // Notifica S59: solo messaggi altrui e solo se non stai già guardando quella chat.
             if (!isOwn && appState.shouldNotify(conversationId)) {
@@ -144,6 +168,33 @@ class MessageRepository @Inject constructor(
                 notificationHelper.showMessageNotification(event.id, "Nuovo messaggio")
             }
         }
+    }
+
+    private fun detectMediaFromContent(content: String): Pair<String, String>? {
+        val url = content.trim()
+        if (url.contains(' ') || url.contains('\n')) return null
+        if (!url.startsWith("https://") && !url.startsWith("http://")) return null
+        // Usa solo il path prima di '?' e '#' per non fallire con query string (es. ?nocache=1)
+        val path = url.substringBefore('?').substringBefore('#').lowercase()
+        val type = when {
+            path.endsWith(".jpg") || path.endsWith(".jpeg") ||
+            path.endsWith(".png") || path.endsWith(".gif") ||
+            path.endsWith(".webp") || path.endsWith(".bmp") -> "image"
+            path.endsWith(".mp4") || path.endsWith(".mov") ||
+            path.endsWith(".avi") || path.endsWith(".mkv") -> "video"
+            path.endsWith(".mp3") || path.endsWith(".wav") ||
+            path.endsWith(".ogg") || path.endsWith(".m4a") ||
+            path.endsWith(".aac") || path.endsWith(".flac") ||
+            path.endsWith(".webm") -> "audio"
+            path.endsWith(".pdf") || path.endsWith(".doc") ||
+            path.endsWith(".docx") || path.endsWith(".zip") ||
+            path.endsWith(".txt") -> "file"
+            // nostr.build CDN senza estensione: /i/ = immagine, /av/ = audio
+            url.contains("nostr.build/i/") -> "image"
+            url.contains("nostr.build/av/") -> "audio"
+            else -> null
+        } ?: return null
+        return url to type
     }
 
     /** Risolve display_name/name dal profilo in cache, fallback a npub breve. */

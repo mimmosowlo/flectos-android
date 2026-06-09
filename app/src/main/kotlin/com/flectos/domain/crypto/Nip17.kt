@@ -228,6 +228,30 @@ class Nip17 @Inject constructor(
         }
     }
 
+    /**
+     * Crea l'evento NIP-98 (kind:27235) per autorizzare l'upload NIP-96.
+     * Uguale a createAuthEventAny ma con kind diverso e tag u/method/payload.
+     */
+    suspend fun createNip98AuthEventAny(url: String, method: String, payloadHash: String): NostrEvent {
+        val pubHex = keyManager.getPublicKeyHex() ?: error("Nessuna pubkey")
+        val tags = listOf(listOf("u", url), listOf("method", method), listOf("payload", payloadHash))
+        return if (keyManager.isAmberLogin()) {
+            val unsigned = NostrEvent(
+                id = "", pubkey = pubHex, createdAt = System.currentTimeMillis() / 1000,
+                kind = 27235, tags = tags, content = "", sig = ""
+            )
+            gson.fromJson(signer.signEvent(gson.toJson(unsigned)), NostrEvent::class.java)
+        } else {
+            val priv = keyManager.getPrivateKeyHex() ?: error("Nessuna chiave privata")
+            val event = NostrEvent(
+                id = "", pubkey = pubHex, createdAt = System.currentTimeMillis() / 1000,
+                kind = 27235, tags = tags, content = "", sig = ""
+            )
+            val withId = event.copy(id = computeEventId(event))
+            withId.copy(sig = signEvent(withId, priv))
+        }
+    }
+
     fun createAuthEvent(
         challenge: String,
         relayUrl: String,

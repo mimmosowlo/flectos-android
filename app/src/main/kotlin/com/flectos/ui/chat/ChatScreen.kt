@@ -1,10 +1,23 @@
 package com.flectos.ui.chat
 
+import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.media.MediaPlayer
+import android.media.MediaRecorder
+import android.net.Uri
+import android.os.Build
+import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -15,23 +28,27 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Forward
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -40,18 +57,22 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import coil.compose.AsyncImage
 import com.flectos.data.local.entities.MessageEntity
 import com.flectos.ui.conversations.NicknameDialog
 import com.flectos.ui.conversations.ProfileAvatar
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // ─── Modello lista chat (messaggi + separatori data) ─────────────────────────
 
@@ -83,6 +104,8 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     val messages by viewModel.messages.collectAsState()
     val sending by viewModel.sending.collectAsState()
     val sendError by viewModel.sendError.collectAsState()
+    val uploading by viewModel.uploading.collectAsState()
+    val uploadError by viewModel.uploadError.collectAsState()
     val nickname by viewModel.contactNickname.collectAsState()
     val contactProfile by viewModel.contactProfile.collectAsState()
     val conversationsForForward by viewModel.conversationsForForward.collectAsState()
@@ -169,7 +192,11 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                     },
                     actions = {
                         IconButton(onClick = {
-                            clipboard.setText(AnnotatedString(selectedMessage!!.content))
+                            // Per i messaggi media content è ""; usa mediaUrl come fallback
+                            val textToCopy = selectedMessage!!.content.ifBlank {
+                                selectedMessage!!.mediaUrl ?: ""
+                            }
+                            clipboard.setText(AnnotatedString(textToCopy))
                             // Auto-clear clipboard dopo 30s: i listener di notifica
                             // potrebbero leggere il contenuto se restasse in memoria.
                             val sysCb = context.getSystemService(Context.CLIPBOARD_SERVICE)
@@ -277,6 +304,23 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                         }
                     }
                 }
+                uploadError?.let { error ->
+                    Surface(color = MaterialTheme.colorScheme.errorContainer) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                            Arrangement.SpaceBetween, Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Warning, contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(error, color = MaterialTheme.colorScheme.onErrorContainer,
+                                style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.weight(1f))
+                            TextButton(onClick = viewModel::clearUploadError) { Text("OK") }
+                        }
+                    }
+                }
                 MessageInputBar(
                     text = inputText,
                     onTextChange = { inputText = it },
@@ -286,8 +330,12 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                         viewModel.sendMessage(inputText)
                         inputText = ""
                     },
+                    onSendMedia = { bytes, mimeType, fileName ->
+                        viewModel.sendMedia(bytes, mimeType, fileName)
+                    },
                     sending = sending,
-                    enabled = !sending && selectedMessage == null
+                    uploading = uploading,
+                    enabled = !sending && !uploading && selectedMessage == null
                 )
             }
         }
@@ -438,8 +486,56 @@ private fun MessageBubble(
                 val annotated = remember(message.content, linkColor) {
                     message.content.annotateMarkdown(linkColor)
                 }
-                Text(annotated, color = textColor,
-                    style = MaterialTheme.typography.bodyMedium)
+                // Media: immagine
+                if (message.mediaType == "image" && !message.mediaUrl.isNullOrBlank()) {
+                    val url = message.mediaUrl!!
+                    val uriHandler = LocalUriHandler.current
+                    AsyncImage(
+                        model = url,
+                        contentDescription = "Immagine",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { uriHandler.openUri(url) }
+                            .padding(bottom = 4.dp)
+                    )
+                }
+                // Media: audio
+                if (message.mediaType == "audio" && !message.mediaUrl.isNullOrBlank()) {
+                    AudioPlayerBubble(url = message.mediaUrl!!, textColor = textColor)
+                }
+                // Media: video o file generico
+                if ((message.mediaType == "video" || message.mediaType == "file") && !message.mediaUrl.isNullOrBlank()) {
+                    val url = message.mediaUrl!!
+                    val uriHandler = LocalUriHandler.current
+                    val icon = if (message.mediaType == "video") "🎬" else "📎"
+                    val label = if (message.mediaType == "video") "Video" else fileNameFromUrl(url)
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isOwn) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
+                                else MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { uriHandler.openUri(url) }
+                            .padding(bottom = 4.dp)
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(icon, style = MaterialTheme.typography.bodyMedium)
+                            Text(label, color = textColor, style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f), maxLines = 1)
+                            Text("↓", color = textColor.copy(alpha = 0.6f),
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+                if (message.content.isNotBlank()) {
+                    Text(annotated, color = textColor,
+                        style = MaterialTheme.typography.bodyMedium)
+                }
                 Spacer(Modifier.height(2.dp))
                 Text(
                     formatMessageTime(message.createdAt),
@@ -523,8 +619,34 @@ private fun ForwardDialog(
 @Composable
 private fun MessageInputBar(
     text: String, onTextChange: (String) -> Unit,
-    onSend: () -> Unit, sending: Boolean, enabled: Boolean
+    onSend: () -> Unit,
+    onSendMedia: (bytes: ByteArray, mimeType: String, fileName: String) -> Unit,
+    sending: Boolean,
+    uploading: Boolean,
+    enabled: Boolean
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    val fileLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        uri ?: return@rememberLauncherForActivityResult
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val mimeType = context.contentResolver.getType(uri) ?: "application/octet-stream"
+                val fileName = context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (idx >= 0) cursor.getString(idx) else "upload"
+                    } else "upload"
+                } ?: "upload"
+                val bytes = context.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+                withContext(Dispatchers.Main) { onSendMedia(bytes, mimeType, fileName) }
+            }
+        }
+    }
+
     Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
         Row(
             modifier = Modifier
@@ -534,6 +656,15 @@ private fun MessageInputBar(
                 .padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.Bottom
         ) {
+            IconButton(
+                onClick = { fileLauncher.launch(arrayOf("image/*", "video/*", "audio/*", "application/pdf", "text/plain", "application/zip")) },
+                enabled = enabled,
+                modifier = Modifier.size(40.dp)
+            ) {
+                Icon(Icons.Default.AttachFile, "Allega file",
+                    tint = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
+                           else MaterialTheme.colorScheme.outline)
+            }
             val maxLen = 2000
             OutlinedTextField(
                 value = text,
@@ -549,8 +680,15 @@ private fun MessageInputBar(
                             MaterialTheme.colorScheme.outline) }
                 } else null
             )
-            Spacer(Modifier.width(8.dp))
-            if (sending) {
+            Spacer(Modifier.width(4.dp))
+            VoiceRecorderButton(
+                enabled = enabled,
+                onRecordingComplete = { bytes, mimeType, fileName ->
+                    onSendMedia(bytes, mimeType, fileName)
+                }
+            )
+            Spacer(Modifier.width(4.dp))
+            if (sending || uploading) {
                 CircularProgressIndicator(Modifier.size(40.dp).padding(8.dp), strokeWidth = 2.dp)
             } else {
                 FilledIconButton(onClick = onSend, enabled = text.isNotBlank() && enabled) {
@@ -674,6 +812,173 @@ private fun String.annotateMarkdown(linkColor: Color): AnnotatedString = buildAn
         } else {
             appendInlineMarkdown(line, linkColor)
         }
+    }
+}
+
+// ─── VoiceRecorderButton ──────────────────────────────────────────────────────
+
+@Composable
+private fun VoiceRecorderButton(
+    enabled: Boolean,
+    onRecordingComplete: (ByteArray, String, String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var isRecording by remember { mutableStateOf(false) }
+    val recorderRef = remember { mutableStateOf<MediaRecorder?>(null) }
+    val tempFile = remember { mutableStateOf<File?>(null) }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (!granted) return@rememberLauncherForActivityResult
+        startAudioRecording(context, recorderRef, tempFile)
+        isRecording = true
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { recorderRef.value?.release() }
+            recorderRef.value = null
+        }
+    }
+
+    IconButton(
+        onClick = {
+            if (isRecording) {
+                runCatching { recorderRef.value?.stop() }
+                runCatching { recorderRef.value?.release() }
+                recorderRef.value = null
+                isRecording = false
+                val file = tempFile.value
+                if (file != null && file.exists() && file.length() > 0) {
+                    val mimeType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) "audio/mp4" else "audio/3gpp"
+                    val ext = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) "mp4" else "3gp"
+                    // readBytes su IO per non bloccare il main thread con file da MB
+                    scope.launch(Dispatchers.IO) {
+                        runCatching {
+                            val bytes = file.readBytes()
+                            file.delete()
+                            withContext(Dispatchers.Main) {
+                                onRecordingComplete(bytes, mimeType, "voice-${System.currentTimeMillis()}.$ext")
+                            }
+                        }
+                    }
+                }
+            } else {
+                if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    startAudioRecording(context, recorderRef, tempFile)
+                    isRecording = true
+                } else {
+                    permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            }
+        },
+        enabled = enabled,
+        modifier = Modifier.size(40.dp)
+    ) {
+        Icon(
+            if (isRecording) Icons.Default.MicOff else Icons.Default.Mic,
+            contentDescription = if (isRecording) "Ferma registrazione" else "Registra audio",
+            tint = if (isRecording) MaterialTheme.colorScheme.error
+                   else if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
+                   else MaterialTheme.colorScheme.outline
+        )
+    }
+}
+
+private fun startAudioRecording(
+    context: android.content.Context,
+    recorderRef: androidx.compose.runtime.MutableState<MediaRecorder?>,
+    tempFileRef: androidx.compose.runtime.MutableState<File?>
+) {
+    // Rilascia eventuale recorder precedente per evitare leak del microfono
+    runCatching { recorderRef.value?.stop() }
+    runCatching { recorderRef.value?.release() }
+    recorderRef.value = null
+
+    val file = File(context.cacheDir, "voice_${System.currentTimeMillis()}.tmp")
+    tempFileRef.value = file
+    val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        MediaRecorder(context)
+    } else {
+        @Suppress("DEPRECATION")
+        MediaRecorder()
+    }
+    recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
+    recorder.setOutputFormat(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) MediaRecorder.OutputFormat.MPEG_4 else MediaRecorder.OutputFormat.THREE_GPP)
+    recorder.setAudioEncoder(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) MediaRecorder.AudioEncoder.AAC else MediaRecorder.AudioEncoder.AMR_NB)
+    recorder.setOutputFile(file.absolutePath)
+    recorder.prepare()
+    recorder.start()
+    recorderRef.value = recorder
+}
+
+// ─── AudioPlayerBubble ────────────────────────────────────────────────────────
+
+private fun fileNameFromUrl(url: String): String =
+    try { url.substringAfterLast('/').substringBefore('?').ifBlank { "file" } }
+    catch (_: Exception) { "file" }
+
+@Composable
+private fun AudioPlayerBubble(url: String, textColor: Color) {
+    var isPlaying by remember(url) { mutableStateOf(false) }
+    var isLoading by remember(url) { mutableStateOf(false) }
+    var isPrepared by remember(url) { mutableStateOf(false) }
+
+    val player = remember(url) { MediaPlayer() }
+
+    DisposableEffect(url) {
+        player.setOnPreparedListener {
+            isPrepared = true; isLoading = false; isPlaying = true; it.start()
+        }
+        player.setOnCompletionListener { isPlaying = false }
+        player.setOnErrorListener { _, _, _ ->
+            isLoading = false; isPlaying = false; isPrepared = false
+            // Riporta il player allo stato Idle dopo un errore, altrimenti
+            // il prossimo start() in stato Error lancia IllegalStateException.
+            runCatching { player.reset() }
+            true
+        }
+        onDispose {
+            runCatching { player.stop() }
+            runCatching { player.release() }
+        }
+    }
+
+    Row(
+        modifier = Modifier.padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        if (isLoading) {
+            CircularProgressIndicator(Modifier.size(24.dp), color = textColor, strokeWidth = 2.dp)
+        } else {
+            IconButton(
+                onClick = {
+                    when {
+                        isPlaying -> { player.pause(); isPlaying = false }
+                        isPrepared -> { player.start(); isPlaying = true }
+                        else -> runCatching {
+                            isLoading = true
+                            player.setDataSource(url)
+                            player.prepareAsync()
+                        }.onFailure { isLoading = false }
+                    }
+                },
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    contentDescription = if (isPlaying) "Pausa" else "Riproduci",
+                    tint = textColor,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+        Icon(Icons.Default.Mic, null, tint = textColor.copy(alpha = 0.7f), modifier = Modifier.size(14.dp))
+        Text("Messaggio vocale", color = textColor.copy(alpha = 0.85f),
+            style = MaterialTheme.typography.bodySmall)
     }
 }
 
