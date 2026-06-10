@@ -184,6 +184,7 @@ class MessageRepository @Inject constructor(
                 }
             }
 
+            val savedRumorId = unwrapped.rumorId.ifEmpty { null }
             messageDao.insert(MessageEntity(
                 id = event.id,
                 conversationId = conversationId,
@@ -193,11 +194,27 @@ class MessageRepository @Inject constructor(
                 isOwn = isOwn,
                 mediaUrl = media?.first,
                 mediaType = media?.second,
-                rumorId = unwrapped.rumorId.ifEmpty { null },
+                rumorId = savedRumorId,
                 replyToId = replyToId,
                 replyToContent = replyToContent,
                 replyToIsOwn = replyToIsOwn
             ))
+
+            // Aggiorna retroattivamente le risposte che citano questo messaggio ma
+            // erano arrivate prima di esso (timestamp casuali NIP-59 → ordine invertito).
+            if (savedRumorId != null) {
+                val msgContent = if (media != null) "" else unwrapped.content
+                val msgMediaUrl = media?.first
+                val pendingReplies = messageDao.getPendingRepliesForRumorId(savedRumorId)
+                for (reply in pendingReplies) {
+                    messageDao.insert(reply.copy(
+                        replyToContent = msgContent.ifBlank { msgMediaUrl ?: "" }
+                            .take(100).takeIf { it.isNotEmpty() },
+                        replyToIsOwn = isOwn
+                    ))
+                }
+            }
+
             // Notifica S59: solo messaggi altrui e solo se non stai già guardando quella chat.
             if (!isOwn && appState.shouldNotify(conversationId)) {
                 val senderName = getDisplayName(conversationId)
