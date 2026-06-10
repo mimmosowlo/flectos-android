@@ -3,13 +3,13 @@ package com.flectos.data.repository
 import com.flectos.data.local.ContactDao
 import com.flectos.data.local.MessageDao
 import com.flectos.data.local.ProfileDao
+import com.flectos.domain.DisplayNameResolver
 import com.flectos.data.local.entities.MessageEntity
 import com.flectos.data.notifications.AppStateTracker
 import com.flectos.data.notifications.NotificationHelper
 import com.flectos.data.remote.NostrWebSocketClient
 import com.flectos.domain.crypto.KeyManager
 import com.flectos.domain.crypto.Nip17
-import com.flectos.domain.crypto.NpubUtils
 import com.flectos.domain.model.NostrEvent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -166,8 +166,12 @@ class MessageRepository @Inject constructor(
             // Amber ad app chiusa: il prompt foreground non può partire e l'unwrap fallisce.
             // Per non perdere l'avviso, mostra una notifica generica senza contenuto.
             // Il messaggio resta sul relay e verrà decifrato alla riapertura dell'app.
+            // event.pubkey è una chiave effimera NIP-17, non identifica il mittente.
+            // AMBER_PENDING_ID collassa tutte le notifiche irrisolte in una sola e,
+            // non essendo hex valido, handleNotificationIntent apre la lista chat
+            // invece di navigare a una conversazione vuota (bug con event.id).
             if (keyManager.isAmberLogin() && !appState.isForeground) {
-                notificationHelper.showMessageNotification(event.id, "Nuovo messaggio")
+                notificationHelper.showMessageNotification(NotificationHelper.AMBER_PENDING_ID, "Nuovo messaggio")
             }
         }
     }
@@ -199,18 +203,9 @@ class MessageRepository @Inject constructor(
         return url to type
     }
 
-    /**
-     * Priorità: nickname locale → display_name NIP-01 → name NIP-01
-     *           → nip05 (solo se non falsificato) → npub abbreviata.
-     */
     private suspend fun getDisplayName(pubkeyHex: String): String {
-        contactDao.getContactOnce(pubkeyHex)?.nickname?.ifBlank { null }?.let { return it }
+        val contact = contactDao.getContactOnce(pubkeyHex)
         val profile = profileDao.getProfileOnce(pubkeyHex)
-        profile?.displayName?.ifBlank { null }?.let { return it }
-        profile?.name?.ifBlank { null }?.let { return it }
-        // nip05Verified == false significa che il domain ha esplicitamente
-        // rifiutato la mappatura → non mostrarlo come identità.
-        profile?.nip05?.ifBlank { null }?.takeIf { profile.nip05Verified != false }?.let { return it }
-        return NpubUtils.npubShort(pubkeyHex)
+        return DisplayNameResolver.resolve(contact?.nickname, profile, pubkeyHex)
     }
 }

@@ -11,6 +11,7 @@ import com.flectos.data.repository.ContactRepository
 import com.flectos.data.remote.Nip96Uploader
 import com.flectos.data.repository.MessageRepository
 import com.flectos.data.repository.ProfileRepository
+import com.flectos.domain.DisplayNameResolver
 import com.flectos.domain.crypto.KeyManager
 import com.flectos.domain.crypto.NpubUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -73,18 +74,28 @@ class ChatViewModel @Inject constructor(
 
     val npubDisplayName: String get() = NpubUtils.npubShort(contactPubkey)
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val conversationsForForward: StateFlow<List<Pair<String, String>>> = combine(
         repository.getConversations(),
         contactRepository.getAllNicknames()
     ) { msgs, nicknames ->
         msgs.filter { it.conversationId != contactPubkey }
-            .map { msg ->
-                val nick = nicknames[msg.conversationId]?.ifBlank { null }
-                msg.conversationId to (nick ?: npubShort(msg.conversationId))
+            .map { it.conversationId to nicknames[it.conversationId] }
+    }.flatMapLatest { pairs ->
+        val pubkeys = pairs.map { it.first }
+        if (pubkeys.isEmpty()) {
+            kotlinx.coroutines.flow.flowOf(
+                pairs.map { (pk, nick) -> pk to DisplayNameResolver.resolve(nick, null, pk) }
+            )
+        } else {
+            profileRepository.getProfiles(pubkeys).map { profileList ->
+                val profileMap = profileList.associateBy { it.pubkey }
+                pairs.map { (pk, nick) ->
+                    pk to DisplayNameResolver.resolve(nick, profileMap[pk], pk)
+                }
             }
+        }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    private fun npubShort(pubkey: String): String = NpubUtils.npubShort(pubkey)
 
     private val _sending = MutableStateFlow(false)
     val sending: StateFlow<Boolean> = _sending

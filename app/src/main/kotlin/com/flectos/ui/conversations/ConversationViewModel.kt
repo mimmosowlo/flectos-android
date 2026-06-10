@@ -11,6 +11,7 @@ import com.flectos.data.remote.RelayStatus
 import com.flectos.data.repository.ContactRepository
 import com.flectos.data.repository.MessageRepository
 import com.flectos.data.repository.ProfileRepository
+import com.flectos.domain.DisplayNameResolver
 import com.flectos.domain.crypto.KeyManager
 import com.flectos.domain.crypto.NpubUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -142,21 +143,8 @@ class ConversationViewModel @Inject constructor(
 
     fun npubShort(pubkey: String): String = NpubUtils.npubShort(pubkey)
 
-    /**
-     * Ordine di precedenza per il nome visualizzato:
-     *  1. Nickname locale (manualmente impostato dall'utente)
-     *  2. display_name dal kind:0
-     *  3. name dal kind:0
-     *  4. npub abbreviata
-     */
-    fun displayName(pubkey: String): String {
-        val nick = nicknames.value[pubkey]?.ifBlank { null }
-        if (nick != null) return nick
-        val profile = profiles.value[pubkey]
-        return profile?.displayName?.ifBlank { null }
-            ?: profile?.name?.ifBlank { null }
-            ?: npubShort(pubkey)
-    }
+    fun displayName(pubkey: String): String =
+        DisplayNameResolver.resolve(nicknames.value[pubkey], profiles.value[pubkey], pubkey)
 
     fun setNickname(pubkey: String, nickname: String) {
         viewModelScope.launch { contactRepository.setNickname(pubkey, nickname) }

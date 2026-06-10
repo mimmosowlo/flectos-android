@@ -23,6 +23,10 @@ class NotificationHelper @Inject constructor(
         const val CHANNEL_SERVICE  = "service"
         const val SERVICE_NOTIFICATION_ID = 1001
         const val EXTRA_OPEN_CHAT = "open_chat"
+        // Usato come conversationId per le notifiche Amber-pending: non è una
+        // pubkey hex valida quindi handleNotificationIntent lo scarta e l'app
+        // si apre sulla lista conversazioni invece di una chat vuota.
+        const val AMBER_PENDING_ID = "amber_pending"
     }
 
     private val manager = context.getSystemService(NotificationManager::class.java)
