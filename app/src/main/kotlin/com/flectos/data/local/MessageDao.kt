@@ -42,6 +42,9 @@ interface MessageDao {
     @Query("SELECT COUNT(*) > 0 FROM messages WHERE id = :id")
     suspend fun existsById(id: String): Boolean
 
+    @Query("SELECT * FROM messages WHERE rumorId = :rumorId LIMIT 1")
+    suspend fun getMessageByRumorId(rumorId: String): MessageEntity?
+
     /** Timestamp (epoch seconds) del messaggio più recente in cache, o 0 se il DB è vuoto. */
     @Query("SELECT COALESCE(MAX(createdAt), 0) FROM messages")
     suspend fun getLatestTimestamp(): Long

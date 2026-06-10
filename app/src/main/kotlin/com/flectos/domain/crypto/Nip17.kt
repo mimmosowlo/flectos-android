@@ -28,14 +28,17 @@ class Nip17 @Inject constructor(
 
     data class GiftWrapPair(
         val toRecipient: NostrEvent,
-        val toSelf: NostrEvent
+        val toSelf: NostrEvent,
+        val rumorId: String
     )
 
     data class UnwrappedMessage(
         val content: String,
         val senderPubkey: String,
         val createdAt: Long,
-        val intendedRecipient: String?
+        val intendedRecipient: String?,
+        val rumorId: String,
+        val replyToId: String?
     )
 
     // ── Entry point unificati ──────────────────────────────────────────────────
@@ -47,14 +50,15 @@ class Nip17 @Inject constructor(
     suspend fun createGiftWrapsAny(
         content: String,
         senderPubkeyHex: String,
-        recipientPubkeyHex: String
+        recipientPubkeyHex: String,
+        replyToId: String? = null
     ): GiftWrapPair {
         return if (keyManager.isAmberLogin()) {
-            createGiftWrapsAmber(content, senderPubkeyHex, recipientPubkeyHex)
+            createGiftWrapsAmber(content, senderPubkeyHex, recipientPubkeyHex, replyToId)
         } else {
             val priv = keyManager.getPrivateKeyHex()
                 ?: error("Nessuna chiave privata e login non-Amber")
-            createGiftWraps(content, priv, senderPubkeyHex, recipientPubkeyHex)
+            createGiftWraps(content, priv, senderPubkeyHex, recipientPubkeyHex, replyToId)
         }
     }
 
@@ -75,10 +79,11 @@ class Nip17 @Inject constructor(
         content: String,
         senderPrivkeyHex: String,
         senderPubkeyHex: String,
-        recipientPubkeyHex: String
+        recipientPubkeyHex: String,
+        replyToId: String? = null
     ): GiftWrapPair {
         val timestamp = System.currentTimeMillis() / 1000
-        val rumor = buildRumor(content, senderPubkeyHex, recipientPubkeyHex, timestamp)
+        val rumor = buildRumor(content, senderPubkeyHex, recipientPubkeyHex, timestamp, replyToId)
         // Seal per il destinatario: Rumor cifrato per recipientPubkeyHex.
         val sealForRecipient = buildSeal(rumor, senderPrivkeyHex, senderPubkeyHex, recipientPubkeyHex)
         // Seal per il mittente (self-copy): Rumor cifrato per senderPubkeyHex,
@@ -88,7 +93,7 @@ class Nip17 @Inject constructor(
         val toRecipient = buildGiftWrap(sealForRecipient, recipientPubkeyHex, emptyList())
         val toSelf = buildGiftWrap(sealForSelf, senderPubkeyHex,
             listOf(listOf("intended", recipientPubkeyHex)))
-        return GiftWrapPair(toRecipient, toSelf)
+        return GiftWrapPair(toRecipient, toSelf, rumor.id)
     }
 
     fun unwrapGiftWrap(giftWrap: NostrEvent, recipientPrivkeyHex: String): UnwrappedMessage {
@@ -120,11 +125,16 @@ class Nip17 @Inject constructor(
         val intendedRecipient = giftWrap.tags
             .firstOrNull { it.firstOrNull() == "intended" }?.getOrNull(1)
 
+        // NIP-17: estrae il tag ["e", rumorId, relay, "reply"] se presente
+        val replyToId = rumor.tags.firstOrNull { it.firstOrNull() == "e" }?.getOrNull(1)
+
         return UnwrappedMessage(
             content = rumor.content,
             senderPubkey = seal.pubkey,
             createdAt = rumor.createdAt,
-            intendedRecipient = intendedRecipient
+            intendedRecipient = intendedRecipient,
+            rumorId = rumor.id,
+            replyToId = replyToId
         )
     }
 
@@ -138,11 +148,12 @@ class Nip17 @Inject constructor(
     private suspend fun createGiftWrapsAmber(
         content: String,
         senderPubkeyHex: String,
-        recipientPubkeyHex: String
+        recipientPubkeyHex: String,
+        replyToId: String? = null
     ): GiftWrapPair {
         val timestamp = System.currentTimeMillis() / 1000
         // Rumor (kind:14) — NON firmato (spec NIP-17), ma con id calcolato.
-        val rumor = buildRumor(content, senderPubkeyHex, recipientPubkeyHex, timestamp)
+        val rumor = buildRumor(content, senderPubkeyHex, recipientPubkeyHex, timestamp, replyToId)
         val rumorJson = serializeRumor(rumor)
 
         // Seal per il destinatario: Rumor cifrato per recipientPubkeyHex.
@@ -155,7 +166,7 @@ class Nip17 @Inject constructor(
         val toRecipient = buildGiftWrap(sealForRecipient, recipientPubkeyHex, emptyList())
         val toSelf = buildGiftWrap(sealForSelf, senderPubkeyHex,
             listOf(listOf("intended", recipientPubkeyHex)))
-        return GiftWrapPair(toRecipient, toSelf)
+        return GiftWrapPair(toRecipient, toSelf, rumor.id)
     }
 
     private suspend fun buildSignedSealAmber(
@@ -198,11 +209,16 @@ class Nip17 @Inject constructor(
         val intendedRecipient = giftWrap.tags
             .firstOrNull { it.firstOrNull() == "intended" }?.getOrNull(1)
 
+        // NIP-17: estrae il tag ["e", rumorId, relay, "reply"] se presente
+        val replyToId = rumor.tags.firstOrNull { it.firstOrNull() == "e" }?.getOrNull(1)
+
         return UnwrappedMessage(
             content = rumor.content,
             senderPubkey = seal.pubkey,
             createdAt = rumor.createdAt,
-            intendedRecipient = intendedRecipient
+            intendedRecipient = intendedRecipient,
+            rumorId = rumor.id,
+            replyToId = replyToId
         )
     }
 
@@ -274,10 +290,15 @@ class Nip17 @Inject constructor(
         content: String,
         senderPubkey: String,
         recipientPubkey: String,
-        timestamp: Long
+        timestamp: Long,
+        replyToId: String? = null
     ): NostrEvent {
-        val event = NostrEvent("", senderPubkey, timestamp, 14,
-            listOf(listOf("p", recipientPubkey)), content, "")
+        val tags = buildList {
+            add(listOf("p", recipientPubkey))
+            // NIP-17: ["e", "<kind-14-id>", "<relay-url>", "reply"] per le reply
+            if (replyToId != null) add(listOf("e", replyToId, "", "reply"))
+        }
+        val event = NostrEvent("", senderPubkey, timestamp, 14, tags, content, "")
         return event.copy(id = computeEventId(event))
     }
 

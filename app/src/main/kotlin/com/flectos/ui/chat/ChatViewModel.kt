@@ -117,7 +117,7 @@ class ChatViewModel @Inject constructor(
                 repository.sendMessage(
                     content = content.trim(),
                     recipientPubkeyHex = contactPubkey,
-                    replyToId = replyToMessage?.id,
+                    replyToId = replyToMessage?.rumorId,
                     replyToContent = replyToMessage
                         ?.let { it.content.ifBlank { it.mediaUrl } }
                         ?.take(100),

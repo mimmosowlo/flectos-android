@@ -70,7 +70,7 @@ class MessageRepository @Inject constructor(
     suspend fun sendMessage(
         content: String,
         recipientPubkeyHex: String,
-        replyToId: String? = null,
+        replyToId: String? = null,       // rumorId del messaggio citato
         replyToContent: String? = null,
         replyToIsOwn: Boolean? = null
     ) {
@@ -78,7 +78,8 @@ class MessageRepository @Inject constructor(
         val pair = nip17.createGiftWrapsAny(
             content = content,
             senderPubkeyHex = pubHex,
-            recipientPubkeyHex = recipientPubkeyHex
+            recipientPubkeyHex = recipientPubkeyHex,
+            replyToId = replyToId
         )
         wsClient.publish(pair.toRecipient)
         wsClient.publish(pair.toSelf)
@@ -89,6 +90,7 @@ class MessageRepository @Inject constructor(
             content = content,
             createdAt = System.currentTimeMillis() / 1000,
             isOwn = true,
+            rumorId = pair.rumorId,
             replyToId = replyToId,
             replyToContent = replyToContent,
             replyToIsOwn = replyToIsOwn
@@ -99,7 +101,7 @@ class MessageRepository @Inject constructor(
         url: String,
         mediaType: String,
         recipientPubkeyHex: String,
-        replyToId: String? = null,
+        replyToId: String? = null,       // rumorId del messaggio citato
         replyToContent: String? = null,
         replyToIsOwn: Boolean? = null
     ) {
@@ -107,7 +109,8 @@ class MessageRepository @Inject constructor(
         val pair = nip17.createGiftWrapsAny(
             content = url,
             senderPubkeyHex = pubHex,
-            recipientPubkeyHex = recipientPubkeyHex
+            recipientPubkeyHex = recipientPubkeyHex,
+            replyToId = replyToId
         )
         wsClient.publish(pair.toRecipient)
         wsClient.publish(pair.toSelf)
@@ -120,6 +123,7 @@ class MessageRepository @Inject constructor(
             isOwn = true,
             mediaUrl = url,
             mediaType = mediaType,
+            rumorId = pair.rumorId,
             replyToId = replyToId,
             replyToContent = replyToContent,
             replyToIsOwn = replyToIsOwn
@@ -164,6 +168,20 @@ class MessageRepository @Inject constructor(
                 ?: unwrapped.senderPubkey
             val isOwn = unwrapped.senderPubkey == pubHex
             val media = detectMediaFromContent(unwrapped.content)
+
+            // Risolve il contenuto del messaggio citato tramite il rumorId del tag "e"
+            var replyToContent: String? = null
+            var replyToIsOwn: Boolean? = null
+            val replyToId = unwrapped.replyToId
+            if (replyToId != null) {
+                val cited = messageDao.getMessageByRumorId(replyToId)
+                if (cited != null) {
+                    replyToContent = cited.content.ifBlank { cited.mediaUrl ?: "" }
+                        .take(100).takeIf { it.isNotEmpty() }
+                    replyToIsOwn = cited.isOwn
+                }
+            }
+
             messageDao.insert(MessageEntity(
                 id = event.id,
                 conversationId = conversationId,
@@ -172,7 +190,11 @@ class MessageRepository @Inject constructor(
                 createdAt = unwrapped.createdAt,
                 isOwn = isOwn,
                 mediaUrl = media?.first,
-                mediaType = media?.second
+                mediaType = media?.second,
+                rumorId = unwrapped.rumorId.ifEmpty { null },
+                replyToId = replyToId,
+                replyToContent = replyToContent,
+                replyToIsOwn = replyToIsOwn
             ))
             // Notifica S59: solo messaggi altrui e solo se non stai già guardando quella chat.
             if (!isOwn && appState.shouldNotify(conversationId)) {
