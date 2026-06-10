@@ -21,11 +21,14 @@ interface MessageDao {
     """)
     fun getLatestMessagePerConversation(): Flow<List<MessageEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(message: MessageEntity)
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAll(messages: List<MessageEntity>)
+
+    @Query("SELECT * FROM messages WHERE id = :id LIMIT 1")
+    suspend fun findById(id: String): MessageEntity?
 
     @Query("DELETE FROM messages WHERE conversationId = :pubkey")
     suspend fun deleteConversation(pubkey: String)

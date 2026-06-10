@@ -157,9 +157,11 @@ class MessageRepository @Inject constructor(
 
     private suspend fun handleGiftWrap(event: NostrEvent) {
         val pubHex = keyManager.getPublicKeyHex() ?: return
-        // Scarta subito gli eventi già in cache: evita di decrypt inutilmente
-        // tutta la storia ad ogni connessione al relay.
-        if (messageDao.existsById(event.id)) return
+        // Salta solo se il messaggio è già in cache E ha già il rumorId.
+        // Se rumorId è null (messaggio salvato prima del fix), riprocessa
+        // per recuperare rumorId e replyToId senza perdere i dati già presenti.
+        val cached = messageDao.findById(event.id)
+        if (cached != null && cached.rumorId != null) return
         try {
             // unwrapGiftWrapAny sceglie Amber o chiave locale internamente (suspend).
             val unwrapped = nip17.unwrapGiftWrapAny(event)
