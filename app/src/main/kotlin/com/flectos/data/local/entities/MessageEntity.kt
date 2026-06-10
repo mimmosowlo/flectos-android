@@ -16,5 +16,8 @@ data class MessageEntity(
     val createdAt: Long,
     val isOwn: Boolean,
     val mediaUrl: String? = null,
-    val mediaType: String? = null
+    val mediaType: String? = null,
+    val replyToId: String? = null,
+    val replyToContent: String? = null,
+    val replyToIsOwn: Boolean? = null
 )

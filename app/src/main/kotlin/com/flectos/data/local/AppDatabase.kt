@@ -8,7 +8,7 @@ import com.flectos.data.local.entities.ProfileEntity
 
 @Database(
     entities = [MessageEntity::class, ContactEntity::class, ProfileEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {

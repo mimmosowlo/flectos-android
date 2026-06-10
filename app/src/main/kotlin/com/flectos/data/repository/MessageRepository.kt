@@ -67,9 +67,14 @@ class MessageRepository @Inject constructor(
     suspend fun deleteMessage(messageId: String) =
         messageDao.deleteMessage(messageId)
 
-    suspend fun sendMessage(content: String, recipientPubkeyHex: String) {
+    suspend fun sendMessage(
+        content: String,
+        recipientPubkeyHex: String,
+        replyToId: String? = null,
+        replyToContent: String? = null,
+        replyToIsOwn: Boolean? = null
+    ) {
         val pubHex = keyManager.getPublicKeyHex() ?: error("Nessuna chiave pubblica")
-        // createGiftWrapsAny sceglie Amber o chiave locale internamente (suspend).
         val pair = nip17.createGiftWrapsAny(
             content = content,
             senderPubkeyHex = pubHex,
@@ -83,11 +88,21 @@ class MessageRepository @Inject constructor(
             senderPubkey = pubHex,
             content = content,
             createdAt = System.currentTimeMillis() / 1000,
-            isOwn = true
+            isOwn = true,
+            replyToId = replyToId,
+            replyToContent = replyToContent,
+            replyToIsOwn = replyToIsOwn
         ))
     }
 
-    suspend fun sendMediaMessage(url: String, mediaType: String, recipientPubkeyHex: String) {
+    suspend fun sendMediaMessage(
+        url: String,
+        mediaType: String,
+        recipientPubkeyHex: String,
+        replyToId: String? = null,
+        replyToContent: String? = null,
+        replyToIsOwn: Boolean? = null
+    ) {
         val pubHex = keyManager.getPublicKeyHex() ?: error("Nessuna chiave pubblica")
         val pair = nip17.createGiftWrapsAny(
             content = url,
@@ -104,7 +119,10 @@ class MessageRepository @Inject constructor(
             createdAt = System.currentTimeMillis() / 1000,
             isOwn = true,
             mediaUrl = url,
-            mediaType = mediaType
+            mediaType = mediaType,
+            replyToId = replyToId,
+            replyToContent = replyToContent,
+            replyToIsOwn = replyToIsOwn
         ))
     }
 

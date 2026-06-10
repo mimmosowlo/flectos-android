@@ -55,6 +55,14 @@ private val MIGRATION_1_2 = object : Migration(1, 2) {
  * `fallbackToDestructiveMigration` cancellerebbe TUTTI i messaggi degli
  * utenti — comportamento inaccettabile per una chat.
  */
+private val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE messages ADD COLUMN replyToId TEXT")
+        db.execSQL("ALTER TABLE messages ADD COLUMN replyToContent TEXT")
+        db.execSQL("ALTER TABLE messages ADD COLUMN replyToIsOwn INTEGER")
+    }
+}
+
 private val MIGRATION_2_3 = object : Migration(2, 3) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("""
@@ -100,7 +108,7 @@ object DatabaseModule {
         val factory = SupportFactory(passphrase, null, true)
         return Room.databaseBuilder(context, AppDatabase::class.java, DB_NAME)
             .openHelperFactory(factory)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
             // SECURITY: NON usare fallbackToDestructiveMigration — cancellerebbe
             // silenziosamente tutti i messaggi in caso di migrazione mancante.
             // Se una versione futura aggiunge schema senza migration esplicita,

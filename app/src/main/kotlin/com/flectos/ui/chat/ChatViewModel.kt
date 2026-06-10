@@ -74,6 +74,11 @@ class ChatViewModel @Inject constructor(
 
     val npubDisplayName: String get() = NpubUtils.npubShort(contactPubkey)
 
+    private val _replyTo = MutableStateFlow<MessageEntity?>(null)
+    val replyTo: StateFlow<MessageEntity?> = _replyTo
+
+    fun setReplyTo(message: MessageEntity?) { _replyTo.value = message }
+
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val conversationsForForward: StateFlow<List<Pair<String, String>>> = combine(
         repository.getConversations(),
@@ -103,12 +108,22 @@ class ChatViewModel @Inject constructor(
     private val _sendError = MutableStateFlow<String?>(null)
     val sendError: StateFlow<String?> = _sendError
 
-    fun sendMessage(content: String) {
+    fun sendMessage(content: String, replyToMessage: MessageEntity? = null) {
         if (content.isBlank() || _sending.value) return
+        _replyTo.value = null
         viewModelScope.launch {
             _sending.value = true; _sendError.value = null
-            try { repository.sendMessage(content.trim(), contactPubkey) }
-            catch (e: Exception) {
+            try {
+                repository.sendMessage(
+                    content = content.trim(),
+                    recipientPubkeyHex = contactPubkey,
+                    replyToId = replyToMessage?.id,
+                    replyToContent = replyToMessage
+                        ?.let { it.content.ifBlank { it.mediaUrl } }
+                        ?.take(100),
+                    replyToIsOwn = replyToMessage?.isOwn
+                )
+            } catch (e: Exception) {
                 android.util.Log.e("ChatVM", "sendMessage error", e)
                 _sendError.value = "Invio fallito. Controlla la connessione ai relay."
             }

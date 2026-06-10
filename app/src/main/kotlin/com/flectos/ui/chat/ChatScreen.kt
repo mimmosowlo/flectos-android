@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Forward
+import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Close
@@ -40,13 +41,17 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
@@ -58,6 +63,9 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -119,6 +127,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     val listState = rememberLazyListState()
     var inputText by remember { mutableStateOf(viewModel.initialDraft) }
     var optimisticText by remember { mutableStateOf<String?>(null) }
+    val replyTo by viewModel.replyTo.collectAsState()
     var selectedMessage by remember { mutableStateOf<MessageEntity?>(null) }
     var forwardContent by remember { mutableStateOf<String?>(null) }
     var showNicknameDialog by remember { mutableStateOf(false) }
@@ -177,7 +186,12 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
         viewModel.saveDraft(inputText)
     }
 
-    BackHandler(enabled = selectedMessage != null) { selectedMessage = null }
+    BackHandler(enabled = selectedMessage != null || replyTo != null) {
+        when {
+            selectedMessage != null -> selectedMessage = null
+            else -> viewModel.setReplyTo(null)
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -212,6 +226,11 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                             forwardContent = selectedMessage!!.content
                             selectedMessage = null
                         }) { Icon(Icons.AutoMirrored.Filled.Forward, "Inoltra") }
+
+                        IconButton(onClick = {
+                            viewModel.setReplyTo(selectedMessage)
+                            selectedMessage = null
+                        }) { Icon(Icons.AutoMirrored.Filled.Reply, "Rispondi") }
 
                         IconButton(onClick = {
                             viewModel.deleteMessage(selectedMessage!!.id)
@@ -327,7 +346,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                     onSend = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         optimisticText = inputText
-                        viewModel.sendMessage(inputText)
+                        viewModel.sendMessage(inputText, replyToMessage = replyTo)
                         inputText = ""
                     },
                     onSendMedia = { bytes, mimeType, fileName ->
@@ -335,7 +354,14 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                     },
                     sending = sending,
                     uploading = uploading,
-                    enabled = !sending && !uploading && selectedMessage == null
+                    enabled = !sending && !uploading && selectedMessage == null,
+                    replyTo = replyTo,
+                    replyToSenderLabel = when {
+                        replyTo?.isOwn == true -> "Tu"
+                        replyTo != null -> title
+                        else -> null
+                    },
+                    onCancelReply = { viewModel.setReplyTo(null) }
                 )
             }
         }
@@ -367,10 +393,19 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                             isOwn = msg.isOwn,
                             isSelected = selectedMessage?.id == msg.id,
                             isHighlighted = highlightedMessageId == msg.id,
+                            replyToSenderLabel = when (msg.replyToIsOwn) {
+                                true -> "Tu"
+                                false -> title
+                                null -> null
+                            },
                             onClick = { if (selectedMessage != null) selectedMessage = null },
                             onLongClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 selectedMessage = msg
+                            },
+                            onReply = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                viewModel.setReplyTo(msg)
                             }
                         )
                     }
@@ -447,13 +482,39 @@ private fun MessageBubble(
     isOwn: Boolean,
     isSelected: Boolean,
     isHighlighted: Boolean = false,
+    replyToSenderLabel: String? = null,
     onClick: () -> Unit,
-    onLongClick: () -> Unit
+    onLongClick: () -> Unit,
+    onReply: () -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val swipeThresholdPx = remember(density) { with(density) { 80.dp.toPx() } }
+
+    // Stato per lo swipe-to-reply
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    val snapAnim = remember { Animatable(0f) }
+    var isSnapping by remember { mutableStateOf(false) }
+    var replyFired by remember { mutableStateOf(false) }
+    val visualOffset = if (isSnapping) snapAnim.value else dragOffset
+
+    fun snapBack() {
+        scope.launch {
+            isSnapping = true
+            snapAnim.snapTo(dragOffset)
+            snapAnim.animateTo(0f, tween(220, easing = FastOutSlowInEasing))
+            dragOffset = 0f
+            isSnapping = false
+        }
+    }
+
+    val replyIconAlpha = (visualOffset / swipeThresholdPx).coerceIn(0f, 1f)
+
     val bubbleColor = if (isOwn) MaterialTheme.colorScheme.primary
-    else MaterialTheme.colorScheme.surfaceVariant
+                     else MaterialTheme.colorScheme.surfaceVariant
     val textColor = if (isOwn) MaterialTheme.colorScheme.onPrimary
-    else MaterialTheme.colorScheme.onSurfaceVariant
+                   else MaterialTheme.colorScheme.onSurfaceVariant
 
     val rowBackground by animateColorAsState(
         targetValue = when {
@@ -465,84 +526,163 @@ private fun MessageBubble(
         label = "bubble_bg"
     )
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(rowBackground)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
-        horizontalArrangement = if (isOwn) Arrangement.End else Arrangement.Start
-    ) {
-        Surface(
-            shape = RoundedCornerShape(
-                topStart = 16.dp, topEnd = 16.dp,
-                bottomStart = if (isOwn) 16.dp else 4.dp,
-                bottomEnd = if (isOwn) 4.dp else 16.dp
-            ),
-            color = bubbleColor,
-            modifier = Modifier.widthIn(max = 280.dp)
-        ) {
-            Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                val linkColor = if (isOwn) textColor else MaterialTheme.colorScheme.primary
-                val annotated = remember(message.content, linkColor) {
-                    message.content.annotateMarkdown(linkColor)
-                }
-                // Media: immagine
-                if (message.mediaType == "image" && !message.mediaUrl.isNullOrBlank()) {
-                    val url = message.mediaUrl!!
-                    val uriHandler = LocalUriHandler.current
-                    AsyncImage(
-                        model = url,
-                        contentDescription = "Immagine",
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { uriHandler.openUri(url) }
-                            .padding(bottom = 4.dp)
-                    )
-                }
-                // Media: audio
-                if (message.mediaType == "audio" && !message.mediaUrl.isNullOrBlank()) {
-                    AudioPlayerBubble(url = message.mediaUrl!!, textColor = textColor)
-                }
-                // Media: video o file generico
-                if ((message.mediaType == "video" || message.mediaType == "file") && !message.mediaUrl.isNullOrBlank()) {
-                    val url = message.mediaUrl!!
-                    val uriHandler = LocalUriHandler.current
-                    val icon = if (message.mediaType == "video") "🎬" else "📎"
-                    val label = if (message.mediaType == "video") "Video" else fileNameFromUrl(url)
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (isOwn) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
-                                else MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { uriHandler.openUri(url) }
-                            .padding(bottom = 4.dp)
-                    ) {
-                        Row(
-                            Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(icon, style = MaterialTheme.typography.bodyMedium)
-                            Text(label, color = textColor, style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.weight(1f), maxLines = 1)
-                            Text("↓", color = textColor.copy(alpha = 0.6f),
-                                style = MaterialTheme.typography.bodySmall)
+    Box(modifier = Modifier.fillMaxWidth()) {
+        // Icona reply rivelata durante lo swipe (rimane fissa, la bubble scorre sopra)
+        Icon(
+            Icons.AutoMirrored.Filled.Reply,
+            contentDescription = null,
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = 12.dp)
+                .size(24.dp)
+                .alpha(replyIconAlpha),
+            tint = MaterialTheme.colorScheme.primary
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .offset { IntOffset(visualOffset.roundToInt(), 0) }
+                .background(rowBackground)
+                .pointerInput(Unit) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { replyFired = false; isSnapping = false },
+                        onDragEnd = { if (!replyFired) snapBack() },
+                        onDragCancel = { snapBack() }
+                    ) { change, delta ->
+                        change.consume()
+                        dragOffset = (dragOffset + delta).coerceIn(0f, swipeThresholdPx * 1.3f)
+                        if (!replyFired && dragOffset >= swipeThresholdPx) {
+                            replyFired = true
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onReply()
+                            snapBack()
                         }
                     }
                 }
-                if (message.content.isNotBlank()) {
-                    Text(annotated, color = textColor,
-                        style = MaterialTheme.typography.bodyMedium)
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+            horizontalArrangement = if (isOwn) Arrangement.End else Arrangement.Start
+        ) {
+            Surface(
+                shape = RoundedCornerShape(
+                    topStart = 16.dp, topEnd = 16.dp,
+                    bottomStart = if (isOwn) 16.dp else 4.dp,
+                    bottomEnd = if (isOwn) 4.dp else 16.dp
+                ),
+                color = bubbleColor,
+                modifier = Modifier.widthIn(max = 280.dp)
+            ) {
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    // Anteprima del messaggio a cui si risponde
+                    if (message.replyToContent != null && replyToSenderLabel != null) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = if (isOwn)
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                            else
+                                MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .padding(6.dp)
+                                    .height(IntrinsicSize.Min)
+                            ) {
+                                Box(
+                                    Modifier
+                                        .width(3.dp)
+                                        .fillMaxHeight()
+                                        .background(
+                                            if (isOwn) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.6f)
+                                            else MaterialTheme.colorScheme.primary,
+                                            RoundedCornerShape(2.dp)
+                                        )
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Column {
+                                    Text(
+                                        replyToSenderLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isOwn) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
+                                                else MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        message.replyToContent.take(80),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = textColor.copy(alpha = 0.7f),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    val linkColor = if (isOwn) textColor else MaterialTheme.colorScheme.primary
+                    val annotated = remember(message.content, linkColor) {
+                        message.content.annotateMarkdown(linkColor)
+                    }
+                    // Media: immagine
+                    if (message.mediaType == "image" && !message.mediaUrl.isNullOrBlank()) {
+                        val url = message.mediaUrl!!
+                        val uriHandler = LocalUriHandler.current
+                        AsyncImage(
+                            model = url,
+                            contentDescription = "Immagine",
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { uriHandler.openUri(url) }
+                                .padding(bottom = 4.dp)
+                        )
+                    }
+                    // Media: audio
+                    if (message.mediaType == "audio" && !message.mediaUrl.isNullOrBlank()) {
+                        AudioPlayerBubble(url = message.mediaUrl!!, textColor = textColor)
+                    }
+                    // Media: video o file generico
+                    if ((message.mediaType == "video" || message.mediaType == "file") && !message.mediaUrl.isNullOrBlank()) {
+                        val url = message.mediaUrl!!
+                        val uriHandler = LocalUriHandler.current
+                        val icon = if (message.mediaType == "video") "🎬" else "📎"
+                        val label = if (message.mediaType == "video") "Video" else fileNameFromUrl(url)
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (isOwn) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
+                                    else MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { uriHandler.openUri(url) }
+                                .padding(bottom = 4.dp)
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(icon, style = MaterialTheme.typography.bodyMedium)
+                                Text(label, color = textColor, style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f), maxLines = 1)
+                                Text("↓", color = textColor.copy(alpha = 0.6f),
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                    if (message.content.isNotBlank()) {
+                        Text(annotated, color = textColor,
+                            style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        formatMessageTime(message.createdAt),
+                        color = textColor.copy(alpha = 0.75f),
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.align(Alignment.End)
+                    )
                 }
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    formatMessageTime(message.createdAt),
-                    color = textColor.copy(alpha = 0.75f),
-                    style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.align(Alignment.End)
-                )
             }
         }
     }
@@ -617,13 +757,59 @@ private fun ForwardDialog(
 // ─── MessageInputBar ──────────────────────────────────────────────────────────
 
 @Composable
+private fun ReplyPreviewBanner(senderLabel: String, previewText: String, onDismiss: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.9f)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                Modifier
+                    .width(3.dp)
+                    .height(36.dp)
+                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp))
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    senderLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    previewText.ifBlank { "Allegato" },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    Icons.Default.Close,
+                    contentDescription = "Annulla risposta",
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun MessageInputBar(
     text: String, onTextChange: (String) -> Unit,
     onSend: () -> Unit,
     onSendMedia: (bytes: ByteArray, mimeType: String, fileName: String) -> Unit,
     sending: Boolean,
     uploading: Boolean,
-    enabled: Boolean
+    enabled: Boolean,
+    replyTo: MessageEntity? = null,
+    replyToSenderLabel: String? = null,
+    onCancelReply: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -647,7 +833,15 @@ private fun MessageInputBar(
         }
     }
 
-    Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
+    Column {
+        if (replyTo != null && replyToSenderLabel != null) {
+            ReplyPreviewBanner(
+                senderLabel = replyToSenderLabel,
+                previewText = replyTo.content.ifBlank { replyTo.mediaUrl ?: "" },
+                onDismiss = onCancelReply
+            )
+        }
+        Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -696,7 +890,8 @@ private fun MessageInputBar(
                 }
             }
         }
-    }
+        } // Surface
+    } // Column
 }
 
 // ─── NIP-05 line ─────────────────────────────────────────────────────────────
