@@ -80,8 +80,7 @@ class Nip96Uploader @Inject constructor(
     private fun isValidUrl(url: String?): Boolean {
         if (url.isNullOrBlank()) return false
         return try {
-            val s = URI(url).scheme
-            s == "https" || s == "http"
+            URI(url).scheme == "https"
         } catch (_: Exception) { false }
     }
 
