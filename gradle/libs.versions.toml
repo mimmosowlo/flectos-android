@@ -17,7 +17,7 @@ gson = "2.11.0"
 hilt-navigation-compose = "1.2.0"
 activity-compose = "1.9.2"
 datastore = "1.1.1"
-sqlcipher = "4.6.1"
+sqlcipher = "4.5.4"
 sqlite = "2.4.0"
 biometric = "1.1.0"
 
