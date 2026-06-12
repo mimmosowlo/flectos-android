@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -39,7 +40,9 @@ class RelayRepository @Inject constructor(
             "wss://relay.primal.net",
             "wss://relay.nostr.band"
         )
+        const val DEFAULT_UPLOAD_SERVER = "https://nostr.build/api/v2/upload/files"
         private val RELAY_KEY = stringSetPreferencesKey("relay_list")
+        private val UPLOAD_SERVER_KEY = stringPreferencesKey("nip96_upload_server")
     }
 
     // Fix SEC-12: filtra URL invalidi al restore da DataStore — un'app malevola
@@ -72,5 +75,17 @@ class RelayRepository @Inject constructor(
         context.dataStore.edit { prefs ->
             prefs[RELAY_KEY] = DEFAULT_RELAYS.toSet()
         }
+    }
+
+    val uploadServer: Flow<String> = context.dataStore.data
+        .map { prefs -> prefs[UPLOAD_SERVER_KEY] ?: DEFAULT_UPLOAD_SERVER }
+
+    suspend fun setUploadServer(url: String) {
+        require(url.startsWith("https://")) { "Il server NIP-96 deve usare https://" }
+        context.dataStore.edit { prefs -> prefs[UPLOAD_SERVER_KEY] = url }
+    }
+
+    suspend fun resetUploadServer() {
+        context.dataStore.edit { prefs -> prefs.remove(UPLOAD_SERVER_KEY) }
     }
 }

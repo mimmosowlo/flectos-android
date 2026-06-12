@@ -629,19 +629,55 @@ private fun MessageBubble(
                     if (message.mediaType == "image" && !message.mediaUrl.isNullOrBlank()) {
                         val url = message.mediaUrl!!
                         val uriHandler = LocalUriHandler.current
-                        AsyncImage(
-                            model = url,
-                            contentDescription = "Immagine",
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { uriHandler.openUri(url) }
-                                .padding(bottom = 4.dp)
-                        )
+                        if (isOwn) {
+                            AsyncImage(
+                                model = url,
+                                contentDescription = "Immagine",
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { uriHandler.openUri(url) }
+                                    .padding(bottom = 4.dp)
+                            )
+                        } else {
+                            var showImage by remember(message.id) { mutableStateOf(false) }
+                            if (showImage) {
+                                AsyncImage(
+                                    model = url,
+                                    contentDescription = "Immagine",
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { uriHandler.openUri(url) }
+                                        .padding(bottom = 4.dp)
+                                )
+                            } else {
+                                TextButton(
+                                    onClick = { showImage = true },
+                                    modifier = Modifier.padding(bottom = 4.dp)
+                                ) {
+                                    Text("Mostra immagine", color = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                        }
                     }
                     // Media: audio
                     if (message.mediaType == "audio" && !message.mediaUrl.isNullOrBlank()) {
-                        AudioPlayerBubble(url = message.mediaUrl!!, textColor = textColor)
+                        if (isOwn) {
+                            AudioPlayerBubble(url = message.mediaUrl!!, textColor = textColor)
+                        } else {
+                            var showAudio by remember(message.id) { mutableStateOf(false) }
+                            if (showAudio) {
+                                AudioPlayerBubble(url = message.mediaUrl!!, textColor = textColor)
+                            } else {
+                                TextButton(
+                                    onClick = { showAudio = true },
+                                    modifier = Modifier.padding(bottom = 4.dp)
+                                ) {
+                                    Text("Riproduci audio", color = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                        }
                     }
                     // Media: video o file generico
                     if ((message.mediaType == "video" || message.mediaType == "file") && !message.mediaUrl.isNullOrBlank()) {

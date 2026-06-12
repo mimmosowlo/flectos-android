@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.flectos.data.local.ReadStatusRepository
+import com.flectos.data.local.RelayRepository
 import com.flectos.data.local.entities.MessageEntity
 import com.flectos.data.local.entities.ProfileEntity
 import com.flectos.data.notifications.AppStateTracker
@@ -30,7 +31,8 @@ class ChatViewModel @Inject constructor(
     private val appState: AppStateTracker,
     private val readStatusRepository: ReadStatusRepository,
     private val savedStateHandle: SavedStateHandle,
-    private val nip96: Nip96Uploader
+    private val nip96: Nip96Uploader,
+    private val relayRepository: RelayRepository
 ) : ViewModel() {
 
     val contactPubkey: String = checkNotNull(savedStateHandle["pubkey"])
@@ -165,7 +167,8 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             _uploading.value = true; _uploadError.value = null
             try {
-                val url = nip96.upload(bytes, mimeType, fileName)
+                val serverUrl = relayRepository.uploadServer.first()
+                val url = nip96.upload(bytes, mimeType, fileName, serverUrl)
                 val mediaType = when {
                     mimeType.startsWith("image/") -> "image"
                     mimeType.startsWith("audio/") -> "audio"

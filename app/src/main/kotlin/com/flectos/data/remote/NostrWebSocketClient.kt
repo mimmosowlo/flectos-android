@@ -1,6 +1,7 @@
 package com.flectos.data.remote
 
 import android.util.Log
+import com.flectos.BuildConfig
 import com.flectos.domain.model.NostrEvent
 import com.google.gson.Gson
 import com.google.gson.JsonParser
@@ -47,6 +48,27 @@ private class SeenIdSet(private val capacity: Int = 50_000) {
     fun reset() { set.clear() }
 }
 
+/**
+ * Token bucket per-relay: max 50 eventi unici/s prima del decrypt (ECDH + ChaCha20 + HMAC).
+ * Un relay malevolo che invia N gift wrap validi con ID unici non può saturare la CPU.
+ * Il bucket si ricarica continuamente a `ratePerSecond` token/s; burst max = capacity.
+ */
+private class TokenBucket(
+    private val ratePerSecond: Double = 50.0,
+    private val capacity: Double = 50.0
+) {
+    private var tokens = capacity
+    private var lastRefillMs = System.currentTimeMillis()
+
+    @Synchronized
+    fun tryConsume(): Boolean {
+        val now = System.currentTimeMillis()
+        tokens = minOf(capacity, tokens + (now - lastRefillMs) / 1000.0 * ratePerSecond)
+        lastRefillMs = now
+        return if (tokens >= 1.0) { tokens -= 1.0; true } else false
+    }
+}
+
 enum class RelayStatus { CONNECTING, CONNECTED, ERROR }
 
 /** Relay di discovery sempre connessi, indipendentemente dai relay utente. */
@@ -73,6 +95,7 @@ class NostrRelayConnection(
     private var ws: WebSocket? = null
     private var retryDelayMs = INITIAL_RETRY_MS
     @Volatile private var intentionallyClosed = false
+    private val rateLimiter = TokenBucket()
     // ConcurrentLinkedDeque è thread-safe: send() e onOpen() accedono da thread diversi.
     private val pendingMessages = ConcurrentLinkedDeque<String>()
     @Volatile private var isConnected = false
@@ -148,6 +171,10 @@ class NostrRelayConnection(
                     if (isDuplicate(event.id)) {
                         // Stesso evento già consegnato in questa sessione (da un
                         // altro relay) → niente di nuovo, ma non è una perdita.
+                        return
+                    }
+                    if (!rateLimiter.tryConsume()) {
+                        Log.w(TAG, "[$url] Rate limit: evento droppato (>50 unici/s)")
                         return
                     }
                     onEvent(event)
@@ -281,9 +308,13 @@ class NostrWebSocketClient @Inject constructor(
         // activeSubscriptions. In entrambi i casi la REQ non si perde.
         activeSubscriptions[subscriptionId] = filter
         val msg = gson.toJson(listOf("REQ", subscriptionId, filter))
-        // SECURITY: NON logghiamo il filter intero perché include la pubkey utente
-        // (#p tag) → linkable identifier che identifica l'utente in logcat/bug reports.
-        Log.d(TAG, "Subscribe subId=$subscriptionId kinds=${filter["kinds"]} su ${connections.size} relay")
+        // subId contiene i primi 16 hex della pubkey: linkable identifier in logcat.
+        // In release lo omettiamo; in debug è utile per correlare REQ/EOSE.
+        if (BuildConfig.DEBUG) {
+            Log.d(TAG, "Subscribe subId=$subscriptionId kinds=${filter["kinds"]} su ${connections.size} relay")
+        } else {
+            Log.d(TAG, "Subscribe kinds=${filter["kinds"]} su ${connections.size} relay")
+        }
         connections.values.forEach { it.send(msg) }
     }
 
@@ -300,7 +331,11 @@ class NostrWebSocketClient @Inject constructor(
             okHttpClient = okHttpClient,
             scope = scope,
             gson = gson,
-            onEvent = { event -> scope.launch { _events.emit(event) } },
+            onEvent = { event ->
+                if (!_events.tryEmit(event)) {
+                    Log.w(TAG, "[$url] SharedFlow overflow: evento droppato (kind=${event.kind} id=${event.id.take(8)})")
+                }
+            },
             onAuthChallenge = { challenge, relayUrl ->
                 authHandler?.invoke(challenge, relayUrl)
             },

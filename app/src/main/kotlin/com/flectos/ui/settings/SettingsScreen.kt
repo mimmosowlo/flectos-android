@@ -314,6 +314,51 @@ fun SettingsScreen(
                 }
             }
 
+            // ── Sezione Media ───────────────────────────────────────
+            item {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Media",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            item {
+                val uploadServer by viewModel.uploadServer.collectAsState()
+                var serverInput by remember(uploadServer) { mutableStateOf(uploadServer) }
+                var serverError by remember { mutableStateOf<String?>(null) }
+                Column {
+                    OutlinedTextField(
+                        value = serverInput,
+                        onValueChange = { serverInput = it; serverError = null },
+                        label = { Text("Server upload NIP-96 (https://...)") },
+                        isError = serverError != null,
+                        supportingText = serverError?.let { { Text(it) } },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                val url = serverInput.trim()
+                                if (!url.startsWith("https://")) {
+                                    serverError = "L'URL deve iniziare con https://"
+                                } else {
+                                    viewModel.setUploadServer(url)
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Salva") }
+                        OutlinedButton(
+                            onClick = { viewModel.resetUploadServer() },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Ripristina") }
+                    }
+                }
+            }
+
             // ── Sezione Aspetto ─────────────────────────────────────
             item {
                 Spacer(Modifier.height(8.dp))

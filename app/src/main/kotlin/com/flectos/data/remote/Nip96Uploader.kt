@@ -27,10 +27,14 @@ class Nip96Uploader @Inject constructor(
         const val SERVER = "https://nostr.build/api/v2/upload/files"
     }
 
-    suspend fun upload(bytes: ByteArray, mimeType: String, fileName: String): String =
-        withContext(Dispatchers.IO) {
+    suspend fun upload(
+        bytes: ByteArray,
+        mimeType: String,
+        fileName: String,
+        serverUrl: String = SERVER
+    ): String = withContext(Dispatchers.IO) {
             val payloadHash = sha256Hex(bytes)
-            val authEvent = nip17.createNip98AuthEventAny(SERVER, "POST", payloadHash)
+            val authEvent = nip17.createNip98AuthEventAny(serverUrl, "POST", payloadHash)
             val authJson = gson.toJson(authEvent)
             val authB64 = Base64.encodeToString(authJson.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
 
@@ -41,7 +45,7 @@ class Nip96Uploader @Inject constructor(
                 .build()
 
             val request = Request.Builder()
-                .url(SERVER)
+                .url(serverUrl)
                 .header("Authorization", "Nostr $authB64")
                 .post(multipart)
                 .build()

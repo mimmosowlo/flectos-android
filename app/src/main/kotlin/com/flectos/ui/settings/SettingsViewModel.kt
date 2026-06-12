@@ -92,6 +92,17 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    val uploadServer: StateFlow<String> = relayRepository.uploadServer
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), RelayRepository.DEFAULT_UPLOAD_SERVER)
+
+    fun setUploadServer(url: String) {
+        viewModelScope.launch { runCatching { relayRepository.setUploadServer(url) } }
+    }
+
+    fun resetUploadServer() {
+        viewModelScope.launch { relayRepository.resetUploadServer() }
+    }
+
     /**
      * SECURITY: rimuovere identità + TUTTI gli artifatti residui.
      *  - chiavi: EncryptedSharedPreferences.clear()

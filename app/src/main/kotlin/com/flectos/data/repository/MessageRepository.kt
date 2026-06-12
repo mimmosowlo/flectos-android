@@ -169,7 +169,10 @@ class MessageRepository @Inject constructor(
                 ?.takeIf { unwrapped.senderPubkey == pubHex }
                 ?: unwrapped.senderPubkey
             val isOwn = unwrapped.senderPubkey == pubHex
-            val media = detectMediaFromContent(unwrapped.content)
+            // PRIVACY: non classificare media nei messaggi ricevuti. Il fetch
+            // automatico rivelerebbe IP + timestamp di lettura al server del mittente.
+            // L'URL rimane in content come link cliccabile; l'utente decide se aprirlo.
+            val media = if (isOwn) detectMediaFromContent(unwrapped.content) else null
 
             // Risolve il contenuto del messaggio citato tramite il rumorId del tag "e"
             var replyToContent: String? = null

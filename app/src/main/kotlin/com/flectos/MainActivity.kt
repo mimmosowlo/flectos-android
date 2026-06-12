@@ -211,19 +211,34 @@ class MainActivity : ComponentActivity() {
      * Chiediamo all'utente di esentare FLECTOS dall'ottimizzazione batteria.
      * Il dialog viene mostrato al massimo una volta: se l'utente lo ha già visto
      * (e rifiutato) non viene riproposto ad ogni avvio.
+     * Google Play richiede un rationale in-app prima del prompt di sistema.
      */
     private fun requestIgnoreBatteryOptimizations() {
         val pm = getSystemService(PowerManager::class.java)
         if (pm.isIgnoringBatteryOptimizations(packageName)) return
         val prefs = getSharedPreferences("flectos_ui", MODE_PRIVATE)
         if (prefs.getBoolean("battery_opt_asked", false)) return
-        prefs.edit().putBoolean("battery_opt_asked", true).apply()
-        try {
-            startActivity(Intent(
-                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                Uri.parse("package:$packageName")
-            ))
-        } catch (_: Exception) { /* alcuni OEM non espongono l'intent: ignora */ }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Ricezione messaggi in background")
+            .setMessage(
+                "Per ricevere i messaggi anche quando l'app è in background, " +
+                "Flectos deve essere esente dall'ottimizzazione batteria.\n\n" +
+                "Nella schermata successiva, seleziona \"Non ottimizzare\" per garantire " +
+                "la ricezione continua."
+            )
+            .setPositiveButton("Continua") { _, _ ->
+                prefs.edit().putBoolean("battery_opt_asked", true).apply()
+                try {
+                    startActivity(Intent(
+                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        Uri.parse("package:$packageName")
+                    ))
+                } catch (_: Exception) { /* alcuni OEM non espongono l'intent: ignora */ }
+            }
+            .setNegativeButton("Non ora") { _, _ ->
+                prefs.edit().putBoolean("battery_opt_asked", true).apply()
+            }
+            .show()
     }
 
     private fun dispatchToAmber(req: AmberSignerRequest) {
