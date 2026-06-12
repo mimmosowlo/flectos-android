@@ -52,6 +52,14 @@ android {
         }
     }
 
+    lint {
+        // Bug del detector lifecycle-lint 2.9.0 con Kotlin Analysis API 2.1.x:
+        // KaCallableMemberCall è diventata interfaccia in 2.1.0 ma il detector
+        // la cerca come classe → IncompatibleClassChangeError al lint check.
+        // Disabilitato fino a fix upstream in lifecycle-lint.
+        disable += "NullSafeMutableLiveData"
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
