@@ -48,8 +48,28 @@ Every line of code is public. Trust the math, not the company.
 
 ## Download / Scarica
 
-Coming soon. Follow the project at [flectos.com](https://flectos.com) for
-updates.
+**Obtainium (recommended)**  
+Install and keep Flectos updated directly from GitHub — no app store needed.
+
+1. Install [Obtainium](https://github.com/ImranR98/Obtainium/releases).
+2. Open Obtainium → **Add App**.
+3. Paste the URL: `https://github.com/mimmosowlo/flectos-android`
+4. Tap **Add** — Obtainium will fetch the latest release and install it.
+
+Future updates will appear automatically inside Obtainium.
+
+---
+
+**Obtainium (consigliato)**  
+Installa e mantieni Flectos aggiornato direttamente da GitHub — senza
+bisogno di uno store.
+
+1. Installa [Obtainium](https://github.com/ImranR98/Obtainium/releases).
+2. Apri Obtainium → **Add App**.
+3. Incolla l'URL: `https://github.com/mimmosowlo/flectos-android`
+4. Tocca **Add** — Obtainium scarica l'ultima release e installa l'app.
+
+Gli aggiornamenti futuri appariranno automaticamente dentro Obtainium.
 
 ---
 
@@ -93,6 +113,24 @@ Flectos implements the following Nostr Improvement Proposals:
 - [OkHttp](https://square.github.io/okhttp/) (WebSocket relay connections)
 - [Coil](https://coil-kt.github.io/coil/) (image loading)
 - [AndroidX Biometric](https://developer.android.com/jetpack/androidx/releases/biometric) (fingerprint / face unlock)
+
+---
+
+## Build from source / Compilare dal sorgente
+
+Requirements: Android Studio Ladybug or later, JDK 17+.
+
+```bash
+git clone https://github.com/mimmosowlo/flectos-android.git
+cd flectos-android
+```
+
+Open the project in Android Studio and run it on a device or emulator,
+or build a release APK with:
+
+```bash
+./gradlew assembleRelease
+```
 
 ---
 
