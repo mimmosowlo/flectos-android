@@ -2,7 +2,6 @@ package com.flectos.ui.chat
 
 import android.Manifest
 import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.MediaPlayer
@@ -51,7 +50,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -135,7 +135,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     var showNicknameDialog by remember { mutableStateOf(false) }
     var highlightedMessageId by remember { mutableStateOf<String?>(null) }
 
-    val clipboard = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -212,14 +212,14 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                             val textToCopy = selectedMessage!!.content.ifBlank {
                                 selectedMessage!!.mediaUrl ?: ""
                             }
-                            clipboard.setText(AnnotatedString(textToCopy))
                             // Auto-clear clipboard dopo 30s: i listener di notifica
                             // potrebbero leggere il contenuto se restasse in memoria.
-                            val sysCb = context.getSystemService(Context.CLIPBOARD_SERVICE)
-                                    as ClipboardManager
                             scope.launch {
+                                clipboard.setClipEntry(
+                                    ClipEntry(ClipData.newPlainText("flectos", textToCopy))
+                                )
                                 delay(30_000)
-                                sysCb.setPrimaryClip(ClipData.newPlainText("", ""))
+                                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("", "")))
                             }
                             selectedMessage = null
                         }) { Icon(Icons.Default.ContentCopy, "Copia") }
