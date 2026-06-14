@@ -42,8 +42,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil3.compose.AsyncImage
-import coil3.request.ImageRequest
-import androidx.compose.ui.platform.LocalContext
 import com.flectos.data.local.entities.ProfileEntity
 import com.flectos.data.remote.RelayStatus
 import com.flectos.domain.crypto.Bech32
@@ -540,8 +538,7 @@ private fun ConversationItem(
  * Avatar circolare per un contatto: prova a caricare la `pictureUrl` con Coil
  * e fa fallback alle iniziali su colore derivato dalla pubkey se l'immagine
  * non c'è o non riesce a caricare. La picture URL è già stata filtrata HTTPS
- * dal ProfileRepository (difesa in profondità: anche qui via ImageRequest
- * data senza schemi pericolosi).
+ * dal ProfileRepository prima di arrivare qui.
  */
 @Composable
 fun ProfileAvatar(
@@ -550,17 +547,13 @@ fun ProfileAvatar(
     displayName: String,
     size: androidx.compose.ui.unit.Dp
 ) {
-    val context = LocalContext.current
     Box(
         modifier = Modifier.size(size).clip(CircleShape).background(avatarColor(pubkey)),
         contentAlignment = Alignment.Center
     ) {
         if (pictureUrl != null) {
             AsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(pictureUrl)
-                    .crossfade(true)
-                    .build(),
+                model = pictureUrl,
                 contentDescription = "Avatar di $displayName",
                 modifier = Modifier.size(size).clip(CircleShape)
             )
