@@ -54,7 +54,8 @@ jobs:
           ./gradlew assembleRelease \
             -PversionCode=${{ steps.version.outputs.version_code }} \
             -PversionName=${{ steps.version.outputs.version_name }} \
-            --no-daemon
+            --no-daemon \
+            --build-cache
 
       - name: Rename APK
         run: |
