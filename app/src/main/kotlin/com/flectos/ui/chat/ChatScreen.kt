@@ -49,6 +49,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -849,6 +851,7 @@ private fun MessageInputBar(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val focusRequester = remember { FocusRequester() }
 
     val fileLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -900,7 +903,7 @@ private fun MessageInputBar(
                 value = text,
                 onValueChange = { if (it.length <= maxLen) onTextChange(it) },
                 placeholder = { Text("Scrivi un messaggio…") },
-                modifier = Modifier.weight(1f), enabled = enabled,
+                modifier = Modifier.weight(1f).focusRequester(focusRequester), enabled = enabled,
                 maxLines = 5, shape = RoundedCornerShape(24.dp),
                 supportingText = if (text.length > maxLen - 200) {
                     { Text("${text.length}/$maxLen",
@@ -921,7 +924,13 @@ private fun MessageInputBar(
             if (sending || uploading) {
                 CircularProgressIndicator(Modifier.size(40.dp).padding(8.dp), strokeWidth = 2.dp)
             } else {
-                FilledIconButton(onClick = onSend, enabled = text.isNotBlank() && enabled) {
+                FilledIconButton(
+                    onClick = {
+                        onSend()
+                        focusRequester.requestFocus()
+                    },
+                    enabled = text.isNotBlank() && enabled
+                ) {
                     Icon(Icons.AutoMirrored.Filled.Send, "Invia")
                 }
             }
