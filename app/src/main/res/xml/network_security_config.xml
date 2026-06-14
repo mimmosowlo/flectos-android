@@ -15,6 +15,20 @@
         </trust-anchors>
     </base-config>
 
+    <!--
+      Certificate pinning per il server NIP-96.
+      NON pinnare i relay WebSocket: gli utenti configurano relay custom.
+      Pin 1 (leaf):   nostr.build — scade 2026-10-01, da aggiornare al rinnovo.
+      Pin 2 (backup): Amazon RSA 2048 M04 (CA intermedia) — più stabile nel tempo.
+    -->
+    <domain-config>
+        <domain includeSubdomains="true">nostr.build</domain>
+        <pin-set>
+            <pin digest="SHA-256">ZGpE6fEa6EVvhoDV+fCxQzeKex2Lhh7ACUBeKDsyhCM=</pin>
+            <pin digest="SHA-256">G9LNNAql897egYsabashkzUCTEJkWBzgoEtk8X/678c=</pin>
+        </pin-set>
+    </domain-config>
+
     <debug-overrides>
         <trust-anchors>
             <certificates src="system" />

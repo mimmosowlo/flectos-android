@@ -177,6 +177,29 @@ class KeyManager @Inject constructor(
         return KeyPair(publicKeyHex = pubkeyHex, privateKeyHex = null)
     }
 
+    /**
+     * Rimuove la passphrase del DB da EncryptedSharedPreferences.
+     * Chiamato quando si abilita il blocco biometrico: la passphrase viene
+     * conservata SOLO nella forma cifrata biometricamente in BiometricRepository,
+     * così non è accessibile senza verifica biometrica hardware.
+     */
+    fun removeDbPassphrase() {
+        prefs.edit().remove(KEY_DB_PASSPHRASE).apply()
+    }
+
+    /**
+     * Ripristina la passphrase del DB in EncryptedSharedPreferences.
+     * Chiamato quando si disabilita il blocco biometrico: la passphrase torna
+     * accessibile normalmente (protetta solo dall'AndroidKeyStore key standard).
+     *
+     * [passphrase] deve essere i byte UTF-8 della stringa hex a 64 caratteri,
+     * esattamente come restituito da [getOrCreateDbPassphrase].
+     */
+    fun restoreDbPassphrase(passphrase: ByteArray) {
+        val hex = String(passphrase, Charsets.UTF_8)
+        prefs.edit().putString(KEY_DB_PASSPHRASE, hex).apply()
+    }
+
     fun clear() {
         // commit() è sincrono: garantisce che le chiavi vengano cancellate
         // prima che il processo possa essere terminato post-logout.

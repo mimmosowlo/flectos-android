@@ -15,31 +15,38 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.ContextCompat
-import androidx.lifecycle.lifecycleScope
+import androidx.biometric.BiometricManager
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import com.flectos.data.local.BiometricRepository
+import com.flectos.data.local.DatabaseHolder
 import com.flectos.data.local.ThemePreference
 import com.flectos.data.local.ThemeRepository
 import com.flectos.data.notifications.AppStateTracker
 import com.flectos.data.notifications.NotificationHelper
 import com.flectos.data.remote.NostrWebSocketService
+import com.flectos.di.DatabaseModule
 import com.flectos.domain.crypto.AmberOp
 import com.flectos.domain.crypto.AmberSignerManager
 import com.flectos.domain.crypto.AmberSignerRequest
 import com.flectos.domain.crypto.AmberSignerUtil
+import com.flectos.domain.crypto.BiometricKeyManager
 import com.flectos.domain.crypto.KeyManager
 import com.flectos.ui.navigation.FlectosNavHost
 import com.flectos.ui.theme.FlectosTheme
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -50,40 +57,77 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var appState: AppStateTracker
     @Inject lateinit var themeRepository: ThemeRepository
     @Inject lateinit var biometricRepository: BiometricRepository
+    @Inject lateinit var biometricKeyManager: BiometricKeyManager
+    @Inject lateinit var databaseHolder: DatabaseHolder
 
-    // Stato del blocco biometrico: true = schermata di lock attiva
     private val _isLocked = MutableStateFlow(false)
     val isLocked: StateFlow<Boolean> = _isLocked
 
-    // Timestamp (ms) dell'ultimo onStop: usato per ri-bloccare dopo inattività.
     private var backgroundedAt = 0L
 
     companion object {
-        // Ri-blocca dopo 5 minuti di background (0 = non ri-bloccare)
         private const val LOCK_AFTER_BG_MS = 5 * 60 * 1000L
     }
 
-    fun onBiometricUnlocked() { _isLocked.value = false }
+    /**
+     * Chiamato da LockScreen dopo autenticazione biometrica riuscita.
+     *
+     * Se il DB non è ancora aperto (primo avvio con biometrica attiva), lo apre con la
+     * passphrase decifrata dal CryptoObject. Se il DB è già aperto (re-lock da background),
+     * sblocca soltanto l'UI. Poi avvia il Foreground Service.
+     */
+    fun onBiometricUnlocked(passphrase: ByteArray) {
+        if (!databaseHolder.isReady()) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                databaseHolder.supply(DatabaseModule.openDatabase(applicationContext, passphrase))
+                withContext(Dispatchers.Main) {
+                    _isLocked.value = false
+                    NostrWebSocketService.start(this@MainActivity)
+                }
+            }
+        } else {
+            _isLocked.value = false
+        }
+    }
 
-    // Richiesta attualmente in volo verso Amber (il foreground è seriale).
-    private var pending: AmberSignerRequest? = null
+    /**
+     * Chiamato da FlectosNavHost quando l'autenticazione biometrica è stata invalidata
+     * e l'utente ha scelto di cancellare tutti i dati.
+     */
+    fun onLockLogout() {
+        _isLocked.value = false
+        NostrWebSocketService.stop(this)
+    }
+
+    /**
+     * Avvia il Foreground Service dopo un login riuscito.
+     * Apre il DB se non è già stato fatto (fresh login senza biometrica attiva).
+     * Blocca brevemente il thread principale con runBlocking per garantire che il DB
+     * sia pronto prima che il NavHost navighi a "conversations" e crei i ViewModel.
+     */
+    fun onLoggedIn() {
+        if (!databaseHolder.isReady()) {
+            runBlocking {
+                val passphrase = keyManager.getOrCreateDbPassphrase()
+                withContext(Dispatchers.IO) {
+                    databaseHolder.supply(DatabaseModule.openDatabase(applicationContext, passphrase))
+                }
+            }
+        }
+        NostrWebSocketService.start(this)
+    }
+
     private lateinit var amberLauncher: ActivityResultLauncher<Intent>
+    private var pending: AmberSignerRequest? = null
 
-    // Pubkey della chat da aprire in seguito al tap su una notifica.
     private val _openChat = MutableStateFlow<String?>(null)
     val openChat: StateFlow<String?> = _openChat
     fun consumeOpenChat() { _openChat.value = null }
-
-    /** Avvia il Foreground Service subito dopo un login riuscito (S59). */
-    fun onLoggedIn() { NostrWebSocketService.start(this) }
 
     private lateinit var notifPermLauncher: ActivityResultLauncher<String>
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // SECURITY: FLAG_SECURE blocca screenshot, screen recording, mirroring e
-        // l'anteprima nella schermata "Recent apps". L'app gestisce nsec in chiaro
-        // (schermata backup) e contenuti DM in chiaro: tutto deve essere off-screen.
         window.setFlags(
             WindowManager.LayoutParams.FLAG_SECURE,
             WindowManager.LayoutParams.FLAG_SECURE
@@ -111,29 +155,53 @@ class MainActivity : ComponentActivity() {
 
         notifPermLauncher = registerForActivityResult(
             ActivityResultContracts.RequestPermission()
-        ) { /* l'esito non blocca l'avvio: senza permesso le notifiche sono solo silenziate */ }
+        ) { }
 
-        // Osserva le richieste di fallback foreground dal SignerManager.
         signerManager.requests
             .onEach { req -> dispatchToAmber(req) }
             .launchIn(lifecycleScope)
 
-        // Biometric lock: attiva il lock all'avvio se l'utente ha abilitato la funzione.
-        lifecycleScope.launch {
-            if (biometricRepository.isEnabled.first() && keyManager.hasKeys()) {
-                _isLocked.value = true
+        // Inizializzazione sincrona del DB e dello stato di lock PRIMA di setContent.
+        // Questo evita la race condition in cui il NavHost renderebbe "conversations"
+        // e creerebbe ViewModel (che richiedono il DB) prima che DatabaseHolder sia pronto.
+        if (keyManager.hasKeys()) {
+            runBlocking {
+                val biometricEnabled    = biometricRepository.isEnabled.first()
+                val hasEncryptedPass    = biometricRepository.getEncryptedPassphrase() != null
+                val strongBioAvailable  = BiometricManager.from(this@MainActivity)
+                    .canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) ==
+                    BiometricManager.BIOMETRIC_SUCCESS
+
+                if (biometricEnabled && hasEncryptedPass && strongBioAvailable) {
+                    // Blocca UI: il DB verrà aperto in onBiometricUnlocked().
+                    _isLocked.value = true
+                } else {
+                    if (biometricEnabled) {
+                        // Migrazione: biometrica abilitata ma setup incompleto
+                        // (es. aggiornamento da versione precedente senza crypto-binding,
+                        //  o biometrica hardware non più disponibile).
+                        biometricRepository.setEnabled(false)
+                        biometricRepository.clearEncryptedPassphrase()
+                        biometricKeyManager.deleteKey()
+                    }
+                    val passphrase = keyManager.getOrCreateDbPassphrase()
+                    withContext(Dispatchers.IO) {
+                        databaseHolder.supply(DatabaseModule.openDatabase(applicationContext, passphrase))
+                    }
+                }
             }
         }
 
-        // Notifiche + Foreground Service (S59).
         requestNotificationPermissionIfNeeded()
         requestIgnoreBatteryOptimizations()
-        if (keyManager.hasKeys()) NostrWebSocketService.start(this)
+
+        // Il Service viene avviato solo se il DB è già pronto (no biometrica).
+        // Con biometrica attiva, il Service parte in onBiometricUnlocked().
+        if (keyManager.hasKeys() && databaseHolder.isReady()) {
+            NostrWebSocketService.start(this)
+        }
 
         handleNotificationIntent(intent)
-
-        // Aggiunge isLocked e onUnlocked al NavHost
-        val isLockedState: StateFlow<Boolean> = isLocked
 
         setContent {
             val themePreference by themeRepository.getTheme()
@@ -145,11 +213,12 @@ class MainActivity : ComponentActivity() {
             }
             FlectosTheme(darkTheme = darkTheme) {
                 FlectosNavHost(
-                    openChat = openChat,
+                    openChat    = openChat,
                     onChatOpened = { consumeOpenChat() },
-                    onLoggedIn = { onLoggedIn() },
-                    isLocked = isLockedState,
-                    onUnlocked = { onBiometricUnlocked() }
+                    onLoggedIn  = { onLoggedIn() },
+                    isLocked    = isLocked,
+                    onUnlocked  = { passphrase -> onBiometricUnlocked(passphrase) },
+                    onLockLogout = { onLockLogout() }
                 )
             }
         }
@@ -167,14 +236,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        // Ri-blocca se l'app è stata in background più di LOCK_AFTER_BG_MS.
         val elapsed = if (backgroundedAt > 0) System.currentTimeMillis() - backgroundedAt else 0L
         if (elapsed > LOCK_AFTER_BG_MS) {
-            lifecycleScope.launch {
-                if (biometricRepository.isEnabled.first() && keyManager.hasKeys()) {
-                    _isLocked.value = true
-                }
+            val shouldLock = runBlocking {
+                biometricRepository.isEnabled.first() && keyManager.hasKeys() &&
+                biometricRepository.getEncryptedPassphrase() != null
             }
+            if (shouldLock) _isLocked.value = true
         }
         backgroundedAt = 0L
     }
@@ -186,12 +254,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleNotificationIntent(intent: Intent?) {
-        // SECURITY: MainActivity è exported (deve esserlo: action MAIN + LAUNCHER).
-        // Qualunque app può lanciarci con un Intent contenente "open_chat" arbitrario.
-        // Senza validazione, un'app malevola potrebbe:
-        //   - aprire una chat con la propria pubkey → user pensa di parlare con un contatto noto
-        //   - iniettare stringhe non-hex con '/' / '?' che rompono il routing Compose
-        // Filtriamo: solo 64 char hex lowercase (formato pubkey Nostr).
+        // SECURITY: solo pubkey hex 64 char lowercase (vedi commento precedente).
         val chat = intent?.getStringExtra(NotificationHelper.EXTRA_OPEN_CHAT) ?: return
         if (!chat.matches(Regex("^[0-9a-f]{64}$"))) return
         _openChat.value = chat
@@ -206,13 +269,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /**
-     * Per "sempre attivo" il Foreground Service non deve essere sospeso da Doze.
-     * Chiediamo all'utente di esentare FLECTOS dall'ottimizzazione batteria.
-     * Il dialog viene mostrato al massimo una volta: se l'utente lo ha già visto
-     * (e rifiutato) non viene riproposto ad ogni avvio.
-     * Google Play richiede un rationale in-app prima del prompt di sistema.
-     */
     private fun requestIgnoreBatteryOptimizations() {
         val pm = getSystemService(PowerManager::class.java)
         if (pm.isIgnoringBatteryOptimizations(packageName)) return
@@ -233,7 +289,7 @@ class MainActivity : ComponentActivity() {
                         Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
                         Uri.parse("package:$packageName")
                     ))
-                } catch (_: Exception) { /* alcuni OEM non espongono l'intent: ignora */ }
+                } catch (_: Exception) { }
             }
             .setNegativeButton("Non ora") { _, _ ->
                 prefs.edit().putBoolean("battery_opt_asked", true).apply()
@@ -242,15 +298,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun dispatchToAmber(req: AmberSignerRequest) {
-        // Se c'è già una richiesta in volo, rifiuta questa: il foreground è seriale.
-        // (Le richieste in background non passano mai di qui.)
         if (pending != null) {
             req.deferred.completeExceptionally(
                 IllegalStateException("Un'altra operazione Amber è già in corso")
             )
             return
         }
-        val pkg = signerManager.signerPackage()
+        val pkg  = signerManager.signerPackage()
         val user = signerManager.userPubkeyHex()
         if (user == null) {
             req.deferred.completeExceptionally(IllegalStateException("Nessuna pubkey utente"))

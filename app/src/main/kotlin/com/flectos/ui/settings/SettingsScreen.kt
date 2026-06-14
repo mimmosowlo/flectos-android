@@ -1,7 +1,13 @@
 package com.flectos.ui.settings
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.security.keystore.KeyPermanentlyInvalidatedException
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -18,28 +24,69 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.*
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.runtime.*
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import com.flectos.data.local.ThemePreference
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.ui.platform.LocalContext
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.flectos.data.local.ThemePreference
 import com.flectos.data.remote.RelayStatus
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
+import javax.crypto.Cipher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private fun showSettingsBiometricPrompt(
+    context: Context,
+    cipher: Cipher,
+    title: String,
+    onSuccess: (Cipher) -> Unit,
+    onError: (String) -> Unit,
+) {
+    val activity = context as? FragmentActivity ?: run {
+        onError("Contesto non valido per la biometrica")
+        return
+    }
+    val executor = ContextCompat.getMainExecutor(context)
+    val prompt = BiometricPrompt(
+        activity, executor,
+        object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                val c = result.cryptoObject?.cipher ?: run {
+                    onError("Errore critico: cipher non disponibile")
+                    return
+                }
+                onSuccess(c)
+            }
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                if (errorCode != BiometricPrompt.ERROR_USER_CANCELED &&
+                    errorCode != BiometricPrompt.ERROR_CANCELED &&
+                    errorCode != BiometricPrompt.ERROR_NEGATIVE_BUTTON
+                ) {
+                    onError(errString.toString())
+                }
+            }
+        }
+    )
+    val promptInfo = BiometricPrompt.PromptInfo.Builder()
+        .setTitle(title)
+        .setSubtitle("Conferma la tua impronta digitale")
+        .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+        .setNegativeButtonText("Annulla")
+        .build()
+    prompt.authenticate(promptInfo, BiometricPrompt.CryptoObject(cipher))
+}
 
 // Helper: genera Bitmap QR da stringa — sfondo bianco, moduli neri
 private fun generateQrBitmap(content: String, size: Int = 512): Bitmap? {
@@ -74,6 +121,7 @@ fun SettingsScreen(
     var newRelayInput by remember { mutableStateOf("") }
     var inputError by remember { mutableStateOf<String?>(null) }
     var showLogoutDialog by remember { mutableStateOf(false) }
+    var biometricOpError by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     val scope = rememberCoroutineScope()
@@ -420,29 +468,79 @@ fun SettingsScreen(
                             containerColor = MaterialTheme.colorScheme.surfaceVariant
                         )
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    "Blocco biometrico",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                Text(
-                                    "Richiede impronta digitale o PIN all'avvio",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        "Blocco biometrico",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    Text(
+                                        "Richiede impronta digitale all'avvio (crittograficamente vincolato)",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = biometricEnabled,
+                                    onCheckedChange = { wantEnabled ->
+                                        biometricOpError = null
+                                        scope.launch {
+                                            if (wantEnabled) {
+                                                val cipher = runCatching {
+                                                    viewModel.prepareBiometricEnable()
+                                                }.getOrElse { e ->
+                                                    biometricOpError = "Errore: ${e.message}"
+                                                    return@launch
+                                                }
+                                                showSettingsBiometricPrompt(
+                                                    context = context,
+                                                    cipher = cipher,
+                                                    title = "Abilita blocco biometrico",
+                                                    onSuccess = { viewModel.completeBiometricEnable(it) },
+                                                    onError = { biometricOpError = it }
+                                                )
+                                            } else {
+                                                val cipher = runCatching {
+                                                    viewModel.prepareDisableBiometric()
+                                                }.getOrElse { e ->
+                                                    biometricOpError = "Errore: ${e.message}"
+                                                    return@launch
+                                                }
+                                                if (cipher == null) {
+                                                    // Stato inconsistente: nessuna passphrase cifrata
+                                                    viewModel.forceDisableBiometric()
+                                                    return@launch
+                                                }
+                                                showSettingsBiometricPrompt(
+                                                    context = context,
+                                                    cipher = cipher,
+                                                    title = "Disabilita blocco biometrico",
+                                                    onSuccess = { viewModel.completeDisableBiometric(it) },
+                                                    onError = { biometricOpError = it }
+                                                )
+                                            }
+                                        }
+                                    }
                                 )
                             }
-                            Switch(
-                                checked = biometricEnabled,
-                                onCheckedChange = { viewModel.setBiometricEnabled(it) }
-                            )
+                            biometricOpError?.let { error ->
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    error,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
                         }
                     }
                 }

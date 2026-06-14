@@ -1,6 +1,7 @@
 package com.flectos.ui.auth
 
 import android.content.Context
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.background
@@ -15,24 +16,66 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import androidx.hilt.navigation.compose.hiltViewModel
+import kotlinx.coroutines.launch
+import javax.crypto.Cipher
 
 /**
- * Schermata di blocco biometrico. Viene mostrata sopra il NavHost quando
- * l'app si avvia con il blocco biometrico abilitato, o dopo che l'app è
- * rimasta in background per più di [LOCK_BACKGROUND_TIMEOUT_MS].
+ * Schermata di blocco biometrico crittograficamente vincolata.
  *
- * L'autenticazione viene avviata automaticamente al primo rendering e
- * manualmente tramite il pulsante "Sblocca".
+ * A differenza del precedente gate UI-only, usa [BiometricPrompt.CryptoObject]:
+ * la passphrase del DB è decifrata DENTRO il chip biometrico hardware e il risultato
+ * è disponibile solo se l'autenticazione fisica ha successo. Non è bypassabile
+ * modificando flag in DataStore o SharedPreferences.
+ *
+ * [onUnlocked] riceve la passphrase in chiaro, che MainActivity usa per aprire il DB.
+ * [onLogout] è un escape hatch in caso di [KeyPermanentlyInvalidatedException]
+ * (nuova impronta aggiunta): cancella tutti i dati e torna al login.
  */
 @Composable
-fun LockScreen(onUnlocked: () -> Unit) {
+fun LockScreen(
+    viewModel: LockScreenViewModel = hiltViewModel(),
+    onUnlocked: (passphrase: ByteArray) -> Unit,
+    onLogout: () -> Unit,
+) {
     val context = LocalContext.current
     var authError by remember { mutableStateOf<String?>(null) }
+    var keyInvalidated by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
-    // Avvia il prompt automaticamente alla composizione
-    LaunchedEffect(Unit) {
-        showBiometricPrompt(context, onUnlocked) { error -> authError = error }
+    fun launchBiometric() {
+        scope.launch {
+            val prepared = try {
+                viewModel.prepareDecryptCipher()
+            } catch (e: KeyPermanentlyInvalidatedException) {
+                keyInvalidated = true
+                authError = "Impronta aggiornata: il blocco biometrico deve essere riconfigurato."
+                return@launch
+            } catch (e: Exception) {
+                authError = "Errore preparazione biometrica: ${e.message}"
+                return@launch
+            }
+
+            if (prepared == null) {
+                authError = "Dati biometrici non trovati. Esegui logout e riaccedi."
+                keyInvalidated = true
+                return@launch
+            }
+
+            val (cipher, ciphertext, _) = prepared
+            showBiometricPrompt(
+                context = context,
+                cipher = cipher,
+                onSuccess = { authenticatedCipher ->
+                    val passphrase = viewModel.decryptPassphrase(ciphertext, authenticatedCipher)
+                    onUnlocked(passphrase)
+                },
+                onError = { error -> authError = error }
+            )
+        }
     }
+
+    LaunchedEffect(Unit) { launchBiometric() }
 
     Box(
         modifier = Modifier
@@ -72,14 +115,36 @@ fun LockScreen(onUnlocked: () -> Unit) {
                 }
             }
 
-            Button(
-                onClick = {
-                    authError = null
-                    showBiometricPrompt(context, onUnlocked) { e -> authError = e }
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Sblocca")
+            if (!keyInvalidated) {
+                Button(
+                    onClick = {
+                        authError = null
+                        launchBiometric()
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Sblocca")
+                }
+            } else {
+                Text(
+                    "Impossibile sbloccare con la biometrica attuale.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                )
+                Button(
+                    onClick = {
+                        scope.launch {
+                            viewModel.clearAllDataForRecovery()
+                            onLogout()
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Cancella dati e ricomincia")
+                }
             }
         }
     }
@@ -87,21 +152,28 @@ fun LockScreen(onUnlocked: () -> Unit) {
 
 private fun showBiometricPrompt(
     context: Context,
-    onSuccess: () -> Unit,
-    onError: (String) -> Unit
+    cipher: Cipher,
+    onSuccess: (Cipher) -> Unit,
+    onError: (String) -> Unit,
 ) {
-    val activity = context as? FragmentActivity ?: return
+    val activity = context as? FragmentActivity ?: run {
+        onError("Contesto non valido per la biometrica")
+        return
+    }
     val executor = ContextCompat.getMainExecutor(context)
 
     val prompt = BiometricPrompt(
         activity, executor,
         object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                onSuccess()
+                val authenticatedCipher = result.cryptoObject?.cipher ?: run {
+                    onError("Errore critico: cipher non disponibile dopo autenticazione")
+                    return
+                }
+                onSuccess(authenticatedCipher)
             }
 
             override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                // Cancellazioni intenzionali non sono errori da mostrare
                 if (errorCode != BiometricPrompt.ERROR_USER_CANCELED &&
                     errorCode != BiometricPrompt.ERROR_CANCELED &&
                     errorCode != BiometricPrompt.ERROR_NEGATIVE_BUTTON
@@ -112,14 +184,15 @@ private fun showBiometricPrompt(
         }
     )
 
+    // SECURITY: CryptoObject richiede BIOMETRIC_STRONG.
+    // Non si può usare DEVICE_CREDENTIAL con CryptoObject: richiederebbe la password
+    // di sistema che non ha accesso alla chiave biometrica AndroidKeyStore.
     val promptInfo = BiometricPrompt.PromptInfo.Builder()
         .setTitle("Sblocca FLECTOS")
         .setSubtitle("Conferma la tua identità per accedere ai messaggi")
-        .setAllowedAuthenticators(
-            BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                BiometricManager.Authenticators.DEVICE_CREDENTIAL
-        )
+        .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+        .setNegativeButtonText("Annulla")
         .build()
 
-    prompt.authenticate(promptInfo)
+    prompt.authenticate(promptInfo, BiometricPrompt.CryptoObject(cipher))
 }

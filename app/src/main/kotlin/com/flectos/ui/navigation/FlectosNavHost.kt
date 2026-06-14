@@ -29,80 +29,93 @@ fun FlectosNavHost(
     onChatOpened: () -> Unit = {},
     onLoggedIn: () -> Unit = {},
     isLocked: StateFlow<Boolean> = MutableStateFlow(false),
-    onUnlocked: () -> Unit = {}
+    onUnlocked: (passphrase: ByteArray) -> Unit = {},
+    onLockLogout: () -> Unit = {},
 ) {
     val navController = rememberNavController()
     val isLoggedIn by loginViewModel.isLoggedIn.collectAsState()
     val chatToOpen by openChat.collectAsState()
     val isAppLocked by isLocked.collectAsState()
 
-    // Deep-link da notifica (S59): naviga alla chat richiesta, poi consuma l'evento.
-    LaunchedEffect(chatToOpen, isLoggedIn) {
+    // Deep-link da notifica: naviga alla chat solo quando sbloccato.
+    LaunchedEffect(chatToOpen, isLoggedIn, isAppLocked) {
         val pubkey = chatToOpen
-        if (pubkey != null && isLoggedIn) {
+        if (pubkey != null && isLoggedIn && !isAppLocked) {
             navController.navigate("chat/$pubkey")
             onChatOpened()
         }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        NavHost(
-            navController = navController,
-            startDestination = if (isLoggedIn) "conversations" else "login"
-        ) {
-            composable("login") {
-                LoginScreen(onLoginSuccess = {
-                    onLoggedIn()   // S59: avvia il Foreground Service appena loggati
-                    navController.navigate("conversations") {
-                        popUpTo("login") { inclusive = true }
-                    }
-                })
-            }
-
-            composable("conversations") {
-                ConversationListScreen(
-                    onOpenChat = { pubkey, messageId ->
-                        if (messageId != null) {
-                            navController.navigate("chat/$pubkey?messageId=$messageId")
-                        } else {
-                            navController.navigate("chat/$pubkey")
+        // Il NavHost non viene composto durante il blocco biometrico: nessun ViewModel
+        // che dipende dal DB viene creato prima che DatabaseHolder sia inizializzato.
+        if (!isAppLocked) {
+            NavHost(
+                navController = navController,
+                startDestination = if (isLoggedIn) "conversations" else "login"
+            ) {
+                composable("login") {
+                    LoginScreen(onLoginSuccess = {
+                        onLoggedIn()
+                        navController.navigate("conversations") {
+                            popUpTo("login") { inclusive = true }
                         }
-                    },
-                    onOpenSettings = { navController.navigate("settings") }
-                )
-            }
+                    })
+                }
 
-            composable(
-                route = "chat/{pubkey}?messageId={messageId}",
-                arguments = listOf(
-                    navArgument("pubkey") { type = NavType.StringType },
-                    navArgument("messageId") {
-                        type = NavType.StringType
-                        nullable = true
-                        defaultValue = null
-                    }
-                )
-            ) { backStackEntry ->
-                val pubkey = backStackEntry.arguments?.getString("pubkey") ?: return@composable
-                ChatScreen(
-                    onBack = { navController.popBackStack() }
-                )
-            }
+                composable("conversations") {
+                    ConversationListScreen(
+                        onOpenChat = { pubkey, messageId ->
+                            if (messageId != null) {
+                                navController.navigate("chat/$pubkey?messageId=$messageId")
+                            } else {
+                                navController.navigate("chat/$pubkey")
+                            }
+                        },
+                        onOpenSettings = { navController.navigate("settings") }
+                    )
+                }
 
-            composable("settings") {
-                SettingsScreen(
-                    onBack = { navController.popBackStack() },
-                    onLogout = {
-                        navController.navigate("login") {
-                            popUpTo(0) { inclusive = true }
+                composable(
+                    route = "chat/{pubkey}?messageId={messageId}",
+                    arguments = listOf(
+                        navArgument("pubkey") { type = NavType.StringType },
+                        navArgument("messageId") {
+                            type = NavType.StringType
+                            nullable = true
+                            defaultValue = null
                         }
-                    }
-                )
+                    )
+                ) { backStackEntry ->
+                    val pubkey = backStackEntry.arguments?.getString("pubkey") ?: return@composable
+                    ChatScreen(
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable("settings") {
+                    SettingsScreen(
+                        onBack = { navController.popBackStack() },
+                        onLogout = {
+                            navController.navigate("login") {
+                                popUpTo(0) { inclusive = true }
+                            }
+                        }
+                    )
+                }
             }
         }
 
         if (isAppLocked) {
-            LockScreen(onUnlocked = onUnlocked)
+            LockScreen(
+                onUnlocked = onUnlocked,
+                onLogout = {
+                    onLockLogout()
+                    navController.navigate("login") {
+                        popUpTo(0) { inclusive = true }
+                    }
+                }
+            )
         }
     }
 }

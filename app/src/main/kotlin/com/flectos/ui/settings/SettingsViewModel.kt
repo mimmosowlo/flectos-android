@@ -15,6 +15,7 @@ import com.flectos.data.remote.NostrWebSocketService
 import com.flectos.data.remote.RelayStatus
 import com.flectos.data.repository.ProfileRepository
 import com.flectos.domain.crypto.Bech32
+import com.flectos.domain.crypto.BiometricKeyManager
 import com.flectos.domain.crypto.KeyManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import javax.crypto.Cipher
 import javax.inject.Inject
 
 @HiltViewModel
@@ -35,7 +37,8 @@ class SettingsViewModel @Inject constructor(
     private val messageDao: MessageDao,
     private val profileRepository: ProfileRepository,
     private val themeRepository: ThemeRepository,
-    private val biometricRepository: BiometricRepository
+    private val biometricRepository: BiometricRepository,
+    private val biometricKeyManager: BiometricKeyManager,
 ) : ViewModel() {
 
     val relays: StateFlow<List<String>> = relayRepository.relays
@@ -53,17 +56,65 @@ class SettingsViewModel @Inject constructor(
     val biometricEnabled: StateFlow<Boolean> = biometricRepository.isEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
-    /** True se il dispositivo supporta biometrica forte o PIN di sblocco. */
+    /**
+     * True se il dispositivo supporta biometrica FORTE (impronta/volto).
+     * DEVICE_CREDENTIAL (PIN/pattern) non è supportato con CryptoObject:
+     * la passphrase del DB deve essere decifrata da hardware biometrico.
+     */
     val isBiometricAvailable: Boolean by lazy {
-        val mgr = BiometricManager.from(context)
-        mgr.canAuthenticate(
-            BiometricManager.Authenticators.BIOMETRIC_STRONG or
-            BiometricManager.Authenticators.DEVICE_CREDENTIAL
-        ) == BiometricManager.BIOMETRIC_SUCCESS
+        BiometricManager.from(context)
+            .canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) ==
+            BiometricManager.BIOMETRIC_SUCCESS
     }
 
-    fun setBiometricEnabled(enabled: Boolean) {
-        viewModelScope.launch { biometricRepository.setEnabled(enabled) }
+    /** Prepara il Cipher di cifratura per l'abilitazione biometrica. */
+    fun prepareBiometricEnable(): Cipher = biometricKeyManager.getEncryptCipher()
+
+    /**
+     * Completa l'abilitazione biometrica dopo che l'utente si è autenticato.
+     * Cifra la passphrase del DB con il cipher hardware-autenticato,
+     * poi rimuove la passphrase da EncryptedSharedPreferences.
+     */
+    fun completeBiometricEnable(authenticatedCipher: Cipher) {
+        viewModelScope.launch {
+            val passphrase = keyManager.getOrCreateDbPassphrase()
+            val ciphertext = authenticatedCipher.doFinal(passphrase)
+            val iv         = authenticatedCipher.iv
+            biometricRepository.setEncryptedPassphrase(ciphertext, iv)
+            biometricRepository.setEnabled(true)
+            keyManager.removeDbPassphrase()
+        }
+    }
+
+    /** Prepara il Cipher di decifrazione per la disabilitazione biometrica. */
+    suspend fun prepareDisableBiometric(): Cipher? {
+        val (_, iv) = biometricRepository.getEncryptedPassphrase() ?: return null
+        return biometricKeyManager.getDecryptCipher(iv)
+    }
+
+    /** Disabilita la biometrica senza richiedere auth (usato solo in stato inconsistente). */
+    fun forceDisableBiometric() {
+        viewModelScope.launch {
+            biometricRepository.clearEncryptedPassphrase()
+            biometricRepository.setEnabled(false)
+            biometricKeyManager.deleteKey()
+        }
+    }
+
+    /**
+     * Completa la disabilitazione biometrica dopo che l'utente si è autenticato.
+     * Decifra la passphrase e la ripristina in EncryptedSharedPreferences,
+     * poi cancella i dati biometrici.
+     */
+    fun completeDisableBiometric(authenticatedCipher: Cipher) {
+        viewModelScope.launch {
+            val (ciphertext, _) = biometricRepository.getEncryptedPassphrase() ?: return@launch
+            val passphrase = authenticatedCipher.doFinal(ciphertext)
+            keyManager.restoreDbPassphrase(passphrase)
+            biometricRepository.clearEncryptedPassphrase()
+            biometricRepository.setEnabled(false)
+            biometricKeyManager.deleteKey()
+        }
     }
 
     val npub: String get() = runCatching {
@@ -116,11 +167,13 @@ class SettingsViewModel @Inject constructor(
             wsClient.disconnectAll()
             withContext(Dispatchers.IO) {
                 messageDao.clearAll()
-                // Anche i profili cachati vanno via col logout: contengono
-                // nickname/picture URL/nip05 dei contatti dell'utente, ovvero
-                // metadata che identificano la sua rete sociale.
                 profileRepository.clearAll()
             }
+            // Cancella anche i dati biometrici: al prossimo login l'utente
+            // riparte da zero senza blocco preimpostato.
+            biometricRepository.clearEncryptedPassphrase()
+            biometricRepository.setEnabled(false)
+            biometricKeyManager.deleteKey()
             keyManager.clear()
             NostrWebSocketService.stop(context)
             (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
