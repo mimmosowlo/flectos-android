@@ -11,7 +11,7 @@ okhttp = "4.12.0"
 retrofit = "2.11.0"
 bouncycastle = "1.80"
 coroutines = "1.8.1"
-coil = "2.7.0"
+coil = "3.2.0"
 security-crypto = "1.0.0"
 gson = "2.11.0"
 hilt-navigation-compose = "1.2.0"
@@ -44,7 +44,7 @@ bouncycastle = { group = "org.bouncycastle", name = "bcprov-jdk18on", version.re
 coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
 lifecycle-viewmodel-compose = { group = "androidx.lifecycle", name = "lifecycle-viewmodel-compose", version.ref = "lifecycle" }
 lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycle" }
-coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }
+coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
 security-crypto = { group = "androidx.security", name = "security-crypto", version.ref = "security-crypto" }
 gson = { group = "com.google.code.gson", name = "gson", version.ref = "gson" }
 datastore-preferences = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastore" }

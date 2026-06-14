@@ -72,7 +72,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
-import coil.compose.AsyncImage
+import coil3.compose.AsyncImage
 import com.flectos.data.local.entities.MessageEntity
 import com.flectos.ui.conversations.NicknameDialog
 import com.flectos.ui.conversations.ProfileAvatar
