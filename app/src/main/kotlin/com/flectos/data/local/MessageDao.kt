@@ -11,10 +11,12 @@ interface MessageDao {
     fun getMessagesForConversation(pubkey: String): Flow<List<MessageEntity>>
 
     @Query("""
-        SELECT * FROM messages 
-        WHERE id IN (
-            SELECT id FROM messages 
-            GROUP BY conversationId 
+        SELECT * FROM messages
+        WHERE groupId IS NULL
+        AND id IN (
+            SELECT id FROM messages
+            WHERE groupId IS NULL
+            GROUP BY conversationId
             HAVING createdAt = MAX(createdAt)
         )
         ORDER BY createdAt DESC
