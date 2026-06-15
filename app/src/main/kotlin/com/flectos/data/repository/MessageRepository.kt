@@ -138,12 +138,14 @@ class MessageRepository @Inject constructor(
         // la REQ e la subscription non si attiva. Tronchiamo a 16 char (64 bit di
         // entropia, più che sufficiente per il singolo utente locale).
         //
-        // Nessun `since`: il relay consegna tutta la storia disponibile. Gli eventi
-        // già in cache vengono scartati in handleGiftWrap prima di qualsiasi decrypt
-        // (existsById), quindi il re-fetch non causa duplicati né lavoro inutile.
+        // since: 0 chiede ai relay tutta la storia dall'epoca. Senza since i relay
+        // applicano un limite di default (tipicamente ultimi ~500 eventi o ~30 giorni)
+        // che taglia le conversazioni più vecchie. Gli eventi già in cache vengono
+        // scartati da handleGiftWrap (existsById) prima del decrypt, senza duplicati.
         wsClient.subscribe(inboxSubId(publicKey), mapOf(
             "kinds" to listOf(1059),
-            "#p" to listOf(publicKey)
+            "#p" to listOf(publicKey),
+            "since" to 0L
         ))
     }
 
