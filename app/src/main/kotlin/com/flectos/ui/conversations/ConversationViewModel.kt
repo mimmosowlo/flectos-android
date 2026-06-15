@@ -64,6 +64,9 @@ class ConversationViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
+    val showExternalAvatars: StateFlow<Boolean> = relayRepository.showExternalAvatars
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
     val nicknames: StateFlow<Map<String, String>> = contactRepository.getAllNicknames()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 

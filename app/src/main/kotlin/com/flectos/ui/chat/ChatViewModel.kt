@@ -74,6 +74,9 @@ class ChatViewModel @Inject constructor(
     val contactProfile: StateFlow<ProfileEntity?> = profileRepository.getProfile(contactPubkey)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
+    val showExternalAvatars: StateFlow<Boolean> = relayRepository.showExternalAvatars
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
     val npubDisplayName: String get() = NpubUtils.npubShort(contactPubkey)
 
     private val _replyTo = MutableStateFlow<MessageEntity?>(null)

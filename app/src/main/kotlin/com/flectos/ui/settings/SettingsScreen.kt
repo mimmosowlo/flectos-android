@@ -117,6 +117,7 @@ fun SettingsScreen(
     val relayStatuses by viewModel.relayStatuses.collectAsState()
     val themePreference by viewModel.themePreference.collectAsState()
     val biometricEnabled by viewModel.biometricEnabled.collectAsState()
+    val showExternalAvatars by viewModel.showExternalAvatars.collectAsState()
     val npub = viewModel.npub
     var newRelayInput by remember { mutableStateOf("") }
     var inputError by remember { mutableStateOf<String?>(null) }
@@ -452,33 +453,57 @@ fun SettingsScreen(
             }
 
             // ── Sezione Privacy ─────────────────────────────────────
-            if (viewModel.isBiometricAvailable) {
-                item {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "Privacy",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary
+            item {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Privacy",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant
                     )
-                }
-                item {
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant
-                        )
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
+                            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(
+                                    "Mostra avatar dei profili",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    "Disabilitato per default: le immagini remote possono rivelare il tuo IP al server che le ospita",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = showExternalAvatars,
+                                onCheckedChange = { viewModel.setShowExternalAvatars(it) }
+                            )
+                        }
+                        if (viewModel.isBiometricAvailable) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Column(Modifier.weight(1f)) {
+                                Column(Modifier.weight(1f).padding(end = 12.dp)) {
                                     Text(
                                         "Blocco biometrico",
                                         style = MaterialTheme.typography.bodyMedium,
@@ -517,7 +542,6 @@ fun SettingsScreen(
                                                     return@launch
                                                 }
                                                 if (cipher == null) {
-                                                    // Stato inconsistente: nessuna passphrase cifrata
                                                     viewModel.forceDisableBiometric()
                                                     return@launch
                                                 }
@@ -534,7 +558,6 @@ fun SettingsScreen(
                                 )
                             }
                             biometricOpError?.let { error ->
-                                Spacer(Modifier.height(8.dp))
                                 Text(
                                     error,
                                     style = MaterialTheme.typography.bodySmall,

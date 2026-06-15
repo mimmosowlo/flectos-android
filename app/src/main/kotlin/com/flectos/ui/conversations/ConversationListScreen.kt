@@ -69,6 +69,7 @@ fun ConversationListScreen(
     val profiles by viewModel.profiles.collectAsState()
     val messageSearchResults by viewModel.messageSearchResults.collectAsState()
     val groups by groupViewModel.groups.collectAsState()
+    val showExternalAvatars by viewModel.showExternalAvatars.collectAsState()
     var showNewChatDialog by remember { mutableStateOf(false) }
     var showNicknameDialogFor by remember { mutableStateOf<String?>(null) }
     var showLeaveGroupConfirmFor by remember { mutableStateOf<GroupEntity?>(null) }
@@ -241,6 +242,7 @@ fun ConversationListScreen(
                             result = result,
                             contactName = contactName,
                             profile = profiles[result.conversationId],
+                            showExternalAvatars = showExternalAvatars,
                             query = searchQuery,
                             onClick = { onOpenChat(result.conversationId, result.messageId) }
                         )
@@ -312,6 +314,7 @@ fun ConversationListScreen(
                             item = conv,
                             displayName = displayName,
                             profile = profile,
+                            showExternalAvatars = showExternalAvatars,
                             onClick = { onOpenChat(conv.contactPubkey, null) },
                             onLongClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -628,6 +631,7 @@ private fun ConversationItem(
     item: ConversationItem,
     displayName: String,
     profile: ProfileEntity?,
+    showExternalAvatars: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -643,7 +647,8 @@ private fun ConversationItem(
             pubkey = item.contactPubkey,
             pictureUrl = profile?.picture,
             displayName = displayName,
-            size = 48.dp
+            size = 48.dp,
+            showExternalAvatars = showExternalAvatars
         )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -700,13 +705,14 @@ fun ProfileAvatar(
     pubkey: String,
     pictureUrl: String?,
     displayName: String,
-    size: androidx.compose.ui.unit.Dp
+    size: androidx.compose.ui.unit.Dp,
+    showExternalAvatars: Boolean = false
 ) {
     Box(
         modifier = Modifier.size(size).clip(CircleShape).background(avatarColor(pubkey)),
         contentAlignment = Alignment.Center
     ) {
-        if (pictureUrl != null) {
+        if (pictureUrl != null && showExternalAvatars) {
             AsyncImage(
                 model = pictureUrl,
                 contentDescription = "Avatar di $displayName",
@@ -803,6 +809,7 @@ private fun MessageSearchResultItem(
     result: MessageSearchResult,
     contactName: String,
     profile: ProfileEntity?,
+    showExternalAvatars: Boolean,
     query: String,
     onClick: () -> Unit
 ) {
@@ -818,7 +825,8 @@ private fun MessageSearchResultItem(
             pubkey = result.conversationId,
             pictureUrl = profile?.picture,
             displayName = contactName,
-            size = 40.dp
+            size = 40.dp,
+            showExternalAvatars = showExternalAvatars
         )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {

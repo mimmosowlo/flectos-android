@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -43,6 +44,7 @@ class RelayRepository @Inject constructor(
         const val DEFAULT_UPLOAD_SERVER = "https://nostr.build/api/v2/upload/files"
         private val RELAY_KEY = stringSetPreferencesKey("relay_list")
         private val UPLOAD_SERVER_KEY = stringPreferencesKey("nip96_upload_server")
+        private val SHOW_EXTERNAL_AVATARS_KEY = booleanPreferencesKey("show_external_avatars")
     }
 
     // Fix SEC-12: filtra URL invalidi al restore da DataStore — un'app malevola
@@ -87,5 +89,12 @@ class RelayRepository @Inject constructor(
 
     suspend fun resetUploadServer() {
         context.dataStore.edit { prefs -> prefs.remove(UPLOAD_SERVER_KEY) }
+    }
+
+    val showExternalAvatars: Flow<Boolean> = context.dataStore.data
+        .map { prefs -> prefs[SHOW_EXTERNAL_AVATARS_KEY] ?: false }
+
+    suspend fun setShowExternalAvatars(enabled: Boolean) {
+        context.dataStore.edit { prefs -> prefs[SHOW_EXTERNAL_AVATARS_KEY] = enabled }
     }
 }

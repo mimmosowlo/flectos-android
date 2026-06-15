@@ -118,6 +118,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     val uploadError by viewModel.uploadError.collectAsState()
     val nickname by viewModel.contactNickname.collectAsState()
     val contactProfile by viewModel.contactProfile.collectAsState()
+    val showExternalAvatars by viewModel.showExternalAvatars.collectAsState()
     val conversationsForForward by viewModel.conversationsForForward.collectAsState()
 
     // Precedenza: nickname → display_name → name → npub corta.
@@ -255,7 +256,8 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                                 pubkey = viewModel.contactPubkey,
                                 pictureUrl = contactProfile?.picture,
                                 displayName = title,
-                                size = 36.dp
+                                size = 36.dp,
+                                showExternalAvatars = showExternalAvatars
                             )
                             Spacer(Modifier.width(10.dp))
                             Column {

@@ -154,6 +154,13 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { relayRepository.resetUploadServer() }
     }
 
+    val showExternalAvatars: StateFlow<Boolean> = relayRepository.showExternalAvatars
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    fun setShowExternalAvatars(enabled: Boolean) {
+        viewModelScope.launch { relayRepository.setShowExternalAvatars(enabled) }
+    }
+
     /**
      * SECURITY: rimuovere identità + TUTTI gli artifatti residui.
      *  - chiavi: EncryptedSharedPreferences.clear()
