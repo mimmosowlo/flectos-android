@@ -8,6 +8,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.flectos.data.local.AppDatabase
 import com.flectos.data.local.ContactDao
 import com.flectos.data.local.DatabaseHolder
+import com.flectos.data.local.GroupDao
 import com.flectos.data.local.MessageDao
 import com.flectos.data.local.ProfileDao
 import dagger.Module
@@ -78,6 +79,46 @@ private val MIGRATION_4_5 = object : Migration(4, 5) {
     }
 }
 
+private val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE messages ADD COLUMN groupId TEXT")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_messages_groupId ON messages (groupId)")
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS `groups` (
+                `groupId` TEXT NOT NULL PRIMARY KEY,
+                `name` TEXT NOT NULL,
+                `picture` TEXT,
+                `groupType` TEXT NOT NULL,
+                `access` TEXT NOT NULL,
+                `myRole` TEXT NOT NULL,
+                `createdAt` INTEGER NOT NULL,
+                `lastMessageAt` INTEGER NOT NULL DEFAULT 0,
+                `unreadCount` INTEGER NOT NULL DEFAULT 0
+            )
+        """.trimIndent())
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_groups_lastMessageAt ON `groups` (lastMessageAt)")
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS `group_members` (
+                `groupId` TEXT NOT NULL,
+                `pubkey` TEXT NOT NULL,
+                `role` TEXT NOT NULL,
+                `addedAt` INTEGER NOT NULL,
+                PRIMARY KEY (`groupId`, `pubkey`)
+            )
+        """.trimIndent())
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_group_members_groupId ON group_members (groupId)")
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS `group_keys` (
+                `groupId` TEXT NOT NULL,
+                `keyVersion` INTEGER NOT NULL,
+                `keyHex` TEXT NOT NULL,
+                `receivedAt` INTEGER NOT NULL,
+                PRIMARY KEY (`groupId`, `keyVersion`)
+            )
+        """.trimIndent())
+    }
+}
+
 @Module
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
@@ -109,7 +150,7 @@ object DatabaseModule {
         val factory = SupportFactory(passphrase, null, true)
         return Room.databaseBuilder(context, AppDatabase::class.java, DB_NAME)
             .openHelperFactory(factory)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
             // SECURITY: NON usare fallbackToDestructiveMigration — cancellerebbe
             // silenziosamente tutti i messaggi in caso di migrazione mancante.
             .build()
@@ -130,4 +171,7 @@ object DatabaseModule {
 
     @Provides
     fun provideProfileDao(holder: DatabaseHolder): ProfileDao = holder.get().profileDao()
+
+    @Provides
+    fun provideGroupDao(holder: DatabaseHolder): GroupDao = holder.get().groupDao()
 }

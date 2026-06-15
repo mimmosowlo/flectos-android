@@ -1,0 +1,131 @@
+package com.flectos.ui.chat
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.flectos.data.local.MessageDao
+import com.flectos.data.local.entities.GroupEntity
+import com.flectos.data.local.entities.GroupMemberEntity
+import com.flectos.data.local.entities.MessageEntity
+import com.flectos.data.repository.GroupRepository
+import com.flectos.domain.crypto.KeyManager
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+@HiltViewModel
+class GroupViewModel @Inject constructor(
+    private val groupRepository: GroupRepository,
+    private val messageDao: MessageDao,
+    private val keyManager: KeyManager
+) : ViewModel() {
+
+    // ── Lista gruppi ─────────────────────────────────────────────────────────────
+
+    val groups: StateFlow<List<GroupEntity>> = groupRepository.getGroups()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // ── Stato chat di gruppo attiva ───────────────────────────────────────────────
+
+    private val _activeGroupId = MutableStateFlow<String?>(null)
+
+    val activeGroup: StateFlow<GroupEntity?> = _activeGroupId
+        .flatMapLatest { groupId ->
+            if (groupId == null) flowOf(null)
+            else groupRepository.getGroups().map { list -> list.firstOrNull { it.groupId == groupId } }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val groupMessages: StateFlow<List<MessageEntity>> = _activeGroupId
+        .flatMapLatest { groupId ->
+            if (groupId == null) flowOf(emptyList())
+            else messageDao.getMessagesForConversation(groupId)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _members = MutableStateFlow<List<GroupMemberEntity>>(emptyList())
+    val members: StateFlow<List<GroupMemberEntity>> = _members
+
+    // ── Azioni ───────────────────────────────────────────────────────────────────
+
+    fun openGroup(groupId: String) {
+        _activeGroupId.value = groupId
+        viewModelScope.launch {
+            groupRepository.markGroupRead(groupId)
+            _members.value = groupRepository.getMembersForGroup(groupId)
+        }
+    }
+
+    fun closeGroup() {
+        _activeGroupId.value = null
+        _members.value = emptyList()
+    }
+
+    fun sendMessage(content: String, replyToId: String? = null) {
+        val groupId = _activeGroupId.value ?: return
+        viewModelScope.launch {
+            try {
+                groupRepository.sendGroupMessage(groupId, content, replyToId)
+            } catch (e: Exception) {
+                android.util.Log.e("GroupViewModel", "sendMessage fallito: ${e.message}")
+            }
+        }
+    }
+
+    fun createGroup(
+        name: String,
+        picture: String? = null,
+        memberPubkeys: List<String>,
+        groupType: String,
+        access: String
+    ) {
+        viewModelScope.launch {
+            try {
+                val group = groupRepository.createGroup(name, picture, memberPubkeys, groupType, access)
+                openGroup(group.groupId)
+            } catch (e: Exception) {
+                android.util.Log.e("GroupViewModel", "createGroup fallito: ${e.message}")
+            }
+        }
+    }
+
+    fun addMember(pubkey: String) {
+        val groupId = _activeGroupId.value ?: return
+        viewModelScope.launch {
+            try {
+                groupRepository.addMember(groupId, pubkey)
+                _members.value = groupRepository.getMembersForGroup(groupId)
+            } catch (e: Exception) {
+                android.util.Log.e("GroupViewModel", "addMember fallito: ${e.message}")
+            }
+        }
+    }
+
+    fun removeMember(pubkey: String) {
+        val groupId = _activeGroupId.value ?: return
+        viewModelScope.launch {
+            try {
+                groupRepository.removeMember(groupId, pubkey)
+                _members.value = groupRepository.getMembersForGroup(groupId)
+            } catch (e: Exception) {
+                android.util.Log.e("GroupViewModel", "removeMember fallito: ${e.message}")
+            }
+        }
+    }
+
+    fun leaveGroup() {
+        val groupId = _activeGroupId.value ?: return
+        viewModelScope.launch {
+            groupRepository.leaveGroup(groupId)
+            closeGroup()
+        }
+    }
+
+    val publicKey: String? get() = keyManager.getPublicKeyHex()
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    override fun onCleared() {
+        super.onCleared()
+        closeGroup()
+    }
+}

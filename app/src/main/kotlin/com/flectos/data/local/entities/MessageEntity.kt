@@ -6,7 +6,7 @@ import androidx.room.PrimaryKey
 
 @Entity(
     tableName = "messages",
-    indices = [Index("conversationId"), Index("createdAt")]
+    indices = [Index("conversationId"), Index("createdAt"), Index("groupId")]
 )
 data class MessageEntity(
     @PrimaryKey val id: String,
@@ -20,5 +20,6 @@ data class MessageEntity(
     val rumorId: String? = null,         // id del kind:14 rumor — uguale per mittente e destinatario
     val replyToId: String? = null,       // rumorId del messaggio citato (tag ["e", ...] NIP-17)
     val replyToContent: String? = null,
-    val replyToIsOwn: Boolean? = null
+    val replyToIsOwn: Boolean? = null,
+    val groupId: String? = null          // null per DM, valorizzato per messaggi di gruppo
 )

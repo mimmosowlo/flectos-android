@@ -1,0 +1,380 @@
+package com.flectos.data.repository
+
+import android.util.Log
+import com.flectos.data.local.GroupDao
+import com.flectos.data.local.MessageDao
+import com.flectos.data.local.entities.GroupEntity
+import com.flectos.data.local.entities.GroupKeyEntity
+import com.flectos.data.local.entities.GroupMemberEntity
+import com.flectos.data.local.entities.MessageEntity
+import com.flectos.data.notifications.AppStateTracker
+import com.flectos.data.notifications.NotificationHelper
+import com.flectos.data.remote.NostrWebSocketClient
+import com.flectos.domain.crypto.GroupCryptoService
+import com.flectos.domain.crypto.KeyManager
+import com.flectos.domain.crypto.Nip17
+import com.flectos.domain.model.NostrEvent
+import com.google.gson.Gson
+import com.google.gson.GsonBuilder
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import java.util.UUID
+import javax.inject.Inject
+import javax.inject.Singleton
+
+private const val TAG = "GroupRepo"
+
+@Singleton
+class GroupRepository @Inject constructor(
+    private val wsClient: NostrWebSocketClient,
+    private val groupDao: GroupDao,
+    private val messageDao: MessageDao,
+    private val keyManager: KeyManager,
+    private val nip17: Nip17,
+    private val groupCrypto: GroupCryptoService,
+    private val notificationHelper: NotificationHelper,
+    private val appState: AppStateTracker
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val gson: Gson = GsonBuilder().disableHtmlEscaping().create()
+
+    init {
+        observeGroupEvents()
+    }
+
+    // ── Query reactive ───────────────────────────────────────────────────────────
+
+    fun getGroups(): Flow<List<GroupEntity>> = groupDao.getAllGroups()
+
+    suspend fun getGroupById(groupId: String): GroupEntity? = groupDao.getGroupById(groupId)
+
+    suspend fun getMembersForGroup(groupId: String): List<GroupMemberEntity> =
+        groupDao.getMembersForGroup(groupId)
+
+    // ── Gestione messaggi di gruppo Tipo A (NIP-17 gift wrap) ───────────────────
+
+    /**
+     * Chiamato da MessageRepository quando unwrapGiftWrapAny restituisce groupId != null.
+     * Salva il messaggio di gruppo Tipo A in messageDao e aggiorna lastMessageAt/unreadCount.
+     */
+    suspend fun handleGroupGiftWrapUnwrapped(
+        eventId: String,
+        groupId: String,
+        senderPubkey: String,
+        content: String,
+        createdAt: Long,
+        rumorId: String?,
+        replyToId: String?,
+        replyToContent: String?,
+        replyToIsOwn: Boolean?,
+        isOwn: Boolean
+    ) {
+        val cached = messageDao.findById(eventId)
+        if (cached != null && cached.rumorId != null) return
+
+        messageDao.insert(MessageEntity(
+            id = eventId,
+            conversationId = groupId,
+            groupId = groupId,
+            senderPubkey = senderPubkey,
+            content = content,
+            createdAt = createdAt,
+            isOwn = isOwn,
+            rumorId = rumorId,
+            replyToId = replyToId,
+            replyToContent = replyToContent,
+            replyToIsOwn = replyToIsOwn
+        ))
+
+        groupDao.updateLastMessageAt(groupId, createdAt)
+        if (!isOwn && appState.shouldNotify(groupId)) {
+            groupDao.incrementUnread(groupId)
+        }
+    }
+
+    // ── Ricezione messaggi Tipo B (kind:1060) ───────────────────────────────────
+
+    private fun observeGroupEvents() {
+        wsClient.events
+            .onEach { event ->
+                when (event.kind) {
+                    1060 -> handleGroupEvent(event)
+                    39100 -> handleGroupMetadata(event)
+                    39101 -> handleGroupMemberList(event)
+                }
+            }
+            .launchIn(scope)
+    }
+
+    private suspend fun handleGroupEvent(event: NostrEvent) {
+        // Il tag ["g", groupId] identifica il gruppo
+        val groupId = event.tags.firstOrNull { it.firstOrNull() == "g" }?.getOrNull(1) ?: return
+        val group = groupDao.getGroupById(groupId) ?: return
+        val currentKey = groupDao.getCurrentGroupKey(groupId) ?: return
+
+        val pubHex = keyManager.getPublicKeyHex() ?: return
+        val cached = messageDao.findById(event.id)
+        if (cached != null) return
+
+        try {
+            val content = groupCrypto.decryptGroupEvent(event, currentKey.keyHex)
+            val isOwn = event.pubkey == pubHex
+
+            messageDao.insert(MessageEntity(
+                id = event.id,
+                conversationId = groupId,
+                groupId = groupId,
+                senderPubkey = event.pubkey,
+                content = content,
+                createdAt = event.createdAt,
+                isOwn = isOwn
+            ))
+
+            groupDao.updateLastMessageAt(groupId, event.createdAt)
+            if (!isOwn && appState.shouldNotify(groupId)) {
+                groupDao.incrementUnread(groupId)
+                notificationHelper.showMessageNotification(groupId, group.name)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Decrypt kind:1060 fallito ${event.id}: ${e.message}")
+        }
+    }
+
+    private suspend fun handleGroupMetadata(event: NostrEvent) {
+        val groupId = event.tags.firstOrNull { it.firstOrNull() == "d" }?.getOrNull(1) ?: return
+        val group = groupDao.getGroupById(groupId) ?: return
+        val currentKey = groupDao.getCurrentGroupKey(groupId)
+        try {
+            val json = if (currentKey != null) {
+                groupCrypto.decryptGroupMessage(event.content, currentKey.keyHex)
+            } else event.content
+
+            @Suppress("UNCHECKED_CAST")
+            val meta = gson.fromJson(json, Map::class.java) as Map<String, Any>
+            groupDao.upsertGroup(
+                group.copy(
+                    name = (meta["name"] as? String) ?: group.name,
+                    picture = (meta["picture"] as? String) ?: group.picture
+                )
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Metadata gruppo ${groupId} non decifrabile: ${e.message}")
+        }
+    }
+
+    private suspend fun handleGroupMemberList(event: NostrEvent) {
+        val groupId = event.tags.firstOrNull { it.firstOrNull() == "d" }?.getOrNull(1) ?: return
+        groupDao.getGroupById(groupId) ?: return
+        val currentKey = groupDao.getCurrentGroupKey(groupId)
+        try {
+            val json = if (currentKey != null) {
+                groupCrypto.decryptGroupMessage(event.content, currentKey.keyHex)
+            } else event.content
+
+            @Suppress("UNCHECKED_CAST")
+            val data = gson.fromJson(json, Map::class.java) as Map<String, Any>
+
+            @Suppress("UNCHECKED_CAST")
+            val memberList = data["members"] as? List<Map<String, String>> ?: return
+            val keyVersion = (data["keyVersion"] as? Double)?.toInt() ?: 0
+
+            val members = memberList.map { m ->
+                GroupMemberEntity(
+                    groupId = groupId,
+                    pubkey = m["pubkey"] ?: return,
+                    role = m["role"] ?: "member",
+                    addedAt = System.currentTimeMillis() / 1000
+                )
+            }
+            groupDao.removeAllMembers(groupId)
+            groupDao.upsertMembers(members)
+
+            // Aggiorna myRole in GroupEntity
+            val myPubkey = keyManager.getPublicKeyHex() ?: return
+            val myRole = members.firstOrNull { it.pubkey == myPubkey }?.role ?: return
+            groupDao.getGroupById(groupId)?.let { g ->
+                groupDao.upsertGroup(g.copy(myRole = myRole))
+            }
+            Log.d(TAG, "Lista membri aggiornata per $groupId (keyVersion=$keyVersion)")
+        } catch (e: Exception) {
+            Log.e(TAG, "Lista membri ${groupId} non decifrabile: ${e.message}")
+        }
+    }
+
+    // ── Subscription ─────────────────────────────────────────────────────────────
+
+    suspend fun subscribeToGroupMessages() {
+        val groupIds = groupDao.getAllGroups().first().map { it.groupId }
+        if (groupIds.isEmpty()) return
+        wsClient.subscribe(
+            "group-msgs-${keyManager.getPublicKeyHex()?.take(8) ?: "x"}",
+            mapOf("kinds" to listOf(1060, 39100, 39101), "#g" to groupIds)
+        )
+    }
+
+    fun unsubscribeFromGroupMessages() {
+        val subId = "group-msgs-${keyManager.getPublicKeyHex()?.take(8) ?: "x"}"
+        wsClient.unsubscribe(subId)
+    }
+
+    // ── Creazione e gestione gruppi ──────────────────────────────────────────────
+
+    suspend fun createGroup(
+        name: String,
+        picture: String? = null,
+        memberPubkeys: List<String>,
+        groupType: String,    // "small" | "large"
+        access: String        // "closed" | "open"
+    ): GroupEntity {
+        val myPubkey = keyManager.getPublicKeyHex() ?: error("Nessuna pubkey")
+        val groupId = UUID.randomUUID().toString()
+        val now = System.currentTimeMillis() / 1000
+        val allMembers = (memberPubkeys + myPubkey).distinct()
+
+        val group = GroupEntity(
+            groupId = groupId,
+            name = name,
+            picture = picture,
+            groupType = groupType,
+            access = access,
+            myRole = "admin",
+            createdAt = now
+        )
+        groupDao.upsertGroup(group)
+        groupDao.upsertMembers(allMembers.map { pk ->
+            GroupMemberEntity(
+                groupId = groupId,
+                pubkey = pk,
+                role = if (pk == myPubkey) "admin" else "member",
+                addedAt = now
+            )
+        })
+
+        if (groupType == "large") {
+            // Tipo B: genera group key e distribuiscila a tutti i membri via NIP-17
+            val keyBytes = groupCrypto.generateGroupKey()
+            val keyHex = groupCrypto.groupKeyToHex(keyBytes)
+            groupDao.upsertGroupKey(GroupKeyEntity(groupId, 1, keyHex, now))
+            distributeGroupKey(groupId, keyHex, 1, allMembers, myPubkey)
+        } else {
+            // Tipo A: nessuna chiave di gruppo
+            notifyMembersJoined(groupId, name, memberPubkeys, myPubkey)
+        }
+
+        return group
+    }
+
+    suspend fun addMember(groupId: String, newPubkey: String) {
+        val myPubkey = keyManager.getPublicKeyHex() ?: error("Nessuna pubkey")
+        val group = groupDao.getGroupById(groupId) ?: error("Gruppo non trovato")
+        require(group.myRole == "admin") { "Solo gli admin possono aggiungere membri" }
+
+        val now = System.currentTimeMillis() / 1000
+        groupDao.upsertMember(GroupMemberEntity(groupId, newPubkey, "member", now))
+
+        if (group.groupType == "large") {
+            val key = groupDao.getCurrentGroupKey(groupId) ?: error("Nessuna group key")
+            distributeGroupKey(groupId, key.keyHex, key.keyVersion, listOf(newPubkey), myPubkey)
+        }
+    }
+
+    suspend fun removeMember(groupId: String, pubkey: String) {
+        val myPubkey = keyManager.getPublicKeyHex() ?: error("Nessuna pubkey")
+        val group = groupDao.getGroupById(groupId) ?: error("Gruppo non trovato")
+        require(group.myRole == "admin") { "Solo gli admin possono rimuovere membri" }
+
+        groupDao.removeMember(groupId, pubkey)
+
+        if (group.groupType == "large") {
+            // Rotazione chiave: genera nuova key e redistribuisci ai restanti
+            val remaining = groupDao.getMembersForGroup(groupId).map { it.pubkey }
+            rotateGroupKey(groupId, remaining, myPubkey)
+        }
+    }
+
+    suspend fun leaveGroup(groupId: String) {
+        val myPubkey = keyManager.getPublicKeyHex() ?: return
+        groupDao.removeMember(groupId, myPubkey)
+        groupDao.deleteGroup(groupId)
+        messageDao.deleteConversation(groupId)
+    }
+
+    suspend fun markGroupRead(groupId: String) {
+        groupDao.clearUnread(groupId)
+    }
+
+    // ── Invio messaggi ───────────────────────────────────────────────────────────
+
+    suspend fun sendGroupMessage(groupId: String, content: String, replyToId: String? = null) {
+        val group = groupDao.getGroupById(groupId) ?: error("Gruppo non trovato")
+        val myPubkey = keyManager.getPublicKeyHex() ?: error("Nessuna pubkey")
+
+        if (group.groupType == "small") {
+            val members = groupDao.getMembersForGroup(groupId).map { it.pubkey }
+            val wraps = nip17.createGroupGiftWrapsAny(content, groupId, members, myPubkey, replyToId)
+            wraps.forEach { wsClient.publish(it) }
+        } else {
+            val key = groupDao.getCurrentGroupKey(groupId) ?: error("Nessuna group key")
+            val event = groupCrypto.buildAndSignGroupEvent(content, groupId, key.keyHex)
+            wsClient.publish(event)
+        }
+    }
+
+    // ── Helper privati ───────────────────────────────────────────────────────────
+
+    private suspend fun distributeGroupKey(
+        groupId: String,
+        keyHex: String,
+        keyVersion: Int,
+        recipients: List<String>,
+        senderPubkey: String
+    ) {
+        val keyPayload = gson.toJson(mapOf(
+            "type" to "group_key",
+            "groupId" to groupId,
+            "keyHex" to keyHex,
+            "keyVersion" to keyVersion
+        ))
+        for (recipient in recipients) {
+            val pair = nip17.createGiftWrapsAny(keyPayload, senderPubkey, recipient)
+            wsClient.publish(pair.toRecipient)
+            wsClient.publish(pair.toSelf)
+        }
+    }
+
+    private suspend fun rotateGroupKey(
+        groupId: String,
+        members: List<String>,
+        adminPubkey: String
+    ) {
+        val keyBytes = groupCrypto.generateGroupKey()
+        val keyHex = groupCrypto.groupKeyToHex(keyBytes)
+        val now = System.currentTimeMillis() / 1000
+        val existing = groupDao.getCurrentGroupKey(groupId)
+        val newVersion = (existing?.keyVersion ?: 0) + 1
+        groupDao.upsertGroupKey(GroupKeyEntity(groupId, newVersion, keyHex, now))
+        distributeGroupKey(groupId, keyHex, newVersion, members, adminPubkey)
+    }
+
+    private suspend fun notifyMembersJoined(
+        groupId: String,
+        groupName: String,
+        members: List<String>,
+        senderPubkey: String
+    ) {
+        val payload = gson.toJson(mapOf(
+            "type" to "group_invite",
+            "groupId" to groupId,
+            "groupName" to groupName
+        ))
+        for (member in members) {
+            val pair = nip17.createGiftWrapsAny(payload, senderPubkey, member)
+            wsClient.publish(pair.toRecipient)
+        }
+    }
+}

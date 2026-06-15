@@ -1,0 +1,62 @@
+package com.flectos.data.local
+
+import androidx.room.*
+import com.flectos.data.local.entities.GroupEntity
+import com.flectos.data.local.entities.GroupKeyEntity
+import com.flectos.data.local.entities.GroupMemberEntity
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface GroupDao {
+
+    @Query("SELECT * FROM groups ORDER BY lastMessageAt DESC")
+    fun getAllGroups(): Flow<List<GroupEntity>>
+
+    @Query("SELECT * FROM groups WHERE groupId = :groupId")
+    suspend fun getGroupById(groupId: String): GroupEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertGroup(group: GroupEntity)
+
+    @Query("DELETE FROM groups WHERE groupId = :groupId")
+    suspend fun deleteGroup(groupId: String)
+
+    // --- Membri ---
+
+    @Query("SELECT * FROM group_members WHERE groupId = :groupId")
+    suspend fun getMembersForGroup(groupId: String): List<GroupMemberEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertMember(member: GroupMemberEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertMembers(members: List<GroupMemberEntity>)
+
+    @Query("DELETE FROM group_members WHERE groupId = :groupId AND pubkey = :pubkey")
+    suspend fun removeMember(groupId: String, pubkey: String)
+
+    @Query("DELETE FROM group_members WHERE groupId = :groupId")
+    suspend fun removeAllMembers(groupId: String)
+
+    // --- Chiavi di gruppo ---
+
+    @Query("SELECT * FROM group_keys WHERE groupId = :groupId ORDER BY keyVersion DESC LIMIT 1")
+    suspend fun getCurrentGroupKey(groupId: String): GroupKeyEntity?
+
+    @Query("SELECT * FROM group_keys WHERE groupId = :groupId AND keyVersion = :keyVersion LIMIT 1")
+    suspend fun getGroupKey(groupId: String, keyVersion: Int): GroupKeyEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertGroupKey(key: GroupKeyEntity)
+
+    // --- Contatori ---
+
+    @Query("UPDATE groups SET lastMessageAt = :ts WHERE groupId = :groupId")
+    suspend fun updateLastMessageAt(groupId: String, ts: Long)
+
+    @Query("UPDATE groups SET unreadCount = unreadCount + 1 WHERE groupId = :groupId")
+    suspend fun incrementUnread(groupId: String)
+
+    @Query("UPDATE groups SET unreadCount = 0 WHERE groupId = :groupId")
+    suspend fun clearUnread(groupId: String)
+}

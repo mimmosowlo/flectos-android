@@ -17,6 +17,9 @@ import com.flectos.ui.auth.LockScreen
 import com.flectos.ui.auth.LoginScreen
 import com.flectos.ui.auth.LoginViewModel
 import com.flectos.ui.chat.ChatScreen
+import com.flectos.ui.chat.GroupChatScreen
+import com.flectos.ui.chat.GroupInfoScreen
+import com.flectos.ui.chat.NewGroupScreen
 import com.flectos.ui.conversations.ConversationListScreen
 import com.flectos.ui.settings.SettingsScreen
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -72,7 +75,9 @@ fun FlectosNavHost(
                                 navController.navigate("chat/$pubkey")
                             }
                         },
-                        onOpenSettings = { navController.navigate("settings") }
+                        onOpenSettings = { navController.navigate("settings") },
+                        onOpenGroup = { groupId -> navController.navigate("group/$groupId") },
+                        onNewGroup = { navController.navigate("new_group") }
                     )
                 }
 
@@ -99,6 +104,40 @@ fun FlectosNavHost(
                         onLogout = {
                             navController.navigate("login") {
                                 popUpTo(0) { inclusive = true }
+                            }
+                        }
+                    )
+                }
+
+                composable(
+                    route = "group/{groupId}",
+                    arguments = listOf(navArgument("groupId") { type = NavType.StringType })
+                ) { backStackEntry ->
+                    val groupId = backStackEntry.arguments?.getString("groupId") ?: return@composable
+                    GroupChatScreen(
+                        groupId = groupId,
+                        onBack = { navController.popBackStack() },
+                        onOpenInfo = { navController.navigate("group/$groupId/info") }
+                    )
+                }
+
+                composable(
+                    route = "group/{groupId}/info",
+                    arguments = listOf(navArgument("groupId") { type = NavType.StringType })
+                ) { backStackEntry ->
+                    val groupId = backStackEntry.arguments?.getString("groupId") ?: return@composable
+                    GroupInfoScreen(
+                        groupId = groupId,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable("new_group") {
+                    NewGroupScreen(
+                        onBack = { navController.popBackStack() },
+                        onCreated = {
+                            navController.navigate("conversations") {
+                                popUpTo("conversations") { inclusive = true }
                             }
                         }
                     )

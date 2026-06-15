@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
@@ -42,9 +43,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import coil3.compose.AsyncImage
+import com.flectos.data.local.entities.GroupEntity
 import com.flectos.data.local.entities.ProfileEntity
 import com.flectos.data.remote.RelayStatus
 import com.flectos.domain.crypto.Bech32
+import com.flectos.ui.chat.GroupViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -55,15 +58,20 @@ import java.util.*
 fun ConversationListScreen(
     onOpenChat: (pubkey: String, messageId: String?) -> Unit,
     onOpenSettings: () -> Unit,
-    viewModel: ConversationViewModel = hiltViewModel()
+    onOpenGroup: (groupId: String) -> Unit,
+    onNewGroup: () -> Unit,
+    viewModel: ConversationViewModel = hiltViewModel(),
+    groupViewModel: GroupViewModel = hiltViewModel()
 ) {
     val conversations by viewModel.conversations.collectAsState()
     val relayStatuses by viewModel.relayStatuses.collectAsState()
     val nicknames by viewModel.nicknames.collectAsState()
     val profiles by viewModel.profiles.collectAsState()
     val messageSearchResults by viewModel.messageSearchResults.collectAsState()
+    val groups by groupViewModel.groups.collectAsState()
     var showNewChatDialog by remember { mutableStateOf(false) }
     var showNicknameDialogFor by remember { mutableStateOf<String?>(null) }
+    var showLeaveGroupConfirmFor by remember { mutableStateOf<GroupEntity?>(null) }
 
     var searchActive by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -156,14 +164,23 @@ fun ConversationListScreen(
         },
         floatingActionButton = {
             if (!searchActive) {
-                FloatingActionButton(
-                    onClick = { showNewChatDialog = true },
-                    containerColor = MaterialTheme.colorScheme.primary
-                ) { Icon(Icons.Default.Add, "Nuova chat") }
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    SmallFloatingActionButton(
+                        onClick = onNewGroup,
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer
+                    ) { Icon(Icons.Default.Group, "Nuovo gruppo") }
+                    FloatingActionButton(
+                        onClick = { showNewChatDialog = true },
+                        containerColor = MaterialTheme.colorScheme.primary
+                    ) { Icon(Icons.Default.Add, "Nuova chat") }
+                }
             }
         }
     ) { padding ->
-        val hasResults = filteredConversations.isNotEmpty() || messageSearchResults.isNotEmpty()
+        val hasResults = filteredConversations.isNotEmpty() || messageSearchResults.isNotEmpty() || (groups.isNotEmpty() && !searchActive)
         if (!hasResults) {
             Box(Modifier.fillMaxSize().padding(padding), Alignment.Center) {
                 Column(
@@ -333,8 +350,59 @@ fun ConversationListScreen(
                         )
                     }
                 }
+
+                // Sezione gruppi
+                if (groups.isNotEmpty() && !searchActive) {
+                    item(key = "groups_header") {
+                        Text(
+                            "Gruppi",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        )
+                    }
+                    items(groups, key = { "group_${it.groupId}" }) { group ->
+                        val haptic = LocalHapticFeedback.current
+                        GroupConversationItem(
+                            group = group,
+                            onClick = { onOpenGroup(group.groupId) },
+                            onLongClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                showLeaveGroupConfirmFor = group
+                            }
+                        )
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
+                            thickness = 0.5.dp,
+                            modifier = Modifier.padding(start = 72.dp)
+                        )
+                    }
+                }
             }
         }
+    }
+
+    showLeaveGroupConfirmFor?.let { group ->
+        val scope = rememberCoroutineScope()
+        AlertDialog(
+            onDismissRequest = { showLeaveGroupConfirmFor = null },
+            title = { Text("Esci dal gruppo") },
+            text = { Text("Vuoi davvero uscire da \"${group.name}\"?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    // openGroup è necessario affinché leaveGroup conosca l'id attivo
+                    groupViewModel.openGroup(group.groupId)
+                    groupViewModel.leaveGroup()
+                    showLeaveGroupConfirmFor = null
+                }) {
+                    Text("Esci", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLeaveGroupConfirmFor = null }) { Text("Annulla") }
+            }
+        )
     }
 
     if (showNewChatDialog) {
@@ -354,6 +422,93 @@ fun ConversationListScreen(
                 showNicknameDialogFor = null
             }
         )
+    }
+}
+
+// ─── GroupConversationItem ────────────────────────────────────────────────────
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun GroupConversationItem(
+    group: GroupEntity,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .background(MaterialTheme.colorScheme.background)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        // Avatar del gruppo: prima lettera del nome su sfondo viola
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(androidx.compose.foundation.shape.CircleShape)
+                .background(MaterialTheme.colorScheme.primary),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                group.name.take(1).uppercase(),
+                color = MaterialTheme.colorScheme.onPrimary,
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                Text(
+                    group.name,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (group.lastMessageAt > 0) {
+                    Text(
+                        formatTimestamp(group.lastMessageAt),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.outline
+                    )
+                }
+            }
+            Spacer(Modifier.height(2.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "…",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (group.unreadCount > 0) {
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 20.dp, minHeight = 20.dp)
+                            .clip(androidx.compose.foundation.shape.CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (group.unreadCount > 99) "99+" else group.unreadCount.toString(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.padding(horizontal = 4.dp)
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -29,7 +29,9 @@ class MessageRepository @Inject constructor(
     private val keyManager: KeyManager,
     private val nip17: Nip17,
     private val notificationHelper: NotificationHelper,
-    private val appState: AppStateTracker
+    private val appState: AppStateTracker,
+    // Lazy per evitare dipendenza circolare (GroupRepository → MessageRepository transitivo via Nip17)
+    private val groupRepository: dagger.Lazy<GroupRepository>
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -165,6 +167,35 @@ class MessageRepository @Inject constructor(
         try {
             // unwrapGiftWrapAny sceglie Amber o chiave locale internamente (suspend).
             val unwrapped = nip17.unwrapGiftWrapAny(event)
+
+            // Messaggio di gruppo Tipo A: delega a GroupRepository, non salvare come DM.
+            if (unwrapped.groupId != null) {
+                val isOwn = unwrapped.senderPubkey == pubHex
+                var replyToContent: String? = null
+                var replyToIsOwn: Boolean? = null
+                if (unwrapped.replyToId != null) {
+                    val cited = messageDao.getMessageByRumorId(unwrapped.replyToId)
+                    if (cited != null) {
+                        replyToContent = cited.content.ifBlank { cited.mediaUrl ?: "" }
+                            .take(100).takeIf { it.isNotEmpty() }
+                        replyToIsOwn = cited.isOwn
+                    }
+                }
+                groupRepository.get().handleGroupGiftWrapUnwrapped(
+                    eventId = event.id,
+                    groupId = unwrapped.groupId,
+                    senderPubkey = unwrapped.senderPubkey,
+                    content = unwrapped.content,
+                    createdAt = unwrapped.createdAt,
+                    rumorId = unwrapped.rumorId.ifEmpty { null },
+                    replyToId = unwrapped.replyToId,
+                    replyToContent = replyToContent,
+                    replyToIsOwn = replyToIsOwn,
+                    isOwn = isOwn
+                )
+                return
+            }
+
             val conversationId = unwrapped.intendedRecipient
                 ?.takeIf { unwrapped.senderPubkey == pubHex }
                 ?: unwrapped.senderPubkey

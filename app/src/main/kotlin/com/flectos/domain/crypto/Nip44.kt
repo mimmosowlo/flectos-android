@@ -74,6 +74,39 @@ class Nip44 @Inject constructor() {
         return unpadOrThrow(padded)
     }
 
+    // Cifra/decifra direttamente con una conversation key pre-calcolata (es. group key Tipo B),
+    // bypassando lo step ECDH. Il formato del payload è identico a encrypt() — compatibile
+    // con nostr-tools encrypt(plaintext, convKey) sul web.
+    fun encryptWithConvKey(plaintext: String, convKey: ByteArray): String {
+        val nonce = ByteArray(32).also { random.nextBytes(it) }
+        val (cipherKey, nonce12, hmacKey) = deriveMessageKeys(convKey, nonce)
+        val padded = pad(plaintext)
+        val ciphertext = chaCha20(padded, cipherKey, nonce12)
+        val mac = hmacSha256(hmacKey, nonce + ciphertext)
+        val payload = ByteBuffer.allocate(1 + 32 + ciphertext.size + 32)
+            .put(VERSION)
+            .put(nonce)
+            .put(ciphertext)
+            .put(mac)
+            .array()
+        return Base64.encodeToString(payload, Base64.NO_WRAP)
+    }
+
+    fun decryptWithConvKey(payload: String, convKey: ByteArray): String {
+        val bytes = try { Base64.decode(payload, Base64.NO_WRAP) } catch (_: Exception) {
+            throw IllegalArgumentException("decryption failed")
+        }
+        if (bytes.size <= 65 || bytes[0] != VERSION) throw IllegalArgumentException("decryption failed")
+        val nonce = bytes.copyOfRange(1, 33)
+        val mac = bytes.copyOfRange(bytes.size - 32, bytes.size)
+        val ciphertext = bytes.copyOfRange(33, bytes.size - 32)
+        val (cipherKey, nonce12, hmacKey) = deriveMessageKeys(convKey, nonce)
+        val expectedMac = hmacSha256(hmacKey, nonce + ciphertext)
+        if (!MessageDigest.isEqual(expectedMac, mac)) throw IllegalArgumentException("decryption failed")
+        val padded = chaCha20(ciphertext, cipherKey, nonce12)
+        return unpadOrThrow(padded)
+    }
+
     fun getConversationKey(privkeyHex: String, pubkeyHex: String): ByteArray {
         val privInt = BigInteger(privkeyHex, 16)
         val privParams = ECPrivateKeyParameters(privInt, domain)

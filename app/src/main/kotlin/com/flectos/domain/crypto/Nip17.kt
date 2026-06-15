@@ -38,7 +38,8 @@ class Nip17 @Inject constructor(
         val createdAt: Long,
         val intendedRecipient: String?,
         val rumorId: String,
-        val replyToId: String?
+        val replyToId: String?,
+        val groupId: String? = null   // valorizzato per messaggi di gruppo Tipo A (tag ["g"])
     )
 
     // ── Entry point unificati ──────────────────────────────────────────────────
@@ -127,6 +128,8 @@ class Nip17 @Inject constructor(
 
         // NIP-17: estrae il tag ["e", rumorId, relay, "reply"] se presente
         val replyToId = rumor.tags.firstOrNull { it.firstOrNull() == "e" }?.getOrNull(1)
+        // tag ["g", groupId] presente nei messaggi di gruppo Tipo A
+        val groupId = rumor.tags.firstOrNull { it.firstOrNull() == "g" }?.getOrNull(1)
 
         return UnwrappedMessage(
             content = rumor.content,
@@ -134,7 +137,8 @@ class Nip17 @Inject constructor(
             createdAt = rumor.createdAt,
             intendedRecipient = intendedRecipient,
             rumorId = rumor.id,
-            replyToId = replyToId
+            replyToId = replyToId,
+            groupId = groupId
         )
     }
 
@@ -211,6 +215,7 @@ class Nip17 @Inject constructor(
 
         // NIP-17: estrae il tag ["e", rumorId, relay, "reply"] se presente
         val replyToId = rumor.tags.firstOrNull { it.firstOrNull() == "e" }?.getOrNull(1)
+        val groupId = rumor.tags.firstOrNull { it.firstOrNull() == "g" }?.getOrNull(1)
 
         return UnwrappedMessage(
             content = rumor.content,
@@ -218,7 +223,8 @@ class Nip17 @Inject constructor(
             createdAt = rumor.createdAt,
             intendedRecipient = intendedRecipient,
             rumorId = rumor.id,
-            replyToId = replyToId
+            replyToId = replyToId,
+            groupId = groupId
         )
     }
 
@@ -284,7 +290,78 @@ class Nip17 @Inject constructor(
         return withId.copy(sig = signEvent(withId, privkeyHex))
     }
 
+    // ── Chat di gruppo ────────────────────────────────────────────────────────
+
+    /**
+     * Tipo A (≤10 membri): crea N gift wrap — uno per ogni membro incluso il mittente.
+     * Il rumor kind:14 ha tag ["g", groupId] + ["p", pubkey] per ogni membro.
+     * Nessun nuovo primitivo crittografico: riusa buildSeal/buildGiftWrap esistenti.
+     */
+    suspend fun createGroupGiftWrapsAny(
+        content: String,
+        groupId: String,
+        memberPubkeys: List<String>,
+        senderPubkeyHex: String,
+        replyToId: String? = null
+    ): List<NostrEvent> {
+        val timestamp = System.currentTimeMillis() / 1000
+        val rumor = buildGroupRumor(content, groupId, memberPubkeys, senderPubkeyHex, timestamp, replyToId)
+        return if (keyManager.isAmberLogin()) {
+            val rumorJson = serializeRumor(rumor)
+            memberPubkeys.map { pk ->
+                val seal = buildSignedSealAmber(rumorJson, senderPubkeyHex, pk)
+                buildGiftWrap(seal, pk, emptyList())
+            }
+        } else {
+            val priv = keyManager.getPrivateKeyHex() ?: error("Nessuna chiave privata e login non-Amber")
+            memberPubkeys.map { pk ->
+                val seal = buildSeal(rumor, priv, senderPubkeyHex, pk)
+                buildGiftWrap(seal, pk, emptyList())
+            }
+        }
+    }
+
+    /**
+     * Tipo B (>10 membri): costruisce e firma un evento kind:1060 con content già cifrato
+     * con la group key (la cifratura avviene in GroupCryptoService.encryptGroupMessage).
+     */
+    suspend fun buildGroupEventAny(encryptedContent: String, groupId: String): NostrEvent {
+        val pubHex = keyManager.getPublicKeyHex() ?: error("Nessuna pubkey")
+        val event = NostrEvent(
+            id = "", pubkey = pubHex,
+            createdAt = System.currentTimeMillis() / 1000,
+            kind = 1060,
+            tags = listOf(listOf("g", groupId)),
+            content = encryptedContent,
+            sig = ""
+        )
+        return if (keyManager.isAmberLogin()) {
+            gson.fromJson(signer.signEvent(gson.toJson(event)), NostrEvent::class.java)
+        } else {
+            val priv = keyManager.getPrivateKeyHex() ?: error("Nessuna chiave privata")
+            val withId = event.copy(id = computeEventId(event))
+            withId.copy(sig = signEvent(withId, priv))
+        }
+    }
+
     // ── Helper condivisi ───────────────────────────────────────────────────────
+
+    private fun buildGroupRumor(
+        content: String,
+        groupId: String,
+        memberPubkeys: List<String>,
+        senderPubkey: String,
+        timestamp: Long,
+        replyToId: String? = null
+    ): NostrEvent {
+        val tags = buildList {
+            add(listOf("g", groupId))
+            memberPubkeys.forEach { pk -> add(listOf("p", pk)) }
+            if (replyToId != null) add(listOf("e", replyToId, "", "reply"))
+        }
+        val event = NostrEvent("", senderPubkey, timestamp, 14, tags, content, "")
+        return event.copy(id = computeEventId(event))
+    }
 
     private fun buildRumor(
         content: String,
