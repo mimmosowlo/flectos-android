@@ -77,7 +77,6 @@ private val DISCOVERY_RELAYS = listOf(
     "wss://nos.lol",
     "wss://relay.nostr.band",
     "wss://relay.primal.net",
-    "wss://nostr.wine",
     "wss://relay.snort.social"
 )
 

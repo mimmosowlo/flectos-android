@@ -19,7 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
-
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
@@ -171,7 +171,7 @@ fun ConversationListScreen(
                     SmallFloatingActionButton(
                         onClick = onNewGroup,
                         containerColor = MaterialTheme.colorScheme.secondaryContainer
-                    ) { Icon(Icons.Default.Person, "Nuovo gruppo") }
+                    ) { Icon(Icons.Default.Group, "Nuovo gruppo") }
                     FloatingActionButton(
                         onClick = { showNewChatDialog = true },
                         containerColor = MaterialTheme.colorScheme.primary
