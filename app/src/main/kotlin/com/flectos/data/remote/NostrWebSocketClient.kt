@@ -71,13 +71,22 @@ private class TokenBucket(
 
 enum class RelayStatus { CONNECTING, CONNECTED, ERROR }
 
-/** Relay di discovery sempre connessi, indipendentemente dai relay utente. */
+/**
+ * Relay di discovery sempre connessi, indipendentemente dai relay utente.
+ *
+ * `purplepag.es` è un aggregatore specializzato in kind:0 (e kind:3/10002):
+ * tenuto qui per allinearsi al fix profili del web — copre i profili che
+ * i big-relay generici non hanno (verificato lato web: copertura kind:0
+ * salita di ~30% dopo l'aggiunta). Per gli altri kind non risponde,
+ * quindi nessun rumore aggiuntivo sulle sub di gift wrap.
+ */
 private val DISCOVERY_RELAYS = listOf(
     "wss://relay.damus.io",
     "wss://nos.lol",
     "wss://relay.nostr.band",
     "wss://relay.primal.net",
-    "wss://relay.snort.social"
+    "wss://relay.snort.social",
+    "wss://purplepag.es"
 )
 
 class NostrRelayConnection(
