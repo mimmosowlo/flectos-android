@@ -119,6 +119,9 @@ dependencies {
     implementation(libs.lifecycle.runtime.ktx)
 
     implementation(libs.coil.compose)
+    // Coil 3 esternalizza il network fetcher: senza questo modulo AsyncImage
+    // non scarica HTTPS — l'avatar resta vuoto anche con flag attivo.
+    implementation(libs.coil.network.okhttp)
     implementation(libs.security.crypto)
     implementation(libs.gson)
     implementation(libs.datastore.preferences)
