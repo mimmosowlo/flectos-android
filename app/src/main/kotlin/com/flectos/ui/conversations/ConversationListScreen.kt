@@ -708,15 +708,17 @@ fun ProfileAvatar(
     size: androidx.compose.ui.unit.Dp,
     showExternalAvatars: Boolean = false
 ) {
+    var imgError by remember(pictureUrl) { mutableStateOf(false) }
     Box(
         modifier = Modifier.size(size).clip(CircleShape).background(avatarColor(pubkey)),
         contentAlignment = Alignment.Center
     ) {
-        if (pictureUrl != null && showExternalAvatars) {
+        if (pictureUrl != null && showExternalAvatars && !imgError) {
             AsyncImage(
                 model = pictureUrl,
                 contentDescription = "Avatar di $displayName",
-                modifier = Modifier.size(size).clip(CircleShape)
+                modifier = Modifier.size(size).clip(CircleShape),
+                onError = { imgError = true }
             )
         } else {
             Text(

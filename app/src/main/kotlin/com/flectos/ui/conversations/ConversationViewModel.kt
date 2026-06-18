@@ -9,6 +9,7 @@ import com.flectos.data.local.entities.ProfileEntity
 import com.flectos.data.remote.NostrWebSocketClient
 import com.flectos.data.remote.RelayStatus
 import com.flectos.data.repository.ContactRepository
+import com.flectos.data.repository.GroupRepository
 import com.flectos.data.repository.MessageRepository
 import com.flectos.data.repository.ProfileRepository
 import com.flectos.domain.DisplayNameResolver
@@ -40,6 +41,7 @@ class ConversationViewModel @Inject constructor(
     private val repository: MessageRepository,
     private val contactRepository: ContactRepository,
     private val profileRepository: ProfileRepository,
+    private val groupRepository: GroupRepository,
     private val wsClient: NostrWebSocketClient,
     private val keyManager: KeyManager,
     private val relayRepository: RelayRepository,
@@ -134,8 +136,13 @@ class ConversationViewModel @Inject constructor(
 
     private fun connectAndSubscribe() {
         val pubkey = keyManager.getPublicKeyHex() ?: return
-        // Registra la subscription PRIMA di connettere i relay (FIX S55).
+        // Registra le subscription PRIMA di connettere i relay (FIX S55).
         viewModelScope.launch { repository.subscribeToMessages(pubkey) }
+        // Ripristina subscription kind:1060/39100/39101 per i gruppi già in DB.
+        // Senza questa chiamata, dopo riavvio nessun messaggio di gruppo arriverebbe:
+        // subscribeToGroupMessages() viene chiamata solo alla prima ricezione di
+        // group_key/group_invite (gruppo nuovo), mai all'avvio per i gruppi esistenti.
+        viewModelScope.launch { groupRepository.subscribeToGroupMessages() }
         // Osserva i relay reattivamente: ogni volta che l'utente li modifica
         // dalle impostazioni, DataStore emette → wsClient.updateRelays aggiorna
         // le connessioni. La prima emissione stabilisce la connessione iniziale.

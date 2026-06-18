@@ -222,7 +222,7 @@ class GroupRepository @Inject constructor(
         if (groupIds.isEmpty()) return
         wsClient.subscribe(
             "group-msgs-${keyManager.getPublicKeyHex()?.take(8) ?: "x"}",
-            mapOf("kinds" to listOf(1060, 39100, 39101), "#g" to groupIds)
+            mapOf("kinds" to listOf(1060, 39100, 39101), "#g" to groupIds, "since" to 0L)
         )
     }
 
@@ -373,20 +373,27 @@ class GroupRepository @Inject constructor(
     ) {
         if (groupDao.getGroupById(groupId) != null) return
         val now = System.currentTimeMillis() / 1000
+        val myPubkey = keyManager.getPublicKeyHex()
+        // Self-invite: il creatore riceve il proprio gift wrap su un altro dispositivo.
+        // senderPubkey == myPubkey indica che questo dispositivo ha creato il gruppo altrove.
+        val isSelfInvite = myPubkey != null && senderPubkey == myPubkey
+        val myRole = if (isSelfInvite) "admin" else "member"
         groupDao.upsertGroup(GroupEntity(
             groupId = groupId,
             name = groupName ?: "Gruppo",
             picture = null,
             groupType = "small",
             access = "closed",
-            myRole = "member",
+            myRole = myRole,
             createdAt = now
         ))
-        groupDao.upsertMember(GroupMemberEntity(groupId, senderPubkey, "admin", now))
-        keyManager.getPublicKeyHex()?.let { myPubkey ->
-            groupDao.upsertMember(GroupMemberEntity(groupId, myPubkey, "member", now))
+        if (!isSelfInvite) {
+            groupDao.upsertMember(GroupMemberEntity(groupId, senderPubkey, "admin", now))
         }
-        Log.d(TAG, "group_invite ricevuto per $groupId ('${groupName ?: "?"}')")
+        if (myPubkey != null) {
+            groupDao.upsertMember(GroupMemberEntity(groupId, myPubkey, myRole, now))
+        }
+        Log.d(TAG, "group_invite ricevuto per $groupId ('${groupName ?: "?"}') isSelfInvite=$isSelfInvite")
     }
 
     /** Chiamato da MessageRepository quando arriva un DM con type="join_request". */
