@@ -22,11 +22,13 @@ class NotificationHelper @Inject constructor(
         const val CHANNEL_MESSAGES = "messages"
         const val CHANNEL_SERVICE  = "service"
         const val SERVICE_NOTIFICATION_ID = 1001
+        const val SUMMARY_NOTIFICATION_ID = 1000
         const val EXTRA_OPEN_CHAT = "open_chat"
         // Usato come conversationId per le notifiche Amber-pending: non è una
         // pubkey hex valida quindi handleNotificationIntent lo scarta e l'app
         // si apre sulla lista conversazioni invece di una chat vuota.
         const val AMBER_PENDING_ID = "amber_pending"
+        private const val GROUP_KEY_MESSAGES = "com.flectos.MESSAGES"
     }
 
     private val manager = context.getSystemService(NotificationManager::class.java)
@@ -80,12 +82,16 @@ class NotificationHelper @Inject constructor(
      * App con BIND_NOTIFICATION_LISTENER_SERVICE potrebbero leggere il body;
      * mostriamo solo "Nuovo messaggio" per non vanificare la cifratura E2E.
      */
-    fun showMessageNotification(conversationId: String, senderName: String) {
+    fun showMessageNotification(
+        conversationId: String,
+        senderName: String,
+        body: String = "Nuovo messaggio"
+    ) {
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
 
         val notification = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
             .setContentTitle(senderName)
-            .setContentText("Nuovo messaggio")
+            .setContentText(body)
             .setSmallIcon(R.drawable.ic_notification)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -93,11 +99,35 @@ class NotificationHelper @Inject constructor(
             // SECURITY: doppia difesa. Il channel ha già VISIBILITY_SECRET, ma su
             // alcune ROM/launcher questa flag è ignorata se non impostata sul builder.
             .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            .setGroup(GROUP_KEY_MESSAGES)
             .setContentIntent(openAppIntent(conversationId))
             .build()
 
         // Tag = conversationId → una notifica per conversazione (le nuove sostituiscono).
         manager.notify(conversationId, conversationId.hashCode().absoluteValue, notification)
+        updateMessageSummary()
+    }
+
+    private fun updateMessageSummary() {
+        val messageNotifs = manager.activeNotifications.filter {
+            it.notification.group == GROUP_KEY_MESSAGES &&
+            (it.notification.flags and android.app.Notification.FLAG_GROUP_SUMMARY) == 0
+        }
+        if (messageNotifs.size < 2) {
+            manager.cancel(SUMMARY_NOTIFICATION_ID)
+            return
+        }
+        val summary = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Flectos")
+            .setContentText("${messageNotifs.size} nuovi messaggi")
+            .setGroup(GROUP_KEY_MESSAGES)
+            .setGroupSummary(true)
+            .setAutoCancel(true)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            .setContentIntent(openAppIntent(null))
+            .build()
+        manager.notify(null, SUMMARY_NOTIFICATION_ID, summary)
     }
 
     private fun openAppIntent(conversationId: String?): PendingIntent {

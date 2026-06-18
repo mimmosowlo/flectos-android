@@ -20,9 +20,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.update
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -42,6 +46,9 @@ class GroupRepository @Inject constructor(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val gson: Gson = GsonBuilder().disableHtmlEscaping().create()
+
+    private val _joinRequests = MutableStateFlow<Map<String, List<String>>>(emptyMap())
+    val joinRequests: StateFlow<Map<String, List<String>>> = _joinRequests.asStateFlow()
 
     init {
         observeGroupEvents()
@@ -94,6 +101,8 @@ class GroupRepository @Inject constructor(
         groupDao.updateLastMessageAt(groupId, createdAt)
         if (!isOwn && appState.shouldNotify(groupId)) {
             groupDao.incrementUnread(groupId)
+            val groupName = groupDao.getGroupById(groupId)?.name ?: groupId
+            notificationHelper.showMessageNotification(groupId, groupName)
         }
     }
 
@@ -260,7 +269,7 @@ class GroupRepository @Inject constructor(
             val keyBytes = groupCrypto.generateGroupKey()
             val keyHex = groupCrypto.groupKeyToHex(keyBytes)
             groupDao.upsertGroupKey(GroupKeyEntity(groupId, 1, keyHex, now))
-            distributeGroupKey(groupId, keyHex, 1, allMembers, myPubkey)
+            distributeGroupKey(groupId, name, keyHex, 1, allMembers, myPubkey)
         } else {
             // Tipo A: nessuna chiave di gruppo
             notifyMembersJoined(groupId, name, memberPubkeys, myPubkey)
@@ -279,7 +288,7 @@ class GroupRepository @Inject constructor(
 
         if (group.groupType == "large") {
             val key = groupDao.getCurrentGroupKey(groupId) ?: error("Nessuna group key")
-            distributeGroupKey(groupId, key.keyHex, key.keyVersion, listOf(newPubkey), myPubkey)
+            distributeGroupKey(groupId, group.name, key.keyHex, key.keyVersion, listOf(newPubkey), myPubkey)
         }
     }
 
@@ -293,7 +302,7 @@ class GroupRepository @Inject constructor(
         if (group.groupType == "large") {
             // Rotazione chiave: genera nuova key e redistribuisci ai restanti
             val remaining = groupDao.getMembersForGroup(groupId).map { it.pubkey }
-            rotateGroupKey(groupId, remaining, myPubkey)
+            rotateGroupKey(groupId, group.name, remaining, myPubkey)
         }
     }
 
@@ -325,10 +334,95 @@ class GroupRepository @Inject constructor(
         }
     }
 
+    // ── Gestione payload di controllo (group_key / group_invite / join_request) ──
+
+    /** Chiamato da MessageRepository quando arriva un DM con type="group_key". */
+    suspend fun handleGroupKeyReceived(
+        groupId: String,
+        groupName: String?,
+        keyHex: String,
+        keyVersion: Int,
+        senderPubkey: String
+    ) {
+        val now = System.currentTimeMillis() / 1000
+        groupDao.upsertGroupKey(GroupKeyEntity(groupId, keyVersion, keyHex, now))
+        if (groupDao.getGroupById(groupId) == null) {
+            groupDao.upsertGroup(GroupEntity(
+                groupId = groupId,
+                name = groupName ?: "Gruppo",
+                picture = null,
+                groupType = "large",
+                access = "closed",
+                myRole = "member",
+                createdAt = now
+            ))
+            groupDao.upsertMember(GroupMemberEntity(groupId, senderPubkey, "admin", now))
+            keyManager.getPublicKeyHex()?.let { myPubkey ->
+                groupDao.upsertMember(GroupMemberEntity(groupId, myPubkey, "member", now))
+            }
+            subscribeToGroupMessages()
+        }
+        Log.d(TAG, "group_key ricevuta per $groupId (v$keyVersion)")
+    }
+
+    /** Chiamato da MessageRepository quando arriva un DM con type="group_invite" (Tipo A). */
+    suspend fun handleGroupInviteReceived(
+        groupId: String,
+        groupName: String?,
+        senderPubkey: String
+    ) {
+        if (groupDao.getGroupById(groupId) != null) return
+        val now = System.currentTimeMillis() / 1000
+        groupDao.upsertGroup(GroupEntity(
+            groupId = groupId,
+            name = groupName ?: "Gruppo",
+            picture = null,
+            groupType = "small",
+            access = "closed",
+            myRole = "member",
+            createdAt = now
+        ))
+        groupDao.upsertMember(GroupMemberEntity(groupId, senderPubkey, "admin", now))
+        keyManager.getPublicKeyHex()?.let { myPubkey ->
+            groupDao.upsertMember(GroupMemberEntity(groupId, myPubkey, "member", now))
+        }
+        Log.d(TAG, "group_invite ricevuto per $groupId ('${groupName ?: "?"}')")
+    }
+
+    /** Chiamato da MessageRepository quando arriva un DM con type="join_request". */
+    suspend fun handleJoinRequestReceived(groupId: String, requesterPubkey: String) {
+        val group = groupDao.getGroupById(groupId) ?: return
+        if (group.myRole != "admin") return
+        addJoinRequest(groupId, requesterPubkey)
+        if (appState.shouldNotify(groupId)) {
+            notificationHelper.showMessageNotification(
+                conversationId = groupId,
+                senderName = group.name,
+                body = "Nuova richiesta di accesso"
+            )
+        }
+        Log.d(TAG, "join_request ricevuta per $groupId da $requesterPubkey")
+    }
+
+    fun addJoinRequest(groupId: String, pubkey: String) {
+        _joinRequests.update { current ->
+            val existing = current[groupId] ?: emptyList()
+            if (pubkey in existing) current else current + (groupId to (existing + pubkey))
+        }
+    }
+
+    fun removeJoinRequest(groupId: String, pubkey: String) {
+        _joinRequests.update { current ->
+            val updated = (current[groupId] ?: return@update current).filter { it != pubkey }
+            if (updated.isEmpty()) current - groupId else current + (groupId to updated)
+        }
+    }
+
     // ── Helper privati ───────────────────────────────────────────────────────────
 
     private suspend fun distributeGroupKey(
         groupId: String,
+        groupName: String,
         keyHex: String,
         keyVersion: Int,
         recipients: List<String>,
@@ -337,6 +431,7 @@ class GroupRepository @Inject constructor(
         val keyPayload = gson.toJson(mapOf(
             "type" to "group_key",
             "groupId" to groupId,
+            "groupName" to groupName,
             "keyHex" to keyHex,
             "keyVersion" to keyVersion
         ))
@@ -349,6 +444,7 @@ class GroupRepository @Inject constructor(
 
     private suspend fun rotateGroupKey(
         groupId: String,
+        groupName: String,
         members: List<String>,
         adminPubkey: String
     ) {
@@ -358,7 +454,7 @@ class GroupRepository @Inject constructor(
         val existing = groupDao.getCurrentGroupKey(groupId)
         val newVersion = (existing?.keyVersion ?: 0) + 1
         groupDao.upsertGroupKey(GroupKeyEntity(groupId, newVersion, keyHex, now))
-        distributeGroupKey(groupId, keyHex, newVersion, members, adminPubkey)
+        distributeGroupKey(groupId, groupName, keyHex, newVersion, members, adminPubkey)
     }
 
     private suspend fun notifyMembersJoined(

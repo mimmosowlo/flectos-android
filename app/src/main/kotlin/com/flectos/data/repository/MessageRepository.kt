@@ -11,6 +11,7 @@ import com.flectos.data.remote.NostrWebSocketClient
 import com.flectos.domain.crypto.KeyManager
 import com.flectos.domain.crypto.Nip17
 import com.flectos.domain.model.NostrEvent
+import com.google.gson.Gson
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -34,6 +35,7 @@ class MessageRepository @Inject constructor(
     private val groupRepository: dagger.Lazy<GroupRepository>
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val gson = Gson()
 
     init {
         // NIP-42 AUTH: authHandler è suspend — chiamata diretta senza runBlocking.
@@ -197,6 +199,43 @@ class MessageRepository @Inject constructor(
                 )
                 return
             }
+
+            // Controlla se il contenuto è un payload di controllo gruppo
+            // (group_key / group_invite / join_request): gestisci e non salvare come DM.
+            try {
+                @Suppress("UNCHECKED_CAST")
+                val payload = gson.fromJson(unwrapped.content, Map::class.java) as? Map<String, Any>
+                val type = payload?.get("type") as? String
+                val groupId = payload?.get("groupId") as? String
+                if (type != null && groupId != null) {
+                    when (type) {
+                        "group_key" -> {
+                            val keyHex = payload["keyHex"] as? String
+                            val keyVersion = (payload["keyVersion"] as? Double)?.toInt() ?: 1
+                            val groupName = payload["groupName"] as? String
+                            if (keyHex != null) {
+                                groupRepository.get().handleGroupKeyReceived(
+                                    groupId, groupName, keyHex, keyVersion, unwrapped.senderPubkey
+                                )
+                                return
+                            }
+                        }
+                        "group_invite" -> {
+                            val groupName = payload["groupName"] as? String
+                            groupRepository.get().handleGroupInviteReceived(
+                                groupId, groupName, unwrapped.senderPubkey
+                            )
+                            return
+                        }
+                        "join_request" -> {
+                            groupRepository.get().handleJoinRequestReceived(
+                                groupId, unwrapped.senderPubkey
+                            )
+                            return
+                        }
+                    }
+                }
+            } catch (_: Exception) { }
 
             val conversationId = unwrapped.intendedRecipient
                 ?.takeIf { unwrapped.senderPubkey == pubHex }

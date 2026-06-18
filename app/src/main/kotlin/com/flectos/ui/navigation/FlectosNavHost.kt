@@ -40,11 +40,16 @@ fun FlectosNavHost(
     val chatToOpen by openChat.collectAsState()
     val isAppLocked by isLocked.collectAsState()
 
-    // Deep-link da notifica: naviga alla chat solo quando sbloccato.
+    // Deep-link da notifica: naviga alla chat/gruppo solo quando sbloccato.
     LaunchedEffect(chatToOpen, isLoggedIn, isAppLocked) {
-        val pubkey = chatToOpen
-        if (pubkey != null && isLoggedIn && !isAppLocked) {
-            navController.navigate("chat/$pubkey")
+        val target = chatToOpen
+        if (target != null && isLoggedIn && !isAppLocked) {
+            val isGroupId = target.matches(Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"))
+            if (isGroupId) {
+                navController.navigate("group/$target")
+            } else {
+                navController.navigate("chat/$target")
+            }
             onChatOpened()
         }
     }

@@ -48,6 +48,13 @@ class GroupViewModel @Inject constructor(
     private val _members = MutableStateFlow<List<GroupMemberEntity>>(emptyList())
     val members: StateFlow<List<GroupMemberEntity>> = _members
 
+    val joinRequests: StateFlow<List<String>> = _activeGroupId
+        .flatMapLatest { groupId ->
+            if (groupId == null) flowOf(emptyList())
+            else groupRepository.joinRequests.map { map -> map[groupId] ?: emptyList() }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     // ── Azioni ───────────────────────────────────────────────────────────────────
 
     fun openGroup(groupId: String) {
@@ -113,6 +120,24 @@ class GroupViewModel @Inject constructor(
                 android.util.Log.e("GroupViewModel", "removeMember fallito: ${e.message}")
             }
         }
+    }
+
+    fun approveJoinRequest(pubkey: String) {
+        val groupId = _activeGroupId.value ?: return
+        viewModelScope.launch {
+            try {
+                groupRepository.addMember(groupId, pubkey)
+                groupRepository.removeJoinRequest(groupId, pubkey)
+                _members.value = groupRepository.getMembersForGroup(groupId)
+            } catch (e: Exception) {
+                android.util.Log.e("GroupViewModel", "approveJoinRequest fallito: ${e.message}")
+            }
+        }
+    }
+
+    fun rejectJoinRequest(pubkey: String) {
+        val groupId = _activeGroupId.value ?: return
+        groupRepository.removeJoinRequest(groupId, pubkey)
     }
 
     fun leaveGroup() {

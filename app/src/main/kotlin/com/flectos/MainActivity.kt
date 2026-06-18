@@ -254,9 +254,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleNotificationIntent(intent: Intent?) {
-        // SECURITY: solo pubkey hex 64 char lowercase (vedi commento precedente).
+        // SECURITY: accetta solo pubkey hex 64 char oppure UUID (gruppi).
+        // AMBER_PENDING_ID ("amber_pending") non corrisponde a nessuno dei due pattern
+        // → viene scartato qui, e l'app si apre sulla lista conversazioni.
         val chat = intent?.getStringExtra(NotificationHelper.EXTRA_OPEN_CHAT) ?: return
-        if (!chat.matches(Regex("^[0-9a-f]{64}$"))) return
+        val isPubkey = chat.matches(Regex("^[0-9a-f]{64}$"))
+        val isGroupId = chat.matches(Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"))
+        if (!isPubkey && !isGroupId) return
         _openChat.value = chat
     }
 

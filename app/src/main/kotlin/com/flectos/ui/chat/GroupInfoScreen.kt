@@ -27,6 +27,7 @@ fun GroupInfoScreen(
 ) {
     val activeGroup by groupViewModel.activeGroup.collectAsState()
     val members by groupViewModel.members.collectAsState()
+    val joinRequests by groupViewModel.joinRequests.collectAsState()
 
     val myPubkey = groupViewModel.publicKey
     val myRole = members.firstOrNull { it.pubkey == myPubkey }?.role ?: "member"
@@ -103,19 +104,75 @@ fun GroupInfoScreen(
 
             HorizontalDivider()
 
-            // Sezione membri
-            Text(
-                "Membri (${members.size})",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-            )
-
             LazyColumn(
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(bottom = 8.dp)
             ) {
+                // Sezione richieste in attesa (solo admin)
+                if (isAdmin && joinRequests.isNotEmpty()) {
+                    item(key = "req_header") {
+                        Text(
+                            "Richieste in attesa (${joinRequests.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        )
+                    }
+                    items(joinRequests, key = { "req_$it" }) { pubkey ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(avatarColorFromPubkey(pubkey)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    pubkey.take(1).uppercase(),
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                pubkey.take(16) + "…",
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = { groupViewModel.approveJoinRequest(pubkey) }) {
+                                Text("Approva", color = MaterialTheme.colorScheme.primary)
+                            }
+                            TextButton(onClick = { groupViewModel.rejectJoinRequest(pubkey) }) {
+                                Text("Rifiuta", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
+                            thickness = 0.5.dp,
+                            modifier = Modifier.padding(start = 68.dp)
+                        )
+                    }
+                    item(key = "req_footer_divider") { HorizontalDivider() }
+                }
+
+                // Sezione membri
+                item(key = "members_header") {
+                    Text(
+                        "Membri (${members.size})",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                }
+
                 items(members, key = { it.pubkey }) { member ->
                     Row(
                         modifier = Modifier
