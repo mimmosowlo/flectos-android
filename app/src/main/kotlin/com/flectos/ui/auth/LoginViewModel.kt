@@ -6,9 +6,13 @@ import androidx.lifecycle.viewModelScope
 import com.flectos.domain.crypto.AmberSignerUtil
 import com.flectos.domain.crypto.KeyManager
 import com.flectos.domain.crypto.KeyPair
+import com.flectos.domain.crypto.Nip46SignerManager
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -20,11 +24,14 @@ sealed interface LoginUiState {
     data class ShowNewIdentity(val keyPair: KeyPair, val nsec: String) : LoginUiState
     data class Success(val keyPair: KeyPair) : LoginUiState
     data class Error(val message: String) : LoginUiState
+    /** Mostra QR + bottone copia per il flusso nostrconnect://. */
+    data class NostrConnectUri(val uri: String) : LoginUiState
 }
 
 @HiltViewModel
 class LoginViewModel @Inject constructor(
-    private val keyManager: KeyManager
+    private val keyManager: KeyManager,
+    private val nip46Signer: Nip46SignerManager
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow<LoginUiState>(LoginUiState.Idle)
@@ -32,6 +39,10 @@ class LoginViewModel @Inject constructor(
 
     private val _isLoggedIn = MutableStateFlow(keyManager.hasKeys())
     val isLoggedIn: StateFlow<Boolean> = _isLoggedIn
+
+    /** Emette l'auth_url quando il bunker chiede approvazione interattiva. */
+    private val _authUrlEvent = MutableSharedFlow<String>(extraBufferCapacity = 2)
+    val authUrlEvent: SharedFlow<String> = _authUrlEvent.asSharedFlow()
 
     fun generateNewKeys() {
         viewModelScope.launch {
@@ -92,5 +103,59 @@ class LoginViewModel @Inject constructor(
 
     fun clearError() {
         _uiState.value = LoginUiState.Idle
+    }
+
+    // ── NIP-46 bunker:// ──────────────────────────────────────────────────────
+
+    fun connectBunker(input: String) {
+        viewModelScope.launch {
+            _uiState.value = LoginUiState.Loading
+            // Forwarda auth_url events alla UI per aprire il browser durante la connessione.
+            val authJob = launch {
+                nip46Signer.authUrl.collect { url -> _authUrlEvent.emit(url) }
+            }
+            runCatching { nip46Signer.connectBunker(input) }
+                .onSuccess { pubkey ->
+                    authJob.cancel()
+                    val kp = KeyPair(publicKeyHex = pubkey, privateKeyHex = null)
+                    _uiState.value = LoginUiState.Success(kp)
+                    _isLoggedIn.value = true
+                }
+                .onFailure { e ->
+                    authJob.cancel()
+                    _uiState.value = LoginUiState.Error(e.message ?: "Connessione bunker fallita")
+                }
+        }
+    }
+
+    // ── NIP-46 nostrconnect:// ────────────────────────────────────────────────
+
+    fun startNostrConnect() {
+        viewModelScope.launch {
+            _uiState.value = LoginUiState.Loading
+            runCatching { nip46Signer.startNostrConnect() }
+                .onSuccess { (uri, pubkeyDeferred) ->
+                    _uiState.value = LoginUiState.NostrConnectUri(uri)
+                    // Aspetta il signer in background
+                    launch {
+                        runCatching { pubkeyDeferred.await() }
+                            .onSuccess { pubkey ->
+                                val kp = KeyPair(publicKeyHex = pubkey, privateKeyHex = null)
+                                _uiState.value = LoginUiState.Success(kp)
+                                _isLoggedIn.value = true
+                            }
+                            .onFailure { e ->
+                                if (_uiState.value is LoginUiState.NostrConnectUri) {
+                                    _uiState.value = LoginUiState.Error(
+                                        e.message ?: "Connessione nostrconnect fallita"
+                                    )
+                                }
+                            }
+                    }
+                }
+                .onFailure { e ->
+                    _uiState.value = LoginUiState.Error(e.message ?: "Errore avvio nostrconnect")
+                }
+        }
     }
 }

@@ -15,7 +15,7 @@ import javax.inject.Singleton
 
 data class KeyPair(val publicKeyHex: String, val privateKeyHex: String?)
 
-enum class LoginMethod { GENERATED, NSEC, AMBER }
+enum class LoginMethod { GENERATED, NSEC, AMBER, NIP46 }
 
 @Singleton
 class KeyManager @Inject constructor(
@@ -32,14 +32,19 @@ class KeyManager @Inject constructor(
     )
 
     companion object {
-        private const val KEY_PRIVATE        = "private_key_hex"
-        private const val KEY_PUBLIC         = "public_key_hex"
-        private const val KEY_METHOD         = "login_method"
-        private const val KEY_SIGNER_PACKAGE = "signer_package"
-        private const val KEY_DB_PASSPHRASE  = "db_passphrase_hex"
-        private val HEX_64_REGEX             = Regex("^[0-9a-fA-F]{64}$")
+        private const val KEY_PRIVATE              = "private_key_hex"
+        private const val KEY_PUBLIC               = "public_key_hex"
+        private const val KEY_METHOD               = "login_method"
+        private const val KEY_SIGNER_PACKAGE       = "signer_package"
+        private const val KEY_DB_PASSPHRASE        = "db_passphrase_hex"
+        // NIP-46 session (chiave effimera del canale, NON la nsec utente)
+        private const val KEY_NIP46_CLIENT_SECRET  = "nip46_client_secret"
+        private const val KEY_NIP46_BUNKER_PUBKEY  = "nip46_bunker_pubkey"
+        private const val KEY_NIP46_RELAY_URL      = "nip46_relay_url"
+        private const val KEY_NIP46_BUNKER_SECRET  = "nip46_bunker_secret"
+        private val HEX_64_REGEX                   = Regex("^[0-9a-fA-F]{64}$")
         /** Allowlist di signer NIP-55 considerati fidati. */
-        private val TRUSTED_SIGNER_PACKAGES   = setOf(
+        private val TRUSTED_SIGNER_PACKAGES = setOf(
             "com.greenart7c3.nostrsigner",
             "com.greenart7c3.nostrsigner.debug"
         )
@@ -87,10 +92,16 @@ class KeyManager @Inject constructor(
     fun getLoginMethod(): LoginMethod = when (prefs.getString(KEY_METHOD, null)) {
         "AMBER" -> LoginMethod.AMBER
         "NSEC"  -> LoginMethod.NSEC
+        "NIP46" -> LoginMethod.NIP46
         else    -> LoginMethod.GENERATED
     }
 
     fun isAmberLogin(): Boolean = getLoginMethod() == LoginMethod.AMBER
+
+    fun isNip46Login(): Boolean = getLoginMethod() == LoginMethod.NIP46
+
+    /** True per login con signer esterno (chiave privata MAI in Flectos). */
+    fun isExternalSignerLogin(): Boolean = isAmberLogin() || isNip46Login()
 
     /**
      * Restituisce il packageName del signer salvato durante il login Amber.
@@ -102,6 +113,33 @@ class KeyManager @Inject constructor(
         return stored?.takeIf { it in TRUSTED_SIGNER_PACKAGES }
             ?: AmberSignerUtil.PACKAGE_NAME
     }
+
+    fun saveNip46Login(
+        pubkeyHex: String,
+        clientSecretHex: String,
+        bunkerPubkeyHex: String,
+        relayUrl: String,
+        bunkerSecret: String = ""
+    ): KeyPair {
+        require(pubkeyHex.matches(HEX_64_REGEX)) { "pubkey non valida" }
+        require(clientSecretHex.matches(HEX_64_REGEX)) { "client secret non valido" }
+        require(bunkerPubkeyHex.matches(HEX_64_REGEX)) { "bunker pubkey non valida" }
+        prefs.edit()
+            .putString(KEY_PUBLIC, pubkeyHex.lowercase())
+            .remove(KEY_PRIVATE)
+            .putString(KEY_METHOD, "NIP46")
+            .putString(KEY_NIP46_CLIENT_SECRET, clientSecretHex.lowercase())
+            .putString(KEY_NIP46_BUNKER_PUBKEY, bunkerPubkeyHex.lowercase())
+            .putString(KEY_NIP46_RELAY_URL, relayUrl)
+            .putString(KEY_NIP46_BUNKER_SECRET, bunkerSecret)
+            .apply()
+        return KeyPair(publicKeyHex = pubkeyHex.lowercase(), privateKeyHex = null)
+    }
+
+    fun getNip46ClientSecret(): String? = prefs.getString(KEY_NIP46_CLIENT_SECRET, null)
+    fun getNip46BunkerPubkey(): String? = prefs.getString(KEY_NIP46_BUNKER_PUBKEY, null)
+    fun getNip46RelayUrl(): String?     = prefs.getString(KEY_NIP46_RELAY_URL, null)
+    fun getNip46BunkerSecret(): String? = prefs.getString(KEY_NIP46_BUNKER_SECRET, null)
 
     fun generateAndSave(): KeyPair {
         val privBytes = generatePrivateKey()

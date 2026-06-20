@@ -13,7 +13,8 @@ import javax.inject.Singleton
 class Nip17 @Inject constructor(
     private val nip44: Nip44,
     private val keyManager: KeyManager,
-    private val signer: AmberSignerManager
+    private val signer: AmberSignerManager,
+    private val nip46Signer: Nip46SignerManager
 ) {
     // FIX S58: il Gson() di default applica l'HTML-escaping (< > & = ') sulle
     // stringhe. Nella serializzazione NIP-01 per il calcolo dell'event id questo
@@ -46,30 +47,38 @@ class Nip17 @Inject constructor(
 
     /**
      * Crea i due Gift Wrap scegliendo il metodo in base al login.
-     * AMBER → firma/cifra Seal via signer esterno; chiave locale → in-process.
+     * AMBER/NIP46 → firma/cifra Seal via signer esterno; chiave locale → in-process.
      */
     suspend fun createGiftWrapsAny(
         content: String,
         senderPubkeyHex: String,
         recipientPubkeyHex: String,
         replyToId: String? = null
-    ): GiftWrapPair {
-        return if (keyManager.isAmberLogin()) {
-            createGiftWrapsAmber(content, senderPubkeyHex, recipientPubkeyHex, replyToId)
-        } else {
+    ): GiftWrapPair = when {
+        keyManager.isAmberLogin() ->
+            createGiftWrapsWithSigner(content, senderPubkeyHex, recipientPubkeyHex, replyToId,
+                signFn = { signer.signEvent(it) },
+                encryptFn = { pt, pub -> signer.nip44Encrypt(pt, pub) })
+        keyManager.isNip46Login() ->
+            createGiftWrapsWithSigner(content, senderPubkeyHex, recipientPubkeyHex, replyToId,
+                signFn = { nip46Signer.signEvent(it) },
+                encryptFn = { pt, pub -> nip46Signer.nip44Encrypt(pt, pub) })
+        else -> {
             val priv = keyManager.getPrivateKeyHex()
-                ?: error("Nessuna chiave privata e login non-Amber")
+                ?: error("Nessuna chiave privata e login non-Amber/NIP-46")
             createGiftWraps(content, priv, senderPubkeyHex, recipientPubkeyHex, replyToId)
         }
     }
 
     /** Unwrap scegliendo il metodo in base al login. */
-    suspend fun unwrapGiftWrapAny(giftWrap: NostrEvent): UnwrappedMessage {
-        return if (keyManager.isAmberLogin()) {
-            unwrapGiftWrapAmber(giftWrap)
-        } else {
+    suspend fun unwrapGiftWrapAny(giftWrap: NostrEvent): UnwrappedMessage = when {
+        keyManager.isAmberLogin() ->
+            unwrapGiftWrapExternal(giftWrap) { ct, pub -> signer.nip44Decrypt(ct, pub) }
+        keyManager.isNip46Login() ->
+            unwrapGiftWrapExternal(giftWrap) { ct, pub -> nip46Signer.nip44Decrypt(ct, pub) }
+        else -> {
             val priv = keyManager.getPrivateKeyHex()
-                ?: error("Nessuna chiave privata e login non-Amber")
+                ?: error("Nessuna chiave privata e login non-Amber/NIP-46")
             unwrapGiftWrap(giftWrap, priv)
         }
     }
@@ -142,81 +151,70 @@ class Nip17 @Inject constructor(
         )
     }
 
-    // ── Percorso Amber (NIP-55) ────────────────────────────────────────────────
+    // ── Percorso signer esterno (Amber NIP-55 / NIP-46 bunker) ───────────────
 
-    /**
-     * Crea i due Gift Wrap delegando a Amber firma+cifratura del Seal (via AmberSignerManager,
-     * background-first con fallback foreground). Il Gift Wrap esterno usa una chiave
-     * effimera LOCALE (non coinvolge l'identità): identico al Web (createGiftWrapsNip07).
-     */
-    private suspend fun createGiftWrapsAmber(
+    /** Crea i due Gift Wrap delegando firma+cifratura del Seal al signer esterno. */
+    private suspend fun createGiftWrapsWithSigner(
         content: String,
         senderPubkeyHex: String,
         recipientPubkeyHex: String,
-        replyToId: String? = null
+        replyToId: String?,
+        signFn: suspend (String) -> String,
+        encryptFn: suspend (String, String) -> String
     ): GiftWrapPair {
         val timestamp = System.currentTimeMillis() / 1000
-        // Rumor (kind:14) — NON firmato (spec NIP-17), ma con id calcolato.
         val rumor = buildRumor(content, senderPubkeyHex, recipientPubkeyHex, timestamp, replyToId)
         val rumorJson = serializeRumor(rumor)
-
-        // Seal per il destinatario: Rumor cifrato per recipientPubkeyHex.
-        val sealForRecipient = buildSignedSealAmber(rumorJson, senderPubkeyHex, recipientPubkeyHex)
-
-        // Seal per il mittente (self-copy): Rumor cifrato per senderPubkeyHex,
-        // così il mittente può decifrarlo con la propria chiave.
-        val sealForSelf = buildSignedSealAmber(rumorJson, senderPubkeyHex, senderPubkeyHex)
-
+        val sealForRecipient = buildSignedSealExternal(rumorJson, senderPubkeyHex, recipientPubkeyHex, signFn, encryptFn)
+        val sealForSelf      = buildSignedSealExternal(rumorJson, senderPubkeyHex, senderPubkeyHex, signFn, encryptFn)
         val toRecipient = buildGiftWrap(sealForRecipient, recipientPubkeyHex, emptyList())
         val toSelf = buildGiftWrap(sealForSelf, senderPubkeyHex,
             listOf(listOf("intended", recipientPubkeyHex)))
         return GiftWrapPair(toRecipient, toSelf, rumor.id)
     }
 
-    private suspend fun buildSignedSealAmber(
+    private suspend fun buildSignedSealExternal(
         rumorJson: String,
         senderPubkeyHex: String,
-        encryptForPubkeyHex: String
+        encryptForPubkeyHex: String,
+        signFn: suspend (String) -> String,
+        encryptFn: suspend (String, String) -> String
     ): NostrEvent {
-        val sealContent = signer.nip44Encrypt(rumorJson, encryptForPubkeyHex)
+        val sealContent = encryptFn(rumorJson, encryptForPubkeyHex)
         val sealUnsigned = NostrEvent(
             id = "", pubkey = senderPubkeyHex, createdAt = randomTimestamp(),
             kind = 13, tags = emptyList(), content = sealContent, sig = ""
         )
-        // Amber calcola id+sig e restituisce l'evento firmato completo (colonna "event").
-        val sealJson = signer.signEvent(gson.toJson(sealUnsigned))
+        val sealJson = signFn(gson.toJson(sealUnsigned))
         return gson.fromJson(sealJson, NostrEvent::class.java)
     }
 
-    /** Unwrap con Amber: decifra Gift Wrap e Seal via signer esterno. */
-    private suspend fun unwrapGiftWrapAmber(giftWrap: NostrEvent): UnwrappedMessage {
-        // Step 1: Gift Wrap (kind:1059) cifrato dalla chiave effimera → mittente = giftWrap.pubkey
-        val sealJson = signer.nip44Decrypt(giftWrap.content, giftWrap.pubkey)
+    /**
+     * Unwrap con signer esterno: decifra Gift Wrap e Seal via il lambda nip44DecryptFn.
+     * Usato sia per Amber (nip44Decrypt) sia per NIP-46 (Nip46SignerManager.nip44Decrypt).
+     */
+    private suspend fun unwrapGiftWrapExternal(
+        giftWrap: NostrEvent,
+        nip44DecryptFn: suspend (String, String) -> String
+    ): UnwrappedMessage {
+        val sealJson = nip44DecryptFn(giftWrap.content, giftWrap.pubkey)
         val seal = gson.fromJson(sealJson, NostrEvent::class.java)
         require(seal.kind == 13) { "decryption failed" }
-
-        // Fix SEC-1: stessa verifica firma Seal del path locale.
-        // Amber non verifica l'autenticità del Seal che decifra — dobbiamo farlo noi.
+        // Fix SEC-1: verifica firma Schnorr del Seal — il signer esterno non lo fa per noi.
         require(verifySeal(seal)) { "decryption failed" }
-
-        // Step 2: Seal (kind:13) cifrato dal mittente reale → mittente = seal.pubkey
-        val rumorJson = signer.nip44Decrypt(seal.content, seal.pubkey)
+        val rumorJson = nip44DecryptFn(seal.content, seal.pubkey)
         val rumor = gson.fromJson(rumorJson, NostrEvent::class.java)
         require(rumor.kind == 14) { "decryption failed" }
-        // SECURITY NIP-17 MUST: stesso check del path locale (vedi unwrapGiftWrap).
+        // SECURITY NIP-17 MUST: pubkey rumor == pubkey seal (anti-impersonazione).
         require(rumor.pubkey == seal.pubkey) { "decryption failed" }
-        // Fix SEC-7: stesso check hash Rumor del path locale (vedi unwrapGiftWrap).
+        // Fix SEC-7: verifica hash rumor se presente.
         if (rumor.id.isNotEmpty()) {
             require(rumor.id == computeEventId(rumor)) { "decryption failed" }
         }
-
         val intendedRecipient = giftWrap.tags
             .firstOrNull { it.firstOrNull() == "intended" }?.getOrNull(1)
-
-        // NIP-17: estrae il tag ["e", rumorId, relay, "reply"] se presente
         val replyToId = rumor.tags.firstOrNull { it.firstOrNull() == "e" }?.getOrNull(1)
-        val groupId = rumor.tags.firstOrNull { it.firstOrNull() == "g" }?.getOrNull(1)
-
+        val groupId   = rumor.tags.firstOrNull { it.firstOrNull() == "g" }?.getOrNull(1)
         return UnwrappedMessage(
             content = rumor.content,
             senderPubkey = seal.pubkey,
@@ -231,46 +229,50 @@ class Nip17 @Inject constructor(
     // ── NIP-42 AUTH ────────────────────────────────────────────────────────────
 
     /**
-     * Crea l'evento AUTH (kind:22242). Con login Amber, firma via signer (suspend);
+     * Crea l'evento AUTH (kind:22242). Con signer esterno (Amber/NIP46), firma via signer;
      * altrimenti firma in-process con la chiave locale.
      */
     suspend fun createAuthEventAny(challenge: String, relayUrl: String): NostrEvent {
         val pubHex = keyManager.getPublicKeyHex() ?: error("Nessuna pubkey")
-        return if (keyManager.isAmberLogin()) {
-            val unsigned = NostrEvent(
-                id = "", pubkey = pubHex, createdAt = System.currentTimeMillis() / 1000,
-                kind = 22242,
-                tags = listOf(listOf("relay", relayUrl), listOf("challenge", challenge)),
-                content = "", sig = ""
-            )
-            gson.fromJson(signer.signEvent(gson.toJson(unsigned)), NostrEvent::class.java)
-        } else {
-            val priv = keyManager.getPrivateKeyHex() ?: error("Nessuna chiave privata")
-            createAuthEvent(challenge, relayUrl, priv, pubHex)
+        return when {
+            keyManager.isAmberLogin() -> {
+                val unsigned = NostrEvent("", pubHex, System.currentTimeMillis() / 1000,
+                    22242, listOf(listOf("relay", relayUrl), listOf("challenge", challenge)), "", "")
+                gson.fromJson(signer.signEvent(gson.toJson(unsigned)), NostrEvent::class.java)
+            }
+            keyManager.isNip46Login() -> {
+                val unsigned = NostrEvent("", pubHex, System.currentTimeMillis() / 1000,
+                    22242, listOf(listOf("relay", relayUrl), listOf("challenge", challenge)), "", "")
+                gson.fromJson(nip46Signer.signEvent(gson.toJson(unsigned)), NostrEvent::class.java)
+            }
+            else -> {
+                val priv = keyManager.getPrivateKeyHex() ?: error("Nessuna chiave privata")
+                createAuthEvent(challenge, relayUrl, priv, pubHex)
+            }
         }
     }
 
     /**
      * Crea l'evento NIP-98 (kind:27235) per autorizzare l'upload NIP-96.
-     * Uguale a createAuthEventAny ma con kind diverso e tag u/method/payload.
      */
     suspend fun createNip98AuthEventAny(url: String, method: String, payloadHash: String): NostrEvent {
         val pubHex = keyManager.getPublicKeyHex() ?: error("Nessuna pubkey")
         val tags = listOf(listOf("u", url), listOf("method", method), listOf("payload", payloadHash))
-        return if (keyManager.isAmberLogin()) {
-            val unsigned = NostrEvent(
-                id = "", pubkey = pubHex, createdAt = System.currentTimeMillis() / 1000,
-                kind = 27235, tags = tags, content = "", sig = ""
-            )
-            gson.fromJson(signer.signEvent(gson.toJson(unsigned)), NostrEvent::class.java)
-        } else {
-            val priv = keyManager.getPrivateKeyHex() ?: error("Nessuna chiave privata")
-            val event = NostrEvent(
-                id = "", pubkey = pubHex, createdAt = System.currentTimeMillis() / 1000,
-                kind = 27235, tags = tags, content = "", sig = ""
-            )
-            val withId = event.copy(id = computeEventId(event))
-            withId.copy(sig = signEvent(withId, priv))
+        return when {
+            keyManager.isAmberLogin() -> {
+                val unsigned = NostrEvent("", pubHex, System.currentTimeMillis() / 1000, 27235, tags, "", "")
+                gson.fromJson(signer.signEvent(gson.toJson(unsigned)), NostrEvent::class.java)
+            }
+            keyManager.isNip46Login() -> {
+                val unsigned = NostrEvent("", pubHex, System.currentTimeMillis() / 1000, 27235, tags, "", "")
+                gson.fromJson(nip46Signer.signEvent(gson.toJson(unsigned)), NostrEvent::class.java)
+            }
+            else -> {
+                val priv = keyManager.getPrivateKeyHex() ?: error("Nessuna chiave privata")
+                val event = NostrEvent("", pubHex, System.currentTimeMillis() / 1000, 27235, tags, "", "")
+                val withId = event.copy(id = computeEventId(event))
+                withId.copy(sig = signEvent(withId, priv))
+            }
         }
     }
 
@@ -294,8 +296,6 @@ class Nip17 @Inject constructor(
 
     /**
      * Tipo A (≤10 membri): crea N gift wrap — uno per ogni membro incluso il mittente.
-     * Il rumor kind:14 ha tag ["g", groupId] + ["p", pubkey] per ogni membro.
-     * Nessun nuovo primitivo crittografico: riusa buildSeal/buildGiftWrap esistenti.
      */
     suspend fun createGroupGiftWrapsAny(
         content: String,
@@ -306,41 +306,53 @@ class Nip17 @Inject constructor(
     ): List<NostrEvent> {
         val timestamp = System.currentTimeMillis() / 1000
         val rumor = buildGroupRumor(content, groupId, memberPubkeys, senderPubkeyHex, timestamp, replyToId)
-        return if (keyManager.isAmberLogin()) {
-            val rumorJson = serializeRumor(rumor)
-            memberPubkeys.map { pk ->
-                val seal = buildSignedSealAmber(rumorJson, senderPubkeyHex, pk)
-                buildGiftWrap(seal, pk, emptyList())
+        return when {
+            keyManager.isAmberLogin() -> {
+                val rumorJson = serializeRumor(rumor)
+                memberPubkeys.map { pk ->
+                    val seal = buildSignedSealExternal(rumorJson, senderPubkeyHex, pk,
+                        signFn = { signer.signEvent(it) },
+                        encryptFn = { pt, pub -> signer.nip44Encrypt(pt, pub) })
+                    buildGiftWrap(seal, pk, emptyList())
+                }
             }
-        } else {
-            val priv = keyManager.getPrivateKeyHex() ?: error("Nessuna chiave privata e login non-Amber")
-            memberPubkeys.map { pk ->
-                val seal = buildSeal(rumor, priv, senderPubkeyHex, pk)
-                buildGiftWrap(seal, pk, emptyList())
+            keyManager.isNip46Login() -> {
+                val rumorJson = serializeRumor(rumor)
+                memberPubkeys.map { pk ->
+                    val seal = buildSignedSealExternal(rumorJson, senderPubkeyHex, pk,
+                        signFn = { nip46Signer.signEvent(it) },
+                        encryptFn = { pt, pub -> nip46Signer.nip44Encrypt(pt, pub) })
+                    buildGiftWrap(seal, pk, emptyList())
+                }
+            }
+            else -> {
+                val priv = keyManager.getPrivateKeyHex()
+                    ?: error("Nessuna chiave privata e login non-Amber/NIP-46")
+                memberPubkeys.map { pk ->
+                    val seal = buildSeal(rumor, priv, senderPubkeyHex, pk)
+                    buildGiftWrap(seal, pk, emptyList())
+                }
             }
         }
     }
 
     /**
-     * Tipo B (>10 membri): costruisce e firma un evento kind:1060 con content già cifrato
-     * con la group key (la cifratura avviene in GroupCryptoService.encryptGroupMessage).
+     * Tipo B (>10 membri): costruisce e firma un evento kind:1060.
      */
     suspend fun buildGroupEventAny(encryptedContent: String, groupId: String): NostrEvent {
         val pubHex = keyManager.getPublicKeyHex() ?: error("Nessuna pubkey")
-        val event = NostrEvent(
-            id = "", pubkey = pubHex,
-            createdAt = System.currentTimeMillis() / 1000,
-            kind = 1060,
-            tags = listOf(listOf("g", groupId)),
-            content = encryptedContent,
-            sig = ""
-        )
-        return if (keyManager.isAmberLogin()) {
-            gson.fromJson(signer.signEvent(gson.toJson(event)), NostrEvent::class.java)
-        } else {
-            val priv = keyManager.getPrivateKeyHex() ?: error("Nessuna chiave privata")
-            val withId = event.copy(id = computeEventId(event))
-            withId.copy(sig = signEvent(withId, priv))
+        val event = NostrEvent("", pubHex, System.currentTimeMillis() / 1000,
+            1060, listOf(listOf("g", groupId)), encryptedContent, "")
+        return when {
+            keyManager.isAmberLogin() ->
+                gson.fromJson(signer.signEvent(gson.toJson(event)), NostrEvent::class.java)
+            keyManager.isNip46Login() ->
+                gson.fromJson(nip46Signer.signEvent(gson.toJson(event)), NostrEvent::class.java)
+            else -> {
+                val priv = keyManager.getPrivateKeyHex() ?: error("Nessuna chiave privata")
+                val withId = event.copy(id = computeEventId(event))
+                withId.copy(sig = signEvent(withId, priv))
+            }
         }
     }
 

@@ -1,0 +1,436 @@
+package com.flectos.domain.crypto
+
+import android.util.Log
+import com.flectos.domain.model.NostrEvent
+import com.google.gson.GsonBuilder
+import com.google.gson.JsonParser
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import okhttp3.*
+import org.bouncycastle.crypto.generators.ECKeyPairGenerator
+import org.bouncycastle.crypto.params.ECKeyGenerationParameters
+import org.bouncycastle.crypto.params.ECPrivateKeyParameters
+import java.math.BigInteger
+import java.net.URLEncoder
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import javax.inject.Inject
+import javax.inject.Singleton
+
+private const val TAG = "Nip46Signer"
+private const val REQUEST_TIMEOUT_MS = 30_000L
+private const val CONNECT_TIMEOUT_MS = 120_000L
+private const val NOSTRCONNECT_RELAY = "wss://relay.nsec.app"
+
+// Permessi dichiarati al connect: il signer li approva una volta sola.
+private val NIP46_PERMS = listOf(
+    "nip44_encrypt", "nip44_decrypt",
+    "sign_event:1059", "sign_event:13", "sign_event:1060",
+    "sign_event:10050", "sign_event:27235", "sign_event:22242"
+)
+
+/**
+ * Client NIP-46 (Nostr Connect / remote signer / bunker).
+ *
+ * Supporta due flussi di accoppiamento:
+ *  - bunker:// (URI incollato dall'utente): il client invia `connect` al bunker.
+ *  - nostrconnect:// (QR/link generato dall'app): il signer si collega attivamente.
+ *
+ * Il canale di trasporto è kind:24133, payload cifrato NIP-44 con la chiave
+ * effimera del client (clientSecretKey). La chiave privata dell'utente NON
+ * entra mai in Flectos.
+ *
+ * Thread-safety: [connectMutex] serializza le aperture di sessione concorrenti;
+ * [pending] è thread-safe per le richieste parallele (es. AUTH NIP-42 da più relay).
+ */
+@Singleton
+class Nip46SignerManager @Inject constructor(
+    private val keyManager: KeyManager,
+    private val nip44: Nip44,
+    private val okHttpClient: OkHttpClient
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val gson = GsonBuilder().disableHtmlEscaping().create()
+    private val random = SecureRandom()
+    private val connectMutex = Mutex()
+
+    // Stato sessione (volatile: aggiornati su thread IO, letti da coroutine qualsiasi)
+    @Volatile private var clientSecretHex: String? = null
+    @Volatile private var clientPubHex: String? = null
+    @Volatile private var bunkerPubHex: String? = null
+
+    // WebSocket verso il relay del bunker
+    @Volatile private var ws: WebSocket? = null
+    @Volatile private var isConnected = false
+    @Volatile private var openDeferred: CompletableDeferred<Unit>? = null
+
+    // Correlazione request/response per id (può ci essere più di una richiesta pendente)
+    private val pending = ConcurrentHashMap<String, CompletableDeferred<String>>()
+
+    // nostrconnect://: deferred che si risolve quando il signer invia `connect`
+    @Volatile private var nostrConnectWaiter: CompletableDeferred<String>? = null
+
+    /** Emette l'auth_url quando il signer chiede approvazione interattiva. */
+    private val _authUrl = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val authUrl: SharedFlow<String> = _authUrl
+
+    fun isActive(): Boolean = keyManager.isNip46Login()
+
+    // ── bunker:// ─────────────────────────────────────────────────────────────
+
+    /**
+     * Connette al bunker tramite URI bunker:// o indirizzo NIP-05.
+     * Restituisce la pubkey dell'utente dopo handshake riuscito.
+     */
+    suspend fun connectBunker(input: String): String {
+        val bunker = BunkerUri.parse(input)
+            ?: throw IllegalArgumentException(
+                "URI non valido. Formato atteso: bunker://<pubkey>?relay=<wss://...>"
+            )
+        val (sec, pub) = generateClientKey()
+        setSession(sec, pub, bunker.pubkey)
+        openSocket(bunker.relay, pub)
+        // connect: [bunkerPubkey, secret, perms]
+        sendRequest("connect", listOf(bunker.pubkey, bunker.secret ?: "", NIP46_PERMS.joinToString(",")))
+        val pubkey = sendRequest("get_public_key", emptyList())
+        requireValidPubkey(pubkey)
+        keyManager.saveNip46Login(pubkey, sec, bunker.pubkey, bunker.relay, bunker.secret ?: "")
+        return pubkey
+    }
+
+    // ── nostrconnect:// ───────────────────────────────────────────────────────
+
+    /**
+     * Genera l'URI nostrconnect:// da mostrare come QR/link, e restituisce
+     * una Deferred che si risolve con la pubkey quando il signer si collega.
+     */
+    fun startNostrConnect(): Pair<String, Deferred<String>> {
+        val (sec, pub) = generateClientKey()
+        clientSecretHex = sec
+        clientPubHex = pub
+        val secret = generateToken()
+        val waiter = CompletableDeferred<String>()
+        nostrConnectWaiter = waiter
+        val uri = buildNostrConnectUri(pub, NOSTRCONNECT_RELAY, secret)
+
+        val deferred: Deferred<String> = scope.async {
+            openSocket(NOSTRCONNECT_RELAY, pub)
+            val bunkerPub = withTimeout(CONNECT_TIMEOUT_MS) { waiter.await() }
+            setSession(sec, pub, bunkerPub)
+            val pubkey = sendRequest("get_public_key", emptyList())
+            requireValidPubkey(pubkey)
+            keyManager.saveNip46Login(pubkey, sec, bunkerPub, NOSTRCONNECT_RELAY, secret)
+            pubkey
+        }
+        return uri to deferred
+    }
+
+    // ── Operazioni crittografiche (chiamate da Nip17) ─────────────────────────
+
+    suspend fun signEvent(eventJson: String): String =
+        ensureConnectedThen("sign_event", listOf(eventJson))
+
+    suspend fun nip44Encrypt(plaintext: String, recipientPubkeyHex: String): String =
+        ensureConnectedThen("nip44_encrypt", listOf(recipientPubkeyHex, plaintext))
+
+    suspend fun nip44Decrypt(ciphertext: String, senderPubkeyHex: String): String =
+        ensureConnectedThen("nip44_decrypt", listOf(senderPubkeyHex, ciphertext))
+
+    /** Chiude il WebSocket e azzera lo stato. Chiamato su logout. */
+    fun disconnect() {
+        ws?.close(1000, null)
+        ws = null
+        isConnected = false
+        val ex = CancellationException("Logout NIP-46")
+        pending.values.forEach { it.cancel(ex) }
+        pending.clear()
+        nostrConnectWaiter?.cancel(ex)
+        nostrConnectWaiter = null
+        clientSecretHex = null
+        clientPubHex = null
+        bunkerPubHex = null
+    }
+
+    // ── Internals ─────────────────────────────────────────────────────────────
+
+    private fun setSession(sec: String, pub: String, bunkerPub: String) {
+        clientSecretHex = sec
+        clientPubHex = pub
+        bunkerPubHex = bunkerPub
+    }
+
+    /** Ripristina la sessione lazy: riconnette al relay del bunker se necessario. */
+    private suspend fun ensureConnectedThen(method: String, params: List<String>): String {
+        if (!isConnected) {
+            connectMutex.withLock {
+                if (!isConnected) restoreSessionInternal()
+            }
+        }
+        return sendRequest(method, params)
+    }
+
+    private suspend fun restoreSessionInternal() {
+        val sec    = clientSecretHex ?: keyManager.getNip46ClientSecret()
+            ?: error("NIP-46: sessione non trovata — ri-accedi")
+        val bPub   = bunkerPubHex ?: keyManager.getNip46BunkerPubkey()
+            ?: error("NIP-46: bunker pubkey mancante")
+        val relay  = keyManager.getNip46RelayUrl()
+            ?: error("NIP-46: relay URL mancante")
+        val cPub   = keyManager.derivePublicKey(sec)
+        setSession(sec, cPub, bPub)
+        openSocket(relay, cPub)
+    }
+
+    private suspend fun openSocket(relayUrl: String, clientPub: String) {
+        ws?.close(1000, null)
+        ws = null
+        isConnected = false
+        val deferred = CompletableDeferred<Unit>()
+        openDeferred = deferred
+
+        val request = Request.Builder().url(relayUrl).build()
+        ws = okHttpClient.newWebSocket(request, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                Log.d(TAG, "Relay NIP-46 connesso: $relayUrl")
+                isConnected = true
+                // Sottoscriviamo kind:24133 indirizzati al nostro clientPubkey
+                val sub = gson.toJson(listOf("REQ", "nip46-${clientPub.take(8)}", mapOf(
+                    "kinds" to listOf(24133),
+                    "#p"    to listOf(clientPub)
+                )))
+                webSocket.send(sub)
+                deferred.complete(Unit)
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                scope.launch { handleMessage(text) }
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                Log.w(TAG, "Relay NIP-46 errore: ${t.message}")
+                isConnected = false
+                deferred.completeExceptionally(t)
+                failAllPending("Relay NIP-46 disconnesso")
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                Log.d(TAG, "Relay NIP-46 chiuso ($code)")
+                isConnected = false
+            }
+        })
+
+        withTimeout(10_000L) { deferred.await() }
+    }
+
+    private suspend fun sendRequest(method: String, params: List<String>): String {
+        val sec     = clientSecretHex ?: error("NIP-46: nessuna sessione attiva")
+        val cPub    = clientPubHex ?: error("NIP-46: client pubkey mancante")
+        val bPub    = bunkerPubHex ?: error("NIP-46: bunker pubkey non impostata")
+        val id      = UUID.randomUUID().toString()
+        val reqJson = gson.toJson(Nip46Request(id, method, params))
+        val enc     = nip44.encrypt(reqJson, sec, bPub)
+        val event   = buildTransportEvent(enc, cPub, bPub, sec)
+
+        val deferred = CompletableDeferred<String>()
+        pending[id] = deferred
+        ws?.send(gson.toJson(listOf("EVENT", event))) ?: run {
+            pending.remove(id)
+            error("NIP-46: WebSocket non aperto per '$method'")
+        }
+
+        return try {
+            withTimeout(REQUEST_TIMEOUT_MS) { deferred.await() }
+        } catch (e: TimeoutCancellationException) {
+            pending.remove(id)
+            throw Exception("NIP-46 timeout per '$method' (${REQUEST_TIMEOUT_MS / 1000}s)")
+        } catch (e: CancellationException) {
+            pending.remove(id)
+            throw e
+        }
+    }
+
+    private suspend fun handleMessage(text: String) {
+        try {
+            val array = JsonParser.parseString(text).asJsonArray
+            if (array[0].asString != "EVENT") return
+            val event = gson.fromJson(array[2], NostrEvent::class.java)
+            if (event.kind != 24133) return
+            val sec = clientSecretHex ?: return
+            val decrypted = try {
+                nip44.decrypt(event.content, sec, event.pubkey)
+            } catch (e: Exception) {
+                Log.w(TAG, "NIP-46: decrypt fallito da ${event.pubkey.take(8)}: ${e.message}")
+                return
+            }
+            parseDecrypted(decrypted, event.pubkey)
+        } catch (_: Exception) { }
+    }
+
+    private fun parseDecrypted(raw: String, senderPubkey: String) {
+        try {
+            val obj = JsonParser.parseString(raw).asJsonObject
+            val hasMethod = obj.has("method") && !obj.get("method").isJsonNull
+            val hasResult = obj.has("result") || obj.has("error")
+
+            if (hasMethod) {
+                // Richiesta in entrata dal signer (flusso nostrconnect://)
+                val id     = obj.get("id")?.takeIf { !it.isJsonNull }?.asString ?: ""
+                val method = obj.get("method").asString
+                if (method == "connect") {
+                    // Invia ack e notifica il waiter
+                    scope.launch {
+                        val sec  = clientSecretHex ?: return@launch
+                        val cPub = clientPubHex ?: return@launch
+                        val ack  = gson.toJson(Nip46Response(id, "ack", ""))
+                        val enc  = nip44.encrypt(ack, sec, senderPubkey)
+                        val ev   = buildTransportEvent(enc, cPub, senderPubkey, sec)
+                        ws?.send(gson.toJson(listOf("EVENT", ev)))
+                    }
+                    nostrConnectWaiter?.complete(senderPubkey)
+                    nostrConnectWaiter = null
+                }
+                return
+            }
+
+            if (hasResult) {
+                // Risposta dal signer a una nostra richiesta
+                val id     = obj.get("id")?.takeIf { !it.isJsonNull }?.asString ?: ""
+                val result = obj.get("result")?.takeIf { !it.isJsonNull }?.asString
+                val error  = obj.get("error")?.takeIf { !it.isJsonNull }?.asString
+
+                // auth_url: callback UI, mantieni il deferred in attesa
+                if (result == "auth_url") {
+                    error?.let { url -> scope.launch { _authUrl.emit(url) } }
+                    return
+                }
+
+                val deferred = pending.remove(id) ?: return
+                if (!error.isNullOrBlank() && error != "null" && error.isNotEmpty()) {
+                    deferred.completeExceptionally(Exception("NIP-46 error: $error"))
+                } else {
+                    deferred.complete(result ?: "")
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "NIP-46 parseDecrypted: ${e.message}")
+        }
+    }
+
+    private fun failAllPending(reason: String) {
+        val ex = Exception(reason)
+        pending.values.forEach { it.completeExceptionally(ex) }
+        pending.clear()
+    }
+
+    // ── Firma del trasporto kind:24133 ────────────────────────────────────────
+
+    private fun buildTransportEvent(
+        content: String,
+        pubkey: String,
+        recipientPubkey: String,
+        privkeyHex: String
+    ): NostrEvent {
+        val event = NostrEvent(
+            id = "", pubkey = pubkey, createdAt = System.currentTimeMillis() / 1000,
+            kind = 24133, tags = listOf(listOf("p", recipientPubkey)), content = content, sig = ""
+        )
+        val withId = event.copy(id = computeEventId(event))
+        return withId.copy(sig = schnorrSign(withId.id, privkeyHex))
+    }
+
+    // ── Generazione chiavi ────────────────────────────────────────────────────
+
+    private fun generateClientKey(): Pair<String, String> {
+        val domain = NostrCurveParams.DOMAIN
+        val gen = ECKeyPairGenerator()
+        gen.init(ECKeyGenerationParameters(domain, random))
+        val raw = (gen.generateKeyPair().private as ECPrivateKeyParameters).d.toByteArray()
+        val privBytes = when {
+            raw.size == 33 && raw[0] == 0.toByte() -> raw.copyOfRange(1, 33)
+            raw.size < 32 -> ByteArray(32 - raw.size) + raw
+            else -> raw.copyOf(32)
+        }
+        val privHex = privBytes.toHex()
+        val pubHex  = keyManager.derivePublicKey(privBytes)
+        return privHex to pubHex
+    }
+
+    private fun generateToken(): String =
+        ByteArray(16).also { random.nextBytes(it) }.toHex()
+
+    private fun buildNostrConnectUri(clientPub: String, relay: String, secret: String): String {
+        val encodedRelay = URLEncoder.encode(relay, "UTF-8")
+        val encodedPerms = URLEncoder.encode(NIP46_PERMS.joinToString(","), "UTF-8")
+        return "nostrconnect://$clientPub?relay=$encodedRelay&secret=$secret" +
+            "&perms=$encodedPerms&name=FLECTOS"
+    }
+
+    private fun requireValidPubkey(pubkey: String) {
+        require(pubkey.matches(Regex("^[0-9a-f]{64}$"))) {
+            "Il signer ha restituito una pubkey non valida: $pubkey"
+        }
+    }
+
+    // ── Crypto primitivi (inline per evitare dipendenza circolare con Nip17) ──
+
+    private fun computeEventId(event: NostrEvent): String {
+        val elements = listOf(0, event.pubkey, event.createdAt, event.kind, event.tags, event.content)
+        return sha256Hex(gson.toJson(elements).toByteArray(Charsets.UTF_8))
+    }
+
+    private fun schnorrSign(eventIdHex: String, privkeyHex: String): String {
+        val domain = NostrCurveParams.DOMAIN
+        val n = domain.n
+        val G = domain.g
+
+        val privBytes  = privkeyHex.hexToBytes()
+        val msgBytes   = eventIdHex.hexToBytes()
+        val privInt    = BigInteger(1, privBytes)
+        val pubPoint   = G.multiply(privInt).normalize()
+        val privScalar = if (pubPoint.yCoord.encoded.last().toInt() and 1 == 1)
+            n.subtract(privInt) else privInt
+        val Px = pubPoint.xCoord.encoded
+        val privScalarBytes = privScalar.toByteArray32()
+
+        val rand = ByteArray(32).also { random.nextBytes(it) }
+        val auxHash = taggedHash("BIP0340/aux", rand)
+        val t = ByteArray(32) { i -> (privScalarBytes[i].toInt() xor auxHash[i].toInt()).toByte() }
+        val k0 = BigInteger(1, taggedHash("BIP0340/nonce", t + Px + msgBytes)).mod(n)
+        require(k0 != BigInteger.ZERO) { "Nonce zero" }
+
+        val R = G.multiply(k0).normalize()
+        val k = if (R.yCoord.encoded.last().toInt() and 1 == 1) n.subtract(k0) else k0
+        val Rx = R.xCoord.encoded
+        val e = BigInteger(1, taggedHash("BIP0340/challenge", Rx + Px + msgBytes)).mod(n)
+        val s = k.add(e.multiply(privScalar)).mod(n)
+        return (Rx.toHex() + s.toByteArray32().toHex())
+    }
+
+    private fun taggedHash(tag: String, data: ByteArray): ByteArray {
+        val h = sha256(tag.toByteArray(Charsets.UTF_8))
+        return sha256(h + h + data)
+    }
+
+    private fun sha256(b: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(b)
+
+    private fun sha256Hex(b: ByteArray) = sha256(b).joinToString("") { "%02x".format(it) }
+
+    private fun ByteArray.toHex() = joinToString("") { "%02x".format(it) }
+
+    private fun String.hexToBytes() =
+        ByteArray(length / 2) { substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+
+    private fun BigInteger.toByteArray32(): ByteArray {
+        val raw = toByteArray()
+        return when {
+            raw.size == 33 && raw[0] == 0.toByte() -> raw.copyOfRange(1, 33)
+            raw.size < 32 -> ByteArray(32 - raw.size) + raw
+            else -> raw.copyOf(32)
+        }
+    }
+}

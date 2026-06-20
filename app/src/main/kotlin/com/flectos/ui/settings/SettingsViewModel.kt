@@ -17,6 +17,7 @@ import com.flectos.data.repository.ProfileRepository
 import com.flectos.domain.crypto.Bech32
 import com.flectos.domain.crypto.BiometricKeyManager
 import com.flectos.domain.crypto.KeyManager
+import com.flectos.domain.crypto.Nip46SignerManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +40,7 @@ class SettingsViewModel @Inject constructor(
     private val themeRepository: ThemeRepository,
     private val biometricRepository: BiometricRepository,
     private val biometricKeyManager: BiometricKeyManager,
+    private val nip46Signer: Nip46SignerManager,
 ) : ViewModel() {
 
     val relays: StateFlow<List<String>> = relayRepository.relays
@@ -176,6 +178,8 @@ class SettingsViewModel @Inject constructor(
                 messageDao.clearAll()
                 profileRepository.clearAll()
             }
+            // Chiudi la sessione NIP-46 prima di cancellare le chiavi.
+            if (keyManager.isNip46Login()) nip46Signer.disconnect()
             // Cancella anche i dati biometrici: al prossimo login l'utente
             // riparte da zero senza blocco preimpostato.
             biometricRepository.clearEncryptedPassphrase()

@@ -304,7 +304,7 @@ class MessageRepository @Inject constructor(
             // AMBER_PENDING_ID collassa tutte le notifiche irrisolte in una sola e,
             // non essendo hex valido, handleNotificationIntent apre la lista chat
             // invece di navigare a una conversazione vuota (bug con event.id).
-            if (keyManager.isAmberLogin() && !appState.isForeground) {
+            if (keyManager.isExternalSignerLogin() && !appState.isForeground) {
                 notificationHelper.showMessageNotification(NotificationHelper.AMBER_PENDING_ID, "Nuovo messaggio")
             }
         }

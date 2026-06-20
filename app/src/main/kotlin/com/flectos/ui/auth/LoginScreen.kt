@@ -5,15 +5,22 @@ import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.net.Uri
 import android.os.Build
 import android.os.PersistableBundle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Visibility
@@ -21,6 +28,9 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.asImageBitmap
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
@@ -30,6 +40,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.*
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -47,6 +58,7 @@ fun LoginScreen(
     var nsecInput by remember { mutableStateOf("") }
     var nsecVisible by remember { mutableStateOf(false) }
     var showImportField by remember { mutableStateOf(false) }
+    var showRemoteSigner by remember { mutableStateOf(false) }
 
     val amberInstalled = remember { AmberSignerUtil.isAmberInstalled(context) }
 
@@ -57,6 +69,14 @@ fun LoginScreen(
             viewModel.onAmberResult(result.data)
         } else {
             viewModel.clearError()
+        }
+    }
+
+    // Apre il browser per auth_url NIP-46 (approvazione interattiva del signer)
+    LaunchedEffect(Unit) {
+        viewModel.authUrlEvent.collect { url ->
+            try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+            catch (_: Exception) { }
         }
     }
 
@@ -90,7 +110,8 @@ fun LoginScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 32.dp),
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 32.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -181,6 +202,24 @@ fun LoginScreen(
                 }
             }
 
+            // ── Signer remoto NIP-46 ───────────────────────────────────────────
+            OutlinedButton(
+                onClick = { showRemoteSigner = !showRemoteSigner },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = uiState !is LoginUiState.Loading
+            ) {
+                Text(if (showRemoteSigner) "Nascondi signer remoto" else "Accedi con signer remoto (NIP-46)")
+            }
+
+            AnimatedVisibility(visible = showRemoteSigner) {
+                RemoteSignerPanel(
+                    uiState = uiState,
+                    onConnectBunker = { viewModel.connectBunker(it) },
+                    onStartNostrConnect = { viewModel.startNostrConnect() },
+                    onCancelNostrConnect = { viewModel.clearError() }
+                )
+            }
+
             if (uiState is LoginUiState.Error) {
                 Surface(
                     shape = MaterialTheme.shapes.small,
@@ -222,6 +261,156 @@ fun LoginScreen(
         }
     }
 }
+
+// ── Remote signer panel ───────────────────────────────────────────────────────
+
+@Composable
+private fun RemoteSignerPanel(
+    uiState: LoginUiState,
+    onConnectBunker: (String) -> Unit,
+    onStartNostrConnect: () -> Unit,
+    onCancelNostrConnect: () -> Unit
+) {
+    var selectedTab by remember { mutableIntStateOf(0) }
+    val tabs = listOf("bunker://", "nostrconnect://")
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                "Signer remoto — la chiave privata resta nel signer.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            TabRow(selectedTabIndex = selectedTab) {
+                tabs.forEachIndexed { i, title ->
+                    Tab(selected = selectedTab == i, onClick = { selectedTab = i },
+                        text = { Text(title, style = MaterialTheme.typography.labelMedium) })
+                }
+            }
+
+            when (selectedTab) {
+                0 -> BunkerTab(
+                    uiState = uiState,
+                    onConnect = onConnectBunker
+                )
+                1 -> NostrConnectTab(
+                    uiState = uiState,
+                    context = context,
+                    scope = scope,
+                    onStart = onStartNostrConnect,
+                    onCancel = onCancelNostrConnect
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BunkerTab(
+    uiState: LoginUiState,
+    onConnect: (String) -> Unit
+) {
+    var input by remember { mutableStateOf("") }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            "Incolla l'URI del tuo signer (es. nsec.app → «Connetti» → copia il bunker://).",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        OutlinedTextField(
+            value = input,
+            onValueChange = { input = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("bunker://...") },
+            singleLine = true,
+            placeholder = { Text("bunker://abc123...?relay=wss://...") }
+        )
+        Button(
+            onClick = { if (input.isNotBlank()) onConnect(input.trim()) },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = input.isNotBlank() && uiState !is LoginUiState.Loading
+        ) { Text("Connetti") }
+    }
+}
+
+@Composable
+private fun NostrConnectTab(
+    uiState: LoginUiState,
+    context: Context,
+    scope: kotlinx.coroutines.CoroutineScope,
+    onStart: () -> Unit,
+    onCancel: () -> Unit
+) {
+    val ncUri = (uiState as? LoginUiState.NostrConnectUri)?.uri
+    var copiedFeedback by remember { mutableStateOf(false) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            "Genera un codice QR da scansionare con il tuo signer (es. nsec.app).",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        if (ncUri == null) {
+            Button(
+                onClick = onStart,
+                modifier = Modifier.fillMaxWidth(),
+                enabled = uiState !is LoginUiState.Loading
+            ) { Text("Genera codice nostrconnect://") }
+        } else {
+            // QR code
+            val qrBitmap = remember(ncUri) { generateQrBitmap(ncUri, 512) }
+            if (qrBitmap != null) {
+                Image(
+                    bitmap = qrBitmap.asImageBitmap(),
+                    contentDescription = "QR nostrconnect",
+                    modifier = Modifier
+                        .size(200.dp)
+                        .align(Alignment.CenterHorizontally)
+                )
+            }
+
+            Text(
+                "In attesa del signer…",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            // Copia codice
+            Button(
+                onClick = {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("nostrconnect", ncUri))
+                    copiedFeedback = true
+                    scope.launch { delay(2000); copiedFeedback = false }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(if (copiedFeedback) "✓ Copiato" else "Copia codice") }
+
+            OutlinedButton(
+                onClick = onCancel,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Annulla") }
+        }
+    }
+}
+
+private fun generateQrBitmap(content: String, size: Int): Bitmap? = runCatching {
+    val bits = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, size, size)
+    Bitmap.createBitmap(size, size, Bitmap.Config.RGB_565).also { bmp ->
+        for (x in 0 until size) for (y in 0 until size)
+            bmp.setPixel(x, y, if (bits[x, y]) Color.BLACK else Color.WHITE)
+    }
+}.getOrNull()
 
 // ──────────────────────────────────────────────────────────────────────────────
 
