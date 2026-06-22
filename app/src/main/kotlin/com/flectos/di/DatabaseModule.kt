@@ -152,8 +152,10 @@ object DatabaseModule {
         }
         return try {
             buildAndOpen(context, passphrase.copyOf())
-        } catch (e: net.sqlcipher.database.SQLiteException) {
+        } catch (e: android.database.SQLException) {
             // File cifrato non apribile: corruzione o passphrase non combaciante.
+            // android.database.SQLException è la superclasse base da cui derivano le
+            // eccezioni SQLCipher di apertura (es. "file is not a database").
             // NON è il caso "migrazione mancante" (quello è IllegalStateException e
             // viene propagato, preservando la protezione anti-perdita dati).
             // Qui il DB è comunque illeggibile: ricrearlo è l'unico recupero possibile.
