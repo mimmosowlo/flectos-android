@@ -1,6 +1,8 @@
 package com.flectos.domain.crypto
 
 import android.content.Context
+import android.content.SharedPreferences
+import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKeys
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -21,17 +23,64 @@ enum class LoginMethod { GENERATED, NSEC, AMBER, NIP46 }
 class KeyManager @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
-    private val masterKeyAlias = MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC)
+    private val prefs: SharedPreferences = openOrRecoverPrefs()
 
-    private val prefs = EncryptedSharedPreferences.create(
-        "flectos_keys",
-        masterKeyAlias,
-        context,
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-    )
+    /**
+     * Crea le EncryptedSharedPreferences in modo resiliente.
+     *
+     * BUGFIX (crash loop all'avvio): `androidx.security:security-crypto` (qui 1.0.0,
+     * libreria deprecata) può corrompere il keyset Tink o lasciare il file in stato
+     * non decifrabile — tipicamente se il processo viene ucciso durante un `apply()`
+     * asincrono, oppure se la master key nell'AndroidKeyStore viene invalidata da un
+     * update OS / cambio lock screen. Da quel momento `create()` (o la prima lettura)
+     * lancia `AEADBadTagException` / `InvalidProtocolBufferException` / `KeyStoreException`.
+     *
+     * Senza protezione questa eccezione si propaga da `onCreate` di MainActivity
+     * (la prima chiamata è `keyManager.hasKeys()` dentro un `runBlocking`) → l'app
+     * crasha a OGNI avvio e l'unico rimedio utente è "Cancella dati". Questo metodo
+     * trasforma quel crash irreversibile in un reset automatico: cancella il file
+     * corrotto e l'alias del master key, poi rigenera prefs vuote. L'utente perde le
+     * chiavi (deve rifare login, come faceva manualmente) ma l'app riparte.
+     */
+    private fun openOrRecoverPrefs(): SharedPreferences {
+        return try {
+            createEncryptedPrefs()
+        } catch (e: Throwable) {
+            Log.e(TAG, "EncryptedSharedPreferences corrotte/illeggibili, reset automatico", e)
+            // Cancella il file corrotto e l'alias del master key, poi riprova pulito.
+            runCatching { context.deleteSharedPreferences(PREFS_NAME) }
+            runCatching { deleteMasterKeyEntry() }
+            try {
+                createEncryptedPrefs()
+            } catch (e2: Throwable) {
+                Log.e(TAG, "Reset EncryptedSharedPreferences fallito anche dopo cleanup", e2)
+                throw e2
+            }
+        }
+    }
+
+    private fun createEncryptedPrefs(): SharedPreferences {
+        val masterKeyAlias = MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC)
+        return EncryptedSharedPreferences.create(
+            PREFS_NAME,
+            masterKeyAlias,
+            context,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+        )
+    }
+
+    /** Rimuove l'alias del MasterKey dall'AndroidKeyStore, così `getOrCreate` lo rigenera. */
+    private fun deleteMasterKeyEntry() {
+        val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        if (ks.containsAlias(MasterKeys.AES256_GCM_SPEC.keystoreAlias)) {
+            ks.deleteEntry(MasterKeys.AES256_GCM_SPEC.keystoreAlias)
+        }
+    }
 
     companion object {
+        private const val TAG                      = "KeyManager"
+        private const val PREFS_NAME               = "flectos_keys"
         private const val KEY_PRIVATE              = "private_key_hex"
         private const val KEY_PUBLIC               = "public_key_hex"
         private const val KEY_METHOD               = "login_method"
@@ -132,7 +181,7 @@ class KeyManager @Inject constructor(
             .putString(KEY_NIP46_BUNKER_PUBKEY, bunkerPubkeyHex.lowercase())
             .putString(KEY_NIP46_RELAY_URL, relayUrl)
             .putString(KEY_NIP46_BUNKER_SECRET, bunkerSecret)
-            .apply()
+            .commitOrThrow()
         return KeyPair(publicKeyHex = pubkeyHex.lowercase(), privateKeyHex = null)
     }
 
@@ -149,7 +198,7 @@ class KeyManager @Inject constructor(
             .putString(KEY_PRIVATE, privHex)
             .putString(KEY_PUBLIC, pubHex)
             .putString(KEY_METHOD, "GENERATED")
-            .apply()
+            .commitOrThrow()
         return KeyPair(publicKeyHex = pubHex, privateKeyHex = privHex)
     }
 
@@ -175,7 +224,7 @@ class KeyManager @Inject constructor(
             .putString(KEY_PRIVATE, privHex)
             .putString(KEY_PUBLIC, pubHex)
             .putString(KEY_METHOD, "NSEC")
-            .apply()
+            .commitOrThrow()
         return KeyPair(publicKeyHex = pubHex, privateKeyHex = privHex)
     }
 
@@ -211,7 +260,7 @@ class KeyManager @Inject constructor(
             .remove(KEY_PRIVATE)
             .putString(KEY_METHOD, "AMBER")
             .putString(KEY_SIGNER_PACKAGE, trustedPackage)
-            .apply()
+            .commitOrThrow()
         return KeyPair(publicKeyHex = pubkeyHex, privateKeyHex = null)
     }
 
@@ -271,4 +320,17 @@ class KeyManager @Inject constructor(
 
     private fun ByteArray.toHex() = joinToString("") { "%02x".format(it) }
     private fun String.hexToBytes() = chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+
+    /**
+     * Scrittura SINCRONA delle credenziali di login.
+     *
+     * `apply()` è asincrono: se il processo viene ucciso prima del flush su disco,
+     * il file EncryptedSharedPreferences resta scritto a metà e i blob AES-GCM/SIV
+     * non sono più decifrabili → crash loop all'avvio (vedi openOrRecoverPrefs).
+     * `commit()` garantisce che le chiavi siano su disco prima di proseguire, e
+     * fallisce in modo esplicito invece di lasciare uno stato corrotto silenzioso.
+     */
+    private fun SharedPreferences.Editor.commitOrThrow() {
+        if (!commit()) error("Impossibile persistere le credenziali su EncryptedSharedPreferences")
+    }
 }

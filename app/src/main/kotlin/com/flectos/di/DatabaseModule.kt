@@ -132,8 +132,11 @@ object DatabaseModule {
      * - Da BootReceiver: solo se biometrica non attiva.
      * - Da onLoggedIn(): al primo login.
      *
-     * Room non apre effettivamente il file DB qui — lo fa alla prima query.
-     * Il SupportFactory SQLCipher usa la passphrase alla prima apertura reale.
+     * A differenza della prima versione, qui forziamo l'apertura reale del file
+     * (SQLCipher deriva la chiave e valida l'header) SUBITO, dentro questa chiamata
+     * — che gira già su Dispatchers.IO. Così un file corrotto o una passphrase non
+     * combaciante emergono in un punto controllato e recuperabile, invece che più
+     * tardi dentro un ViewModel (dove diventerebbe un crash non gestito).
      */
     fun openDatabase(context: Context, passphrase: ByteArray): AppDatabase {
         try {
@@ -147,13 +150,37 @@ object DatabaseModule {
             Log.w(TAG, "Trovato DB legacy plaintext (magic SQLite v3), cancellazione")
             context.deleteDatabase(DB_NAME)
         }
+        return try {
+            buildAndOpen(context, passphrase.copyOf())
+        } catch (e: net.sqlcipher.database.SQLiteException) {
+            // File cifrato non apribile: corruzione o passphrase non combaciante.
+            // NON è il caso "migrazione mancante" (quello è IllegalStateException e
+            // viene propagato, preservando la protezione anti-perdita dati).
+            // Qui il DB è comunque illeggibile: ricrearlo è l'unico recupero possibile.
+            // L'identità (chiavi) resta intatta; la cache messaggi si ri-sincronizza dai relay.
+            Log.e(TAG, "Apertura SQLCipher fallita (file corrotto o passphrase errata), ricreo il DB", e)
+            context.deleteDatabase(DB_NAME)
+            buildAndOpen(context, passphrase.copyOf())
+        }
+    }
+
+    /**
+     * Costruisce il [AppDatabase] e ne forza l'apertura reale.
+     * Usa una COPIA della passphrase perché SupportFactory(clearPassphrase=true)
+     * azzera l'array dopo l'uso: senza copia un eventuale retry di recupero
+     * troverebbe la passphrase già cancellata.
+     */
+    private fun buildAndOpen(context: Context, passphrase: ByteArray): AppDatabase {
         val factory = SupportFactory(passphrase, null, true)
-        return Room.databaseBuilder(context, AppDatabase::class.java, DB_NAME)
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, DB_NAME)
             .openHelperFactory(factory)
             .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
             // SECURITY: NON usare fallbackToDestructiveMigration — cancellerebbe
             // silenziosamente tutti i messaggi in caso di migrazione mancante.
             .build()
+        // Forza apertura + validazione header SQLCipher + esecuzione migrazioni ORA.
+        db.openHelper.writableDatabase
+        return db
     }
 
     @Provides

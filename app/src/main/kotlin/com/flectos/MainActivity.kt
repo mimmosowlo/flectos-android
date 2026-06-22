@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import android.util.Log
 import android.view.WindowManager
 import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.compose.setContent
@@ -66,6 +67,7 @@ class MainActivity : AppCompatActivity() {
     private var backgroundedAt = 0L
 
     companion object {
+        private const val TAG = "MainActivity"
         private const val LOCK_AFTER_BG_MS = 5 * 60 * 1000L
     }
 
@@ -107,14 +109,23 @@ class MainActivity : AppCompatActivity() {
      */
     fun onLoggedIn() {
         if (!databaseHolder.isReady()) {
-            runBlocking {
-                val passphrase = keyManager.getOrCreateDbPassphrase()
-                withContext(Dispatchers.IO) {
-                    databaseHolder.supply(DatabaseModule.openDatabase(applicationContext, passphrase))
-                }
-            }
+            runBlocking { openDbNonBiometric() }
         }
         NostrWebSocketService.start(this)
+    }
+
+    /**
+     * Apre il DB con la passphrase da EncryptedSharedPreferences (percorso senza
+     * biometrica) e lo registra in DatabaseHolder. L'apertura/validazione SQLCipher
+     * gira su Dispatchers.IO; DatabaseModule.openDatabase auto-recupera un file corrotto.
+     * No-op se il DB è già pronto.
+     */
+    private suspend fun openDbNonBiometric() {
+        if (databaseHolder.isReady()) return
+        val passphrase = keyManager.getOrCreateDbPassphrase()
+        withContext(Dispatchers.IO) {
+            databaseHolder.supply(DatabaseModule.openDatabase(applicationContext, passphrase))
+        }
     }
 
     private lateinit var amberLauncher: ActivityResultLauncher<Intent>
@@ -166,28 +177,42 @@ class MainActivity : AppCompatActivity() {
         // e creerebbe ViewModel (che richiedono il DB) prima che DatabaseHolder sia pronto.
         if (keyManager.hasKeys()) {
             runBlocking {
-                val biometricEnabled    = biometricRepository.isEnabled.first()
-                val hasEncryptedPass    = biometricRepository.getEncryptedPassphrase() != null
-                val strongBioAvailable  = BiometricManager.from(this@MainActivity)
-                    .canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) ==
-                    BiometricManager.BIOMETRIC_SUCCESS
+                try {
+                    val biometricEnabled    = biometricRepository.isEnabled.first()
+                    val hasEncryptedPass    = biometricRepository.getEncryptedPassphrase() != null
+                    val strongBioAvailable  = BiometricManager.from(this@MainActivity)
+                        .canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) ==
+                        BiometricManager.BIOMETRIC_SUCCESS
 
-                if (biometricEnabled && hasEncryptedPass && strongBioAvailable) {
-                    // Blocca UI: il DB verrà aperto in onBiometricUnlocked().
-                    _isLocked.value = true
-                } else {
-                    if (biometricEnabled) {
-                        // Migrazione: biometrica abilitata ma setup incompleto
-                        // (es. aggiornamento da versione precedente senza crypto-binding,
-                        //  o biometrica hardware non più disponibile).
+                    if (biometricEnabled && hasEncryptedPass && strongBioAvailable) {
+                        // Blocca UI: il DB verrà aperto in onBiometricUnlocked().
+                        _isLocked.value = true
+                    } else {
+                        if (biometricEnabled) {
+                            // Migrazione: biometrica abilitata ma setup incompleto
+                            // (es. aggiornamento da versione precedente senza crypto-binding,
+                            //  o biometrica hardware non più disponibile).
+                            biometricRepository.setEnabled(false)
+                            biometricRepository.clearEncryptedPassphrase()
+                            biometricKeyManager.deleteKey()
+                        }
+                        openDbNonBiometric()
+                    }
+                } catch (e: Throwable) {
+                    // ROBUSTEZZA AVVIO: qualsiasi errore nelle letture Keystore/biometrica/DB
+                    // NON deve propagarsi da onCreate — crasherebbe l'app a OGNI avvio, senza
+                    // via d'uscita se non "Cancella dati". Fallback: disabilita la biometrica
+                    // e apri il DB col percorso standard (che in DatabaseModule auto-recupera un
+                    // file corrotto). Se anche il fallback fallisce, l'app parte comunque e
+                    // NavHost mostra login se le chiavi sono state azzerate dal recupero prefs.
+                    Log.e(TAG, "Init avvio fallito, fallback apertura DB senza biometrica", e)
+                    _isLocked.value = false
+                    runCatching {
                         biometricRepository.setEnabled(false)
                         biometricRepository.clearEncryptedPassphrase()
                         biometricKeyManager.deleteKey()
-                    }
-                    val passphrase = keyManager.getOrCreateDbPassphrase()
-                    withContext(Dispatchers.IO) {
-                        databaseHolder.supply(DatabaseModule.openDatabase(applicationContext, passphrase))
-                    }
+                        openDbNonBiometric()
+                    }.onFailure { Log.e(TAG, "Fallback apertura DB fallito", it) }
                 }
             }
         }
