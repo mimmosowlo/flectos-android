@@ -27,6 +27,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
+import java.net.URLDecoder
+import java.net.URLEncoder
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -479,5 +481,106 @@ class GroupRepository @Inject constructor(
             val pair = nip17.createGiftWrapsAny(payload, senderPubkey, member)
             wsClient.publish(pair.toRecipient)
         }
+    }
+
+    // ── Invito tramite link (interoperabile col sito web) ────────────────────────
+    //
+    // Formato identico a generateInviteLink/GroupJoinPage del web (HashRouter):
+    //   https://flectos.com/#/group/join?id=<uuid>&name=<enc>&admin=<hex>[&key=<hex>]
+    // La `key` è presente solo per gruppi aperti Tipo B (chiunque abbia il link entra
+    // direttamente). Per i gruppi chiusi si invia invece una join_request all'admin.
+
+    sealed class JoinResult {
+        data class Joined(val groupId: String, val name: String) : JoinResult()
+        data class RequestSent(val name: String) : JoinResult()
+        data class Error(val message: String) : JoinResult()
+    }
+
+    private data class InviteParams(
+        val groupId: String,
+        val name: String,
+        val admin: String?,
+        val key: String?
+    )
+
+    /** Costruisce il link d'invito condivisibile per [groupId]. Null se il gruppo non esiste. */
+    suspend fun buildInviteLink(groupId: String): String? {
+        val group = groupDao.getGroupById(groupId) ?: return null
+        val sb = StringBuilder("https://flectos.com/#/group/join?id=").append(group.groupId)
+        sb.append("&name=").append(URLEncoder.encode(group.name, "UTF-8"))
+        keyManager.getPublicKeyHex()?.let { sb.append("&admin=").append(it) }
+        if (group.access == "open" && group.groupType == "large") {
+            groupDao.getCurrentGroupKey(groupId)?.let { sb.append("&key=").append(it.keyHex) }
+        }
+        return sb.toString()
+    }
+
+    /** Consuma un link d'invito: aderisce (Tipo B aperto) o invia join_request (chiuso). */
+    suspend fun joinGroupViaLink(url: String): JoinResult {
+        val p = parseInviteLink(url)
+            ?: return JoinResult.Error("Link non valido o malformato.")
+        val myPubkey = keyManager.getPublicKeyHex()
+            ?: return JoinResult.Error("Devi essere autenticato per unirti.")
+        val now = System.currentTimeMillis() / 1000
+
+        // Gruppo aperto Tipo B: la chiave è nel link → adesione diretta.
+        if (p.key != null) {
+            if (groupDao.getGroupById(p.groupId) == null) {
+                groupDao.upsertGroup(GroupEntity(
+                    groupId = p.groupId,
+                    name = p.name,
+                    picture = null,
+                    groupType = "large",
+                    access = "open",
+                    myRole = "member",
+                    createdAt = now
+                ))
+                groupDao.upsertMember(GroupMemberEntity(p.groupId, myPubkey, "member", now))
+                groupDao.upsertGroupKey(GroupKeyEntity(p.groupId, 1, p.key, now))
+                subscribeToGroupMessages()
+                Log.d(TAG, "Aderito al gruppo aperto ${p.groupId} via link")
+            }
+            return JoinResult.Joined(p.groupId, p.name)
+        }
+
+        // Gruppo chiuso: invia una join_request DM all'admin.
+        if (p.admin != null) {
+            if (p.admin == myPubkey) return JoinResult.Error("Sei già l'admin di questo gruppo.")
+            val payload = gson.toJson(mapOf(
+                "type" to "join_request",
+                "groupId" to p.groupId,
+                "groupName" to p.name
+            ))
+            val pair = nip17.createGiftWrapsAny(payload, myPubkey, p.admin)
+            wsClient.publish(pair.toRecipient)
+            Log.d(TAG, "join_request inviata all'admin ${p.admin} per ${p.groupId}")
+            return JoinResult.RequestSent(p.name)
+        }
+
+        return JoinResult.Error("Link incompleto: manca la chiave o il contatto admin.")
+    }
+
+    private fun parseInviteLink(url: String): InviteParams? {
+        val q = url.indexOf('?')
+        if (q == -1) return null
+        val params = url.substring(q + 1).split("&").mapNotNull { kv ->
+            val eq = kv.indexOf('=')
+            if (eq <= 0) null
+            else kv.substring(0, eq) to runCatching {
+                URLDecoder.decode(kv.substring(eq + 1), "UTF-8")
+            }.getOrDefault(kv.substring(eq + 1))
+        }.toMap()
+
+        val groupId = params["id"]?.lowercase()?.takeIf { UUID_RE.matches(it) } ?: return null
+        val name = params["name"]?.takeIf { it.isNotBlank() } ?: groupId.take(8)
+        val admin = params["admin"]?.lowercase()?.takeIf { HEX64_RE.matches(it) }
+        val key = params["key"]?.lowercase()?.takeIf { HEX64_RE.matches(it) }
+        return InviteParams(groupId, name, admin, key)
+    }
+
+    companion object {
+        private val UUID_RE =
+            Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+        private val HEX64_RE = Regex("^[0-9a-f]{64}$")
     }
 }

@@ -16,6 +16,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
@@ -127,6 +128,9 @@ fun LoginScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
             )
+
+            // Onboarding: spiega a chi non conosce Nostr come funziona l'accesso.
+            LoginHelp()
 
             Spacer(modifier = Modifier.height(24.dp))
 
@@ -525,5 +529,85 @@ private fun NewIdentityBackupScreen(
                 Text("Entra in FLECTOS")
             }
         }
+    }
+}
+
+// ─── Onboarding: aiuto contestuale sui metodi di accesso ──────────────────────
+// Equivalente nativo dell'HelpDisclosure del sito web: spiega in 1-2 frasi i
+// termini Nostr a chi arriva senza saperne nulla, senza ingombrare la schermata.
+@Composable
+private fun LoginHelp() {
+    var expanded by remember { mutableStateOf(false) }
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { expanded = !expanded }
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Nuovo su Flectos? Come funziona l'accesso",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    if (expanded) "▲" else "▼",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            AnimatedVisibility(visible = expanded) {
+                Column(
+                    modifier = Modifier.padding(top = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    HelpRow(
+                        "La tua identità è una chiave",
+                        "Su Nostr non esistono email o password: sei una coppia di chiavi. " +
+                            "La chiave privata (nsec) sei tu — non condividerla con nessuno."
+                    )
+                    HelpRow(
+                        "Genera nuova identità",
+                        "Crea al volo una nuova chiave. Flectos te la mostra una volta sola: " +
+                            "salvala in un posto sicuro, è l'unico modo per rientrare."
+                    )
+                    HelpRow(
+                        "Importa nsec / chiave hex",
+                        "Hai già un'identità Nostr? Incolla la tua nsec per accedere. " +
+                            "Resta cifrata sul dispositivo, non lascia mai il telefono."
+                    )
+                    HelpRow(
+                        "Accedi con Amber",
+                        "Amber è un'app separata che custodisce la chiave e firma per Flectos. " +
+                            "La chiave privata non entra mai in Flectos: l'opzione più sicura."
+                    )
+                    HelpRow(
+                        "Signer remoto (bunker)",
+                        "Collega un signer NIP-46 esterno via bunker://. Firma da remoto " +
+                            "senza esporre la chiave all'app."
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HelpRow(title: String, body: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Text(
+            title,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            body,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }

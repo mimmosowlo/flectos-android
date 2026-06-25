@@ -716,12 +716,27 @@ private fun MessageBubble(
                             style = MaterialTheme.typography.bodyMedium)
                     }
                     Spacer(Modifier.height(2.dp))
-                    Text(
-                        formatMessageTime(message.createdAt),
-                        color = textColor.copy(alpha = 0.75f),
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.align(Alignment.End)
-                    )
+                    Row(
+                        modifier = Modifier.align(Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            formatMessageTime(message.createdAt),
+                            color = textColor.copy(alpha = 0.75f),
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                        // Spunta "inviato": un messaggio proprio già persistito è stato
+                        // accettato da almeno un relay (tornato via echo). Diverso dal ✓
+                        // verde di Nip05Line, che indica la verifica NIP-05.
+                        if (isOwn) {
+                            Text(
+                                "✓",
+                                color = textColor.copy(alpha = 0.75f),
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                    }
                 }
             }
         }

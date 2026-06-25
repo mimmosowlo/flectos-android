@@ -444,12 +444,24 @@ private fun GroupMessageBubble(
                         }
 
                         Spacer(Modifier.height(2.dp))
-                        Text(
-                            formatGroupMessageTime(message.createdAt),
-                            color = textColor.copy(alpha = 0.75f),
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.align(Alignment.End)
-                        )
+                        Row(
+                            modifier = Modifier.align(Alignment.End),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                formatGroupMessageTime(message.createdAt),
+                                color = textColor.copy(alpha = 0.75f),
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                            if (isOwn) {
+                                Text(
+                                    "✓",
+                                    color = textColor.copy(alpha = 0.75f),
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                        }
                     }
                 }
             }

@@ -148,6 +148,22 @@ class GroupViewModel @Inject constructor(
         }
     }
 
+    /** Costruisce il link d'invito per il gruppo aperto/attivo e lo restituisce via callback. */
+    fun buildInviteLink(groupId: String, onResult: (String?) -> Unit) {
+        viewModelScope.launch {
+            onResult(runCatching { groupRepository.buildInviteLink(groupId) }.getOrNull())
+        }
+    }
+
+    /** Consuma un link d'invito incollato dall'utente. */
+    fun joinViaLink(url: String, onResult: (GroupRepository.JoinResult) -> Unit) {
+        viewModelScope.launch {
+            val res = runCatching { groupRepository.joinGroupViaLink(url) }
+                .getOrElse { GroupRepository.JoinResult.Error(it.message ?: "Errore durante l'adesione.") }
+            onResult(res)
+        }
+    }
+
     val publicKey: String? get() = keyManager.getPublicKeyHex()
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)

@@ -47,6 +47,9 @@ import com.flectos.data.local.entities.GroupEntity
 import com.flectos.data.local.entities.ProfileEntity
 import com.flectos.data.remote.RelayStatus
 import com.flectos.domain.crypto.Bech32
+import com.flectos.data.repository.GroupRepository
+import androidx.compose.ui.platform.LocalContext
+import android.widget.Toast
 import com.flectos.ui.chat.GroupViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -409,9 +412,25 @@ fun ConversationListScreen(
     }
 
     if (showNewChatDialog) {
+        val context = LocalContext.current
         NewChatDialog(
             onDismiss = { showNewChatDialog = false },
-            onConfirm = { pubkey -> showNewChatDialog = false; onOpenChat(pubkey, null) }
+            onConfirm = { pubkey -> showNewChatDialog = false; onOpenChat(pubkey, null) },
+            onJoinLink = { url ->
+                showNewChatDialog = false
+                groupViewModel.joinViaLink(url) { res ->
+                    when (res) {
+                        is GroupRepository.JoinResult.Joined -> {
+                            Toast.makeText(context, "Sei entrato in \"${res.name}\"", Toast.LENGTH_SHORT).show()
+                            onOpenGroup(res.groupId)
+                        }
+                        is GroupRepository.JoinResult.RequestSent ->
+                            Toast.makeText(context, "Richiesta inviata all'admin di \"${res.name}\"", Toast.LENGTH_LONG).show()
+                        is GroupRepository.JoinResult.Error ->
+                            Toast.makeText(context, res.message, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
         )
     }
 
@@ -767,16 +786,20 @@ fun NicknameDialog(
 // ─── NewChatDialog ────────────────────────────────────────────────────────────
 
 @Composable
-private fun NewChatDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+private fun NewChatDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+    onJoinLink: (String) -> Unit
+) {
     var input by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Nuova chat") },
+        title = { Text("Nuova chat o gruppo") },
         text = {
             OutlinedTextField(
                 value = input, onValueChange = { input = it; error = null },
-                label = { Text("npub o hex pubkey") },
+                label = { Text("npub, hex pubkey o link d'invito") },
                 isError = error != null,
                 supportingText = error?.let { { Text(it) } },
                 singleLine = true, modifier = Modifier.fillMaxWidth()
@@ -786,6 +809,8 @@ private fun NewChatDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
             TextButton(onClick = {
                 val t = input.trim()
                 when {
+                    // Link d'invito a un gruppo (stesso formato del sito web)
+                    t.contains("/group/join") -> onJoinLink(t)
                     t.startsWith("npub1") -> {
                         try {
                             val hex = Bech32.decode(t)
@@ -796,7 +821,7 @@ private fun NewChatDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
                         }
                     }
                     t.matches(Regex("^[0-9a-fA-F]{64}$")) -> onConfirm(t.lowercase())
-                    else -> error = "Inserisci una npub1… o hex pubkey valida"
+                    else -> error = "Inserisci una npub1…, hex pubkey o un link d'invito"
                 }
             }) { Text("Apri") }
         },
