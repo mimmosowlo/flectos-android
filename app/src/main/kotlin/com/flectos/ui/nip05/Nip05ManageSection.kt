@@ -74,7 +74,12 @@ fun MyNamesSection(ui: Nip05UiState, viewModel: Nip05ViewModel) {
             )
 
             else -> ui.myNames.forEach { entry ->
-                MyNameRow(entry, busy = ui.busyName == entry.name, viewModel = viewModel)
+                MyNameRow(
+                    n = entry,
+                    busy = ui.busyName == entry.name,
+                    currentNip05 = ui.currentNip05,
+                    viewModel = viewModel,
+                )
                 Spacer(Modifier.height(8.dp))
             }
         }
@@ -87,13 +92,14 @@ fun MyNamesSection(ui: Nip05UiState, viewModel: Nip05ViewModel) {
 }
 
 @Composable
-private fun MyNameRow(n: MyName, busy: Boolean, viewModel: Nip05ViewModel) {
+private fun MyNameRow(n: MyName, busy: Boolean, currentNip05: String?, viewModel: Nip05ViewModel) {
     var confirmRevoke by remember { mutableStateOf(false) }
     val now = System.currentTimeMillis() / 1000
 
     val isActive = n.status == EntryStatus.ACTIVE || n.status == EntryStatus.GRACE
     val canRenew = isActive && n.tier != Tier.LIFETIME
     val canRestore = n.status == EntryStatus.REVOKED && n.graceUntil != null && n.graceUntil > now
+    val isCurrent = "${n.name}@flectos.com".equals(currentNip05, ignoreCase = true)
 
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
         Column(Modifier.fillMaxWidth().padding(12.dp)) {
@@ -103,6 +109,23 @@ private fun MyNameRow(n: MyName, busy: Boolean, viewModel: Nip05ViewModel) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+
+            // "Usa come mio NIP-05" / marcatore di quello attuale.
+            if (isCurrent) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "● È il tuo NIP-05 attuale",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            } else if (isActive) {
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = { viewModel.useAsMyNip05(n.name) },
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Usa come mio NIP-05") }
+            }
 
             if (canRenew || isActive || canRestore) {
                 Spacer(Modifier.height(8.dp))

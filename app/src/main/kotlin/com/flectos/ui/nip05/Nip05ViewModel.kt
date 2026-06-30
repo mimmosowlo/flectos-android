@@ -3,6 +3,7 @@ package com.flectos.ui.nip05
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.flectos.data.repository.Nip05Repository
+import com.flectos.data.repository.ProfileRepository
 import com.flectos.domain.crypto.KeyManager
 import com.flectos.domain.model.EntryStatus
 import com.flectos.domain.model.MyName
@@ -15,6 +16,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -44,6 +47,7 @@ data class Nip05UiState(
     val autoLoadNames: Boolean = true,
     val busyName: String? = null,            // nome con un'azione in corso
     val rowError: String? = null,
+    val currentNip05: String? = null,        // nip05 dichiarato nel proprio kind:0
 )
 
 /**
@@ -54,8 +58,11 @@ data class Nip05UiState(
 @HiltViewModel
 class Nip05ViewModel @Inject constructor(
     private val repo: Nip05Repository,
+    private val profileRepo: ProfileRepository,
     keyManager: KeyManager,
 ) : ViewModel() {
+
+    private val myPubkey: String? = keyManager.getPublicKeyHex()
 
     private val _ui = MutableStateFlow(
         // Con Amber/NIP-46 la lista richiede una firma (popup del signer): non la
@@ -71,6 +78,26 @@ class Nip05ViewModel @Inject constructor(
 
     init {
         if (_ui.value.autoLoadNames) loadMyNames()
+        // Osserva il nip05 dichiarato nel proprio kind:0 per marcare quale nome
+        // è quello attualmente impostato come identità.
+        myPubkey?.let { pk ->
+            profileRepo.getProfile(pk)
+                .onEach { p -> _ui.update { it.copy(currentNip05 = p?.nip05) } }
+                .launchIn(viewModelScope)
+        }
+    }
+
+    /** Imposta `name@flectos.com` come proprio NIP-05 (pubblica il kind:0). */
+    fun useAsMyNip05(name: String) {
+        if (_ui.value.busyName != null) return
+        _ui.update { it.copy(busyName = name, rowError = null) }
+        viewModelScope.launch {
+            runCatching { profileRepo.setProfileNip05("$name@flectos.com") }
+                .onSuccess { _ui.update { it.copy(busyName = null) } }
+                .onFailure { e ->
+                    _ui.update { it.copy(busyName = null, rowError = e.message ?: "Impossibile impostare il NIP-05.") }
+                }
+        }
     }
 
     // ── Registrazione: nome + disponibilità ──────────────────────────────────

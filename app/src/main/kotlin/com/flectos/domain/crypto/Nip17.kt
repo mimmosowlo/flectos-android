@@ -276,6 +276,32 @@ class Nip17 @Inject constructor(
         }
     }
 
+    /**
+     * Firma un evento arbitrario (kind/content/tags) con il signer corrente
+     * (Amber / NIP-46 / chiave locale). Usato per pubblicare eventi propri come
+     * il kind:0 di profilo. Stesso routing di [createNip98AuthEventAny].
+     */
+    suspend fun signEventAny(kind: Int, content: String, tags: List<List<String>> = emptyList()): NostrEvent {
+        val pubHex = keyManager.getPublicKeyHex() ?: error("Nessuna pubkey")
+        val createdAt = System.currentTimeMillis() / 1000
+        return when {
+            keyManager.isAmberLogin() -> {
+                val unsigned = NostrEvent("", pubHex, createdAt, kind, tags, content, "")
+                gson.fromJson(signer.signEvent(gson.toJson(unsigned)), NostrEvent::class.java)
+            }
+            keyManager.isNip46Login() -> {
+                val unsigned = NostrEvent("", pubHex, createdAt, kind, tags, content, "")
+                gson.fromJson(nip46Signer.signEvent(gson.toJson(unsigned)), NostrEvent::class.java)
+            }
+            else -> {
+                val priv = keyManager.getPrivateKeyHex() ?: error("Nessuna chiave privata")
+                val event = NostrEvent("", pubHex, createdAt, kind, tags, content, "")
+                val withId = event.copy(id = computeEventId(event))
+                withId.copy(sig = signEvent(withId, priv))
+            }
+        }
+    }
+
     fun createAuthEvent(
         challenge: String,
         relayUrl: String,

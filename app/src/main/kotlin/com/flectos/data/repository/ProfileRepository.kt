@@ -5,8 +5,11 @@ import com.flectos.data.local.ProfileDao
 import com.flectos.data.local.entities.ProfileEntity
 import com.flectos.data.remote.Nip05Verifier
 import com.flectos.data.remote.NostrWebSocketClient
+import com.flectos.domain.crypto.KeyManager
 import com.flectos.domain.crypto.Nip17
 import com.flectos.domain.model.NostrEvent
+import com.google.gson.Gson
+import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,7 +48,9 @@ class ProfileRepository @Inject constructor(
     private val wsClient: NostrWebSocketClient,
     private val profileDao: ProfileDao,
     private val nip17: Nip17,
-    private val nip05Verifier: Nip05Verifier
+    private val nip05Verifier: Nip05Verifier,
+    private val keyManager: KeyManager,
+    private val gson: Gson,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -59,6 +64,9 @@ class ProfileRepository @Inject constructor(
     // (che non acquisisce il mutex per non bloccare il flusso eventi in ingresso).
     @Volatile private var currentAuthors: Set<String> = emptySet()
     @Volatile private var subIdSeed: String? = null
+    // Ultimo kind:0 raw del PROPRIO profilo: base per "usa come mio NIP-05"
+    // (merge del solo campo nip05 preservando il resto dei metadati).
+    @Volatile private var lastSelfRawContent: String? = null
 
     init {
         wsClient.events
@@ -149,6 +157,10 @@ class ProfileRepository @Inject constructor(
             return
         }
 
+        // Tiene il kind:0 raw del proprio profilo (firma già verificata, evento
+        // più recente): base per setProfileNip05.
+        if (event.pubkey == keyManager.getPublicKeyHex()) lastSelfRawContent = event.content
+
         val meta = try {
             JsonParser.parseString(event.content).asJsonObject
         } catch (e: Exception) {
@@ -192,6 +204,53 @@ class ProfileRepository @Inject constructor(
         // Riusa lo stesso path con TTL già protetto.
         if (nip05New != null) {
             verifyNip05IfNeeded(event.pubkey)
+        }
+    }
+
+    /**
+     * Imposta il campo `nip05` nel PROPRIO profilo (kind:0) PRESERVANDO il resto
+     * dei metadati: parte dall'ultimo kind:0 raw noto (o, in mancanza, dai campi
+     * in cache), fa il merge del solo `nip05`, firma e pubblica. Aggiorna subito
+     * la cache locale senza attendere l'eco del relay. Rispecchia il
+     * `profilePublish.ts` del web.
+     */
+    suspend fun setProfileNip05(nip05: String) {
+        val pubkey = keyManager.getPublicKeyHex() ?: error("Nessuna identità")
+        val base = parseObject(lastSelfRawContent)
+            ?: entityToMeta(profileDao.getProfileOnce(pubkey))
+            ?: JsonObject()
+        base.addProperty("nip05", nip05)
+
+        val event = nip17.signEventAny(0, gson.toJson(base))
+        wsClient.publish(event)
+
+        // Riflette subito il cambiamento in locale (l'eco dai relay arriverà poi).
+        lastSelfRawContent = event.content
+        val existing = profileDao.getProfileOnce(pubkey)
+        profileDao.upsert(
+            (existing ?: ProfileEntity(pubkey = pubkey)).copy(
+                nip05 = nip05,
+                nip05Verified = null,
+                nip05VerifiedAt = 0L,
+                fetchedAt = System.currentTimeMillis() / 1000,
+            )
+        )
+    }
+
+    private fun parseObject(content: String?): JsonObject? {
+        if (content == null) return null
+        return runCatching { JsonParser.parseString(content).asJsonObject }.getOrNull()
+    }
+
+    /** Ricostruisce i metadati noti dalla cache (fallback se manca il raw). */
+    private fun entityToMeta(e: ProfileEntity?): JsonObject? {
+        if (e == null) return null
+        return JsonObject().apply {
+            e.name?.let { addProperty("name", it) }
+            e.displayName?.let { addProperty("display_name", it) }
+            e.picture?.let { addProperty("picture", it) }
+            e.about?.let { addProperty("about", it) }
+            e.nip05?.let { addProperty("nip05", it) }
         }
     }
 
