@@ -42,6 +42,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -58,6 +59,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.flectos.domain.model.FLECTOS_SERVICE_NPUB
 import com.flectos.domain.model.TIERS
 import com.flectos.domain.model.Tier
 import com.google.zxing.BarcodeFormat
@@ -103,6 +105,8 @@ fun Nip05Screen(
                     Text("Registra un nuovo nome", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(12.dp))
                     RegistrationForm(ui, viewModel)
+                    Spacer(Modifier.height(20.dp))
+                    HowItWorksSection()
                 }
                 RegPhase.INVOICE -> InvoiceSection(ui)
                 RegPhase.ACTIVATED -> ActivatedSection(ui, onDone = onBack, onAnother = viewModel::startOver)
@@ -131,8 +135,8 @@ private fun RegistrationForm(ui: Nip05UiState, viewModel: Nip05ViewModel) {
         trailingIcon = {
             when (ui.availability) {
                 Availability.CHECKING -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                Availability.AVAILABLE -> Icon(Icons.Filled.Check, null, tint = MaterialTheme.colorScheme.primary)
-                Availability.TAKEN -> Icon(Icons.Filled.Close, null, tint = MaterialTheme.colorScheme.error)
+                Availability.AVAILABLE -> Icon(Icons.Filled.Check, "Disponibile", tint = MaterialTheme.colorScheme.primary)
+                Availability.TAKEN -> Icon(Icons.Filled.Close, "Non disponibile", tint = MaterialTheme.colorScheme.error)
                 Availability.IDLE -> {}
             }
         },
@@ -303,6 +307,51 @@ private fun ActivatedSection(ui: Nip05UiState, onDone: () -> Unit, onAnother: ()
         Button(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text("Fine") }
         Spacer(Modifier.height(8.dp))
         OutlinedButton(onClick = onAnother, modifier = Modifier.fillMaxWidth()) { Text("Registra un altro nome") }
+    }
+}
+
+/** Sezione espandibile "Come funziona e termini" (anti-phishing: npub servizio). */
+@Composable
+private fun HowItWorksSection() {
+    var expanded by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        TextButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth()) {
+            Text("Come funziona e termini", modifier = Modifier.weight(1f))
+            Text(if (expanded) "▲" else "▼")
+        }
+        if (expanded) {
+            Column(Modifier.padding(horizontal = 4.dp)) {
+                Bullet("È un identificativo @flectos.com verificabile da qualsiasi client Nostr; non è un account, la tua chiave resta tua.")
+                Bullet("Il pagamento in sat è un freno allo spam: non è rimborsabile.")
+                Bullet("Ogni nome ha una durata (1 o 5 anni, oppure a vita); prima della scadenza ricevi un promemoria via messaggio cifrato.")
+                Bullet("Puoi revocare un nome e ripristinarlo gratis entro 7 giorni; dopo torna libero per tutti.")
+                Bullet("Privacy: nessuna email, nessun dato personale.")
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "I promemoria arrivano SOLO dall'account di servizio Flectos:",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    FLECTOS_SERVICE_NPUB,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    "Diffida di messaggi simili da altri mittenti.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Bullet(text: String) {
+    Row(Modifier.padding(vertical = 2.dp)) {
+        Text("•  ", style = MaterialTheme.typography.bodySmall)
+        Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

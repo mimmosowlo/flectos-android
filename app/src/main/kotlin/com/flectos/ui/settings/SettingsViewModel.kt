@@ -21,8 +21,10 @@ import com.flectos.domain.crypto.Nip46SignerManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -123,6 +125,13 @@ class SettingsViewModel @Inject constructor(
         val pubkey = keyManager.getPublicKeyHex() ?: return@runCatching "—"
         Bech32.encode("npub", pubkey)
     }.getOrElse { "—" }
+
+    /** Il NIP-05 dichiarato nel proprio kind:0 (null = nessuno → nudge a registrarlo). */
+    val myNip05: StateFlow<String?> = keyManager.getPublicKeyHex()?.let { pk ->
+        profileRepository.getProfile(pk)
+            .map { it?.nip05 }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    } ?: MutableStateFlow(null)
 
     fun addRelay(url: String) {
         viewModelScope.launch {

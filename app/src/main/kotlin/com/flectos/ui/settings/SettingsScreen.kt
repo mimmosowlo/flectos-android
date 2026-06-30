@@ -119,6 +119,7 @@ fun SettingsScreen(
     val themePreference by viewModel.themePreference.collectAsState()
     val biometricEnabled by viewModel.biometricEnabled.collectAsState()
     val showExternalAvatars by viewModel.showExternalAvatars.collectAsState()
+    val myNip05 by viewModel.myNip05.collectAsState()
     val npub = viewModel.npub
     var newRelayInput by remember { mutableStateOf("") }
     var inputError by remember { mutableStateOf<String?>(null) }
@@ -262,14 +263,16 @@ fun SettingsScreen(
                 }
             }
 
-            // Voce: registra/gestisci il proprio NIP-05 @flectos.com
+            // Voce: registra/gestisci il proprio NIP-05 @flectos.com.
+            // Nudge: se non ne hai uno nel kind:0, invita a registrarlo.
             item {
                 Spacer(Modifier.height(4.dp))
+                val hasNip05 = !myNip05.isNullOrBlank()
                 OutlinedButton(
                     onClick = onOpenNip05,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Il mio indirizzo NIP-05 (@flectos.com)")
+                    Text(if (hasNip05) "Il mio NIP-05: $myNip05" else "Registra il tuo indirizzo NIP-05")
                 }
             }
 
