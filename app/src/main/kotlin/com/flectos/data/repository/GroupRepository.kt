@@ -29,7 +29,9 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import java.net.URLDecoder
 import java.net.URLEncoder
+import java.util.Collections
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -51,6 +53,11 @@ class GroupRepository @Inject constructor(
 
     private val _joinRequests = MutableStateFlow<Map<String, List<String>>>(emptyMap())
     val joinRequests: StateFlow<Map<String, List<String>>> = _joinRequests.asStateFlow()
+
+    // Fix #3: buffer dei kind:1060 arrivati prima che gruppo+group key fossero
+    // disponibili. Vengono riprocessati al salvataggio della key, invece di
+    // restare invisibili fino al re-fetch since=0 del riavvio app.
+    private val pendingGroupEvents = ConcurrentHashMap<String, MutableList<NostrEvent>>()
 
     init {
         observeGroupEvents()
@@ -125,8 +132,15 @@ class GroupRepository @Inject constructor(
     private suspend fun handleGroupEvent(event: NostrEvent) {
         // Il tag ["g", groupId] identifica il gruppo
         val groupId = event.tags.firstOrNull { it.firstOrNull() == "g" }?.getOrNull(1) ?: return
-        val group = groupDao.getGroupById(groupId) ?: return
-        val currentKey = groupDao.getCurrentGroupKey(groupId) ?: return
+        val group = groupDao.getGroupById(groupId)
+        val currentKey = groupDao.getCurrentGroupKey(groupId)
+        if (group == null || currentKey == null) {
+            // Gruppo o group key non ancora disponibili (la group key arriva via DM
+            // kind:1059 su un flusso separato): bufferizza e riprocessa al
+            // salvataggio della key, invece di scartare il messaggio.
+            bufferPendingGroupEvent(groupId, event)
+            return
+        }
 
         val pubHex = keyManager.getPublicKeyHex() ?: return
         val cached = messageDao.findById(event.id)
@@ -154,6 +168,22 @@ class GroupRepository @Inject constructor(
         } catch (e: Exception) {
             Log.e(TAG, "Decrypt kind:1060 fallito ${event.id}: ${e.message}")
         }
+    }
+
+    private fun bufferPendingGroupEvent(groupId: String, event: NostrEvent) {
+        val list = pendingGroupEvents.getOrPut(groupId) { Collections.synchronizedList(mutableListOf()) }
+        synchronized(list) {
+            if (list.none { it.id == event.id }) list.add(event)
+        }
+    }
+
+    /** Riprocessa i kind:1060 bufferizzati per un gruppo, ora che la key è disponibile. */
+    private suspend fun flushPendingGroupEvents(groupId: String) {
+        val buffered = pendingGroupEvents.remove(groupId) ?: return
+        val snapshot = synchronized(buffered) { buffered.toList() }
+        if (snapshot.isEmpty()) return
+        Log.d(TAG, "Riprocesso ${snapshot.size} kind:1060 bufferizzati per $groupId")
+        snapshot.forEach { handleGroupEvent(it) }
     }
 
     private suspend fun handleGroupMetadata(event: NostrEvent) {
@@ -364,6 +394,8 @@ class GroupRepository @Inject constructor(
             }
             subscribeToGroupMessages()
         }
+        // Fix #3: ora che gruppo+key esistono, riprocessa i kind:1060 arrivati prima.
+        flushPendingGroupEvents(groupId)
         Log.d(TAG, "group_key ricevuta per $groupId (v$keyVersion)")
     }
 
