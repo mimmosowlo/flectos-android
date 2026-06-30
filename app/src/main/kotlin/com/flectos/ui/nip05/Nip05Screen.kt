@@ -33,6 +33,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -94,7 +95,15 @@ fun Nip05Screen(
                 .padding(16.dp),
         ) {
             when (ui.phase) {
-                RegPhase.FORM, RegPhase.RESERVING -> RegistrationForm(ui, viewModel)
+                RegPhase.FORM, RegPhase.RESERVING -> {
+                    MyNamesSection(ui, viewModel)
+                    Spacer(Modifier.height(16.dp))
+                    HorizontalDivider()
+                    Spacer(Modifier.height(16.dp))
+                    Text("Registra un nuovo nome", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(12.dp))
+                    RegistrationForm(ui, viewModel)
+                }
                 RegPhase.INVOICE -> InvoiceSection(ui)
                 RegPhase.ACTIVATED -> ActivatedSection(ui, onDone = onBack, onAnother = viewModel::startOver)
             }
@@ -204,12 +213,12 @@ private fun TierOption(tier: Tier, selected: Boolean, onClick: () -> Unit) {
 @Composable
 private fun InvoiceSection(ui: Nip05UiState) = Column(modifier = Modifier.fillMaxWidth()) {
     val context = LocalContext.current
-    val payment = ui.reservation?.payment
+    val payment = ui.invoicePayment
     val bolt11 = payment?.bolt11
-    val amount = payment?.amountSat ?: ui.tier.priceSat.toLong()
+    val amount = ui.invoiceAmountSat
     var copied by remember { mutableStateOf(false) }
 
-    Text("${ui.reservation?.name ?: ui.name}@flectos.com", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+    Text("${ui.invoiceName}@flectos.com", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
     Spacer(Modifier.height(4.dp))
     Text("Paga $amount sat per attivarlo.", color = MaterialTheme.colorScheme.onSurfaceVariant)
     Spacer(Modifier.height(16.dp))
@@ -283,7 +292,7 @@ private fun ActivatedSection(ui: Nip05UiState, onDone: () -> Unit, onAnother: ()
             modifier = Modifier.size(64.dp),
         )
         Spacer(Modifier.height(16.dp))
-        Text("${ui.reservation?.name ?: ui.name}@flectos.com è attivo!", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text("${ui.invoiceName}@flectos.com è attivo!", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(8.dp))
         Text(
             "È già verificabile da qualsiasi client Nostr.",

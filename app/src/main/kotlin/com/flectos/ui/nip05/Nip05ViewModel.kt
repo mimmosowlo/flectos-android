@@ -3,9 +3,11 @@ package com.flectos.ui.nip05
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.flectos.data.repository.Nip05Repository
+import com.flectos.domain.crypto.KeyManager
 import com.flectos.domain.model.EntryStatus
+import com.flectos.domain.model.MyName
 import com.flectos.domain.model.Nip05Names
-import com.flectos.domain.model.ReserveResult
+import com.flectos.domain.model.ReservePayment
 import com.flectos.domain.model.Tier
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -20,56 +22,75 @@ import javax.inject.Inject
 /** Esito del check di disponibilità del nome. */
 enum class Availability { IDLE, CHECKING, AVAILABLE, TAKEN }
 
-/** Passo del flusso di registrazione. */
+/** Passo del flusso di registrazione/rinnovo. */
 enum class RegPhase { FORM, RESERVING, INVOICE, ACTIVATED }
 
 data class Nip05UiState(
+    // --- Registrazione ---
     val name: String = "",
     val nameError: String? = null,
     val availability: Availability = Availability.IDLE,
     val tier: Tier = Tier.ONE_YEAR,
     val phase: RegPhase = RegPhase.FORM,
-    val reservation: ReserveResult? = null,
     val actionError: String? = null,
+    // --- Invoice (condiviso reserve/renew) ---
+    val invoiceName: String = "",            // local-part, senza @flectos.com
+    val invoicePayment: ReservePayment? = null,
+    val invoiceAmountSat: Long = 0,
+    // --- I miei nomi ---
+    val myNames: List<MyName> = emptyList(),
+    val namesLoading: Boolean = false,
+    val namesLoaded: Boolean = false,
+    val autoLoadNames: Boolean = true,
+    val busyName: String? = null,            // nome con un'azione in corso
+    val rowError: String? = null,
 )
 
 /**
- * Flusso di registrazione di un NIP-05 @flectos.com (Fase 2). Usa
- * [Nip05Repository] che firma da sé (chiave locale/Amber/NIP-46). La gestione
- * dei nomi posseduti (lista/rinnovo/revoca) sarà la Fase 3.
+ * Registrazione + gestione dei NIP-05 @flectos.com (Fase 2 + 3a). Usa
+ * [Nip05Repository] che firma da sé (chiave locale/Amber/NIP-46). Il "usa come
+ * mio NIP-05" (pubblicazione kind:0) arriva nella Fase 3b.
  */
 @HiltViewModel
 class Nip05ViewModel @Inject constructor(
     private val repo: Nip05Repository,
+    keyManager: KeyManager,
 ) : ViewModel() {
 
-    private val _ui = MutableStateFlow(Nip05UiState())
+    private val _ui = MutableStateFlow(
+        // Con Amber/NIP-46 la lista richiede una firma (popup del signer): non la
+        // carichiamo all'apertura, l'utente la chiede esplicitamente. Con chiave
+        // locale la firma è silenziosa → carichiamo subito.
+        Nip05UiState(autoLoadNames = !keyManager.isAmberLogin() && !keyManager.isNip46Login()),
+    )
     val ui: StateFlow<Nip05UiState> = _ui.asStateFlow()
 
     private var availabilityJob: Job? = null
     private var pollJob: Job? = null
+    private var pollTargetExpiry: Long? = null // rinnovo: scadenza minima attesa
+
+    init {
+        if (_ui.value.autoLoadNames) loadMyNames()
+    }
+
+    // ── Registrazione: nome + disponibilità ──────────────────────────────────
 
     fun onNameChange(raw: String) {
         val name = Nip05Names.normalize(raw)
         availabilityJob?.cancel()
         val formatError = Nip05Names.validate(name)
         when {
-            // Campo vuoto: nessun errore, solo stato neutro.
             name.isEmpty() ->
                 _ui.update { it.copy(name = name, nameError = null, availability = Availability.IDLE) }
-
             formatError != null ->
                 _ui.update { it.copy(name = name, nameError = formatError, availability = Availability.IDLE) }
-
             Nip05Names.isReserved(name) ->
                 _ui.update { it.copy(name = name, nameError = "Nome riservato.", availability = Availability.IDLE) }
-
             else -> {
                 _ui.update { it.copy(name = name, nameError = null, availability = Availability.CHECKING) }
                 availabilityJob = viewModelScope.launch {
-                    delay(400) // debounce digitazione
+                    delay(400) // debounce
                     val taken = runCatching { repo.lookupActiveName(name) }.getOrNull() != null
-                    // Applica solo se il nome non è cambiato nel frattempo.
                     if (_ui.value.name == name) {
                         _ui.update {
                             it.copy(availability = if (taken) Availability.TAKEN else Availability.AVAILABLE)
@@ -97,8 +118,8 @@ class Nip05ViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching { repo.reserve(s.name, s.tier) }
                 .onSuccess { res ->
-                    _ui.update { it.copy(phase = RegPhase.INVOICE, reservation = res) }
-                    startPolling(res.name)
+                    pollTargetExpiry = null
+                    enterInvoice(res.name, res.payment, res.payment.amountSat ?: s.tier.priceSat.toLong())
                 }
                 .onFailure { e ->
                     _ui.update { it.copy(phase = RegPhase.FORM, actionError = e.message ?: "Errore di rete.") }
@@ -106,39 +127,108 @@ class Nip05ViewModel @Inject constructor(
         }
     }
 
-    /** Poll dello stato finché il pagamento attiva il nome (o la prenotazione scade). */
+    // ── I miei nomi: lista / rinnovo / revoca / ripristino ────────────────────
+
+    fun loadMyNames() {
+        if (_ui.value.namesLoading) return
+        _ui.update { it.copy(namesLoading = true, rowError = null) }
+        viewModelScope.launch {
+            runCatching { repo.listMyNames() }
+                .onSuccess { list ->
+                    _ui.update {
+                        it.copy(myNames = list.sortedBy { n -> n.name }, namesLoading = false, namesLoaded = true)
+                    }
+                }
+                .onFailure { e ->
+                    _ui.update {
+                        it.copy(namesLoading = false, namesLoaded = true, rowError = e.message ?: "Impossibile caricare i nomi.")
+                    }
+                }
+        }
+    }
+
+    fun renew(name: String, tier: Tier) {
+        if (_ui.value.busyName != null) return
+        _ui.update { it.copy(busyName = name, rowError = null) }
+        viewModelScope.launch {
+            runCatching { repo.renew(name, tier) }
+                .onSuccess { res ->
+                    pollTargetExpiry = res.wouldExpireAt
+                    _ui.update { it.copy(busyName = null) }
+                    enterInvoice(res.name, res.payment, res.payment.amountSat ?: tier.priceSat.toLong())
+                }
+                .onFailure { e ->
+                    _ui.update { it.copy(busyName = null, rowError = e.message ?: "Rinnovo non riuscito.") }
+                }
+        }
+    }
+
+    fun revoke(name: String) = rowAction(name, "Revoca non riuscita.") { repo.revoke(name) }
+
+    fun restore(name: String) = rowAction(name, "Ripristino non riuscito.") { repo.restore(name) }
+
+    private fun rowAction(name: String, errMsg: String, block: suspend () -> Unit) {
+        if (_ui.value.busyName != null) return
+        _ui.update { it.copy(busyName = name, rowError = null) }
+        viewModelScope.launch {
+            runCatching { block() }
+                .onSuccess {
+                    _ui.update { it.copy(busyName = null) }
+                    loadMyNames()
+                }
+                .onFailure { e ->
+                    _ui.update { it.copy(busyName = null, rowError = e.message ?: errMsg) }
+                }
+        }
+    }
+
+    // ── Invoice + polling (condiviso reserve/renew) ──────────────────────────
+
+    private fun enterInvoice(name: String, payment: ReservePayment, amountSat: Long) {
+        _ui.update {
+            it.copy(phase = RegPhase.INVOICE, invoiceName = name, invoicePayment = payment, invoiceAmountSat = amountSat)
+        }
+        startPolling(name)
+    }
+
     private fun startPolling(name: String) {
         pollJob?.cancel()
+        val target = pollTargetExpiry
         pollJob = viewModelScope.launch {
-            // ~16 min a 3s/giro: oltre la scadenza tipica della prenotazione.
-            repeat(320) {
+            repeat(320) { // ~16 min a 3s/giro
                 delay(3_000)
-                val status = runCatching { repo.getStatus(name) }.getOrNull() ?: return@repeat
-                when (status.status) {
-                    EntryStatus.ACTIVE, EntryStatus.GRACE -> {
-                        _ui.update { it.copy(phase = RegPhase.ACTIVATED) }
-                        return@launch
+                val st = runCatching { repo.getStatus(name) }.getOrNull() ?: return@repeat
+                val activeNow = st.status == EntryStatus.ACTIVE || st.status == EntryStatus.GRACE
+                // Rinnovo: serve che la scadenza sia AVANZATA (o lifetime = null).
+                val targetReached = target == null || st.expiresAt == null || st.expiresAt >= target
+                if (activeNow && targetReached) {
+                    _ui.update { it.copy(phase = RegPhase.ACTIVATED) }
+                    loadMyNames()
+                    return@launch
+                }
+                if (st.status == EntryStatus.FREE || st.status == EntryStatus.REVOKED) {
+                    _ui.update {
+                        it.copy(phase = RegPhase.FORM, actionError = "Operazione scaduta senza pagamento. Riprova.")
                     }
-                    EntryStatus.FREE, EntryStatus.REVOKED -> {
-                        _ui.update {
-                            it.copy(
-                                phase = RegPhase.FORM,
-                                actionError = "Prenotazione scaduta senza pagamento. Riprova.",
-                            )
-                        }
-                        return@launch
-                    }
-                    EntryStatus.PENDING -> Unit // continua ad attendere
+                    return@launch
                 }
             }
         }
     }
 
-    /** Ricomincia da capo (nuova registrazione). */
+    /** Torna al form per una nuova registrazione (mantiene la lista dei nomi). */
     fun startOver() {
         availabilityJob?.cancel()
         pollJob?.cancel()
-        _ui.value = Nip05UiState()
+        pollTargetExpiry = null
+        _ui.update {
+            it.copy(
+                name = "", nameError = null, availability = Availability.IDLE, tier = Tier.ONE_YEAR,
+                phase = RegPhase.FORM, actionError = null,
+                invoiceName = "", invoicePayment = null, invoiceAmountSat = 0,
+            )
+        }
+        loadMyNames()
     }
 
     override fun onCleared() {
