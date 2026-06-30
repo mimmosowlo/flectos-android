@@ -111,6 +111,7 @@ private fun generateQrBitmap(content: String, size: Int = 512): Bitmap? {
 fun SettingsScreen(
     onBack: () -> Unit,
     onLogout: () -> Unit,
+    onOpenNip05: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val relays by viewModel.relays.collectAsState()
@@ -258,6 +259,17 @@ fun SettingsScreen(
                             }
                         }
                     }
+                }
+            }
+
+            // Voce: registra/gestisci il proprio NIP-05 @flectos.com
+            item {
+                Spacer(Modifier.height(4.dp))
+                OutlinedButton(
+                    onClick = onOpenNip05,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Il mio indirizzo NIP-05 (@flectos.com)")
                 }
             }
 

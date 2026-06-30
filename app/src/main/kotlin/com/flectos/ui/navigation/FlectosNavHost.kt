@@ -21,6 +21,7 @@ import com.flectos.ui.chat.GroupChatScreen
 import com.flectos.ui.chat.GroupInfoScreen
 import com.flectos.ui.chat.NewGroupScreen
 import com.flectos.ui.conversations.ConversationListScreen
+import com.flectos.ui.nip05.Nip05Screen
 import com.flectos.ui.settings.SettingsScreen
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -110,8 +111,13 @@ fun FlectosNavHost(
                             navController.navigate("login") {
                                 popUpTo(0) { inclusive = true }
                             }
-                        }
+                        },
+                        onOpenNip05 = { navController.navigate("nip05") }
                     )
+                }
+
+                composable("nip05") {
+                    Nip05Screen(onBack = { navController.popBackStack() })
                 }
 
                 composable(
