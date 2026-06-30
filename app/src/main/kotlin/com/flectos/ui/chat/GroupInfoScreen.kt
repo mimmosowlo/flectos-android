@@ -13,13 +13,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.widget.Toast
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -108,13 +109,13 @@ fun GroupInfoScreen(
                     // Tipo B il link porta la chiave, quindi chiunque ce l'abbia può entrare.
                     val canInvite = isAdmin || (group.access == "open" && group.groupType == "large")
                     if (canInvite) {
-                        val clipboard = LocalClipboardManager.current
                         val context = LocalContext.current
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         Spacer(Modifier.height(14.dp))
                         OutlinedButton(onClick = {
                             groupViewModel.buildInviteLink(group.groupId) { link ->
                                 if (link != null) {
-                                    clipboard.setText(AnnotatedString(link))
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("invito", link))
                                     Toast.makeText(context, "Link invito copiato", Toast.LENGTH_SHORT).show()
                                 } else {
                                     Toast.makeText(context, "Impossibile generare il link", Toast.LENGTH_SHORT).show()
