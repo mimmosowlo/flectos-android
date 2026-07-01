@@ -223,6 +223,9 @@ class GroupRepository @Inject constructor(
 
             @Suppress("UNCHECKED_CAST")
             val meta = gson.fromJson(json, Map::class.java) as Map<String, Any>
+            // Applica i metadata SOLO se il publisher è admin del gruppo
+            // (anti-spoofing: un membro qualsiasi non può riscrivere nome/foto).
+            if (groupDao.getMembersForGroup(groupId).none { it.pubkey == event.pubkey && it.role == "admin" }) return
             groupDao.upsertGroup(
                 group.copy(
                     name = (meta["name"] as? String) ?: group.name,
@@ -249,6 +252,12 @@ class GroupRepository @Inject constructor(
             @Suppress("UNCHECKED_CAST")
             val memberList = data["members"] as? List<Map<String, String>> ?: return
             val keyVersion = (data["keyVersion"] as? Double)?.toInt() ?: 0
+
+            // Applica la lista SOLO se il publisher è admin del gruppo (anti-spoofing).
+            if (groupDao.getMembersForGroup(groupId).none { it.pubkey == event.pubkey && it.role == "admin" }) {
+                Log.w(TAG, "39101 da non-admin ${event.pubkey.take(8)} ignorato per $groupId")
+                return
+            }
 
             val members = memberList.map { m ->
                 GroupMemberEntity(
