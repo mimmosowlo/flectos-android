@@ -43,6 +43,12 @@ interface GroupDao {
     @Query("SELECT * FROM group_keys WHERE groupId = :groupId ORDER BY keyVersion DESC LIMIT 1")
     suspend fun getCurrentGroupKey(groupId: String): GroupKeyEntity?
 
+    // Tutte le versioni di chiave (più recente prima): dopo una rotazione i
+    // messaggi vecchi sono cifrati con una versione precedente, servono per
+    // decifrare lo storico.
+    @Query("SELECT * FROM group_keys WHERE groupId = :groupId ORDER BY keyVersion DESC")
+    suspend fun getAllGroupKeys(groupId: String): List<GroupKeyEntity>
+
     @Query("SELECT * FROM group_keys WHERE groupId = :groupId AND keyVersion = :keyVersion LIMIT 1")
     suspend fun getGroupKey(groupId: String, keyVersion: Int): GroupKeyEntity?
 

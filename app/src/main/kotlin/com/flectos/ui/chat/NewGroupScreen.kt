@@ -29,6 +29,7 @@ fun NewGroupScreen(
     var isLarge by remember { mutableStateOf(false) }
     var isOpen by remember { mutableStateOf(false) }
     var memberError by remember { mutableStateOf<String?>(null) }
+    var resolving by remember { mutableStateOf(false) }
 
     val groupType = if (isLarge) "large" else "small"
     val access = if (isOpen) "open" else "closed"
@@ -131,23 +132,29 @@ fun NewGroupScreen(
                 OutlinedTextField(
                     value = memberInput,
                     onValueChange = { memberInput = it; memberError = null },
-                    label = { Text("npub o hex pubkey") },
+                    label = { Text("npub, hex o nome@dominio") },
                     isError = memberError != null,
                     supportingText = memberError?.let { { Text(it) } },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
                 IconButton(
+                    enabled = !resolving,
                     onClick = {
                         val trimmed = memberInput.trim()
-                        val hex = resolvePubkeyInput(trimmed)
-                        when {
-                            hex == null -> memberError = "Inserisci una npub1… o hex pubkey valida"
-                            hex in memberPubkeys -> memberError = "Membro già aggiunto"
-                            else -> {
-                                memberPubkeys = memberPubkeys + hex
-                                memberInput = ""
-                                memberError = null
+                        if (trimmed.isNotEmpty() && !resolving) {
+                            resolving = true
+                            memberError = null
+                            groupViewModel.resolveMember(trimmed) { hex ->
+                                resolving = false
+                                when {
+                                    hex == null -> memberError = "npub, hex o NIP-05 (nome@dominio) non valido"
+                                    hex in memberPubkeys -> memberError = "Membro già aggiunto"
+                                    else -> {
+                                        memberPubkeys = memberPubkeys + hex
+                                        memberInput = ""
+                                    }
+                                }
                             }
                         }
                     }
@@ -219,20 +226,5 @@ fun NewGroupScreen(
                 Text("Crea")
             }
         }
-    }
-}
-
-// Accetta npub1… (bech32) oppure hex a 64 caratteri; restituisce null se non valido
-private fun resolvePubkeyInput(input: String): String? {
-    return when {
-        input.startsWith("npub1") -> {
-            try {
-                // Usa la stessa classe Bech32 dell'app
-                val hex = com.flectos.domain.crypto.Bech32.decode(input)
-                if (hex.length == 64) hex else null
-            } catch (_: Exception) { null }
-        }
-        input.matches(Regex("^[0-9a-fA-F]{64}$")) -> input.lowercase()
-        else -> null
     }
 }

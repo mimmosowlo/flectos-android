@@ -94,6 +94,42 @@ class Nip05Verifier @Inject constructor() {
         }
     }
 
+    /**
+     * Risolve un identificativo NIP-05 nella pubkey hex corrispondente.
+     * @return la pubkey (hex lowercase, 64 char) o null se non trovata/errore.
+     *         Non solleva mai eccezioni. Usato per aggiungere membri via NIP-05.
+     */
+    suspend fun lookup(nip05: String): String? {
+        val parsed = parse(nip05) ?: return null
+        val url = "https://${parsed.domain}/.well-known/nostr.json?name=${parsed.name}"
+        val request = Request.Builder()
+            .url(url)
+            .header("Accept", "application/json")
+            .build()
+
+        return try {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                val body = response.body ?: return@use null
+                if (body.contentLength() > MAX_RESPONSE_BYTES) return@use null
+                val source = body.source()
+                source.request(MAX_RESPONSE_BYTES + 1)
+                if (source.buffer.size > MAX_RESPONSE_BYTES) return@use null
+                val text = source.readUtf8()
+
+                val json = JsonParser.parseString(text).asJsonObject
+                val names = json["names"]?.takeIf { it.isJsonObject }?.asJsonObject
+                    ?: return@use null
+                val claimed = names[parsed.name]?.takeIf { !it.isJsonNull }?.asString
+                    ?: return@use null
+                if (claimed.matches(Regex("^[0-9a-fA-F]{64}$"))) claimed.lowercase() else null
+            }
+        } catch (e: Exception) {
+            Log.d(TAG, "$nip05 lookup: ${e.message}")
+            null
+        }
+    }
+
     private data class Parsed(val name: String, val domain: String)
 
     private fun parse(nip05: String): Parsed? {

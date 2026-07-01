@@ -10,6 +10,8 @@ import com.flectos.data.local.entities.MessageEntity
 import com.flectos.data.notifications.AppStateTracker
 import com.flectos.data.notifications.NotificationHelper
 import com.flectos.data.remote.NostrWebSocketClient
+import com.flectos.data.remote.Nip05Verifier
+import com.flectos.domain.crypto.Bech32
 import com.flectos.domain.crypto.GroupCryptoService
 import com.flectos.domain.crypto.KeyManager
 import com.flectos.domain.crypto.Nip17
@@ -46,8 +48,24 @@ class GroupRepository @Inject constructor(
     private val nip17: Nip17,
     private val groupCrypto: GroupCryptoService,
     private val notificationHelper: NotificationHelper,
-    private val appState: AppStateTracker
+    private val appState: AppStateTracker,
+    private val nip05Verifier: Nip05Verifier
 ) {
+
+    /** Risolve npub1…/hex/NIP-05 (nome@dominio) in pubkey hex lowercase, o null. */
+    suspend fun resolvePubkeyInput(input: String): String? {
+        val v = input.trim()
+        if (v.isEmpty()) return null
+        val hex64 = Regex("^[0-9a-fA-F]{64}$")
+        return when {
+            v.startsWith("npub1") -> try {
+                Bech32.decode(v).takeIf { it.length == 64 }?.lowercase()
+            } catch (_: Exception) { null }
+            v.matches(hex64) -> v.lowercase()
+            v.contains('@') -> nip05Verifier.lookup(v)
+            else -> null
+        }
+    }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val gson: Gson = GsonBuilder().disableHtmlEscaping().create()
 
@@ -133,8 +151,8 @@ class GroupRepository @Inject constructor(
         // Il tag ["g", groupId] identifica il gruppo
         val groupId = event.tags.firstOrNull { it.firstOrNull() == "g" }?.getOrNull(1) ?: return
         val group = groupDao.getGroupById(groupId)
-        val currentKey = groupDao.getCurrentGroupKey(groupId)
-        if (group == null || currentKey == null) {
+        val keys = groupDao.getAllGroupKeys(groupId)
+        if (group == null || keys.isEmpty()) {
             // Gruppo o group key non ancora disponibili (la group key arriva via DM
             // kind:1059 su un flusso separato): bufferizza e riprocessa al
             // salvataggio della key, invece di scartare il messaggio.
@@ -146,27 +164,35 @@ class GroupRepository @Inject constructor(
         val cached = messageDao.findById(event.id)
         if (cached != null) return
 
-        try {
-            val content = groupCrypto.decryptGroupEvent(event, currentKey.keyHex)
-            val isOwn = event.pubkey == pubHex
+        // Prova tutte le versioni di chiave (più recente prima): dopo una rotazione
+        // i messaggi vecchi sono cifrati con una versione precedente. Se l'evento
+        // dichiara la versione (tag ["v", n]) la prova per prima.
+        val taggedVer = event.tags.firstOrNull { it.firstOrNull() == "v" }?.getOrNull(1)?.toIntOrNull()
+        val ordered = if (taggedVer != null) keys.sortedByDescending { it.keyVersion == taggedVer } else keys
+        var content: String? = null
+        for (k in ordered) {
+            try { content = groupCrypto.decryptGroupEvent(event, k.keyHex); break } catch (_: Exception) {}
+        }
+        if (content == null) {
+            Log.e(TAG, "Decrypt kind:1060 fallito con tutte le versioni di chiave ${event.id}")
+            return
+        }
 
-            messageDao.insert(MessageEntity(
-                id = event.id,
-                conversationId = groupId,
-                groupId = groupId,
-                senderPubkey = event.pubkey,
-                content = content,
-                createdAt = event.createdAt,
-                isOwn = isOwn
-            ))
+        val isOwn = event.pubkey == pubHex
+        messageDao.insert(MessageEntity(
+            id = event.id,
+            conversationId = groupId,
+            groupId = groupId,
+            senderPubkey = event.pubkey,
+            content = content,
+            createdAt = event.createdAt,
+            isOwn = isOwn
+        ))
 
-            groupDao.updateLastMessageAt(groupId, event.createdAt)
-            if (!isOwn && appState.shouldNotify(groupId)) {
-                groupDao.incrementUnread(groupId)
-                notificationHelper.showMessageNotification(groupId, group.name)
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Decrypt kind:1060 fallito ${event.id}: ${e.message}")
+        groupDao.updateLastMessageAt(groupId, event.createdAt)
+        if (!isOwn && appState.shouldNotify(groupId)) {
+            groupDao.incrementUnread(groupId)
+            notificationHelper.showMessageNotification(groupId, group.name)
         }
     }
 
@@ -367,7 +393,7 @@ class GroupRepository @Inject constructor(
             wraps.forEach { wsClient.publish(it) }
         } else {
             val key = groupDao.getCurrentGroupKey(groupId) ?: error("Nessuna group key")
-            val event = groupCrypto.buildAndSignGroupEvent(content, groupId, key.keyHex)
+            val event = groupCrypto.buildAndSignGroupEvent(content, groupId, key.keyHex, key.keyVersion)
             wsClient.publish(event)
         }
     }

@@ -110,6 +110,13 @@ class GroupViewModel @Inject constructor(
         }
     }
 
+    /** Risolve npub/hex/NIP-05 in pubkey hex (async: il NIP-05 richiede rete). */
+    fun resolveMember(input: String, onResult: (String?) -> Unit) {
+        viewModelScope.launch {
+            onResult(groupRepository.resolvePubkeyInput(input))
+        }
+    }
+
     fun removeMember(pubkey: String) {
         val groupId = _activeGroupId.value ?: return
         viewModelScope.launch {

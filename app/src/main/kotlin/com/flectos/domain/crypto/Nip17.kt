@@ -365,10 +365,12 @@ class Nip17 @Inject constructor(
     /**
      * Tipo B (>10 membri): costruisce e firma un evento kind:1060.
      */
-    suspend fun buildGroupEventAny(encryptedContent: String, groupId: String): NostrEvent {
+    suspend fun buildGroupEventAny(encryptedContent: String, groupId: String, keyVersion: Int): NostrEvent {
         val pubHex = keyManager.getPublicKeyHex() ?: error("Nessuna pubkey")
+        // Tag ["v", keyVersion]: permette al destinatario di scegliere subito la
+        // chiave giusta dopo una rotazione (parità col web).
         val event = NostrEvent("", pubHex, System.currentTimeMillis() / 1000,
-            1060, listOf(listOf("g", groupId)), encryptedContent, "")
+            1060, listOf(listOf("g", groupId), listOf("v", keyVersion.toString())), encryptedContent, "")
         return when {
             keyManager.isAmberLogin() ->
                 gson.fromJson(signer.signEvent(gson.toJson(event)), NostrEvent::class.java)
