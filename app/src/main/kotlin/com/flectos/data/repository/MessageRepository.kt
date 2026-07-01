@@ -222,8 +222,10 @@ class MessageRepository @Inject constructor(
                         }
                         "group_invite" -> {
                             val groupName = payload["groupName"] as? String
+                            @Suppress("UNCHECKED_CAST")
+                            val members = payload["members"] as? List<Map<String, String>>
                             groupRepository.get().handleGroupInviteReceived(
-                                groupId, groupName, unwrapped.senderPubkey
+                                groupId, groupName, members, unwrapped.senderPubkey
                             )
                             return
                         }

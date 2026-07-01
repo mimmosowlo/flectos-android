@@ -321,6 +321,12 @@ class GroupRepository @Inject constructor(
         if (group.groupType == "large") {
             val key = groupDao.getCurrentGroupKey(groupId) ?: error("Nessuna group key")
             distributeGroupKey(groupId, group.name, key.keyHex, key.keyVersion, listOf(newPubkey), myPubkey)
+        } else {
+            // Tipo A: re-notifica TUTTI i membri (esistenti + nuovo) con la lista
+            // completa aggiornata, non solo il nuovo. Altrimenti i vecchi non
+            // conoscono il nuovo e i loro messaggi non gli arrivano.
+            val recipients = groupDao.getMembersForGroup(groupId).map { it.pubkey }.filter { it != myPubkey }
+            notifyMembersJoined(groupId, group.name, recipients, myPubkey)
         }
     }
 
@@ -403,31 +409,54 @@ class GroupRepository @Inject constructor(
     suspend fun handleGroupInviteReceived(
         groupId: String,
         groupName: String?,
+        incomingMembers: List<Map<String, String>>?,
         senderPubkey: String
     ) {
-        if (groupDao.getGroupById(groupId) != null) return
         val now = System.currentTimeMillis() / 1000
         val myPubkey = keyManager.getPublicKeyHex()
         // Self-invite: il creatore riceve il proprio gift wrap su un altro dispositivo.
-        // senderPubkey == myPubkey indica che questo dispositivo ha creato il gruppo altrove.
         val isSelfInvite = myPubkey != null && senderPubkey == myPubkey
-        val myRole = if (isSelfInvite) "admin" else "member"
-        groupDao.upsertGroup(GroupEntity(
-            groupId = groupId,
-            name = groupName ?: "Gruppo",
-            picture = null,
-            groupType = "small",
-            access = "closed",
-            myRole = myRole,
-            createdAt = now
-        ))
-        if (!isSelfInvite) {
-            groupDao.upsertMember(GroupMemberEntity(groupId, senderPubkey, "admin", now))
+
+        // Lista membri COMPLETA dall'invito (validata). Nei gruppi Tipo A ogni
+        // messaggio è un gift wrap per-membro: senza la lista completa un membro
+        // non conosce tutti gli altri e i suoi messaggi non gli arrivano.
+        val hex64 = Regex("^[0-9a-fA-F]{64}$")
+        val parsed = incomingMembers?.mapNotNull { m ->
+            val pk = m["pubkey"]?.takeIf { it.matches(hex64) }?.lowercase() ?: return@mapNotNull null
+            GroupMemberEntity(groupId, pk, if (m["role"] == "admin") "admin" else "member", now)
+        }?.takeIf { it.isNotEmpty() }
+
+        val existing = groupDao.getGroupById(groupId)
+        if (existing == null) {
+            val myRole = when {
+                isSelfInvite -> "admin"
+                else -> parsed?.firstOrNull { it.pubkey == myPubkey }?.role ?: "member"
+            }
+            groupDao.upsertGroup(GroupEntity(
+                groupId = groupId,
+                name = groupName ?: "Gruppo",
+                picture = null,
+                groupType = "small",
+                access = "closed",
+                myRole = myRole,
+                createdAt = now
+            ))
+            val members = parsed ?: buildList {
+                if (!isSelfInvite) add(GroupMemberEntity(groupId, senderPubkey, "admin", now))
+                if (myPubkey != null) add(GroupMemberEntity(groupId, myPubkey, myRole, now))
+            }
+            groupDao.upsertMembers(members)
+            Log.d(TAG, "group_invite: gruppo $groupId creato con ${members.size} membri (isSelfInvite=$isSelfInvite)")
+        } else if (parsed != null) {
+            // Aggiornamento membership (es. dopo addMember): applica la lista SOLO
+            // se il mittente è admin del gruppo (anti-spoofing).
+            val isFromAdmin = groupDao.getMembersForGroup(groupId).any { it.pubkey == senderPubkey && it.role == "admin" }
+            if (isFromAdmin) {
+                groupDao.removeAllMembers(groupId)
+                groupDao.upsertMembers(parsed)
+                Log.d(TAG, "group_invite: membership aggiornata per $groupId (${parsed.size} membri)")
+            }
         }
-        if (myPubkey != null) {
-            groupDao.upsertMember(GroupMemberEntity(groupId, myPubkey, myRole, now))
-        }
-        Log.d(TAG, "group_invite ricevuto per $groupId ('${groupName ?: "?"}') isSelfInvite=$isSelfInvite")
     }
 
     /** Chiamato da MessageRepository quando arriva un DM con type="join_request". */
@@ -501,15 +530,19 @@ class GroupRepository @Inject constructor(
     private suspend fun notifyMembersJoined(
         groupId: String,
         groupName: String,
-        members: List<String>,
+        recipients: List<String>,
         senderPubkey: String
     ) {
+        // La lista membri COMPLETA (con ruoli) viaggia nel payload: così ogni
+        // membro conosce tutti gli altri e può scrivergli (wrap per-membro Tipo A).
+        val allMembers = groupDao.getMembersForGroup(groupId)
         val payload = gson.toJson(mapOf(
             "type" to "group_invite",
             "groupId" to groupId,
-            "groupName" to groupName
+            "groupName" to groupName,
+            "members" to allMembers.map { mapOf("pubkey" to it.pubkey, "role" to it.role) }
         ))
-        for (member in members) {
+        for (member in recipients) {
             val pair = nip17.createGiftWrapsAny(payload, senderPubkey, member)
             wsClient.publish(pair.toRecipient)
         }
