@@ -365,12 +365,19 @@ class Nip17 @Inject constructor(
     /**
      * Tipo B (>10 membri): costruisce e firma un evento kind:1060.
      */
-    suspend fun buildGroupEventAny(encryptedContent: String, groupId: String, keyVersion: Int): NostrEvent {
-        val pubHex = keyManager.getPublicKeyHex() ?: error("Nessuna pubkey")
+    suspend fun buildGroupEventAny(encryptedContent: String, groupId: String, keyVersion: Int): NostrEvent =
         // Tag ["v", keyVersion]: permette al destinatario di scegliere subito la
         // chiave giusta dopo una rotazione (parità col web).
-        val event = NostrEvent("", pubHex, System.currentTimeMillis() / 1000,
-            1060, listOf(listOf("g", groupId), listOf("v", keyVersion.toString())), encryptedContent, "")
+        buildAndSignEvent(1060, listOf(listOf("g", groupId), listOf("v", keyVersion.toString())), encryptedContent)
+
+    /**
+     * Costruisce e firma un evento generico (kind/tags/content arbitrari),
+     * gestendo i tre metodi di firma (Amber, NIP-46, chiave locale). Usato per i
+     * kind:1060 e per gli addressable Tipo B (39100 metadata, 39101 lista membri).
+     */
+    suspend fun buildAndSignEvent(kind: Int, tags: List<List<String>>, content: String): NostrEvent {
+        val pubHex = keyManager.getPublicKeyHex() ?: error("Nessuna pubkey")
+        val event = NostrEvent("", pubHex, System.currentTimeMillis() / 1000, kind, tags, content, "")
         return when {
             keyManager.isAmberLogin() ->
                 gson.fromJson(signer.signEvent(gson.toJson(event)), NostrEvent::class.java)

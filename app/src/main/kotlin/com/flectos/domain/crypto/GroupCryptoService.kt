@@ -50,4 +50,18 @@ class GroupCryptoService @Inject constructor(
     /** Decifra un evento kind:1060. */
     fun decryptGroupEvent(event: NostrEvent, groupKeyHex: String): String =
         decryptGroupMessage(event.content, groupKeyHex)
+
+    /**
+     * Costruisce e firma un evento addressable Tipo B (kind:39100 metadata o
+     * 39101 lista membri): content cifrato con la group key, tag ["g"] e ["d"].
+     */
+    suspend fun buildAndSignAddressableEvent(
+        kind: Int,
+        groupId: String,
+        groupKeyHex: String,
+        plaintextJson: String
+    ): NostrEvent {
+        val encrypted = encryptGroupMessage(plaintextJson, groupKeyHex)
+        return nip17.buildAndSignEvent(kind, listOf(listOf("g", groupId), listOf("d", groupId)), encrypted)
+    }
 }

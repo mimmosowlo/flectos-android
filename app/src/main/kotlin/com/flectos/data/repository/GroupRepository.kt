@@ -68,6 +68,9 @@ class GroupRepository @Inject constructor(
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val gson: Gson = GsonBuilder().disableHtmlEscaping().create()
+    // Serializza anche i null: usato per i payload che portano la foto del gruppo,
+    // così "picture": null = foto rimossa (l'admin manda sempre il valore corrente).
+    private val gsonNulls: Gson = GsonBuilder().disableHtmlEscaping().serializeNulls().create()
 
     private val _joinRequests = MutableStateFlow<Map<String, List<String>>>(emptyMap())
     val joinRequests: StateFlow<Map<String, List<String>>> = _joinRequests.asStateFlow()
@@ -226,10 +229,13 @@ class GroupRepository @Inject constructor(
             // Applica i metadata SOLO se il publisher è admin del gruppo
             // (anti-spoofing: un membro qualsiasi non può riscrivere nome/foto).
             if (groupDao.getMembersForGroup(groupId).none { it.pubkey == event.pubkey && it.role == "admin" }) return
+            // picture presente (anche null) = valore autorevole dall'admin (null = rimossa);
+            // chiave assente (client vecchio) = invariata.
+            val newPicture = if (meta.containsKey("picture")) meta["picture"] as? String else group.picture
             groupDao.upsertGroup(
                 group.copy(
                     name = (meta["name"] as? String) ?: group.name,
-                    picture = (meta["picture"] as? String) ?: group.picture
+                    picture = newPicture
                 )
             )
         } catch (e: Exception) {
@@ -345,6 +351,40 @@ class GroupRepository @Inject constructor(
         return group
     }
 
+    /** Aggiorna nome/foto del gruppo (solo admin) e propaga ai membri. */
+    suspend fun updateGroupMetadata(groupId: String, name: String, picture: String?) {
+        val myPubkey = keyManager.getPublicKeyHex() ?: error("Nessuna pubkey")
+        val group = groupDao.getGroupById(groupId) ?: error("Gruppo non trovato")
+        require(group.myRole == "admin") { "Solo gli admin possono modificare il gruppo" }
+        val newName = name.trim().ifBlank { group.name }
+
+        groupDao.upsertGroup(group.copy(name = newName, picture = picture))
+
+        if (group.groupType == "large") {
+            // Tipo B: ripubblica i metadata kind:39100 (cifrati con la group key).
+            publishGroupMetadata(groupId)
+        } else {
+            // Tipo A: ri-manda il group_invite (nome/foto/lista) a tutti i membri.
+            val recipients = groupDao.getMembersForGroup(groupId).map { it.pubkey }.filter { it != myPubkey }
+            notifyMembersJoined(groupId, newName, recipients, myPubkey)
+        }
+    }
+
+    /** Pubblica il kind:39100 (metadata cifrato) per un gruppo Tipo B. */
+    private suspend fun publishGroupMetadata(groupId: String) {
+        val group = groupDao.getGroupById(groupId) ?: return
+        if (group.groupType != "large") return
+        val key = groupDao.getCurrentGroupKey(groupId) ?: return
+        val metadataJson = gsonNulls.toJson(mapOf(
+            "groupId" to groupId,
+            "name" to group.name,
+            "picture" to group.picture,
+            "keyVersion" to key.keyVersion
+        ))
+        val event = groupCrypto.buildAndSignAddressableEvent(39100, groupId, key.keyHex, metadataJson)
+        wsClient.publish(event)
+    }
+
     suspend fun addMember(groupId: String, newPubkey: String) {
         val myPubkey = keyManager.getPublicKeyHex() ?: error("Nessuna pubkey")
         val group = groupDao.getGroupById(groupId) ?: error("Gruppo non trovato")
@@ -413,6 +453,7 @@ class GroupRepository @Inject constructor(
     suspend fun handleGroupKeyReceived(
         groupId: String,
         groupName: String?,
+        picture: String?,
         keyHex: String,
         keyVersion: Int,
         senderPubkey: String
@@ -423,7 +464,7 @@ class GroupRepository @Inject constructor(
             groupDao.upsertGroup(GroupEntity(
                 groupId = groupId,
                 name = groupName ?: "Gruppo",
-                picture = null,
+                picture = picture,
                 groupType = "large",
                 access = "closed",
                 myRole = "member",
@@ -444,6 +485,7 @@ class GroupRepository @Inject constructor(
     suspend fun handleGroupInviteReceived(
         groupId: String,
         groupName: String?,
+        picture: String?,
         incomingMembers: List<Map<String, String>>?,
         senderPubkey: String
     ) {
@@ -470,7 +512,7 @@ class GroupRepository @Inject constructor(
             groupDao.upsertGroup(GroupEntity(
                 groupId = groupId,
                 name = groupName ?: "Gruppo",
-                picture = null,
+                picture = picture,
                 groupType = "small",
                 access = "closed",
                 myRole = myRole,
@@ -483,13 +525,15 @@ class GroupRepository @Inject constructor(
             groupDao.upsertMembers(members)
             Log.d(TAG, "group_invite: gruppo $groupId creato con ${members.size} membri (isSelfInvite=$isSelfInvite)")
         } else if (parsed != null) {
-            // Aggiornamento membership (es. dopo addMember): applica la lista SOLO
-            // se il mittente è admin del gruppo (anti-spoofing).
+            // Aggiornamento (addMember o rinomina/foto): applica lista + metadata
+            // SOLO se il mittente è admin del gruppo (anti-spoofing).
             val isFromAdmin = groupDao.getMembersForGroup(groupId).any { it.pubkey == senderPubkey && it.role == "admin" }
             if (isFromAdmin) {
                 groupDao.removeAllMembers(groupId)
                 groupDao.upsertMembers(parsed)
-                Log.d(TAG, "group_invite: membership aggiornata per $groupId (${parsed.size} membri)")
+                val name = groupName?.takeIf { it.isNotBlank() } ?: existing.name
+                groupDao.upsertGroup(existing.copy(name = name, picture = picture))
+                Log.d(TAG, "group_invite: membership/metadata aggiornati per $groupId (${parsed.size} membri)")
             }
         }
     }
@@ -533,10 +577,12 @@ class GroupRepository @Inject constructor(
         recipients: List<String>,
         senderPubkey: String
     ) {
-        val keyPayload = gson.toJson(mapOf(
+        val picture = groupDao.getGroupById(groupId)?.picture
+        val keyPayload = gsonNulls.toJson(mapOf(
             "type" to "group_key",
             "groupId" to groupId,
             "groupName" to groupName,
+            "picture" to picture,
             "keyHex" to keyHex,
             "keyVersion" to keyVersion
         ))
@@ -571,10 +617,12 @@ class GroupRepository @Inject constructor(
         // La lista membri COMPLETA (con ruoli) viaggia nel payload: così ogni
         // membro conosce tutti gli altri e può scrivergli (wrap per-membro Tipo A).
         val allMembers = groupDao.getMembersForGroup(groupId)
-        val payload = gson.toJson(mapOf(
+        val picture = groupDao.getGroupById(groupId)?.picture
+        val payload = gsonNulls.toJson(mapOf(
             "type" to "group_invite",
             "groupId" to groupId,
             "groupName" to groupName,
+            "picture" to picture,
             "members" to allMembers.map { mapOf("pubkey" to it.pubkey, "role" to it.role) }
         ))
         for (member in recipients) {

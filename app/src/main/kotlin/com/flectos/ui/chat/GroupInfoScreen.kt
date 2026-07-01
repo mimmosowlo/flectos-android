@@ -13,11 +13,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import coil3.compose.AsyncImage
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -39,6 +41,10 @@ fun GroupInfoScreen(
     val isAdmin = myRole == "admin"
 
     var showLeaveConfirm by remember { mutableStateOf(false) }
+    var editingMeta by remember { mutableStateOf(false) }
+    var editName by remember { mutableStateOf("") }
+    var editPicture by remember { mutableStateOf<String?>(null) }
+    val uploadingPicture by groupViewModel.uploadingPicture.collectAsState()
 
     // Se openGroup non è già stato chiamato (navigazione diretta), lo chiama qui
     LaunchedEffect(groupId) {
@@ -75,27 +81,76 @@ fun GroupInfoScreen(
                         .padding(horizontal = 16.dp, vertical = 20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // Avatar gruppo
-                    Box(
-                        modifier = Modifier
-                            .size(72.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            group.name.take(1).uppercase(),
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 28.sp
+                    if (editingMeta) {
+                        GroupPicturePicker(
+                            picture = editPicture,
+                            name = editName,
+                            uploading = uploadingPicture,
+                            onPick = { b, m, f ->
+                                groupViewModel.uploadGroupPicture(b, m, f) { url -> if (url != null) editPicture = url }
+                            },
+                            onRemove = { editPicture = null }
                         )
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = editName,
+                            onValueChange = { editName = it },
+                            label = { Text("Nome gruppo") },
+                            singleLine = true
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = { editingMeta = false }) { Text("Annulla") }
+                            Button(
+                                onClick = {
+                                    groupViewModel.updateGroupMetadata(editName, editPicture)
+                                    editingMeta = false
+                                },
+                                enabled = editName.isNotBlank() && !uploadingPicture
+                            ) { Text("Salva") }
+                        }
+                    } else {
+                        // Avatar gruppo (foto o iniziale)
+                        Box(
+                            modifier = Modifier
+                                .size(72.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (group.picture != null) {
+                                AsyncImage(
+                                    model = group.picture,
+                                    contentDescription = "Foto del gruppo",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Text(
+                                    group.name.take(1).uppercase(),
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 28.sp
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                group.name,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (isAdmin) {
+                                Spacer(Modifier.width(6.dp))
+                                TextButton(onClick = {
+                                    editName = group.name
+                                    editPicture = group.picture
+                                    editingMeta = true
+                                }) { Text("Modifica") }
+                            }
+                        }
                     }
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        group.name,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
                     Spacer(Modifier.height(4.dp))
                     val tipoLabel = if (group.groupType == "small") "Piccolo (NIP-17)" else "Grande (chiave simmetrica)"
                     val accessoLabel = if (group.access == "open") "Aperto" else "Chiuso"

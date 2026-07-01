@@ -30,6 +30,8 @@ fun NewGroupScreen(
     var isOpen by remember { mutableStateOf(false) }
     var memberError by remember { mutableStateOf<String?>(null) }
     var resolving by remember { mutableStateOf(false) }
+    var picture by remember { mutableStateOf<String?>(null) }
+    val uploadingPicture by groupViewModel.uploadingPicture.collectAsState()
 
     val groupType = if (isLarge) "large" else "small"
     val access = if (isOpen) "open" else "closed"
@@ -58,6 +60,18 @@ fun NewGroupScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Spacer(Modifier.height(8.dp))
+
+            // Foto del gruppo (opzionale)
+            GroupPicturePicker(
+                picture = picture,
+                name = name,
+                uploading = uploadingPicture,
+                onPick = { bytes, mime, fileName ->
+                    groupViewModel.uploadGroupPicture(bytes, mime, fileName) { url -> if (url != null) picture = url }
+                },
+                onRemove = { picture = null },
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            )
 
             OutlinedTextField(
                 value = name,
@@ -214,7 +228,7 @@ fun NewGroupScreen(
 
             Button(
                 onClick = {
-                    groupViewModel.createGroup(name, null, memberPubkeys, groupType, access)
+                    groupViewModel.createGroup(name, picture, memberPubkeys, groupType, access)
                     onCreated("")
                 },
                 enabled = canCreate,

@@ -213,19 +213,21 @@ class MessageRepository @Inject constructor(
                             val keyHex = payload["keyHex"] as? String
                             val keyVersion = (payload["keyVersion"] as? Double)?.toInt() ?: 1
                             val groupName = payload["groupName"] as? String
+                            val picture = payload["picture"] as? String
                             if (keyHex != null) {
                                 groupRepository.get().handleGroupKeyReceived(
-                                    groupId, groupName, keyHex, keyVersion, unwrapped.senderPubkey
+                                    groupId, groupName, picture, keyHex, keyVersion, unwrapped.senderPubkey
                                 )
                                 return
                             }
                         }
                         "group_invite" -> {
                             val groupName = payload["groupName"] as? String
+                            val picture = payload["picture"] as? String
                             @Suppress("UNCHECKED_CAST")
                             val members = payload["members"] as? List<Map<String, String>>
                             groupRepository.get().handleGroupInviteReceived(
-                                groupId, groupName, members, unwrapped.senderPubkey
+                                groupId, groupName, picture, members, unwrapped.senderPubkey
                             )
                             return
                         }

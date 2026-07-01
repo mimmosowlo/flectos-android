@@ -3,9 +3,11 @@ package com.flectos.ui.chat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.flectos.data.local.MessageDao
+import com.flectos.data.local.RelayRepository
 import com.flectos.data.local.entities.GroupEntity
 import com.flectos.data.local.entities.GroupMemberEntity
 import com.flectos.data.local.entities.MessageEntity
+import com.flectos.data.remote.Nip96Uploader
 import com.flectos.data.repository.GroupRepository
 import com.flectos.domain.crypto.KeyManager
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -19,7 +21,9 @@ import javax.inject.Inject
 class GroupViewModel @Inject constructor(
     private val groupRepository: GroupRepository,
     private val messageDao: MessageDao,
-    private val keyManager: KeyManager
+    private val keyManager: KeyManager,
+    private val nip96: Nip96Uploader,
+    private val relayRepository: RelayRepository
 ) : ViewModel() {
 
     // ── Lista gruppi ─────────────────────────────────────────────────────────────
@@ -114,6 +118,38 @@ class GroupViewModel @Inject constructor(
     fun resolveMember(input: String, onResult: (String?) -> Unit) {
         viewModelScope.launch {
             onResult(groupRepository.resolvePubkeyInput(input))
+        }
+    }
+
+    private val _uploadingPicture = MutableStateFlow(false)
+    val uploadingPicture: StateFlow<Boolean> = _uploadingPicture
+
+    /** Carica un'immagine via NIP-96 e restituisce l'URL (foto del gruppo). */
+    fun uploadGroupPicture(bytes: ByteArray, mimeType: String, fileName: String, onResult: (String?) -> Unit) {
+        if (_uploadingPicture.value) { onResult(null); return }
+        viewModelScope.launch {
+            _uploadingPicture.value = true
+            try {
+                val serverUrl = relayRepository.uploadServer.first()
+                onResult(nip96.upload(bytes, mimeType, fileName, serverUrl))
+            } catch (e: Exception) {
+                android.util.Log.e("GroupViewModel", "upload foto fallito: ${e.message}")
+                onResult(null)
+            } finally {
+                _uploadingPicture.value = false
+            }
+        }
+    }
+
+    /** Aggiorna nome/foto del gruppo attivo (solo admin) e propaga ai membri. */
+    fun updateGroupMetadata(name: String, picture: String?) {
+        val groupId = _activeGroupId.value ?: return
+        viewModelScope.launch {
+            try {
+                groupRepository.updateGroupMetadata(groupId, name, picture)
+            } catch (e: Exception) {
+                android.util.Log.e("GroupViewModel", "updateGroupMetadata fallito: ${e.message}")
+            }
         }
     }
 
