@@ -49,7 +49,8 @@ class GroupRepository @Inject constructor(
     private val groupCrypto: GroupCryptoService,
     private val notificationHelper: NotificationHelper,
     private val appState: AppStateTracker,
-    private val nip05Verifier: Nip05Verifier
+    private val nip05Verifier: Nip05Verifier,
+    private val leftGroups: LeftGroupsRepository
 ) {
 
     /** Risolve npub1…/hex/NIP-05 (nome@dominio) in pubkey hex lowercase, o null. */
@@ -156,6 +157,12 @@ class GroupRepository @Inject constructor(
         val group = groupDao.getGroupById(groupId)
         val keys = groupDao.getAllGroupKeys(groupId)
         if (group == null || keys.isEmpty()) {
+            // Se l'utente è uscito dal gruppo, scarta invece di bufferizzare: il
+            // tombstone impedisce di salvare la group key, quindi il messaggio
+            // resterebbe in memoria indefinitamente in attesa di un flush che non
+            // arriva mai.
+            val me = keyManager.getPublicKeyHex()
+            if (group == null && me != null && leftGroups.isLeft(me, groupId)) return
             // Gruppo o group key non ancora disponibili (la group key arriva via DM
             // kind:1059 su un flusso separato): bufferizza e riprocessa al
             // salvataggio della key, invece di scartare il messaggio.
@@ -421,6 +428,10 @@ class GroupRepository @Inject constructor(
 
     suspend fun leaveGroup(groupId: String) {
         val myPubkey = keyManager.getPublicKeyHex() ?: return
+        // Tombstone PRIMA della cancellazione locale: impedisce che il replay
+        // dell'invito/chiave dai relay ricrei il gruppo al re-sync (vedi
+        // LeftGroupsRepository). Si azzera solo con un re-join esplicito via link.
+        leftGroups.markLeft(myPubkey, groupId)
         groupDao.removeMember(groupId, myPubkey)
         groupDao.deleteGroup(groupId)
         messageDao.deleteConversation(groupId)
@@ -458,6 +469,14 @@ class GroupRepository @Inject constructor(
         keyVersion: Int,
         senderPubkey: String
     ) {
+        // Se l'utente è uscito da questo gruppo, ignora il replay della chiave dai
+        // relay (i gift wrap kind:1059 non scadono subito): senza questa guardia il
+        // gruppo riappare al re-sync. Si azzera solo con un re-join esplicito via link.
+        val me = keyManager.getPublicKeyHex()
+        if (me != null && leftGroups.isLeft(me, groupId)) {
+            Log.d(TAG, "group_key ignorata: $groupId nel tombstone (uscito)")
+            return
+        }
         val now = System.currentTimeMillis() / 1000
         groupDao.upsertGroupKey(GroupKeyEntity(groupId, keyVersion, keyHex, now))
         if (groupDao.getGroupById(groupId) == null) {
@@ -491,6 +510,11 @@ class GroupRepository @Inject constructor(
     ) {
         val now = System.currentTimeMillis() / 1000
         val myPubkey = keyManager.getPublicKeyHex()
+        // Come group_key: ignora il replay dell'invito se l'utente è uscito dal gruppo.
+        if (myPubkey != null && leftGroups.isLeft(myPubkey, groupId)) {
+            Log.d(TAG, "group_invite ignorato: $groupId nel tombstone (uscito)")
+            return
+        }
         // Self-invite: il creatore riceve il proprio gift wrap su un altro dispositivo.
         val isSelfInvite = myPubkey != null && senderPubkey == myPubkey
 
@@ -670,6 +694,13 @@ class GroupRepository @Inject constructor(
         val myPubkey = keyManager.getPublicKeyHex()
             ?: return JoinResult.Error("Devi essere autenticato per unirti.")
         val now = System.currentTimeMillis() / 1000
+
+        // Re-join esplicito via link (intento dell'utente): azzera l'eventuale
+        // tombstone così l'invito/chiave torna ad essere accettato dagli handler.
+        // Va fatto PRIMA del branching aperto/chiuso: per i gruppi chiusi l'admin
+        // risponderà con un group_invite/group_key che altrimenti il tombstone
+        // bloccherebbe (vedi LeftGroupsRepository).
+        leftGroups.clearLeft(myPubkey, p.groupId)
 
         // Gruppo aperto Tipo B: la chiave è nel link → adesione diretta.
         if (p.key != null) {
