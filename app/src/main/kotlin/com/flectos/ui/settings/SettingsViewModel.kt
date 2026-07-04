@@ -6,6 +6,8 @@ import androidx.biometric.BiometricManager
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.flectos.data.local.BiometricRepository
+import com.flectos.data.local.ContactDao
+import com.flectos.data.local.GroupDao
 import com.flectos.data.local.MessageDao
 import com.flectos.data.local.RelayRepository
 import com.flectos.data.local.ThemePreference
@@ -38,6 +40,8 @@ class SettingsViewModel @Inject constructor(
     private val wsClient: NostrWebSocketClient,
     private val keyManager: KeyManager,
     private val messageDao: MessageDao,
+    private val groupDao: GroupDao,
+    private val contactDao: ContactDao,
     private val profileRepository: ProfileRepository,
     private val themeRepository: ThemeRepository,
     private val biometricRepository: BiometricRepository,
@@ -184,8 +188,15 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             wsClient.disconnectAll()
             withContext(Dispatchers.IO) {
+                // Wipe completo e ATTESO di tutti i dati dell'identità. Il DB SQLCipher
+                // non viene cancellato al logout, quindi vanno azzerate esplicitamente
+                // TUTTE le tabelle: prima si pulivano solo messaggi+profili e
+                // groups/membri/chiavi/contatti sopravvivevano nella sidebar della
+                // nuova identità. Si ricostruiscono dai relay al re-login (kind:1059/1060).
                 messageDao.clearAll()
                 profileRepository.clearAll()
+                groupDao.clearAll()
+                contactDao.clearAll()
             }
             // Chiudi la sessione NIP-46 prima di cancellare le chiavi.
             if (keyManager.isNip46Login()) nip46Signer.disconnect()

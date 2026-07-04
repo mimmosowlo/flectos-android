@@ -21,4 +21,8 @@ interface ContactDao {
 
     @Query("DELETE FROM contacts WHERE pubkey = :pubkey")
     suspend fun delete(pubkey: String)
+
+    /** Cancella TUTTI i contatti. Usato dal logout per non lasciare residui tra identità. */
+    @Query("DELETE FROM contacts")
+    suspend fun clearAll()
 }

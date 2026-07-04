@@ -65,4 +65,27 @@ interface GroupDao {
 
     @Query("UPDATE groups SET unreadCount = 0 WHERE groupId = :groupId")
     suspend fun clearUnread(groupId: String)
+
+    // --- Wipe totale (logout) ---
+    // Il logout deve azzerare TUTTE le tabelle di gruppo: il DB SQLCipher non viene
+    // cancellato al logout, quindi senza questo wipe groups/membri/chiavi della
+    // vecchia identità sopravvivono e comparirebbero nella sidebar della nuova. I
+    // dati si ricostruiscono dai relay al re-login (gift wrap kind:1059/1060).
+
+    @Query("DELETE FROM groups")
+    suspend fun clearAllGroups()
+
+    @Query("DELETE FROM group_members")
+    suspend fun clearAllMembers()
+
+    @Query("DELETE FROM group_keys")
+    suspend fun clearAllKeys()
+
+    /** Azzera membri, chiavi e gruppi in un'unica transazione (atomica). */
+    @Transaction
+    suspend fun clearAll() {
+        clearAllKeys()
+        clearAllMembers()
+        clearAllGroups()
+    }
 }
