@@ -99,7 +99,9 @@ class NostrRelayConnection(
     private val getActiveSubscriptions: () -> Map<String, Map<String, Any>>,
     private val onStatusChange: (url: String, status: RelayStatus) -> Unit,
     /** Fix SEC-13 (rev): predicato di dedup condiviso tra tutte le connessioni. */
-    private val isDuplicate: (id: String) -> Boolean
+    private val isDuplicate: (id: String) -> Boolean,
+    /** True se [url] è un relay configurato dall'utente (non solo un discovery). */
+    private val isUserRelay: (url: String) -> Boolean
 ) {
     private var ws: WebSocket? = null
     private var retryDelayMs = INITIAL_RETRY_MS
@@ -155,7 +157,11 @@ class NostrRelayConnection(
                 scope.launch { handleMessage(text) }
             }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                Log.w(TAG, "[$url] Errore: ${t.message}")
+                // I DISCOVERY_RELAYS sono best-effort e non configurati dall'utente:
+                // i loro fallimenti sono attesi e non azionabili → debug, per non
+                // riempire logcat di warning ripetuti. Per i relay dell'utente resta warn.
+                if (isUserRelay(url)) Log.w(TAG, "[$url] Errore: ${t.message}")
+                else Log.d(TAG, "[$url] discovery relay non raggiunto (best-effort): ${t.message}")
                 isConnected = false
                 onStatusChange(url, RelayStatus.ERROR)
                 scheduleReconnect()
@@ -285,7 +291,12 @@ class NostrWebSocketClient @Inject constructor(
 
     var authHandler: (suspend (challenge: String, relayUrl: String) -> NostrEvent?)? = null
 
+    // Relay configurati dall'utente (esclusi i DISCOVERY_RELAYS): usato per decidere
+    // il livello di log dei fallimenti di connessione (warn utente vs debug discovery).
+    @Volatile private var userRelays: Set<String> = emptySet()
+
     fun updateRelays(relayUrls: List<String>) {
+        userRelays = relayUrls.toSet()
         val allNext = (relayUrls + DISCOVERY_RELAYS).toSet()
         val current = connections.keys.toSet()
         (current - allNext).forEach {
@@ -352,7 +363,8 @@ class NostrWebSocketClient @Inject constructor(
             onStatusChange = { relayUrl, status ->
                 _relayStatuses.update { it + (relayUrl to status) }
             },
-            isDuplicate = { id -> seenIds.isDuplicate(id) }
+            isDuplicate = { id -> seenIds.isDuplicate(id) },
+            isUserRelay = { u -> userRelays.contains(u) }
         )
         connections[url] = conn; conn.connect()
     }
