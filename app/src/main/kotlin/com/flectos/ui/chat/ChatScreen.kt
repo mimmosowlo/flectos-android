@@ -29,7 +29,6 @@ import androidx.compose.material.icons.automirrored.filled.Forward
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AttachFile
-import android.Manifest
 import com.flectos.data.location.LocationProvider
 import com.flectos.domain.geo.Geohash
 import androidx.compose.material.icons.filled.Close
