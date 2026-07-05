@@ -9,6 +9,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Condivisione posizione (una lettura on-demand, nessun tracking continuo).
+         COARSE basta per Approssimata/Città; FINE per l'Esatta. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 
     <!-- Necessario per Android 11+ per rilevare Amber, lanciare Intent e
          interrogare il suo ContentProvider (NIP-55 background signing) -->

@@ -29,6 +29,9 @@ import androidx.compose.material.icons.automirrored.filled.Forward
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AttachFile
+import android.Manifest
+import com.flectos.data.location.LocationProvider
+import com.flectos.domain.geo.Geohash
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
@@ -355,6 +358,11 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                     },
                     onSendMedia = { bytes, mimeType, fileName ->
                         viewModel.sendMedia(bytes, mimeType, fileName)
+                    },
+                    onSendLocation = { content ->
+                        // La posizione è un normale messaggio DM (content = geo: URI):
+                        // nessun tag "g", che su Flectos instraderebbe come msg di gruppo.
+                        viewModel.sendMessage(content)
                     },
                     sending = sending,
                     uploading = uploading,
@@ -712,8 +720,14 @@ private fun MessageBubble(
                         }
                     }
                     if (message.content.isNotBlank()) {
-                        Text(annotated, color = textColor,
-                            style = MaterialTheme.typography.bodyMedium)
+                        // Posizione (geo: URI nel content) → card dedicata; altrimenti testo.
+                        // Rileva anche i geo: URI in arrivo da client Nostr esterni.
+                        if (Geohash.parseGeoUri(message.content) != null) {
+                            LocationCard(message.content, isOwn, textColor)
+                        } else {
+                            Text(annotated, color = textColor,
+                                style = MaterialTheme.typography.bodyMedium)
+                        }
                     }
                     Spacer(Modifier.height(2.dp))
                     Row(
@@ -859,6 +873,7 @@ private fun MessageInputBar(
     text: String, onTextChange: (String) -> Unit,
     onSend: () -> Unit,
     onSendMedia: (bytes: ByteArray, mimeType: String, fileName: String) -> Unit,
+    onSendLocation: (String) -> Unit = {},
     sending: Boolean,
     uploading: Boolean,
     enabled: Boolean,
@@ -889,6 +904,18 @@ private fun MessageInputBar(
         }
     }
 
+    var showLocationSheet by remember { mutableStateOf(false) }
+    val locationPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants -> if (grants.values.any { it }) showLocationSheet = true }
+
+    if (showLocationSheet) {
+        LocationShareSheet(
+            onDismiss = { showLocationSheet = false },
+            onConfirm = onSendLocation
+        )
+    }
+
     Column {
         if (replyTo != null && replyToSenderLabel != null) {
             ReplyPreviewBanner(
@@ -914,6 +941,19 @@ private fun MessageInputBar(
                 Icon(Icons.Default.AttachFile, "Allega file",
                     tint = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
                            else MaterialTheme.colorScheme.outline)
+            }
+            IconButton(
+                onClick = {
+                    if (LocationProvider.hasPermission(context)) showLocationSheet = true
+                    else locationPermLauncher.launch(arrayOf(
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION
+                    ))
+                },
+                enabled = enabled,
+                modifier = Modifier.size(40.dp)
+            ) {
+                Text("📍")
             }
             val maxLen = 2000
             OutlinedTextField(
