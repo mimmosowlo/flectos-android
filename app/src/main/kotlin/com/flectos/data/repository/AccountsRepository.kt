@@ -3,6 +3,7 @@ package com.flectos.data.repository
 import android.content.Context
 import com.flectos.data.local.SecurePreferences
 import com.flectos.domain.crypto.KeyManager
+import com.flectos.domain.crypto.LoginMethod
 import com.flectos.domain.crypto.KeystoreSecretCrypto
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
@@ -108,6 +109,27 @@ class AccountsRepository @Inject constructor(
         if (list().any { it.pubkeyHex == pubkeyHex }) {
             prefs.edit().putString(KEY_ACTIVE, pubkeyHex).commit()
         }
+    }
+
+    /**
+     * Attiva l'account [pubkeyHex]: ripristina le sue credenziali nello slot attivo
+     * di KeyManager e lo marca attivo. L'app va poi RIAVVIATA perché il DB punti a
+     * questa identità. Ritorna false se l'account non è nel registro.
+     */
+    fun activate(pubkeyHex: String): Boolean {
+        val acc = get(pubkeyHex) ?: return false
+        keyManager.activateAccount(
+            pubkeyHex = acc.pubkeyHex,
+            method = runCatching { LoginMethod.valueOf(acc.method) }.getOrDefault(LoginMethod.GENERATED),
+            privateKeyHex = acc.privateKeyHex,
+            signerPackage = acc.signerPackage,
+            nip46ClientSecret = acc.nip46ClientSecret,
+            nip46BunkerPubkey = acc.nip46BunkerPubkey,
+            nip46RelayUrl = acc.nip46RelayUrl,
+            nip46BunkerSecret = acc.nip46BunkerSecret,
+        )
+        setActive(pubkeyHex)
+        return true
     }
 
     private fun persist(accounts: List<Account>, active: String?) {

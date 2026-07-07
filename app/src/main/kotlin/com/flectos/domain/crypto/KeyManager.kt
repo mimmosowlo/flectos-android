@@ -314,6 +314,34 @@ class KeyManager @Inject constructor(
         prefs.edit().putString(KEY_DB_PASSPHRASE, hex).apply()
     }
 
+    /**
+     * Rende ATTIVA un'identità già conosciuta (switch multi-account): riscrive lo
+     * slot attivo con le credenziali fornite dallo snapshot di AccountsRepository.
+     * Dopo questa chiamata l'app va riavviata perché il DB (e i repo @Singleton che
+     * cachano i DAO) puntino all'identità giusta.
+     */
+    fun activateAccount(
+        pubkeyHex: String,
+        method: LoginMethod,
+        privateKeyHex: String?,
+        signerPackage: String?,
+        nip46ClientSecret: String?,
+        nip46BunkerPubkey: String?,
+        nip46RelayUrl: String?,
+        nip46BunkerSecret: String?,
+    ) {
+        val e = prefs.edit()
+            .putString(KEY_PUBLIC, pubkeyHex.lowercase())
+            .putString(KEY_METHOD, method.name)
+        if (privateKeyHex != null) e.putString(KEY_PRIVATE, privateKeyHex) else e.remove(KEY_PRIVATE)
+        if (signerPackage != null) e.putString(KEY_SIGNER_PACKAGE, signerPackage) else e.remove(KEY_SIGNER_PACKAGE)
+        if (nip46ClientSecret != null) e.putString(KEY_NIP46_CLIENT_SECRET, nip46ClientSecret) else e.remove(KEY_NIP46_CLIENT_SECRET)
+        if (nip46BunkerPubkey != null) e.putString(KEY_NIP46_BUNKER_PUBKEY, nip46BunkerPubkey) else e.remove(KEY_NIP46_BUNKER_PUBKEY)
+        if (nip46RelayUrl != null) e.putString(KEY_NIP46_RELAY_URL, nip46RelayUrl) else e.remove(KEY_NIP46_RELAY_URL)
+        if (nip46BunkerSecret != null) e.putString(KEY_NIP46_BUNKER_SECRET, nip46BunkerSecret) else e.remove(KEY_NIP46_BUNKER_SECRET)
+        e.commitOrThrow()
+    }
+
     fun clear() {
         // commit() è sincrono: garantisce che le chiavi vengano cancellate
         // prima che il processo possa essere terminato post-logout.

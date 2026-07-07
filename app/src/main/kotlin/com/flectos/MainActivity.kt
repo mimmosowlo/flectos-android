@@ -124,8 +124,13 @@ class MainActivity : AppCompatActivity() {
     fun onLoggedIn() {
         if (!databaseHolder.isReady()) {
             runBlocking { openDbNonBiometric() }
+            NostrWebSocketService.start(this)
+        } else {
+            // DB già aperto = si è AGGIUNTO un account mentre un altro era attivo
+            // (multi-account). Riavvia il processo così il grafo DI (DB + repo)
+            // riparte sull'identità appena registrata come attiva.
+            AppRestart.restart(this)
         }
-        NostrWebSocketService.start(this)
     }
 
     /**
