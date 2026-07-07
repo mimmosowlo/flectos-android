@@ -1226,12 +1226,12 @@ private fun fileNameFromUrl(url: String): String =
     try { url.substringAfterLast('/').substringBefore('?').ifBlank { "file" } }
     catch (_: Exception) { "file" }
 
-@Composable
 /**
  * Rendering dei media E2EE (kind:15). Scarica il ciphertext, verifica l'hash e
  * decifra tramite [onDecryptMedia]; per i ricevuti serve il consenso dell'utente
  * (niente fetch automatico → niente leak di IP/orario al server), automatico per
- * i propri. Immagine → Coil da ByteArray; audio → file di cache + player.
+ * i propri. Immagine → Coil da file; audio → file di cache + player; video/file →
+ * apertura esterna via FileProvider.
  */
 @Composable
 internal fun DecryptedMediaContent(
