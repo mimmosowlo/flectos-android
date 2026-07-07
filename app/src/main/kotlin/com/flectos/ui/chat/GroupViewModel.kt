@@ -7,8 +7,12 @@ import com.flectos.data.local.RelayRepository
 import com.flectos.data.local.entities.GroupEntity
 import com.flectos.data.local.entities.GroupMemberEntity
 import com.flectos.data.local.entities.MessageEntity
+import com.flectos.data.local.entities.ProfileEntity
 import com.flectos.data.remote.Nip96Uploader
+import com.flectos.data.repository.ContactRepository
 import com.flectos.data.repository.GroupRepository
+import com.flectos.data.repository.ProfileRepository
+import com.flectos.domain.DisplayNameResolver
 import com.flectos.domain.crypto.KeyManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -25,7 +29,9 @@ class GroupViewModel @Inject constructor(
     private val nip96: Nip96Uploader,
     private val relayRepository: RelayRepository,
     private val mediaCrypto: com.flectos.domain.crypto.MediaCrypto,
-    private val blossom: com.flectos.data.remote.BlossomUploader
+    private val blossom: com.flectos.data.remote.BlossomUploader,
+    private val profileRepository: ProfileRepository,
+    private val contactRepository: ContactRepository,
 ) : ViewModel() {
 
     // ── Lista gruppi ─────────────────────────────────────────────────────────────
@@ -53,6 +59,25 @@ class GroupViewModel @Inject constructor(
 
     private val _members = MutableStateFlow<List<GroupMemberEntity>>(emptyList())
     val members: StateFlow<List<GroupMemberEntity>> = _members
+
+    // Nomi visualizzati dei membri con l'ordine UNICO (nickname → display_name →
+    // name → nip05 → npub) via DisplayNameResolver. Profili dalla cache locale;
+    // se un membro non ha profilo/nickname → npub abbreviata (mai hex grezzo).
+    private val _memberProfiles: StateFlow<Map<String, ProfileEntity>> = _members
+        .flatMapLatest { members ->
+            if (members.isEmpty()) flowOf(emptyList())
+            else profileRepository.getProfiles(members.map { it.pubkey })
+        }
+        .map { list -> list.associateBy { it.pubkey } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    val memberNames: StateFlow<Map<String, String>> = combine(
+        _members, _memberProfiles, contactRepository.getAllNicknames()
+    ) { members, profiles, nicknames ->
+        members.associate { m ->
+            m.pubkey to DisplayNameResolver.resolve(nicknames[m.pubkey], profiles[m.pubkey], m.pubkey)
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     val joinRequests: StateFlow<List<String>> = _activeGroupId
         .flatMapLatest { groupId ->

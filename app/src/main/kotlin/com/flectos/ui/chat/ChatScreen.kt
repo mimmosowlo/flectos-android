@@ -125,11 +125,8 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     val showExternalAvatars by viewModel.showExternalAvatars.collectAsState()
     val conversationsForForward by viewModel.conversationsForForward.collectAsState()
 
-    // Precedenza: nickname → display_name → name → npub corta.
-    val title = nickname?.ifBlank { null }
-        ?: contactProfile?.displayName?.ifBlank { null }
-        ?: contactProfile?.name?.ifBlank { null }
-        ?: viewModel.npubDisplayName
+    // Ordine nomi UNICO (nickname → display_name → name → nip05 → npub): DisplayNameResolver.
+    val title = com.flectos.domain.DisplayNameResolver.resolve(nickname, contactProfile, viewModel.contactPubkey)
 
     val listState = rememberLazyListState()
     var inputText by remember { mutableStateOf(viewModel.initialDraft) }

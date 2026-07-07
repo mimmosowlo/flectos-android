@@ -46,6 +46,7 @@ import coil3.compose.AsyncImage
 import com.flectos.data.local.entities.GroupEntity
 import com.flectos.data.local.entities.ProfileEntity
 import com.flectos.data.remote.RelayStatus
+import com.flectos.domain.DisplayNameResolver
 import com.flectos.domain.crypto.Bech32
 import com.flectos.data.repository.GroupRepository
 import androidx.compose.ui.platform.LocalContext
@@ -85,10 +86,7 @@ fun ConversationListScreen(
         derivedStateOf {
             if (searchQuery.isBlank()) conversations
             else conversations.filter { conv ->
-                val name = nicknames[conv.contactPubkey]?.ifBlank { null }
-                    ?: profiles[conv.contactPubkey]?.displayName?.ifBlank { null }
-                    ?: profiles[conv.contactPubkey]?.name?.ifBlank { null }
-                    ?: viewModel.npubShort(conv.contactPubkey)
+                val name = DisplayNameResolver.resolve(nicknames[conv.contactPubkey], profiles[conv.contactPubkey], conv.contactPubkey)
                 name.contains(searchQuery, ignoreCase = true) ||
                 conv.lastMessage.contains(searchQuery, ignoreCase = true)
             }
@@ -237,10 +235,7 @@ fun ConversationListScreen(
                         )
                     }
                     items(messageSearchResults, key = { "msg_${it.messageId}" }) { result ->
-                        val contactName = nicknames[result.conversationId]?.ifBlank { null }
-                            ?: profiles[result.conversationId]?.displayName?.ifBlank { null }
-                            ?: profiles[result.conversationId]?.name?.ifBlank { null }
-                            ?: viewModel.npubShort(result.conversationId)
+                        val contactName = DisplayNameResolver.resolve(nicknames[result.conversationId], profiles[result.conversationId], result.conversationId)
                         MessageSearchResultItem(
                             result = result,
                             contactName = contactName,
@@ -271,10 +266,7 @@ fun ConversationListScreen(
                     // Precedenza: nickname locale → display_name → name → npub.
                     // Stessa logica del ViewModel ma applicata reattivamente qui
                     // perché Compose deve ri-renderizzare se `profiles` cambia.
-                    val displayName = nicknames[conv.contactPubkey]?.ifBlank { null }
-                        ?: profile?.displayName?.ifBlank { null }
-                        ?: profile?.name?.ifBlank { null }
-                        ?: viewModel.npubShort(conv.contactPubkey)
+                    val displayName = DisplayNameResolver.resolve(nicknames[conv.contactPubkey], profile, conv.contactPubkey)
                     var showDeleteConfirm by remember { mutableStateOf(false) }
                     val dismissState = rememberSwipeToDismissBoxState(
                         confirmValueChange = { it == SwipeToDismissBoxValue.EndToStart }

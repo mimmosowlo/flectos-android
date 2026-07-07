@@ -202,7 +202,7 @@ fun NewGroupScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    pubkey.take(16) + "…",
+                                    com.flectos.domain.crypto.NpubUtils.npubShort(pubkey),
                                     style = MaterialTheme.typography.bodySmall,
                                     modifier = Modifier.weight(1f),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant

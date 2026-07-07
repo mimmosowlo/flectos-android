@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.flectos.data.local.entities.MessageEntity
+import com.flectos.domain.crypto.NpubUtils
 import java.text.SimpleDateFormat
 import java.util.*
 import kotlin.math.roundToInt
@@ -96,9 +97,8 @@ fun GroupChatScreen(
     val chatItems = remember(messages) { messages.toGroupChatListItems() }
 
     // Mappa pubkey → nome visualizzato dai membri caricati
-    val memberNames = remember(members) {
-        members.associate { m -> m.pubkey to m.pubkey.take(8) }
-    }
+    // Nomi membri con l'ordine UNICO (nickname → display_name → name → nip05 → npub).
+    val memberNames by groupViewModel.memberNames.collectAsState()
 
     LaunchedEffect(groupId) {
         groupViewModel.openGroup(groupId)
@@ -193,7 +193,7 @@ fun GroupChatScreen(
                 replyTo = replyTo,
                 replyToSenderLabel = when {
                     replyTo?.isOwn == true -> "Tu"
-                    replyTo != null -> memberNames[replyTo!!.senderPubkey] ?: replyTo!!.senderPubkey.take(8)
+                    replyTo != null -> memberNames[replyTo!!.senderPubkey] ?: NpubUtils.npubShort(replyTo!!.senderPubkey)
                     else -> null
                 },
                 onCancelReply = { replyTo = null }
@@ -222,10 +222,10 @@ fun GroupChatScreen(
                     is GroupChatListItem.DateHeader -> GroupDateSeparator(item.date)
                     is GroupChatListItem.MessageItem -> {
                         val msg = item.message
-                        val senderLabel = memberNames[msg.senderPubkey] ?: msg.senderPubkey.take(8)
+                        val senderLabel = memberNames[msg.senderPubkey] ?: NpubUtils.npubShort(msg.senderPubkey)
                         val replyToSender = when (msg.replyToIsOwn) {
                             true -> "Tu"
-                            false -> memberNames[msg.senderPubkey] ?: msg.senderPubkey.take(8)
+                            false -> memberNames[msg.senderPubkey] ?: NpubUtils.npubShort(msg.senderPubkey)
                             null -> null
                         }
                         GroupMessageBubble(

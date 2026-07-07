@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import coil3.compose.AsyncImage
+import com.flectos.domain.crypto.NpubUtils
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -34,6 +35,7 @@ fun GroupInfoScreen(
 ) {
     val activeGroup by groupViewModel.activeGroup.collectAsState()
     val members by groupViewModel.members.collectAsState()
+    val memberNames by groupViewModel.memberNames.collectAsState()
     val joinRequests by groupViewModel.joinRequests.collectAsState()
 
     val myPubkey = groupViewModel.publicKey
@@ -223,7 +225,7 @@ fun GroupInfoScreen(
                             }
                             Spacer(Modifier.width(12.dp))
                             Text(
-                                pubkey.take(16) + "…",
+                                NpubUtils.npubShort(pubkey),
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.weight(1f)
                             )
@@ -279,7 +281,7 @@ fun GroupInfoScreen(
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
-                                member.pubkey.take(16) + "…",
+                                memberNames[member.pubkey] ?: NpubUtils.npubShort(member.pubkey),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
