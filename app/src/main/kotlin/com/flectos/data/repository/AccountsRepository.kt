@@ -1,0 +1,105 @@
+package com.flectos.data.repository
+
+import android.content.Context
+import com.flectos.data.local.SecurePreferences
+import com.flectos.domain.crypto.KeyManager
+import com.flectos.domain.crypto.KeystoreSecretCrypto
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Registro multi-account (parità col partizionamento per-identità del web).
+ *
+ * KeyManager conserva SOLO l'identità attiva. Questo repository conserva lo
+ * SNAPSHOT cifrato delle credenziali di OGNI account (chiave privata per nsec/
+ * generated, package per Amber, sessione per NIP-46), così lo switch può
+ * ripristinare l'identità scelta come attiva senza doverla re-inserire.
+ *
+ * Store dedicato (SecurePreferences, AndroidKeyStore) separato da quello di
+ * KeyManager: il logout/clear di KeyManager NON deve svuotare il registro.
+ */
+@Singleton
+class AccountsRepository @Inject constructor(
+    @ApplicationContext context: Context,
+    keystoreCrypto: KeystoreSecretCrypto,
+    private val keyManager: KeyManager,
+) {
+    private val prefs = SecurePreferences(context, PREFS_NAME, keystoreCrypto)
+    private val gson = Gson()
+
+    /** Snapshot di un account. I campi segreti sono a riposo nello store cifrato. */
+    data class Account(
+        val pubkeyHex: String,
+        val method: String,          // GENERATED | NSEC | AMBER | NIP46
+        val addedAt: Long,
+        val privateKeyHex: String? = null,
+        val signerPackage: String? = null,
+        val nip46ClientSecret: String? = null,
+        val nip46BunkerPubkey: String? = null,
+        val nip46RelayUrl: String? = null,
+        val nip46BunkerSecret: String? = null,
+    )
+
+    fun list(): List<Account> {
+        val json = prefs.getString(KEY_ACCOUNTS, null) ?: return emptyList()
+        return runCatching {
+            gson.fromJson<List<Account>>(json, object : TypeToken<List<Account>>() {}.type)
+        }.getOrDefault(emptyList())
+    }
+
+    fun activePubkey(): String? = prefs.getString(KEY_ACTIVE, null)
+
+    fun get(pubkeyHex: String): Account? = list().firstOrNull { it.pubkeyHex == pubkeyHex }
+
+    fun count(): Int = list().size
+
+    /**
+     * Registra (o aggiorna) l'identità ATTUALMENTE attiva in KeyManager come
+     * account nel registro, e la marca come attiva. Da chiamare dopo ogni login.
+     */
+    fun registerActive() {
+        val pub = keyManager.getPublicKeyHex() ?: return
+        val method = keyManager.getLoginMethod()
+        val snapshot = Account(
+            pubkeyHex = pub,
+            method = method.name,
+            addedAt = System.currentTimeMillis() / 1000,
+            privateKeyHex = keyManager.getPrivateKeyHex(),
+            signerPackage = if (keyManager.isAmberLogin()) keyManager.getSignerPackage() else null,
+            nip46ClientSecret = keyManager.getNip46ClientSecret(),
+            nip46BunkerPubkey = keyManager.getNip46BunkerPubkey(),
+            nip46RelayUrl = keyManager.getNip46RelayUrl(),
+            nip46BunkerSecret = keyManager.getNip46BunkerSecret(),
+        )
+        val updated = list().filter { it.pubkeyHex != pub } + snapshot
+        persist(updated, active = pub)
+    }
+
+    /** Rimuove un account dal registro (senza toccare il suo DB). */
+    fun remove(pubkeyHex: String) {
+        val updated = list().filter { it.pubkeyHex != pubkeyHex }
+        val active = activePubkey()?.takeIf { it != pubkeyHex }
+        persist(updated, active = active)
+    }
+
+    fun setActive(pubkeyHex: String) {
+        if (list().any { it.pubkeyHex == pubkeyHex }) {
+            prefs.edit().putString(KEY_ACTIVE, pubkeyHex).commit()
+        }
+    }
+
+    private fun persist(accounts: List<Account>, active: String?) {
+        val editor = prefs.edit().putString(KEY_ACCOUNTS, gson.toJson(accounts))
+        if (active != null) editor.putString(KEY_ACTIVE, active) else editor.remove(KEY_ACTIVE)
+        editor.commit()
+    }
+
+    companion object {
+        private const val PREFS_NAME = "flectos_accounts_v1"
+        private const val KEY_ACCOUNTS = "accounts_json"
+        private const val KEY_ACTIVE = "active_pubkey"
+    }
+}

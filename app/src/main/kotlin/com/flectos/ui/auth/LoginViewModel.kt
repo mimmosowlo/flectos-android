@@ -4,6 +4,7 @@ import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.flectos.domain.crypto.AmberSignerUtil
+import com.flectos.data.repository.AccountsRepository
 import com.flectos.domain.crypto.KeyManager
 import com.flectos.domain.crypto.KeyPair
 import com.flectos.domain.crypto.Nip46SignerManager
@@ -31,11 +32,22 @@ sealed interface LoginUiState {
 @HiltViewModel
 class LoginViewModel @Inject constructor(
     private val keyManager: KeyManager,
-    private val nip46Signer: Nip46SignerManager
+    private val nip46Signer: Nip46SignerManager,
+    private val accountsRepository: AccountsRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow<LoginUiState>(LoginUiState.Idle)
     val uiState: StateFlow<LoginUiState> = _uiState.asStateFlow()
+
+    /**
+     * Login riuscito: registra l'identità nel registro multi-account (snapshot
+     * cifrato per lo switch) e sblocca. Chiamato da tutti i percorsi di login.
+     */
+    private fun onLoginSuccess(kp: KeyPair) {
+        runCatching { accountsRepository.registerActive() }
+        _uiState.value = LoginUiState.Success(kp)
+        _isLoggedIn.value = true
+    }
 
     private val _isLoggedIn = MutableStateFlow(keyManager.hasKeys())
     val isLoggedIn: StateFlow<Boolean> = _isLoggedIn
@@ -61,8 +73,7 @@ class LoginViewModel @Inject constructor(
     fun confirmIdentitySaved() {
         val current = _uiState.value
         if (current is LoginUiState.ShowNewIdentity) {
-            _uiState.value = LoginUiState.Success(current.keyPair)
-            _isLoggedIn.value = true
+            onLoginSuccess(current.keyPair)
         }
     }
 
@@ -70,7 +81,7 @@ class LoginViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.value = LoginUiState.Loading
             runCatching { keyManager.importPrivateKey(input.trim()) }
-                .onSuccess { _uiState.value = LoginUiState.Success(it); _isLoggedIn.value = true }
+                .onSuccess { onLoginSuccess(it) }
                 .onFailure { _uiState.value = LoginUiState.Error(it.message ?: "Chiave non valida") }
         }
     }
@@ -96,7 +107,7 @@ class LoginViewModel @Inject constructor(
             // SECURITY: saveAmberLogin lancia SecurityException se il signerPackage
             // non è nell'allowlist o non è effettivamente installato → bocca il login.
             runCatching { keyManager.saveAmberLogin(pubkey, signerPackage) }
-                .onSuccess { _uiState.value = LoginUiState.Success(it); _isLoggedIn.value = true }
+                .onSuccess { onLoginSuccess(it) }
                 .onFailure { _uiState.value = LoginUiState.Error(it.message ?: "Errore salvataggio Amber") }
         }
     }
@@ -117,9 +128,7 @@ class LoginViewModel @Inject constructor(
             runCatching { nip46Signer.connectBunker(input) }
                 .onSuccess { pubkey ->
                     authJob.cancel()
-                    val kp = KeyPair(publicKeyHex = pubkey, privateKeyHex = null)
-                    _uiState.value = LoginUiState.Success(kp)
-                    _isLoggedIn.value = true
+                    onLoginSuccess(KeyPair(publicKeyHex = pubkey, privateKeyHex = null))
                 }
                 .onFailure { e ->
                     authJob.cancel()
@@ -140,9 +149,7 @@ class LoginViewModel @Inject constructor(
                     launch {
                         runCatching { pubkeyDeferred.await() }
                             .onSuccess { pubkey ->
-                                val kp = KeyPair(publicKeyHex = pubkey, privateKeyHex = null)
-                                _uiState.value = LoginUiState.Success(kp)
-                                _isLoggedIn.value = true
+                                onLoginSuccess(KeyPair(publicKeyHex = pubkey, privateKeyHex = null))
                             }
                             .onFailure { e ->
                                 if (_uiState.value is LoginUiState.NostrConnectUri) {
