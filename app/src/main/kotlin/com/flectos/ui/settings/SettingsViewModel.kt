@@ -47,7 +47,23 @@ class SettingsViewModel @Inject constructor(
     private val biometricRepository: BiometricRepository,
     private val biometricKeyManager: BiometricKeyManager,
     private val nip46Signer: Nip46SignerManager,
+    private val accountsRepository: com.flectos.data.repository.AccountsRepository,
 ) : ViewModel() {
+
+    // ── Multi-account ──────────────────────────────────────────────────────────
+    val accounts: StateFlow<List<com.flectos.data.repository.AccountsRepository.Account>> =
+        MutableStateFlow(accountsRepository.list())
+    val activePubkey: String? = accountsRepository.activePubkey()
+
+    /**
+     * Attiva l'account scelto (ripristina credenziali + lo marca attivo).
+     * Ritorna true se ok: la UI deve poi riavviare l'app ([AppRestart]) perché il
+     * DB riparta sull'identità scelta. No-op se è già l'account attivo.
+     */
+    fun switchAccount(pubkeyHex: String): Boolean {
+        if (pubkeyHex == activePubkey) return false
+        return accountsRepository.activate(pubkeyHex)
+    }
 
     val relays: StateFlow<List<String>> = relayRepository.relays
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), RelayRepository.DEFAULT_RELAYS)

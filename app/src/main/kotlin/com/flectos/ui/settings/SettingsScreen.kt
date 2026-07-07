@@ -13,6 +13,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -38,6 +39,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.flectos.data.local.ThemePreference
 import com.flectos.data.remote.RelayStatus
+import com.flectos.domain.crypto.NpubUtils
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
@@ -112,8 +114,10 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onLogout: () -> Unit,
     onOpenNip05: () -> Unit = {},
+    onAddAccount: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
+    val accounts by viewModel.accounts.collectAsState()
     val relays by viewModel.relays.collectAsState()
     val relayStatuses by viewModel.relayStatuses.collectAsState()
     val themePreference by viewModel.themePreference.collectAsState()
@@ -638,7 +642,53 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.primary
                 )
             }
+            // Switcher multi-account: elenca le identità note; il tap su una diversa
+            // la attiva e riavvia l'app sul suo DB. "Aggiungi account" apre il login.
+            if (accounts.size > 1) {
+                items(accounts, key = { it.pubkeyHex }) { acc ->
+                    val isActive = acc.pubkeyHex == viewModel.activePubkey
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 3.dp)
+                            .clickable(enabled = !isActive) {
+                                if (viewModel.switchAccount(acc.pubkeyHex)) {
+                                    com.flectos.AppRestart.restart(context)
+                                }
+                            }
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    NpubUtils.npubShort(acc.pubkeyHex),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal
+                                )
+                                Text(
+                                    acc.method.lowercase(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (isActive) Text("✓ attivo", style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            }
             item {
+                OutlinedButton(
+                    onClick = onAddAccount,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Aggiungi account") }
+                Spacer(Modifier.height(8.dp))
                 Button(
                     onClick = { showLogoutDialog = true },
                     colors = ButtonDefaults.buttonColors(

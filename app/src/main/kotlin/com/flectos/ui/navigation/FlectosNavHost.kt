@@ -112,7 +112,11 @@ fun FlectosNavHost(
                                 popUpTo(0) { inclusive = true }
                             }
                         },
-                        onOpenNip05 = { navController.navigate("nip05") }
+                        onOpenNip05 = { navController.navigate("nip05") },
+                        // Aggiungi account: apre il login senza svuotare il backstack.
+                        // Al login riuscito, onLoggedIn (DB già aperto) riavvia l'app
+                        // sulla nuova identità appena registrata come attiva.
+                        onAddAccount = { navController.navigate("login") }
                     )
                 }
 
