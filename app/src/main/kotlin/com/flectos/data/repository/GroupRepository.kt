@@ -467,7 +467,8 @@ class GroupRepository @Inject constructor(
         picture: String?,
         keyHex: String,
         keyVersion: Int,
-        senderPubkey: String
+        senderPubkey: String,
+        access: String? = null
     ) {
         // Se l'utente è uscito da questo gruppo, ignora il replay della chiave dai
         // relay (i gift wrap kind:1059 non scadono subito): senza questa guardia il
@@ -485,7 +486,8 @@ class GroupRepository @Inject constructor(
                 name = groupName ?: "Gruppo",
                 picture = picture,
                 groupType = "large",
-                access = "closed",
+                // Accesso reale dal payload (retrocompat: invito vecchio senza campo → "closed").
+                access = if (access == "open") "open" else "closed",
                 myRole = "member",
                 createdAt = now
             ))
@@ -506,7 +508,8 @@ class GroupRepository @Inject constructor(
         groupName: String?,
         picture: String?,
         incomingMembers: List<Map<String, String>>?,
-        senderPubkey: String
+        senderPubkey: String,
+        access: String? = null
     ) {
         val now = System.currentTimeMillis() / 1000
         val myPubkey = keyManager.getPublicKeyHex()
@@ -538,7 +541,8 @@ class GroupRepository @Inject constructor(
                 name = groupName ?: "Gruppo",
                 picture = picture,
                 groupType = "small",
-                access = "closed",
+                // Accesso reale dal payload (retrocompat: invito vecchio senza campo → "closed").
+                access = if (access == "open") "open" else "closed",
                 myRole = myRole,
                 createdAt = now
             ))
@@ -566,6 +570,25 @@ class GroupRepository @Inject constructor(
     suspend fun handleJoinRequestReceived(groupId: String, requesterPubkey: String) {
         val group = groupDao.getGroupById(groupId) ?: return
         if (group.myRole != "admin") return
+        // Già membro (richiesta duplicata / eco relay) → ignora.
+        if (groupDao.getMembersForGroup(groupId).any { it.pubkey == requesterPubkey }) return
+
+        if (group.access == "open") {
+            // Gruppo APERTO: approvazione automatica, senza intervento dell'admin.
+            // addMember consegna al richiedente la group key (Tipo B) o l'invito con
+            // la lista membri (Tipo A) in un gift wrap cifrato → l'ingresso resta
+            // istantaneo anche senza la key nel link.
+            runCatching { addMember(groupId, requesterPubkey) }
+                .onFailure {
+                    // Se l'auto-approvazione fallisce, ricadi sulla coda manuale
+                    // invece di perdere la richiesta.
+                    Log.w(TAG, "auto-approvazione gruppo aperto fallita: ${it.message}")
+                    addJoinRequest(groupId, requesterPubkey)
+                }
+            return
+        }
+
+        // Gruppo CHIUSO: coda di approvazione manuale.
         addJoinRequest(groupId, requesterPubkey)
         if (appState.shouldNotify(groupId)) {
             notificationHelper.showMessageNotification(
@@ -601,14 +624,15 @@ class GroupRepository @Inject constructor(
         recipients: List<String>,
         senderPubkey: String
     ) {
-        val picture = groupDao.getGroupById(groupId)?.picture
+        val grp = groupDao.getGroupById(groupId)
         val keyPayload = gsonNulls.toJson(mapOf(
             "type" to "group_key",
             "groupId" to groupId,
             "groupName" to groupName,
-            "picture" to picture,
+            "picture" to grp?.picture,
             "keyHex" to keyHex,
-            "keyVersion" to keyVersion
+            "keyVersion" to keyVersion,
+            "access" to (grp?.access ?: "closed")
         ))
         for (recipient in recipients) {
             val pair = nip17.createGiftWrapsAny(keyPayload, senderPubkey, recipient)
@@ -641,12 +665,13 @@ class GroupRepository @Inject constructor(
         // La lista membri COMPLETA (con ruoli) viaggia nel payload: così ogni
         // membro conosce tutti gli altri e può scrivergli (wrap per-membro Tipo A).
         val allMembers = groupDao.getMembersForGroup(groupId)
-        val picture = groupDao.getGroupById(groupId)?.picture
+        val grp = groupDao.getGroupById(groupId)
         val payload = gsonNulls.toJson(mapOf(
             "type" to "group_invite",
             "groupId" to groupId,
             "groupName" to groupName,
-            "picture" to picture,
+            "picture" to grp?.picture,
+            "access" to (grp?.access ?: "closed"),
             "members" to allMembers.map { mapOf("pubkey" to it.pubkey, "role" to it.role) }
         ))
         for (member in recipients) {
@@ -681,9 +706,11 @@ class GroupRepository @Inject constructor(
         val sb = StringBuilder("https://flectos.com/#/group/join?id=").append(group.groupId)
         sb.append("&name=").append(URLEncoder.encode(group.name, "UTF-8"))
         keyManager.getPublicKeyHex()?.let { sb.append("&admin=").append(it) }
-        if (group.access == "open" && group.groupType == "large") {
-            groupDao.getCurrentGroupKey(groupId)?.let { sb.append("&key=").append(it.keyHex) }
-        }
+        // PRIVACY: la group key NON viaggia più nel link (&key=). Un URL finisce in
+        // cronologia/screenshot/preview: chiunque lo vedesse leggeva TUTTI i messaggi.
+        // Ora anche i gruppi aperti passano dal flusso join_request → l'admin
+        // auto-approva e la chiave arriva in un gift wrap NIP-17 cifrato per il nuovo
+        // membro. joinGroupViaLink resta compatibile coi vecchi link contenenti &key.
         return sb.toString()
     }
 

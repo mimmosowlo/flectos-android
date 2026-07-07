@@ -37,11 +37,56 @@ class Nip17 @Inject constructor(
         val content: String,
         val senderPubkey: String,
         val createdAt: Long,
-        val intendedRecipient: String?,
+        val intendedRecipient: String?,   // vecchio tag esterno "intended" (solo eventi storici)
         val rumorId: String,
         val replyToId: String?,
-        val groupId: String? = null   // valorizzato per messaggi di gruppo Tipo A (tag ["g"])
+        val groupId: String? = null,  // valorizzato per messaggi di gruppo Tipo A (tag ["g"])
+        // Destinatario reale = primo tag "p" del rumor (cifrato). Presente da sempre
+        // nei rumor Flectos: sostituisce il tag "intended" per instradare le self-copy
+        // SENZA esporre il grafo sociale in chiaro sul wrap kind:1059.
+        val recipientPubkey: String? = null,
+        // Presente solo per i rumor kind:15 (file cifrato E2E).
+        val file: FileMeta? = null
     )
+
+    /**
+     * Metadati di un file cifrato (NIP-17 kind:15), trasportati nei TAG DEL RUMOR
+     * (cifrato NIP-44): chiave/nonce non toccano mai i tag pubblici del kind:1059.
+     * Spec: file-type, encryption-algorithm (aes-gcm), decryption-key,
+     * decryption-nonce, x (SHA-256 hex del ciphertext caricato).
+     */
+    data class FileMeta(
+        val fileType: String,        // MIME del file ORIGINALE
+        val decryptionKey: String,   // 32 byte hex
+        val decryptionNonce: String, // 12 byte hex
+        val hash: String,            // SHA-256 hex del ciphertext (tag "x")
+        val size: Long? = null,      // dimensione file originale (tag "size")
+        val dim: String? = null      // "<w>x<h>" per immagini (tag "dim")
+    )
+
+    private fun fileMetaToTags(m: FileMeta): List<List<String>> = buildList {
+        add(listOf("file-type", m.fileType))
+        add(listOf("encryption-algorithm", "aes-gcm"))
+        add(listOf("decryption-key", m.decryptionKey))
+        add(listOf("decryption-nonce", m.decryptionNonce))
+        add(listOf("x", m.hash))
+        m.size?.let { add(listOf("size", it.toString())) }
+        m.dim?.let { add(listOf("dim", it)) }
+    }
+
+    private fun tagsToFileMeta(tags: List<List<String>>): FileMeta? {
+        fun t(name: String) = tags.firstOrNull { it.firstOrNull() == name }?.getOrNull(1)
+        val key = t("decryption-key") ?: return null
+        val nonce = t("decryption-nonce") ?: return null
+        return FileMeta(
+            fileType = t("file-type") ?: "application/octet-stream",
+            decryptionKey = key,
+            decryptionNonce = nonce,
+            hash = t("x") ?: "",
+            size = t("size")?.toLongOrNull(),
+            dim = t("dim")
+        )
+    }
 
     // ── Entry point unificati ──────────────────────────────────────────────────
 
@@ -100,9 +145,12 @@ class Nip17 @Inject constructor(
         // così il mittente può leggere la propria copia con la propria chiave.
         // Identico al pattern del web (createGiftWrapsNip07) e al path Amber.
         val sealForSelf = buildSeal(rumor, senderPrivkeyHex, senderPubkeyHex, senderPubkeyHex)
+        // PRIVACY: il gift wrap kind:1059 porta SOLO ["p", destinatario-del-wrap] (NIP-59).
+        // Il vecchio tag ["intended", ...] sulle self-copy esponeva in chiaro sui relay il
+        // destinatario reale (grafo sociale queryabile con #intended) — rimosso. Il dato
+        // vive già nel tag "p" del rumor, che è cifrato.
         val toRecipient = buildGiftWrap(sealForRecipient, recipientPubkeyHex, emptyList())
-        val toSelf = buildGiftWrap(sealForSelf, senderPubkeyHex,
-            listOf(listOf("intended", recipientPubkeyHex)))
+        val toSelf = buildGiftWrap(sealForSelf, senderPubkeyHex, emptyList())
         return GiftWrapPair(toRecipient, toSelf, rumor.id)
     }
 
@@ -118,27 +166,33 @@ class Nip17 @Inject constructor(
 
         val rumorJson = nip44.decrypt(seal.content, recipientPrivkeyHex, seal.pubkey)
         val rumor = gson.fromJson(rumorJson, NostrEvent::class.java)
-        require(rumor.kind == 14) { "decryption failed" }
-        // SECURITY NIP-17 MUST: il pubkey del Rumor (kind:14) DEVE coincidere con quello
-        // del Seal (kind:13, firmato e verificato dal relay). Senza questo controllo,
-        // un mittente può incapsulare un Rumor che dichiara un pubkey arbitrario,
-        // permettendo impersonazione di mittente nelle metadata interne all'evento.
+        return parseRumor(seal, rumor, giftWrap)
+    }
+
+    /**
+     * Validazione + parsing condiviso del rumor decifrato (kind:14 testo, kind:15 file).
+     * Usato dal percorso chiave locale e da quello signer esterno.
+     */
+    private fun parseRumor(seal: NostrEvent, rumor: NostrEvent, giftWrap: NostrEvent): UnwrappedMessage {
+        // kind:14 testo, kind:15 file cifrato.
+        require(rumor.kind == 14 || rumor.kind == 15) { "decryption failed" }
+        // SECURITY NIP-17 MUST: il pubkey del Rumor DEVE coincidere con quello del Seal
+        // (kind:13, firmato e verificato dal relay). Anti-impersonazione del mittente.
         require(rumor.pubkey == seal.pubkey) { "decryption failed" }
         // Fix SEC-7: verifica integrità hash del Rumor quando il mittente lo ha incluso.
-        // Alcuni client non impostano l'id del Rumor (kind:14 è non firmato — l'id è
-        // opzionale in pratica). Se l'id è presente MA diverso → rigetta (possibile
-        // manomissione). Se assente (stringa vuota) → skip del check (nulla da verificare).
         if (rumor.id.isNotEmpty()) {
             require(rumor.id == computeEventId(rumor)) { "decryption failed" }
         }
 
         val intendedRecipient = giftWrap.tags
             .firstOrNull { it.firstOrNull() == "intended" }?.getOrNull(1)
-
         // NIP-17: estrae il tag ["e", rumorId, relay, "reply"] se presente
         val replyToId = rumor.tags.firstOrNull { it.firstOrNull() == "e" }?.getOrNull(1)
         // tag ["g", groupId] presente nei messaggi di gruppo Tipo A
         val groupId = rumor.tags.firstOrNull { it.firstOrNull() == "g" }?.getOrNull(1)
+        // Destinatario reale = primo tag "p" del rumor (cifrato, presente da sempre).
+        val recipientPubkey = rumor.tags.firstOrNull { it.firstOrNull() == "p" }?.getOrNull(1)
+        val file = if (rumor.kind == 15) tagsToFileMeta(rumor.tags) else null
 
         return UnwrappedMessage(
             content = rumor.content,
@@ -147,7 +201,9 @@ class Nip17 @Inject constructor(
             intendedRecipient = intendedRecipient,
             rumorId = rumor.id,
             replyToId = replyToId,
-            groupId = groupId
+            groupId = groupId,
+            recipientPubkey = recipientPubkey,
+            file = file
         )
     }
 
@@ -167,9 +223,9 @@ class Nip17 @Inject constructor(
         val rumorJson = serializeRumor(rumor)
         val sealForRecipient = buildSignedSealExternal(rumorJson, senderPubkeyHex, recipientPubkeyHex, signFn, encryptFn)
         val sealForSelf      = buildSignedSealExternal(rumorJson, senderPubkeyHex, senderPubkeyHex, signFn, encryptFn)
+        // PRIVACY: niente tag "intended" sulla self-copy (vedi createGiftWraps).
         val toRecipient = buildGiftWrap(sealForRecipient, recipientPubkeyHex, emptyList())
-        val toSelf = buildGiftWrap(sealForSelf, senderPubkeyHex,
-            listOf(listOf("intended", recipientPubkeyHex)))
+        val toSelf = buildGiftWrap(sealForSelf, senderPubkeyHex, emptyList())
         return GiftWrapPair(toRecipient, toSelf, rumor.id)
     }
 
@@ -204,26 +260,7 @@ class Nip17 @Inject constructor(
         require(verifySeal(seal)) { "decryption failed" }
         val rumorJson = nip44DecryptFn(seal.content, seal.pubkey)
         val rumor = gson.fromJson(rumorJson, NostrEvent::class.java)
-        require(rumor.kind == 14) { "decryption failed" }
-        // SECURITY NIP-17 MUST: pubkey rumor == pubkey seal (anti-impersonazione).
-        require(rumor.pubkey == seal.pubkey) { "decryption failed" }
-        // Fix SEC-7: verifica hash rumor se presente.
-        if (rumor.id.isNotEmpty()) {
-            require(rumor.id == computeEventId(rumor)) { "decryption failed" }
-        }
-        val intendedRecipient = giftWrap.tags
-            .firstOrNull { it.firstOrNull() == "intended" }?.getOrNull(1)
-        val replyToId = rumor.tags.firstOrNull { it.firstOrNull() == "e" }?.getOrNull(1)
-        val groupId   = rumor.tags.firstOrNull { it.firstOrNull() == "g" }?.getOrNull(1)
-        return UnwrappedMessage(
-            content = rumor.content,
-            senderPubkey = seal.pubkey,
-            createdAt = rumor.createdAt,
-            intendedRecipient = intendedRecipient,
-            rumorId = rumor.id,
-            replyToId = replyToId,
-            groupId = groupId
-        )
+        return parseRumor(seal, rumor, giftWrap)
     }
 
     // ── NIP-42 AUTH ────────────────────────────────────────────────────────────

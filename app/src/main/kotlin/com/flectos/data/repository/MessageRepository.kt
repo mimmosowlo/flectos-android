@@ -214,9 +214,10 @@ class MessageRepository @Inject constructor(
                             val keyVersion = (payload["keyVersion"] as? Double)?.toInt() ?: 1
                             val groupName = payload["groupName"] as? String
                             val picture = payload["picture"] as? String
+                            val access = payload["access"] as? String
                             if (keyHex != null) {
                                 groupRepository.get().handleGroupKeyReceived(
-                                    groupId, groupName, picture, keyHex, keyVersion, unwrapped.senderPubkey
+                                    groupId, groupName, picture, keyHex, keyVersion, unwrapped.senderPubkey, access
                                 )
                                 return
                             }
@@ -224,10 +225,11 @@ class MessageRepository @Inject constructor(
                         "group_invite" -> {
                             val groupName = payload["groupName"] as? String
                             val picture = payload["picture"] as? String
+                            val access = payload["access"] as? String
                             @Suppress("UNCHECKED_CAST")
                             val members = payload["members"] as? List<Map<String, String>>
                             groupRepository.get().handleGroupInviteReceived(
-                                groupId, groupName, picture, members, unwrapped.senderPubkey
+                                groupId, groupName, picture, members, unwrapped.senderPubkey, access
                             )
                             return
                         }
@@ -241,7 +243,10 @@ class MessageRepository @Inject constructor(
                 }
             } catch (_: Exception) { }
 
-            val conversationId = unwrapped.intendedRecipient
+            // Self-copy: il destinatario reale arriva dal tag "p" DEL RUMOR (cifrato),
+            // estratto in unwrap. Il fallback su "intended" serve solo per gli eventi
+            // storici pre-fix già sui relay — i nuovi wrap non lo contengono più.
+            val conversationId = (unwrapped.recipientPubkey ?: unwrapped.intendedRecipient)
                 ?.takeIf { unwrapped.senderPubkey == pubHex }
                 ?: unwrapped.senderPubkey
             val isOwn = unwrapped.senderPubkey == pubHex
