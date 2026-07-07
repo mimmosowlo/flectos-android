@@ -237,6 +237,58 @@ class ProfileRepository @Inject constructor(
         )
     }
 
+    // Campi standard dell'editor di profilo (stesso insieme del web).
+    private val profileEditFields = listOf(
+        "display_name", "name", "about", "picture", "banner", "nip05", "lud16", "website"
+    )
+
+    /** Metadati correnti del PROPRIO profilo (per pre-compilare l'editor). */
+    suspend fun getSelfProfileMeta(): Map<String, String> {
+        val pubkey = keyManager.getPublicKeyHex() ?: return emptyMap()
+        val base = parseObject(lastSelfRawContent)
+            ?: entityToMeta(profileDao.getProfileOnce(pubkey))
+            ?: return emptyMap()
+        return profileEditFields.mapNotNull { key ->
+            val el = base.get(key)
+            val v = if (el != null && el.isJsonPrimitive) el.asString else null
+            if (!v.isNullOrBlank()) key to v else null
+        }.toMap()
+    }
+
+    /**
+     * Pubblica un aggiornamento del PROPRIO profilo (kind:0) con i campi
+     * dell'editor, PRESERVANDO gli altri metadati (merge sull'ultimo kind:0).
+     * Campo vuoto = rimozione. Aggiorna subito la cache locale. Rispecchia
+     * publishProfile del web.
+     */
+    suspend fun publishProfile(fields: Map<String, String>) {
+        val pubkey = keyManager.getPublicKeyHex() ?: error("Nessuna identità")
+        val base = parseObject(lastSelfRawContent)
+            ?: entityToMeta(profileDao.getProfileOnce(pubkey))
+            ?: JsonObject()
+        for (key in profileEditFields) {
+            val v = fields[key]?.trim()
+            if (!v.isNullOrEmpty()) base.addProperty(key, v) else base.remove(key)
+        }
+        val event = nip17.signEventAny(0, gson.toJson(base))
+        wsClient.publish(event)
+
+        lastSelfRawContent = event.content
+        val existing = profileDao.getProfileOnce(pubkey)
+        profileDao.upsert(
+            (existing ?: ProfileEntity(pubkey = pubkey)).copy(
+                name = fields["name"]?.trim()?.ifBlank { null },
+                displayName = fields["display_name"]?.trim()?.ifBlank { null },
+                picture = fields["picture"]?.trim()?.ifBlank { null },
+                about = fields["about"]?.trim()?.ifBlank { null },
+                nip05 = fields["nip05"]?.trim()?.ifBlank { null },
+                nip05Verified = null,
+                nip05VerifiedAt = 0L,
+                fetchedAt = System.currentTimeMillis() / 1000,
+            )
+        )
+    }
+
     private fun parseObject(content: String?): JsonObject? {
         if (content == null) return null
         return runCatching { JsonParser.parseString(content).asJsonObject }.getOrNull()

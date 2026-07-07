@@ -22,6 +22,7 @@ import com.flectos.ui.chat.GroupInfoScreen
 import com.flectos.ui.chat.NewGroupScreen
 import com.flectos.ui.conversations.ConversationListScreen
 import com.flectos.ui.nip05.Nip05Screen
+import com.flectos.ui.profile.ProfileEditScreen
 import com.flectos.ui.settings.SettingsScreen
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -113,11 +114,15 @@ fun FlectosNavHost(
                             }
                         },
                         onOpenNip05 = { navController.navigate("nip05") },
+                        onOpenProfileEdit = { navController.navigate("profile_edit") },
                         // Aggiungi account: apre il login senza svuotare il backstack.
                         // Al login riuscito, onLoggedIn (DB già aperto) riavvia l'app
                         // sulla nuova identità appena registrata come attiva.
                         onAddAccount = { navController.navigate("login") }
                     )
+                }
+                composable("profile_edit") {
+                    ProfileEditScreen(onBack = { navController.popBackStack() })
                 }
 
                 composable("nip05") {

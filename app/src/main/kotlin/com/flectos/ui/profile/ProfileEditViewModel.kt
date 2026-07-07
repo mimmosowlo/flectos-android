@@ -1,0 +1,91 @@
+package com.flectos.ui.profile
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.flectos.data.local.RelayRepository
+import com.flectos.data.remote.Nip96Uploader
+import com.flectos.data.repository.ProfileRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/**
+ * Editor del profilo Nostr (kind:0). Pre-compila i campi dal proprio kind:0,
+ * consente upload avatar/banner (NIP-96, immagini pubbliche) e pubblica
+ * l'aggiornamento (merge sull'ultimo kind:0). Parità con il web.
+ */
+@HiltViewModel
+class ProfileEditViewModel @Inject constructor(
+    private val profileRepository: ProfileRepository,
+    private val nip96: Nip96Uploader,
+    private val relayRepository: RelayRepository,
+) : ViewModel() {
+
+    private val _fields = MutableStateFlow<Map<String, String>>(emptyMap())
+    val fields: StateFlow<Map<String, String>> = _fields
+
+    private val _loading = MutableStateFlow(true)
+    val loading: StateFlow<Boolean> = _loading
+
+    private val _saving = MutableStateFlow(false)
+    val saving: StateFlow<Boolean> = _saving
+
+    // null | "picture" | "banner"
+    private val _uploading = MutableStateFlow<String?>(null)
+    val uploading: StateFlow<String?> = _uploading
+
+    private val _error = MutableStateFlow<String?>(null)
+    val error: StateFlow<String?> = _error
+
+    private val _saved = MutableStateFlow(false)
+    val saved: StateFlow<Boolean> = _saved
+
+    init {
+        viewModelScope.launch {
+            _fields.value = profileRepository.getSelfProfileMeta()
+            _loading.value = false
+        }
+    }
+
+    fun get(key: String): String = _fields.value[key] ?: ""
+
+    fun setField(key: String, value: String) {
+        _fields.update { it + (key to value) }
+    }
+
+    fun uploadImage(bytes: ByteArray, mimeType: String, fileName: String, field: String) {
+        if (_uploading.value != null) return
+        viewModelScope.launch {
+            _uploading.value = field; _error.value = null
+            try {
+                val url = nip96.upload(bytes, mimeType, fileName, relayRepository.uploadServer.first())
+                setField(field, url)
+            } catch (e: Exception) {
+                _error.value = "Upload dell'immagine fallito. Puoi incollare un URL."
+            } finally {
+                _uploading.value = null
+            }
+        }
+    }
+
+    fun save() {
+        if (_saving.value) return
+        viewModelScope.launch {
+            _saving.value = true; _error.value = null
+            try {
+                profileRepository.publishProfile(_fields.value)
+                _saved.value = true
+            } catch (e: Exception) {
+                _error.value = e.message ?: "Salvataggio del profilo fallito"
+            } finally {
+                _saving.value = false
+            }
+        }
+    }
+
+    fun clearError() { _error.value = null }
+}

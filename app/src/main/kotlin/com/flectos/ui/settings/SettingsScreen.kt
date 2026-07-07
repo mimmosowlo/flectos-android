@@ -115,6 +115,7 @@ fun SettingsScreen(
     onLogout: () -> Unit,
     onOpenNip05: () -> Unit = {},
     onAddAccount: () -> Unit = {},
+    onOpenProfileEdit: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val accounts by viewModel.accounts.collectAsState()
@@ -264,6 +265,17 @@ fun SettingsScreen(
                             }
                         }
                     }
+                }
+            }
+
+            // Modifica del proprio profilo Nostr (kind:0), come qualsiasi client.
+            item {
+                Spacer(Modifier.height(4.dp))
+                OutlinedButton(
+                    onClick = onOpenProfileEdit,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Modifica profilo Nostr")
                 }
             }
 
