@@ -203,7 +203,8 @@ class MessageRepository @Inject constructor(
                     replyToId = unwrapped.replyToId,
                     replyToContent = replyToContent,
                     replyToIsOwn = replyToIsOwn,
-                    isOwn = isOwn
+                    isOwn = isOwn,
+                    file = unwrapped.file
                 )
                 return
             }

@@ -1,6 +1,7 @@
 package com.flectos.domain.crypto
 
 import com.flectos.domain.model.NostrEvent
+import com.google.gson.Gson
 import java.security.SecureRandom
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -11,6 +12,57 @@ class GroupCryptoService @Inject constructor(
     private val nip17: Nip17
 ) {
     private val random = SecureRandom()
+    private val gson = Gson()
+
+    // --- Tipo B: envelope media dentro il content cifrato del kind:1060 ---
+    // I tag del kind:1060 sono PUBBLICI (evento firmato), quindi la chiave del file
+    // NON può stare nei tag come nel Tipo A. Va nel content, già cifrato con la
+    // group key. Envelope JSON compatibile col web: { __flectosFile, url, file }.
+
+    data class GroupContent(val text: String, val url: String?, val file: Nip17.FileMeta?)
+
+    /** Serializza un messaggio-file di gruppo Tipo B (poi cifrato con la group key). */
+    fun encodeGroupFileContent(url: String, file: Nip17.FileMeta): String = gson.toJson(mapOf(
+        "__flectosFile" to 1,
+        "url" to url,
+        "file" to mapOf(
+            "fileType" to file.fileType,
+            "encryptionAlgorithm" to "aes-gcm",
+            "decryptionKey" to file.decryptionKey,
+            "decryptionNonce" to file.decryptionNonce,
+            "hash" to file.hash,
+            "size" to file.size,
+            "dim" to file.dim
+        )
+    ))
+
+    /** Interpreta il content decifrato di un kind:1060: testo semplice o media. */
+    fun parseGroupContent(plaintext: String): GroupContent {
+        if (plaintext.startsWith("{") && plaintext.contains("\"__flectosFile\"")) {
+            try {
+                @Suppress("UNCHECKED_CAST")
+                val map = gson.fromJson(plaintext, Map::class.java) as? Map<String, Any?>
+                if ((map?.get("__flectosFile") as? Double)?.toInt() == 1) {
+                    val url = map["url"] as? String
+                    @Suppress("UNCHECKED_CAST")
+                    val f = map["file"] as? Map<String, Any?>
+                    val key = f?.get("decryptionKey") as? String
+                    val nonce = f?.get("decryptionNonce") as? String
+                    if (url != null && key != null && nonce != null) {
+                        return GroupContent("", url, Nip17.FileMeta(
+                            fileType = f["fileType"] as? String ?: "application/octet-stream",
+                            decryptionKey = key,
+                            decryptionNonce = nonce,
+                            hash = f["hash"] as? String ?: "",
+                            size = (f["size"] as? Double)?.toLong(),
+                            dim = f["dim"] as? String
+                        ))
+                    }
+                }
+            } catch (_: Exception) { /* non è il nostro envelope: testo */ }
+        }
+        return GroupContent(plaintext, null, null)
+    }
 
     // --- Tipo B: gestione group key ---
 

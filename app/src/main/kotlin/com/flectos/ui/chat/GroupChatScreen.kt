@@ -1,5 +1,8 @@
 package com.flectos.ui.chat
 
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -15,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.*
@@ -26,6 +30,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -36,7 +41,9 @@ import com.flectos.data.local.entities.MessageEntity
 import java.text.SimpleDateFormat
 import java.util.*
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // ─── Modello lista ────────────────────────────────────────────────────────────
 
@@ -182,6 +189,7 @@ fun GroupChatScreen(
                     replyTo = null
                 },
                 enabled = selectedMessage == null,
+                onSendMedia = { bytes, mime, name -> groupViewModel.sendMedia(bytes, mime, name) },
                 replyTo = replyTo,
                 replyToSenderLabel = when {
                     replyTo?.isOwn == true -> "Tu"
@@ -234,7 +242,8 @@ fun GroupChatScreen(
                             onReply = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 replyTo = msg
-                            }
+                            },
+                            onDecryptMedia = { groupViewModel.decryptMediaBytes(it) }
                         )
                     }
                 }
@@ -288,7 +297,8 @@ private fun GroupMessageBubble(
     replyToSenderLabel: String? = null,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    onReply: () -> Unit
+    onReply: () -> Unit,
+    onDecryptMedia: (suspend (MessageEntity) -> ByteArray)? = null
 ) {
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -435,6 +445,12 @@ private fun GroupMessageBubble(
                             }
                         }
 
+                        // Media E2EE (kind:15 Tipo A / envelope 1060 Tipo B): decrypt
+                        // on-demand e render dal blob locale (consenso per i ricevuti).
+                        if (message.mediaKey != null && !message.mediaUrl.isNullOrBlank() && onDecryptMedia != null) {
+                            DecryptedMediaContent(message, isOwn, textColor, onDecryptMedia)
+                        }
+
                         if (message.content.isNotBlank()) {
                             Text(
                                 message.content,
@@ -544,10 +560,31 @@ private fun GroupMessageInputBar(
     onTextChange: (String) -> Unit,
     onSend: () -> Unit,
     enabled: Boolean,
+    onSendMedia: (bytes: ByteArray, mimeType: String, fileName: String) -> Unit = { _, _, _ -> },
     replyTo: MessageEntity? = null,
     replyToSenderLabel: String? = null,
     onCancelReply: () -> Unit = {}
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val fileLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        uri ?: return@rememberLauncherForActivityResult
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val mimeType = context.contentResolver.getType(uri) ?: "application/octet-stream"
+                val fileName = context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (idx >= 0) cursor.getString(idx) else "upload"
+                    } else "upload"
+                } ?: "upload"
+                val bytes = context.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+                withContext(Dispatchers.Main) { onSendMedia(bytes, mimeType, fileName) }
+            }
+        }
+    }
     Column {
         if (replyTo != null && replyToSenderLabel != null) {
             GroupReplyPreviewBanner(
@@ -565,6 +602,15 @@ private fun GroupMessageInputBar(
                     .padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.Bottom
             ) {
+                IconButton(
+                    onClick = { fileLauncher.launch(arrayOf("image/*", "video/*", "audio/*", "application/pdf", "text/plain", "application/zip")) },
+                    enabled = enabled,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Icon(Icons.Default.AttachFile, "Allega file",
+                        tint = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
+                               else MaterialTheme.colorScheme.outline)
+                }
                 val maxLen = 2000
                 OutlinedTextField(
                     value = text,

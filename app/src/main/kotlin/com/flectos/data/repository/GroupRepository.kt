@@ -110,19 +110,27 @@ class GroupRepository @Inject constructor(
         replyToId: String?,
         replyToContent: String?,
         replyToIsOwn: Boolean?,
-        isOwn: Boolean
+        isOwn: Boolean,
+        file: Nip17.FileMeta? = null
     ) {
         val cached = messageDao.findById(eventId)
         if (cached != null && cached.rumorId != null) return
 
+        // kind:15: l'URL del ciphertext è nel content, chiave/nonce/hash/MIME nei tag.
         messageDao.insert(MessageEntity(
             id = eventId,
             conversationId = groupId,
             groupId = groupId,
             senderPubkey = senderPubkey,
-            content = content,
+            content = if (file != null) "" else content,
             createdAt = createdAt,
             isOwn = isOwn,
+            mediaUrl = if (file != null) content else null,
+            mediaType = file?.let { mediaTypeFromMime(it.fileType) },
+            mediaKey = file?.decryptionKey,
+            mediaNonce = file?.decryptionNonce,
+            mediaHash = file?.hash,
+            mediaMime = file?.fileType,
             rumorId = rumorId,
             replyToId = replyToId,
             replyToContent = replyToContent,
@@ -188,15 +196,24 @@ class GroupRepository @Inject constructor(
             return
         }
 
+        // Il content decifrato è testo semplice o l'envelope media { url, file }.
+        val parsed = groupCrypto.parseGroupContent(content)
+        val fileMeta = parsed.file
         val isOwn = event.pubkey == pubHex
         messageDao.insert(MessageEntity(
             id = event.id,
             conversationId = groupId,
             groupId = groupId,
             senderPubkey = event.pubkey,
-            content = content,
+            content = parsed.text,
             createdAt = event.createdAt,
-            isOwn = isOwn
+            isOwn = isOwn,
+            mediaUrl = parsed.url,
+            mediaType = fileMeta?.let { mediaTypeFromMime(it.fileType) },
+            mediaKey = fileMeta?.decryptionKey,
+            mediaNonce = fileMeta?.decryptionNonce,
+            mediaHash = fileMeta?.hash,
+            mediaMime = fileMeta?.fileType
         ))
 
         groupDao.updateLastMessageAt(groupId, event.createdAt)
@@ -456,6 +473,37 @@ class GroupRepository @Inject constructor(
             val event = groupCrypto.buildAndSignGroupEvent(content, groupId, key.keyHex, key.keyVersion)
             wsClient.publish(event)
         }
+    }
+
+    /**
+     * Invio media E2E in un gruppo. Il file è già cifrato e caricato su Blossom
+     * (dal ViewModel): qui viaggia solo l'URL del ciphertext + i FileMeta.
+     * Tipo A → rumor kind:15 (chiave nei tag cifrati). Tipo B → envelope { url,
+     * file } dentro il content cifrato del kind:1060. Il messaggio proprio viene
+     * salvato all'eco del relay (come i messaggi di testo di gruppo).
+     */
+    suspend fun sendGroupMediaMessage(groupId: String, url: String, file: Nip17.FileMeta) {
+        val group = groupDao.getGroupById(groupId) ?: error("Gruppo non trovato")
+        val myPubkey = keyManager.getPublicKeyHex() ?: error("Nessuna pubkey")
+
+        if (group.groupType == "small") {
+            val members = groupDao.getMembersForGroup(groupId).map { it.pubkey }
+            val wraps = nip17.createGroupGiftWrapsAny(url, groupId, members, myPubkey, file = file)
+            wraps.forEach { wsClient.publish(it) }
+        } else {
+            val key = groupDao.getCurrentGroupKey(groupId) ?: error("Nessuna group key")
+            val envelope = groupCrypto.encodeGroupFileContent(url, file)
+            val event = groupCrypto.buildAndSignGroupEvent(envelope, groupId, key.keyHex, key.keyVersion)
+            wsClient.publish(event)
+        }
+    }
+
+    // Categoria media dal MIME (per il rendering nella bolla).
+    private fun mediaTypeFromMime(mime: String): String = when {
+        mime.startsWith("image/") -> "image"
+        mime.startsWith("audio/") -> "audio"
+        mime.startsWith("video/") -> "video"
+        else -> "file"
     }
 
     // ── Gestione payload di controllo (group_key / group_invite / join_request) ──

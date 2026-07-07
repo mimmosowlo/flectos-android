@@ -399,10 +399,11 @@ class Nip17 @Inject constructor(
         groupId: String,
         memberPubkeys: List<String>,
         senderPubkeyHex: String,
-        replyToId: String? = null
+        replyToId: String? = null,
+        file: FileMeta? = null
     ): List<NostrEvent> {
         val timestamp = System.currentTimeMillis() / 1000
-        val rumor = buildGroupRumor(content, groupId, memberPubkeys, senderPubkeyHex, timestamp, replyToId)
+        val rumor = buildGroupRumor(content, groupId, memberPubkeys, senderPubkeyHex, timestamp, replyToId, file)
         return when {
             keyManager.isAmberLogin() -> {
                 val rumorJson = serializeRumor(rumor)
@@ -470,14 +471,18 @@ class Nip17 @Inject constructor(
         memberPubkeys: List<String>,
         senderPubkey: String,
         timestamp: Long,
-        replyToId: String? = null
+        replyToId: String? = null,
+        file: FileMeta? = null
     ): NostrEvent {
         val tags = buildList {
             add(listOf("g", groupId))
             memberPubkeys.forEach { pk -> add(listOf("p", pk)) }
             if (replyToId != null) add(listOf("e", replyToId, "", "reply"))
+            // kind:15: media E2EE anche per i gruppi Tipo A (chiave nei tag cifrati).
+            if (file != null) addAll(fileMetaToTags(file))
         }
-        val event = NostrEvent("", senderPubkey, timestamp, 14, tags, content, "")
+        val kind = if (file != null) 15 else 14
+        val event = NostrEvent("", senderPubkey, timestamp, kind, tags, content, "")
         return event.copy(id = computeEventId(event))
     }
 

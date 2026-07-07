@@ -1232,7 +1232,7 @@ private fun fileNameFromUrl(url: String): String =
  * i propri. Immagine → Coil da ByteArray; audio → file di cache + player.
  */
 @Composable
-private fun DecryptedMediaContent(
+internal fun DecryptedMediaContent(
     message: MessageEntity,
     isOwn: Boolean,
     textColor: Color,
@@ -1312,7 +1312,7 @@ private fun DecryptedMediaContent(
 // Scrive il blob decifrato in un file di cache locale (per il player audio, che
 // richiede un path). La cacheDir dell'app è privata; i file restano finché il
 // sistema non li ripulisce.
-private fun writeEncryptedMediaCache(context: android.content.Context, id: String, bytes: ByteArray, ext: String): String? =
+internal fun writeEncryptedMediaCache(context: android.content.Context, id: String, bytes: ByteArray, ext: String): String? =
     try {
         val dir = java.io.File(context.cacheDir, "enc_media").apply { mkdirs() }
         val safeId = id.filter { it.isLetterOrDigit() }.take(40).ifEmpty { "media" }

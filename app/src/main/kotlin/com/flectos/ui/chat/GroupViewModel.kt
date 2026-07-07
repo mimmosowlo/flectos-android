@@ -23,7 +23,9 @@ class GroupViewModel @Inject constructor(
     private val messageDao: MessageDao,
     private val keyManager: KeyManager,
     private val nip96: Nip96Uploader,
-    private val relayRepository: RelayRepository
+    private val relayRepository: RelayRepository,
+    private val mediaCrypto: com.flectos.domain.crypto.MediaCrypto,
+    private val blossom: com.flectos.data.remote.BlossomUploader
 ) : ViewModel() {
 
     // ── Lista gruppi ─────────────────────────────────────────────────────────────
@@ -83,6 +85,41 @@ class GroupViewModel @Inject constructor(
                 android.util.Log.e("GroupViewModel", "sendMessage fallito: ${e.message}")
             }
         }
+    }
+
+    private val _uploading = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val uploading: StateFlow<Boolean> = _uploading
+    private val _uploadError = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    val uploadError: StateFlow<String?> = _uploadError
+    fun clearUploadError() { _uploadError.value = null }
+
+    /** Invio media E2E in un gruppo: cifra → Blossom → kind:15 (A) o envelope 1060 (B). */
+    fun sendMedia(bytes: ByteArray, mimeType: String, fileName: String) {
+        val groupId = _activeGroupId.value ?: return
+        if (_uploading.value) return
+        viewModelScope.launch {
+            _uploading.value = true; _uploadError.value = null
+            try {
+                val enc = mediaCrypto.encrypt(bytes, mimeType)
+                val blossomUrl = relayRepository.blossomServer.first()
+                val url = blossom.upload(enc.ciphertext, blossomUrl)
+                groupRepository.sendGroupMediaMessage(groupId, url, enc.meta)
+            } catch (e: Exception) {
+                android.util.Log.e("GroupViewModel", "sendMedia fallito: ${e.message}")
+                _uploadError.value = "Upload fallito. Controlla la connessione."
+            } finally {
+                _uploading.value = false
+            }
+        }
+    }
+
+    /** Media E2EE: scarica il ciphertext, verifica l'integrità e decifra (per la bolla). */
+    suspend fun decryptMediaBytes(message: com.flectos.data.local.entities.MessageEntity): ByteArray {
+        val url = message.mediaUrl ?: error("Nessun media")
+        val key = message.mediaKey ?: error("Media non cifrato")
+        val nonce = message.mediaNonce ?: error("Nonce mancante")
+        val ciphertext = blossom.download(url)
+        return mediaCrypto.decrypt(ciphertext, key, nonce, message.mediaHash)
     }
 
     fun createGroup(
