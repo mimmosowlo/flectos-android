@@ -60,6 +60,20 @@ class MainActivity : AppCompatActivity() {
     @Inject lateinit var biometricRepository: BiometricRepository
     @Inject lateinit var biometricKeyManager: BiometricKeyManager
     @Inject lateinit var databaseHolder: DatabaseHolder
+    @Inject lateinit var accountsRepository: com.flectos.data.repository.AccountsRepository
+
+    /**
+     * Nome del DB dell'account attivo. Grandfather: se l'identità attiva non è
+     * ancora nel registro multi-account (aggiornamento da build single-account),
+     * la registra ora → eredita "flectos.db" senza migrazione. Va chiamato PRIMA
+     * di aprire il DB.
+     */
+    private fun activeDbName(): String {
+        if (keyManager.hasKeys() && accountsRepository.activePubkey() == null) {
+            runCatching { accountsRepository.registerActive() }
+        }
+        return accountsRepository.activeDbName()
+    }
 
     private val _isLocked = MutableStateFlow(false)
     val isLocked: StateFlow<Boolean> = _isLocked
@@ -81,7 +95,7 @@ class MainActivity : AppCompatActivity() {
     fun onBiometricUnlocked(passphrase: ByteArray) {
         if (!databaseHolder.isReady()) {
             lifecycleScope.launch(Dispatchers.IO) {
-                databaseHolder.supply(DatabaseModule.openDatabase(applicationContext, passphrase))
+                databaseHolder.supply(DatabaseModule.openDatabase(applicationContext, passphrase, activeDbName()))
                 withContext(Dispatchers.Main) {
                     _isLocked.value = false
                     NostrWebSocketService.start(this@MainActivity)
@@ -124,7 +138,7 @@ class MainActivity : AppCompatActivity() {
         if (databaseHolder.isReady()) return
         val passphrase = keyManager.getOrCreateDbPassphrase()
         withContext(Dispatchers.IO) {
-            databaseHolder.supply(DatabaseModule.openDatabase(applicationContext, passphrase))
+            databaseHolder.supply(DatabaseModule.openDatabase(applicationContext, passphrase, activeDbName()))
         }
     }
 

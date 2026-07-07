@@ -148,20 +148,20 @@ object DatabaseModule {
      * combaciante emergono in un punto controllato e recuperabile, invece che più
      * tardi dentro un ViewModel (dove diventerebbe un crash non gestito).
      */
-    fun openDatabase(context: Context, passphrase: ByteArray): AppDatabase {
+    fun openDatabase(context: Context, passphrase: ByteArray, dbName: String = DB_NAME): AppDatabase {
         try {
             SQLiteDatabase.loadLibs(context)
         } catch (t: Throwable) {
             Log.e(TAG, "SQLCipher loadLibs fallito: ${t.message}", t)
             throw t
         }
-        val dbFile = context.getDatabasePath(DB_NAME)
+        val dbFile = context.getDatabasePath(dbName)
         if (isPlaintextSqlite(dbFile)) {
             Log.w(TAG, "Trovato DB legacy plaintext (magic SQLite v3), cancellazione")
-            context.deleteDatabase(DB_NAME)
+            context.deleteDatabase(dbName)
         }
         return try {
-            buildAndOpen(context, passphrase.copyOf())
+            buildAndOpen(context, passphrase.copyOf(), dbName)
         } catch (e: android.database.SQLException) {
             // File cifrato non apribile: corruzione o passphrase non combaciante.
             // android.database.SQLException è la superclasse base da cui derivano le
@@ -171,8 +171,8 @@ object DatabaseModule {
             // Qui il DB è comunque illeggibile: ricrearlo è l'unico recupero possibile.
             // L'identità (chiavi) resta intatta; la cache messaggi si ri-sincronizza dai relay.
             Log.e(TAG, "Apertura SQLCipher fallita (file corrotto o passphrase errata), ricreo il DB", e)
-            context.deleteDatabase(DB_NAME)
-            buildAndOpen(context, passphrase.copyOf())
+            context.deleteDatabase(dbName)
+            buildAndOpen(context, passphrase.copyOf(), dbName)
         }
     }
 
@@ -182,9 +182,9 @@ object DatabaseModule {
      * azzera l'array dopo l'uso: senza copia un eventuale retry di recupero
      * troverebbe la passphrase già cancellata.
      */
-    private fun buildAndOpen(context: Context, passphrase: ByteArray): AppDatabase {
+    private fun buildAndOpen(context: Context, passphrase: ByteArray, dbName: String = DB_NAME): AppDatabase {
         val factory = SupportFactory(passphrase, null, true)
-        val db = Room.databaseBuilder(context, AppDatabase::class.java, DB_NAME)
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
             .openHelperFactory(factory)
             .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
             // SECURITY: NON usare fallbackToDestructiveMigration — cancellerebbe

@@ -35,6 +35,10 @@ class AccountsRepository @Inject constructor(
         val pubkeyHex: String,
         val method: String,          // GENERATED | NSEC | AMBER | NIP46
         val addedAt: Long,
+        // Nome del file DB SQLCipher dell'account. Il PRIMO account eredita il DB
+        // storico "flectos.db" (nessuna migrazione/rename → zero rischio perdita
+        // dati); gli account successivi ottengono un file per-pubkey.
+        val dbName: String = LEGACY_DB_NAME,
         val privateKeyHex: String? = null,
         val signerPackage: String? = null,
         val nip46ClientSecret: String? = null,
@@ -60,13 +64,28 @@ class AccountsRepository @Inject constructor(
      * Registra (o aggiorna) l'identità ATTUALMENTE attiva in KeyManager come
      * account nel registro, e la marca come attiva. Da chiamare dopo ogni login.
      */
+    /** Nome DB dell'account attivo (fallback: DB storico). Usato per aprire il DB giusto. */
+    fun activeDbName(): String {
+        val active = activePubkey() ?: return LEGACY_DB_NAME
+        return get(active)?.dbName ?: LEGACY_DB_NAME
+    }
+
     fun registerActive() {
         val pub = keyManager.getPublicKeyHex() ?: return
         val method = keyManager.getLoginMethod()
+        // dbName: mantieni quello già assegnato (re-login); altrimenti il primo
+        // account eredita "flectos.db", i successivi un file per-pubkey.
+        val existing = get(pub)
+        val dbName = existing?.dbName ?: if (list().none { it.dbName == LEGACY_DB_NAME }) {
+            LEGACY_DB_NAME
+        } else {
+            "flectos-${pub.take(16)}.db"
+        }
         val snapshot = Account(
             pubkeyHex = pub,
             method = method.name,
-            addedAt = System.currentTimeMillis() / 1000,
+            addedAt = existing?.addedAt ?: (System.currentTimeMillis() / 1000),
+            dbName = dbName,
             privateKeyHex = keyManager.getPrivateKeyHex(),
             signerPackage = if (keyManager.isAmberLogin()) keyManager.getSignerPackage() else null,
             nip46ClientSecret = keyManager.getNip46ClientSecret(),
@@ -101,5 +120,7 @@ class AccountsRepository @Inject constructor(
         private const val PREFS_NAME = "flectos_accounts_v1"
         private const val KEY_ACCOUNTS = "accounts_json"
         private const val KEY_ACTIVE = "active_pubkey"
+        /** DB storico single-account: ereditato dal primo account (no migrazione). */
+        const val LEGACY_DB_NAME = "flectos.db"
     }
 }

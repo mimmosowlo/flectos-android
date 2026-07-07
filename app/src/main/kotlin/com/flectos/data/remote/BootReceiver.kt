@@ -30,6 +30,7 @@ class BootReceiver : BroadcastReceiver() {
         val keyManager     = ep.keyManager()
         val biometricRepo  = ep.biometricRepository()
         val databaseHolder = ep.databaseHolder()
+        val accountsRepo   = ep.accountsRepository()
 
         if (!keyManager.hasKeys()) return
 
@@ -46,7 +47,9 @@ class BootReceiver : BroadcastReceiver() {
 
                 if (!databaseHolder.isReady()) {
                     val passphrase = keyManager.getOrCreateDbPassphrase()
-                    databaseHolder.supply(DatabaseModule.openDatabase(context.applicationContext, passphrase))
+                    // DB dell'account attivo (fallback "flectos.db" se il registro è
+                    // vuoto: utente single-account non ancora grandfatherato).
+                    databaseHolder.supply(DatabaseModule.openDatabase(context.applicationContext, passphrase, accountsRepo.activeDbName()))
                 }
 
                 NostrWebSocketService.start(context.applicationContext)

@@ -2,6 +2,7 @@ package com.flectos.di
 
 import com.flectos.data.local.BiometricRepository
 import com.flectos.data.local.DatabaseHolder
+import com.flectos.data.repository.AccountsRepository
 import com.flectos.domain.crypto.BiometricKeyManager
 import com.flectos.domain.crypto.KeyManager
 import dagger.hilt.EntryPoint
@@ -15,4 +16,5 @@ interface KeyManagerEntryPoint {
     fun biometricRepository(): BiometricRepository
     fun biometricKeyManager(): BiometricKeyManager
     fun databaseHolder(): DatabaseHolder
+    fun accountsRepository(): AccountsRepository
 }
