@@ -48,6 +48,8 @@ class LockScreenViewModel @Inject constructor(
         keyManager.clear()
         withContext(Dispatchers.IO) {
             context.deleteDatabase("flectos.db")
+            // Anche i media E2E decifrati in cache (plaintext su disco).
+            runCatching { java.io.File(context.cacheDir, "enc_media").deleteRecursively() }
         }
     }
 }

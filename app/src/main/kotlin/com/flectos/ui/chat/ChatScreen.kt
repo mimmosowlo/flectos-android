@@ -3,6 +3,7 @@ package com.flectos.ui.chat
 import android.Manifest
 import android.content.ClipData
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaPlayer
 import android.media.MediaRecorder
@@ -73,6 +74,7 @@ import kotlin.math.roundToInt
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import coil3.compose.AsyncImage
 import com.flectos.data.local.entities.MessageEntity
@@ -1298,12 +1300,42 @@ internal fun DecryptedMediaContent(
                         .padding(bottom = 4.dp)
                 )
                 message.mediaType == "audio" -> AudioPlayerBubble(url = path, textColor = textColor)
-                else -> Text(
-                    "🔐 Allegato cifrato scaricato (${data.size / 1024} KB)",
-                    color = textColor.copy(alpha = 0.8f),
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(bottom = 4.dp)
-                )
+                else -> {
+                    // Video/file: apri il blob decifrato con un'app esterna via FileProvider.
+                    val icon = if (message.mediaType == "video") "🎬" else "📎"
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                runCatching {
+                                    val uri = FileProvider.getUriForFile(
+                                        context, "${context.packageName}.fileprovider", java.io.File(path)
+                                    )
+                                    val intent = Intent(Intent.ACTION_VIEW).apply {
+                                        setDataAndType(uri, message.mediaMime ?: "*/*")
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(Intent.createChooser(intent, "Apri con"))
+                                }
+                            }
+                            .padding(bottom = 4.dp)
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(icon)
+                            Text(
+                                if (message.mediaType == "video") "Apri video" else "Apri allegato",
+                                color = textColor,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                    }
+                }
             }
         }
     }

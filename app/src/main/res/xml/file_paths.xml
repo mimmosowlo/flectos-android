@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Media E2E decifrati temporaneamente in cache, condivisi via FileProvider
+         verso app esterne (apertura di video/file). -->
+    <cache-path name="enc_media" path="enc_media/" />
+</paths>

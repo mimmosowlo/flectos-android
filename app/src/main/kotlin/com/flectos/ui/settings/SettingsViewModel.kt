@@ -208,6 +208,10 @@ class SettingsViewModel @Inject constructor(
                 profileRepository.clearAll()
                 groupDao.clearAll()
                 contactDao.clearAll()
+                // Media E2E decifrati in cache: sono plaintext su disco (il DB è
+                // cifrato da SQLCipher, questi file no) → non devono sopravvivere al
+                // logout. Parità col revokeAllDecryptedMedia del web.
+                runCatching { java.io.File(context.cacheDir, "enc_media").deleteRecursively() }
             }
             // Chiudi la sessione NIP-46 prima di cancellare le chiavi.
             if (keyManager.isNip46Login()) nip46Signer.disconnect()

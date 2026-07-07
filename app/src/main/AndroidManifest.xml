@@ -49,6 +49,18 @@
             </intent-filter>
         </activity>
 
+        <!-- Condivisione dei media E2E decifrati (cache) verso app esterne per
+             l'apertura di video/file. Authority per-build (segue applicationId). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <service
             android:name=".data.remote.NostrWebSocketService"
             android:foregroundServiceType="dataSync"
