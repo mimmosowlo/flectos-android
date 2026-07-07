@@ -17,6 +17,12 @@ data class MessageEntity(
     val isOwn: Boolean,
     val mediaUrl: String? = null,
     val mediaType: String? = null,
+    // Media E2EE (NIP-17 kind:15): presenti solo se il file è cifrato. Il DB è già
+    // cifrato at-rest da SQLCipher, quindi questi segreti sono protetti su disco.
+    val mediaKey: String? = null,        // AES-GCM key hex (monouso per file)
+    val mediaNonce: String? = null,      // AES-GCM nonce hex
+    val mediaHash: String? = null,       // SHA-256 hex del ciphertext (tag "x")
+    val mediaMime: String? = null,       // MIME del file originale (tag "file-type")
     val rumorId: String? = null,         // id del kind:14 rumor — uguale per mittente e destinatario
     val replyToId: String? = null,       // rumorId del messaggio citato (tag ["e", ...] NIP-17)
     val replyToContent: String? = null,

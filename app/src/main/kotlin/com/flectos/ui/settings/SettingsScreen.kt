@@ -420,6 +420,50 @@ fun SettingsScreen(
                             modifier = Modifier.weight(1f)
                         ) { Text("Ripristina") }
                     }
+                    Text(
+                        "Media pubblici in chiaro (foto gruppo, avatar).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            item {
+                val blossomServer by viewModel.blossomServer.collectAsState()
+                var blossomInput by remember(blossomServer) { mutableStateOf(blossomServer) }
+                var blossomError by remember { mutableStateOf<String?>(null) }
+                Column {
+                    OutlinedTextField(
+                        value = blossomInput,
+                        onValueChange = { blossomInput = it; blossomError = null },
+                        label = { Text("Server Blossom (https://...)") },
+                        isError = blossomError != null,
+                        supportingText = blossomError?.let { { Text(it) } },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                val url = blossomInput.trim()
+                                if (!url.startsWith("https://")) {
+                                    blossomError = "L'URL deve iniziare con https://"
+                                } else {
+                                    viewModel.setBlossomServer(url)
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Salva") }
+                        OutlinedButton(
+                            onClick = { viewModel.resetBlossomServer() },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Ripristina") }
+                    }
+                    Text(
+                        "Media CIFRATI E2E delle chat (il server vede solo ciphertext).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 

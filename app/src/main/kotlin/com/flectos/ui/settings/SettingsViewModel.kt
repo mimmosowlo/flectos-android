@@ -169,6 +169,17 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { relayRepository.resetUploadServer() }
     }
 
+    val blossomServer: StateFlow<String> = relayRepository.blossomServer
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), RelayRepository.DEFAULT_BLOSSOM_SERVER)
+
+    fun setBlossomServer(url: String) {
+        viewModelScope.launch { runCatching { relayRepository.setBlossomServer(url) } }
+    }
+
+    fun resetBlossomServer() {
+        viewModelScope.launch { relayRepository.setBlossomServer(RelayRepository.DEFAULT_BLOSSOM_SERVER) }
+    }
+
     val showExternalAvatars: StateFlow<Boolean> = relayRepository.showExternalAvatars
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 

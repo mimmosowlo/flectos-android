@@ -98,20 +98,21 @@ class Nip17 @Inject constructor(
         content: String,
         senderPubkeyHex: String,
         recipientPubkeyHex: String,
-        replyToId: String? = null
+        replyToId: String? = null,
+        file: FileMeta? = null
     ): GiftWrapPair = when {
         keyManager.isAmberLogin() ->
-            createGiftWrapsWithSigner(content, senderPubkeyHex, recipientPubkeyHex, replyToId,
+            createGiftWrapsWithSigner(content, senderPubkeyHex, recipientPubkeyHex, replyToId, file,
                 signFn = { signer.signEvent(it) },
                 encryptFn = { pt, pub -> signer.nip44Encrypt(pt, pub) })
         keyManager.isNip46Login() ->
-            createGiftWrapsWithSigner(content, senderPubkeyHex, recipientPubkeyHex, replyToId,
+            createGiftWrapsWithSigner(content, senderPubkeyHex, recipientPubkeyHex, replyToId, file,
                 signFn = { nip46Signer.signEvent(it) },
                 encryptFn = { pt, pub -> nip46Signer.nip44Encrypt(pt, pub) })
         else -> {
             val priv = keyManager.getPrivateKeyHex()
                 ?: error("Nessuna chiave privata e login non-Amber/NIP-46")
-            createGiftWraps(content, priv, senderPubkeyHex, recipientPubkeyHex, replyToId)
+            createGiftWraps(content, priv, senderPubkeyHex, recipientPubkeyHex, replyToId, file)
         }
     }
 
@@ -135,10 +136,11 @@ class Nip17 @Inject constructor(
         senderPrivkeyHex: String,
         senderPubkeyHex: String,
         recipientPubkeyHex: String,
-        replyToId: String? = null
+        replyToId: String? = null,
+        file: FileMeta? = null
     ): GiftWrapPair {
         val timestamp = System.currentTimeMillis() / 1000
-        val rumor = buildRumor(content, senderPubkeyHex, recipientPubkeyHex, timestamp, replyToId)
+        val rumor = buildRumor(content, senderPubkeyHex, recipientPubkeyHex, timestamp, replyToId, file)
         // Seal per il destinatario: Rumor cifrato per recipientPubkeyHex.
         val sealForRecipient = buildSeal(rumor, senderPrivkeyHex, senderPubkeyHex, recipientPubkeyHex)
         // Seal per il mittente (self-copy): Rumor cifrato per senderPubkeyHex,
@@ -215,11 +217,12 @@ class Nip17 @Inject constructor(
         senderPubkeyHex: String,
         recipientPubkeyHex: String,
         replyToId: String?,
+        file: FileMeta?,
         signFn: suspend (String) -> String,
         encryptFn: suspend (String, String) -> String
     ): GiftWrapPair {
         val timestamp = System.currentTimeMillis() / 1000
-        val rumor = buildRumor(content, senderPubkeyHex, recipientPubkeyHex, timestamp, replyToId)
+        val rumor = buildRumor(content, senderPubkeyHex, recipientPubkeyHex, timestamp, replyToId, file)
         val rumorJson = serializeRumor(rumor)
         val sealForRecipient = buildSignedSealExternal(rumorJson, senderPubkeyHex, recipientPubkeyHex, signFn, encryptFn)
         val sealForSelf      = buildSignedSealExternal(rumorJson, senderPubkeyHex, senderPubkeyHex, signFn, encryptFn)
@@ -307,6 +310,37 @@ class Nip17 @Inject constructor(
             else -> {
                 val priv = keyManager.getPrivateKeyHex() ?: error("Nessuna chiave privata")
                 val event = NostrEvent("", pubHex, System.currentTimeMillis() / 1000, 27235, tags, "", "")
+                val withId = event.copy(id = computeEventId(event))
+                withId.copy(sig = signEvent(withId, priv))
+            }
+        }
+    }
+
+    /**
+     * Crea l'evento di autorizzazione Blossom (kind:24242, BUD-01) per l'upload dei
+     * MEDIA CIFRATI. I server NIP-96 rifiutano il ciphertext octet-stream; Blossom
+     * lo accetta. Tag "x" = SHA-256 del blob (lega il token al file), scadenza breve.
+     */
+    suspend fun createBlossomAuthEventAny(xHash: String): NostrEvent {
+        val pubHex = keyManager.getPublicKeyHex() ?: error("Nessuna pubkey")
+        val now = System.currentTimeMillis() / 1000
+        val tags = listOf(
+            listOf("t", "upload"),
+            listOf("x", xHash),
+            listOf("expiration", (now + 3600).toString())
+        )
+        return when {
+            keyManager.isAmberLogin() -> {
+                val unsigned = NostrEvent("", pubHex, now, 24242, tags, "Upload media cifrato", "")
+                gson.fromJson(signer.signEvent(gson.toJson(unsigned)), NostrEvent::class.java)
+            }
+            keyManager.isNip46Login() -> {
+                val unsigned = NostrEvent("", pubHex, now, 24242, tags, "Upload media cifrato", "")
+                gson.fromJson(nip46Signer.signEvent(gson.toJson(unsigned)), NostrEvent::class.java)
+            }
+            else -> {
+                val priv = keyManager.getPrivateKeyHex() ?: error("Nessuna chiave privata")
+                val event = NostrEvent("", pubHex, now, 24242, tags, "Upload media cifrato", "")
                 val withId = event.copy(id = computeEventId(event))
                 withId.copy(sig = signEvent(withId, priv))
             }
@@ -452,14 +486,18 @@ class Nip17 @Inject constructor(
         senderPubkey: String,
         recipientPubkey: String,
         timestamp: Long,
-        replyToId: String? = null
+        replyToId: String? = null,
+        file: FileMeta? = null
     ): NostrEvent {
         val tags = buildList {
             add(listOf("p", recipientPubkey))
             // NIP-17: ["e", "<kind-14-id>", "<relay-url>", "reply"] per le reply
             if (replyToId != null) add(listOf("e", replyToId, "", "reply"))
+            // kind:15: chiave/nonce/hash del file cifrato nei tag del rumor (cifrato).
+            if (file != null) addAll(fileMetaToTags(file))
         }
-        val event = NostrEvent("", senderPubkey, timestamp, 14, tags, content, "")
+        val kind = if (file != null) 15 else 14
+        val event = NostrEvent("", senderPubkey, timestamp, kind, tags, content, "")
         return event.copy(id = computeEventId(event))
     }
 

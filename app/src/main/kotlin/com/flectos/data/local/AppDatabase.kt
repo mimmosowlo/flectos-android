@@ -18,7 +18,7 @@ import com.flectos.data.local.entities.ProfileEntity
         GroupMemberEntity::class,
         GroupKeyEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {

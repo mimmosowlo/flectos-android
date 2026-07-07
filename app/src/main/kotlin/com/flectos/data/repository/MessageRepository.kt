@@ -105,16 +105,20 @@ class MessageRepository @Inject constructor(
         url: String,
         mediaType: String,
         recipientPubkeyHex: String,
+        file: Nip17.FileMeta? = null,    // presente = media E2EE (kind:15)
         replyToId: String? = null,       // rumorId del messaggio citato
         replyToContent: String? = null,
         replyToIsOwn: Boolean? = null
     ) {
         val pubHex = keyManager.getPublicKeyHex() ?: error("Nessuna chiave pubblica")
+        // file presente → rumor kind:15 (l'URL del ciphertext è il content, chiave/
+        // nonce/hash nei tag del rumor cifrato). Assente → legacy kind:14 URL in chiaro.
         val pair = nip17.createGiftWrapsAny(
             content = url,
             senderPubkeyHex = pubHex,
             recipientPubkeyHex = recipientPubkeyHex,
-            replyToId = replyToId
+            replyToId = replyToId,
+            file = file
         )
         wsClient.publish(pair.toRecipient)
         wsClient.publish(pair.toSelf)
@@ -127,6 +131,10 @@ class MessageRepository @Inject constructor(
             isOwn = true,
             mediaUrl = url,
             mediaType = mediaType,
+            mediaKey = file?.decryptionKey,
+            mediaNonce = file?.decryptionNonce,
+            mediaHash = file?.hash,
+            mediaMime = file?.fileType,
             rumorId = pair.rumorId,
             replyToId = replyToId,
             replyToContent = replyToContent,
@@ -250,10 +258,17 @@ class MessageRepository @Inject constructor(
                 ?.takeIf { unwrapped.senderPubkey == pubHex }
                 ?: unwrapped.senderPubkey
             val isOwn = unwrapped.senderPubkey == pubHex
-            // PRIVACY: non classificare media nei messaggi ricevuti. Il fetch
-            // automatico rivelerebbe IP + timestamp di lettura al server del mittente.
-            // L'URL rimane in content come link cliccabile; l'utente decide se aprirlo.
-            val media = if (isOwn) detectMediaFromContent(unwrapped.content) else null
+            // Media E2EE (kind:15): l'URL del ciphertext è nel content, chiave/nonce/
+            // hash/MIME nei tag del rumor. Salviamo i campi media; il decrypt avviene
+            // on-demand nella UI (consenso per i ricevuti, automatico per i propri).
+            val file = unwrapped.file
+            // PRIVACY (legacy in chiaro): non classificare media nei messaggi RICEVUTI.
+            // Il fetch automatico rivelerebbe IP + timestamp di lettura al server del
+            // mittente. L'URL resta in content come link; l'utente decide se aprirlo.
+            val media = if (file == null && isOwn) detectMediaFromContent(unwrapped.content) else null
+            val mediaUrl = if (file != null) unwrapped.content else media?.first
+            val mediaType = if (file != null) mediaTypeFromMime(file.fileType) else media?.second
+            val storedContent = if (file != null || media != null) "" else unwrapped.content
 
             // Risolve il contenuto del messaggio citato tramite il rumorId del tag "e"
             var replyToContent: String? = null
@@ -273,11 +288,15 @@ class MessageRepository @Inject constructor(
                 id = event.id,
                 conversationId = conversationId,
                 senderPubkey = unwrapped.senderPubkey,
-                content = if (media != null) "" else unwrapped.content,
+                content = storedContent,
                 createdAt = unwrapped.createdAt,
                 isOwn = isOwn,
-                mediaUrl = media?.first,
-                mediaType = media?.second,
+                mediaUrl = mediaUrl,
+                mediaType = mediaType,
+                mediaKey = file?.decryptionKey,
+                mediaNonce = file?.decryptionNonce,
+                mediaHash = file?.hash,
+                mediaMime = file?.fileType,
                 rumorId = savedRumorId,
                 replyToId = replyToId,
                 replyToContent = replyToContent,
@@ -287,8 +306,8 @@ class MessageRepository @Inject constructor(
             // Aggiorna retroattivamente le risposte che citano questo messaggio ma
             // erano arrivate prima di esso (timestamp casuali NIP-59 → ordine invertito).
             if (savedRumorId != null) {
-                val msgContent = if (media != null) "" else unwrapped.content
-                val msgMediaUrl = media?.first
+                val msgContent = storedContent
+                val msgMediaUrl = mediaUrl
                 val pendingReplies = messageDao.getPendingRepliesForRumorId(savedRumorId)
                 for (reply in pendingReplies) {
                     messageDao.insert(reply.copy(
@@ -317,6 +336,14 @@ class MessageRepository @Inject constructor(
                 notificationHelper.showMessageNotification(NotificationHelper.AMBER_PENDING_ID, "Nuovo messaggio")
             }
         }
+    }
+
+    // Categoria media dal MIME del file originale (per il rendering nella bolla).
+    private fun mediaTypeFromMime(mime: String): String = when {
+        mime.startsWith("image/") -> "image"
+        mime.startsWith("audio/") -> "audio"
+        mime.startsWith("video/") -> "video"
+        else -> "file"
     }
 
     private fun detectMediaFromContent(content: String): Pair<String, String>? {

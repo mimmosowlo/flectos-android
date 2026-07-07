@@ -79,6 +79,16 @@ private val MIGRATION_4_5 = object : Migration(4, 5) {
     }
 }
 
+// Media E2EE (kind:15): colonne chiave/nonce/hash/mime del file cifrato.
+private val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE messages ADD COLUMN mediaKey TEXT")
+        db.execSQL("ALTER TABLE messages ADD COLUMN mediaNonce TEXT")
+        db.execSQL("ALTER TABLE messages ADD COLUMN mediaHash TEXT")
+        db.execSQL("ALTER TABLE messages ADD COLUMN mediaMime TEXT")
+    }
+}
+
 private val MIGRATION_5_6 = object : Migration(5, 6) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE messages ADD COLUMN groupId TEXT")
@@ -176,7 +186,7 @@ object DatabaseModule {
         val factory = SupportFactory(passphrase, null, true)
         val db = Room.databaseBuilder(context, AppDatabase::class.java, DB_NAME)
             .openHelperFactory(factory)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
             // SECURITY: NON usare fallbackToDestructiveMigration — cancellerebbe
             // silenziosamente tutti i messaggi in caso di migrazione mancante.
             .build()

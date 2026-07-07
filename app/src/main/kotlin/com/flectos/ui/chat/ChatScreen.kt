@@ -417,7 +417,8 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                             onReply = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 viewModel.setReplyTo(msg)
-                            }
+                            },
+                            onDecryptMedia = { viewModel.decryptMediaBytes(it) }
                         )
                     }
                 }
@@ -496,7 +497,8 @@ private fun MessageBubble(
     replyToSenderLabel: String? = null,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    onReply: () -> Unit
+    onReply: () -> Unit,
+    onDecryptMedia: (suspend (MessageEntity) -> ByteArray)? = null
 ) {
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -636,8 +638,14 @@ private fun MessageBubble(
                     val annotated = remember(message.content, linkColor) {
                         message.content.annotateMarkdown(linkColor)
                     }
+                    // Media E2EE (kind:15): scarica il ciphertext, verifica l'hash, decifra
+                    // e renderizza dal blob locale. Consenso per i ricevuti, auto per i propri.
+                    if (message.mediaKey != null && !message.mediaUrl.isNullOrBlank() && onDecryptMedia != null) {
+                        DecryptedMediaContent(message, isOwn, textColor, onDecryptMedia)
+                    }
+                    // Media legacy in chiaro (mediaKey == null)
                     // Media: immagine
-                    if (message.mediaType == "image" && !message.mediaUrl.isNullOrBlank()) {
+                    if (message.mediaType == "image" && !message.mediaUrl.isNullOrBlank() && message.mediaKey == null) {
                         val url = message.mediaUrl!!
                         val uriHandler = LocalUriHandler.current
                         if (isOwn) {
@@ -673,7 +681,7 @@ private fun MessageBubble(
                         }
                     }
                     // Media: audio
-                    if (message.mediaType == "audio" && !message.mediaUrl.isNullOrBlank()) {
+                    if (message.mediaType == "audio" && !message.mediaUrl.isNullOrBlank() && message.mediaKey == null) {
                         if (isOwn) {
                             AudioPlayerBubble(url = message.mediaUrl!!, textColor = textColor)
                         } else {
@@ -691,7 +699,7 @@ private fun MessageBubble(
                         }
                     }
                     // Media: video o file generico
-                    if ((message.mediaType == "video" || message.mediaType == "file") && !message.mediaUrl.isNullOrBlank()) {
+                    if ((message.mediaType == "video" || message.mediaType == "file") && !message.mediaUrl.isNullOrBlank() && message.mediaKey == null) {
                         val url = message.mediaUrl!!
                         val uriHandler = LocalUriHandler.current
                         val icon = if (message.mediaType == "video") "🎬" else "📎"
@@ -1215,6 +1223,103 @@ private fun startAudioRecording(
 private fun fileNameFromUrl(url: String): String =
     try { url.substringAfterLast('/').substringBefore('?').ifBlank { "file" } }
     catch (_: Exception) { "file" }
+
+@Composable
+/**
+ * Rendering dei media E2EE (kind:15). Scarica il ciphertext, verifica l'hash e
+ * decifra tramite [onDecryptMedia]; per i ricevuti serve il consenso dell'utente
+ * (niente fetch automatico → niente leak di IP/orario al server), automatico per
+ * i propri. Immagine → Coil da ByteArray; audio → file di cache + player.
+ */
+@Composable
+private fun DecryptedMediaContent(
+    message: MessageEntity,
+    isOwn: Boolean,
+    textColor: Color,
+    onDecryptMedia: suspend (MessageEntity) -> ByteArray
+) {
+    val context = LocalContext.current
+    var consented by remember(message.id) { mutableStateOf(isOwn) }
+    var bytes by remember(message.id) { mutableStateOf<ByteArray?>(null) }
+    var error by remember(message.id) { mutableStateOf<String?>(null) }
+    var loading by remember(message.id) { mutableStateOf(false) }
+
+    LaunchedEffect(message.id, consented) {
+        if (!consented || bytes != null) return@LaunchedEffect
+        loading = true; error = null
+        try {
+            bytes = onDecryptMedia(message)
+        } catch (e: Exception) {
+            error = e.message ?: "Decrittazione media fallita"
+        } finally {
+            loading = false
+        }
+    }
+
+    when {
+        error != null -> Text(
+            "⚠️ $error",
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(bottom = 4.dp)
+        )
+        !consented -> {
+            val label = when (message.mediaType) {
+                "image" -> "Carica immagine"
+                "audio" -> "Riproduci audio"
+                "video" -> "Carica video"
+                else -> "Scarica allegato"
+            }
+            TextButton(onClick = { consented = true }, modifier = Modifier.padding(bottom = 4.dp)) {
+                Text("🔐 $label (cifrato)", color = MaterialTheme.colorScheme.primary)
+            }
+        }
+        loading || bytes == null -> Text(
+            "🔐 Decifro l'allegato…",
+            color = textColor.copy(alpha = 0.7f),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(bottom = 4.dp)
+        )
+        else -> {
+            val data = bytes!!
+            // Scriviamo il blob decifrato in un file di cache e passiamo il File ai
+            // renderer: Coil supporta il model File, MediaPlayer un path locale.
+            // Evita di dipendere dal supporto (incerto) di Coil per il ByteArray grezzo.
+            val ext = when (message.mediaType) { "image" -> "img"; "audio" -> "m4a"; "video" -> "mp4"; else -> "bin" }
+            val path = remember(message.id) { writeEncryptedMediaCache(context, message.id, data, ext) }
+            when {
+                path == null -> Text("⚠️ Media non disponibile", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                message.mediaType == "image" -> AsyncImage(
+                    model = java.io.File(path),
+                    contentDescription = "Immagine",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .padding(bottom = 4.dp)
+                )
+                message.mediaType == "audio" -> AudioPlayerBubble(url = path, textColor = textColor)
+                else -> Text(
+                    "🔐 Allegato cifrato scaricato (${data.size / 1024} KB)",
+                    color = textColor.copy(alpha = 0.8f),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(bottom = 4.dp)
+                )
+            }
+        }
+    }
+}
+
+// Scrive il blob decifrato in un file di cache locale (per il player audio, che
+// richiede un path). La cacheDir dell'app è privata; i file restano finché il
+// sistema non li ripulisce.
+private fun writeEncryptedMediaCache(context: android.content.Context, id: String, bytes: ByteArray, ext: String): String? =
+    try {
+        val dir = java.io.File(context.cacheDir, "enc_media").apply { mkdirs() }
+        val safeId = id.filter { it.isLetterOrDigit() }.take(40).ifEmpty { "media" }
+        val f = java.io.File(dir, "$safeId.$ext")
+        f.writeBytes(bytes)
+        f.absolutePath
+    } catch (_: Exception) { null }
 
 @Composable
 private fun AudioPlayerBubble(url: String, textColor: Color) {

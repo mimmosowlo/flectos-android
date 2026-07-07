@@ -42,8 +42,12 @@ class RelayRepository @Inject constructor(
             "wss://relay.nostr.band"
         )
         const val DEFAULT_UPLOAD_SERVER = "https://nostr.build/api/v2/upload/files"
+        // Server Blossom per i MEDIA CIFRATI E2E: i server NIP-96 rifiutano il
+        // ciphertext octet-stream, Blossom lo accetta (store di blob per SHA-256).
+        const val DEFAULT_BLOSSOM_SERVER = "https://blossom.primal.net"
         private val RELAY_KEY = stringSetPreferencesKey("relay_list")
         private val UPLOAD_SERVER_KEY = stringPreferencesKey("nip96_upload_server")
+        private val BLOSSOM_SERVER_KEY = stringPreferencesKey("blossom_server")
         private val SHOW_EXTERNAL_AVATARS_KEY = booleanPreferencesKey("show_external_avatars")
     }
 
@@ -85,6 +89,14 @@ class RelayRepository @Inject constructor(
     suspend fun setUploadServer(url: String) {
         require(url.startsWith("https://")) { "Il server NIP-96 deve usare https://" }
         context.dataStore.edit { prefs -> prefs[UPLOAD_SERVER_KEY] = url }
+    }
+
+    val blossomServer: Flow<String> = context.dataStore.data
+        .map { prefs -> prefs[BLOSSOM_SERVER_KEY] ?: DEFAULT_BLOSSOM_SERVER }
+
+    suspend fun setBlossomServer(url: String) {
+        require(url.startsWith("https://")) { "Il server Blossom deve usare https://" }
+        context.dataStore.edit { prefs -> prefs[BLOSSOM_SERVER_KEY] = url }
     }
 
     suspend fun resetUploadServer() {

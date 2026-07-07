@@ -32,7 +32,9 @@ class ChatViewModel @Inject constructor(
     private val readStatusRepository: ReadStatusRepository,
     private val savedStateHandle: SavedStateHandle,
     private val nip96: Nip96Uploader,
-    private val relayRepository: RelayRepository
+    private val relayRepository: RelayRepository,
+    private val mediaCrypto: com.flectos.domain.crypto.MediaCrypto,
+    private val blossom: com.flectos.data.remote.BlossomUploader
 ) : ViewModel() {
 
     val contactPubkey: String = checkNotNull(savedStateHandle["pubkey"])
@@ -170,15 +172,19 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             _uploading.value = true; _uploadError.value = null
             try {
-                val serverUrl = relayRepository.uploadServer.first()
-                val url = nip96.upload(bytes, mimeType, fileName, serverUrl)
                 val mediaType = when {
                     mimeType.startsWith("image/") -> "image"
                     mimeType.startsWith("audio/") -> "audio"
                     mimeType.startsWith("video/") -> "video"
                     else -> "file"
                 }
-                repository.sendMediaMessage(url, mediaType, contactPubkey)
+                // Media E2EE: cifra il file, carica SOLO il ciphertext su Blossom
+                // (i server NIP-96 rifiutano l'octet-stream); chiave/nonce/hash
+                // viaggiano nei tag del rumor kind:15 (cifrato).
+                val enc = mediaCrypto.encrypt(bytes, mimeType)
+                val blossomUrl = relayRepository.blossomServer.first()
+                val url = blossom.upload(enc.ciphertext, blossomUrl)
+                repository.sendMediaMessage(url, mediaType, contactPubkey, file = enc.meta)
             } catch (e: Exception) {
                 android.util.Log.e("ChatVM", "sendMedia error", e)
                 _uploadError.value = "Upload fallito. Controlla la connessione."
@@ -189,6 +195,19 @@ class ChatViewModel @Inject constructor(
     }
 
     fun clearUploadError() { _uploadError.value = null }
+
+    /**
+     * Media E2EE: scarica il ciphertext da Blossom, ne verifica l'integrità
+     * (SHA-256 contro il tag "x") e lo decifra. Usato dalla bolla su consenso
+     * (messaggi ricevuti) o subito (propri). Lancia se hash/decrypt falliscono.
+     */
+    suspend fun decryptMediaBytes(message: com.flectos.data.local.entities.MessageEntity): ByteArray {
+        val url = message.mediaUrl ?: error("Nessun media")
+        val key = message.mediaKey ?: error("Media non cifrato")
+        val nonce = message.mediaNonce ?: error("Nonce mancante")
+        val ciphertext = blossom.download(url)
+        return mediaCrypto.decrypt(ciphertext, key, nonce, message.mediaHash)
+    }
 
     override fun onCleared() {
         super.onCleared()
