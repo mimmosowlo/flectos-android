@@ -80,6 +80,8 @@ import coil3.compose.AsyncImage
 import com.flectos.data.local.entities.MessageEntity
 import com.flectos.ui.conversations.NicknameDialog
 import com.flectos.ui.conversations.ProfileAvatar
+import com.flectos.ui.profile.ProfileDialog
+import com.flectos.domain.crypto.NpubUtils
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.*
@@ -135,6 +137,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     var selectedMessage by remember { mutableStateOf<MessageEntity?>(null) }
     var forwardContent by remember { mutableStateOf<String?>(null) }
     var showNicknameDialog by remember { mutableStateOf(false) }
+    var showProfile by remember { mutableStateOf(false) }
     var highlightedMessageId by remember { mutableStateOf<String?>(null) }
 
     val clipboard = LocalClipboard.current
@@ -258,7 +261,8 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                                 pictureUrl = contactProfile?.picture,
                                 displayName = title,
                                 size = 36.dp,
-                                showExternalAvatars = showExternalAvatars
+                                showExternalAvatars = showExternalAvatars,
+                                onClick = { showProfile = true }
                             )
                             Spacer(Modifier.width(10.dp))
                             Column {
@@ -480,6 +484,24 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                 viewModel.setNickname(nick)
                 showNicknameDialog = false
             }
+        )
+    }
+
+    // Dialog profilo Nostr (click sull'avatar nell'header)
+    if (showProfile) {
+        ProfileDialog(
+            pubkey = viewModel.contactPubkey,
+            profile = contactProfile,
+            nickname = nickname,
+            showExternalAvatars = showExternalAvatars,
+            onCopyNpub = {
+                scope.launch {
+                    clipboard.setClipEntry(
+                        ClipEntry(ClipData.newPlainText("flectos", NpubUtils.npub(viewModel.contactPubkey)))
+                    )
+                }
+            },
+            onDismiss = { showProfile = false }
         )
     }
 }

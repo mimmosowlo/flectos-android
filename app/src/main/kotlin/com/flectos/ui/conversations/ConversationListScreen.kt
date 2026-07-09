@@ -717,11 +717,16 @@ fun ProfileAvatar(
     pictureUrl: String?,
     displayName: String,
     size: androidx.compose.ui.unit.Dp,
-    showExternalAvatars: Boolean = false
+    showExternalAvatars: Boolean = false,
+    onClick: (() -> Unit)? = null
 ) {
     var imgError by remember(pictureUrl) { mutableStateOf(false) }
     Box(
-        modifier = Modifier.size(size).clip(CircleShape).background(avatarColor(pubkey)),
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(avatarColor(pubkey))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         contentAlignment = Alignment.Center
     ) {
         if (pictureUrl != null && showExternalAvatars && !imgError) {
