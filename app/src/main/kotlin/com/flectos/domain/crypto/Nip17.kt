@@ -482,10 +482,13 @@ class Nip17 @Inject constructor(
         memberPubkeys: List<String>,
         senderPubkeyHex: String,
         replyToId: String? = null,
-        file: FileMeta? = null
+        file: FileMeta? = null,
+        expiration: Long? = null      // NIP-40: scadenza sui gift wrap esterni (effimeri Tipo A)
     ): List<NostrEvent> {
         val timestamp = System.currentTimeMillis() / 1000
         val rumor = buildGroupRumor(content, groupId, memberPubkeys, senderPubkeyHex, timestamp, replyToId, file)
+        val wrapTags: List<List<String>> =
+            if (expiration != null && expiration > 0) listOf(listOf("expiration", expiration.toString())) else emptyList()
         return when {
             keyManager.isAmberLogin() -> {
                 val rumorJson = serializeRumor(rumor)
@@ -493,7 +496,7 @@ class Nip17 @Inject constructor(
                     val seal = buildSignedSealExternal(rumorJson, senderPubkeyHex, pk,
                         signFn = { signer.signEvent(it) },
                         encryptFn = { pt, pub -> signer.nip44Encrypt(pt, pub) })
-                    buildGiftWrap(seal, pk, emptyList())
+                    buildGiftWrap(seal, pk, wrapTags)
                 }
             }
             keyManager.isNip46Login() -> {
@@ -502,7 +505,7 @@ class Nip17 @Inject constructor(
                     val seal = buildSignedSealExternal(rumorJson, senderPubkeyHex, pk,
                         signFn = { nip46Signer.signEvent(it) },
                         encryptFn = { pt, pub -> nip46Signer.nip44Encrypt(pt, pub) })
-                    buildGiftWrap(seal, pk, emptyList())
+                    buildGiftWrap(seal, pk, wrapTags)
                 }
             }
             else -> {
@@ -510,7 +513,7 @@ class Nip17 @Inject constructor(
                     ?: error("Nessuna chiave privata e login non-Amber/NIP-46")
                 memberPubkeys.map { pk ->
                     val seal = buildSeal(rumor, priv, senderPubkeyHex, pk)
-                    buildGiftWrap(seal, pk, emptyList())
+                    buildGiftWrap(seal, pk, wrapTags)
                 }
             }
         }
@@ -563,10 +566,16 @@ class Nip17 @Inject constructor(
     /**
      * Tipo B (>10 membri): costruisce e firma un evento kind:1060.
      */
-    suspend fun buildGroupEventAny(encryptedContent: String, groupId: String, keyVersion: Int): NostrEvent =
+    suspend fun buildGroupEventAny(encryptedContent: String, groupId: String, keyVersion: Int, expiration: Long? = null): NostrEvent {
         // Tag ["v", keyVersion]: permette al destinatario di scegliere subito la
-        // chiave giusta dopo una rotazione (parità col web).
-        buildAndSignEvent(1060, listOf(listOf("g", groupId), listOf("v", keyVersion.toString())), encryptedContent)
+        // chiave giusta dopo una rotazione. ["expiration", ts]: effimeri Tipo B (NIP-40).
+        val tags = buildList {
+            add(listOf("g", groupId))
+            add(listOf("v", keyVersion.toString()))
+            if (expiration != null && expiration > 0) add(listOf("expiration", expiration.toString()))
+        }
+        return buildAndSignEvent(1060, tags, encryptedContent)
+    }
 
     /**
      * Costruisce e firma un evento generico (kind/tags/content arbitrari),

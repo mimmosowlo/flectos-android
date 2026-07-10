@@ -93,10 +93,11 @@ class GroupCryptoService @Inject constructor(
         content: String,
         groupId: String,
         groupKeyHex: String,
-        keyVersion: Int
+        keyVersion: Int,
+        expiration: Long? = null
     ): NostrEvent {
         val encryptedContent = encryptGroupMessage(content, groupKeyHex)
-        return nip17.buildGroupEventAny(encryptedContent, groupId, keyVersion)
+        return nip17.buildGroupEventAny(encryptedContent, groupId, keyVersion, expiration)
     }
 
     /** Decifra un evento kind:1060. */

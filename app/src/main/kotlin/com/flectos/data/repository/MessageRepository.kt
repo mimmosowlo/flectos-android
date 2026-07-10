@@ -324,7 +324,8 @@ class MessageRepository @Inject constructor(
                     replyToContent = replyToContent,
                     replyToIsOwn = replyToIsOwn,
                     isOwn = isOwn,
-                    file = unwrapped.file
+                    file = unwrapped.file,
+                    expiresAt = expiresAt
                 )
                 return
             }

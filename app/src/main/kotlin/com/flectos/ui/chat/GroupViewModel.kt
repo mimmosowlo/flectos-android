@@ -35,6 +35,7 @@ class GroupViewModel @Inject constructor(
     private val blockRepository: com.flectos.data.repository.BlockRepository,
     private val savedContactRepository: com.flectos.data.repository.SavedContactRepository,
     private val reactionRepository: com.flectos.data.repository.ReactionRepository,
+    private val ephemeralTimerRepository: com.flectos.data.repository.EphemeralTimerRepository,
 ) : ViewModel() {
 
     // ── Lista gruppi ─────────────────────────────────────────────────────────────
@@ -126,6 +127,33 @@ class GroupViewModel @Inject constructor(
         }
     }
 
+    // Messaggi effimeri di gruppo (NIP-40): timer LOCALE per-gruppo (0 = off). Ogni
+    // membro imposta la scadenza dei PROPRI invii; ogni messaggio porta la sua
+    // expiration, quindi scade per tutti. Nessun control sync multi-recipient.
+    val ephemeralSeconds: StateFlow<Int> = _activeGroupId
+        .flatMapLatest { groupId ->
+            if (groupId == null) flowOf(0)
+            else ephemeralTimerRepository.secondsFlow(groupId)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    fun setEphemeralTimer(seconds: Int) {
+        val groupId = _activeGroupId.value ?: return
+        viewModelScope.launch {
+            ephemeralTimerRepository.setTimer(groupId, seconds, System.currentTimeMillis() / 1000)
+        }
+    }
+
+    fun purgeExpired() {
+        viewModelScope.launch { messageDao.deleteExpired(System.currentTimeMillis() / 1000) }
+    }
+
+    /** Scadenza assoluta (epoch s) per un nuovo invio nel gruppo, o null se timer off. */
+    private suspend fun groupExpiration(groupId: String): Long? {
+        val seconds = ephemeralTimerRepository.secondsOnce(groupId)
+        return if (seconds > 0) System.currentTimeMillis() / 1000 + seconds else null
+    }
+
     val joinRequests: StateFlow<List<String>> = _activeGroupId
         .flatMapLatest { groupId ->
             if (groupId == null) flowOf(emptyList())
@@ -152,7 +180,7 @@ class GroupViewModel @Inject constructor(
         val groupId = _activeGroupId.value ?: return
         viewModelScope.launch {
             try {
-                groupRepository.sendGroupMessage(groupId, content, replyToId)
+                groupRepository.sendGroupMessage(groupId, content, replyToId, groupExpiration(groupId))
             } catch (e: Exception) {
                 android.util.Log.e("GroupViewModel", "sendMessage fallito: ${e.message}")
             }
@@ -175,7 +203,7 @@ class GroupViewModel @Inject constructor(
                 val enc = mediaCrypto.encrypt(bytes, mimeType)
                 val blossomUrl = relayRepository.blossomServer.first()
                 val url = blossom.upload(enc.ciphertext, blossomUrl)
-                groupRepository.sendGroupMediaMessage(groupId, url, enc.meta)
+                groupRepository.sendGroupMediaMessage(groupId, url, enc.meta, groupExpiration(groupId))
             } catch (e: Exception) {
                 android.util.Log.e("GroupViewModel", "sendMedia fallito: ${e.message}")
                 _uploadError.value = "Upload fallito. Controlla la connessione."

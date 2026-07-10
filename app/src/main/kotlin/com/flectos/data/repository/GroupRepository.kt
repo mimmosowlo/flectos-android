@@ -111,7 +111,8 @@ class GroupRepository @Inject constructor(
         replyToContent: String?,
         replyToIsOwn: Boolean?,
         isOwn: Boolean,
-        file: Nip17.FileMeta? = null
+        file: Nip17.FileMeta? = null,
+        expiresAt: Long? = null       // NIP-40: effimeri Tipo A
     ) {
         val cached = messageDao.findById(eventId)
         if (cached != null && cached.rumorId != null) return
@@ -134,7 +135,8 @@ class GroupRepository @Inject constructor(
             rumorId = rumorId,
             replyToId = replyToId,
             replyToContent = replyToContent,
-            replyToIsOwn = replyToIsOwn
+            replyToIsOwn = replyToIsOwn,
+            expiresAt = expiresAt
         ))
 
         groupDao.updateLastMessageAt(groupId, createdAt)
@@ -162,6 +164,9 @@ class GroupRepository @Inject constructor(
     private suspend fun handleGroupEvent(event: NostrEvent) {
         // Il tag ["g", groupId] identifica il gruppo
         val groupId = event.tags.firstOrNull { it.firstOrNull() == "g" }?.getOrNull(1) ?: return
+        // NIP-40: scadenza dell'evento kind:1060 (effimeri Tipo B). Già scaduto → scarta.
+        val expiresAt = event.tags.firstOrNull { it.firstOrNull() == "expiration" }?.getOrNull(1)?.toLongOrNull()
+        if (expiresAt != null && expiresAt <= System.currentTimeMillis() / 1000) return
         val group = groupDao.getGroupById(groupId)
         val keys = groupDao.getAllGroupKeys(groupId)
         if (group == null || keys.isEmpty()) {
@@ -213,7 +218,8 @@ class GroupRepository @Inject constructor(
             mediaKey = fileMeta?.decryptionKey,
             mediaNonce = fileMeta?.decryptionNonce,
             mediaHash = fileMeta?.hash,
-            mediaMime = fileMeta?.fileType
+            mediaMime = fileMeta?.fileType,
+            expiresAt = expiresAt
         ))
 
         groupDao.updateLastMessageAt(groupId, event.createdAt)
@@ -460,17 +466,17 @@ class GroupRepository @Inject constructor(
 
     // ── Invio messaggi ───────────────────────────────────────────────────────────
 
-    suspend fun sendGroupMessage(groupId: String, content: String, replyToId: String? = null) {
+    suspend fun sendGroupMessage(groupId: String, content: String, replyToId: String? = null, expiration: Long? = null) {
         val group = groupDao.getGroupById(groupId) ?: error("Gruppo non trovato")
         val myPubkey = keyManager.getPublicKeyHex() ?: error("Nessuna pubkey")
 
         if (group.groupType == "small") {
             val members = groupDao.getMembersForGroup(groupId).map { it.pubkey }
-            val wraps = nip17.createGroupGiftWrapsAny(content, groupId, members, myPubkey, replyToId)
+            val wraps = nip17.createGroupGiftWrapsAny(content, groupId, members, myPubkey, replyToId, expiration = expiration)
             wraps.forEach { wsClient.publish(it) }
         } else {
             val key = groupDao.getCurrentGroupKey(groupId) ?: error("Nessuna group key")
-            val event = groupCrypto.buildAndSignGroupEvent(content, groupId, key.keyHex, key.keyVersion)
+            val event = groupCrypto.buildAndSignGroupEvent(content, groupId, key.keyHex, key.keyVersion, expiration)
             wsClient.publish(event)
         }
     }
@@ -494,18 +500,18 @@ class GroupRepository @Inject constructor(
      * file } dentro il content cifrato del kind:1060. Il messaggio proprio viene
      * salvato all'eco del relay (come i messaggi di testo di gruppo).
      */
-    suspend fun sendGroupMediaMessage(groupId: String, url: String, file: Nip17.FileMeta) {
+    suspend fun sendGroupMediaMessage(groupId: String, url: String, file: Nip17.FileMeta, expiration: Long? = null) {
         val group = groupDao.getGroupById(groupId) ?: error("Gruppo non trovato")
         val myPubkey = keyManager.getPublicKeyHex() ?: error("Nessuna pubkey")
 
         if (group.groupType == "small") {
             val members = groupDao.getMembersForGroup(groupId).map { it.pubkey }
-            val wraps = nip17.createGroupGiftWrapsAny(url, groupId, members, myPubkey, file = file)
+            val wraps = nip17.createGroupGiftWrapsAny(url, groupId, members, myPubkey, file = file, expiration = expiration)
             wraps.forEach { wsClient.publish(it) }
         } else {
             val key = groupDao.getCurrentGroupKey(groupId) ?: error("Nessuna group key")
             val envelope = groupCrypto.encodeGroupFileContent(url, file)
-            val event = groupCrypto.buildAndSignGroupEvent(envelope, groupId, key.keyHex, key.keyVersion)
+            val event = groupCrypto.buildAndSignGroupEvent(envelope, groupId, key.keyHex, key.keyVersion, expiration)
             wsClient.publish(event)
         }
     }

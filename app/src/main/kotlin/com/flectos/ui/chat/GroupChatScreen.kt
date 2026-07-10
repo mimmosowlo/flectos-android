@@ -105,6 +105,10 @@ fun GroupChatScreen(
     val reactions by groupViewModel.reactions.collectAsState()
     var reactingTo by remember { mutableStateOf<MessageEntity?>(null) }
 
+    // Timer messaggi effimeri di gruppo (NIP-40): locale per-gruppo.
+    val ephemeralSeconds by groupViewModel.ephemeralSeconds.collectAsState()
+    var showTimerMenu by remember { mutableStateOf(false) }
+
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboard.current
@@ -135,6 +139,14 @@ fun GroupChatScreen(
 
     // Cancella la bolla ottimistica non appena il messaggio reale arriva
     LaunchedEffect(messages.size) { optimisticText = null }
+
+    // Purge periodico dei messaggi effimeri scaduti (NIP-40).
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(30_000)
+            groupViewModel.purgeExpired()
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -189,6 +201,25 @@ fun GroupChatScreen(
                         }
                     },
                     actions = {
+                        // Timer messaggi effimeri (NIP-40): locale per-gruppo.
+                        Box {
+                            IconButton(onClick = { showTimerMenu = true }) {
+                                Text(
+                                    "⏲",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = if (ephemeralSeconds > 0) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            DropdownMenu(expanded = showTimerMenu, onDismissRequest = { showTimerMenu = false }) {
+                                GROUP_EPHEMERAL_OPTIONS.forEach { (label, secs) ->
+                                    DropdownMenuItem(
+                                        text = { Text((if (ephemeralSeconds == secs) "✓ " else "") + label) },
+                                        onClick = { groupViewModel.setEphemeralTimer(secs); showTimerMenu = false }
+                                    )
+                                }
+                            }
+                        }
                         IconButton(onClick = onOpenInfo) {
                             Icon(Icons.Default.Info, "Info gruppo")
                         }
@@ -369,6 +400,13 @@ fun GroupChatScreen(
 }
 
 private val GROUP_QUICK_REACTIONS = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
+
+private val GROUP_EPHEMERAL_OPTIONS = listOf(
+    "Disattivato" to 0,
+    "1 ora" to 3600,
+    "1 giorno" to 86400,
+    "1 settimana" to 604800,
+)
 
 @Composable
 private fun GroupReactionRow(emojis: List<String>) {
