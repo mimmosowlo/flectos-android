@@ -117,14 +117,33 @@ class GroupViewModel @Inject constructor(
     val reactions: StateFlow<Map<String, Map<String, com.flectos.data.repository.ReactionRepository.Entry>>> =
         reactionRepository.reactions
 
-    fun sendReaction(targetRumorId: String, emoji: String) {
+    // targetId: Tipo A → rumorId; Tipo B → id del messaggio kind:1060 (il chiamante
+    // passa quello giusto in base al tipo di gruppo, coerente col dispatch in ricezione).
+    fun sendReaction(targetId: String, emoji: String) {
         val groupId = _activeGroupId.value ?: return
         val myPubkey = keyManager.getPublicKeyHex() ?: return
         viewModelScope.launch {
-            reactionRepository.setReaction(targetRumorId, myPubkey, emoji, System.currentTimeMillis() / 1000)
-            try { groupRepository.sendGroupReaction(groupId, targetRumorId, emoji) }
+            reactionRepository.setReaction(targetId, myPubkey, emoji, System.currentTimeMillis() / 1000)
+            try { groupRepository.sendGroupReaction(groupId, targetId, emoji) }
             catch (e: Exception) { android.util.Log.e("GroupViewModel", "reazione fallita: ${e.message}") }
         }
+    }
+
+    /** Elimina per tutti (best-effort): Tipo A usa rumorId, Tipo B l'id del messaggio. */
+    fun deleteForEveryone(message: MessageEntity) {
+        val groupId = _activeGroupId.value ?: return
+        val isSmall = activeGroup.value?.groupType == "small"
+        val targetId = if (isSmall) message.rumorId else message.id
+        if (targetId == null) return
+        viewModelScope.launch {
+            try { groupRepository.sendGroupDeleteForEveryone(groupId, targetId, message.id) }
+            catch (e: Exception) { android.util.Log.e("GroupViewModel", "elimina-per-tutti fallito: ${e.message}") }
+        }
+    }
+
+    /** Elimina solo la copia locale del messaggio. */
+    fun deleteMessage(messageId: String) {
+        viewModelScope.launch { messageDao.deleteMessage(messageId) }
     }
 
     // Messaggi effimeri di gruppo (NIP-40): timer LOCALE per-gruppo (0 = off). Ogni

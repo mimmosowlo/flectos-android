@@ -36,6 +36,37 @@ class GroupCryptoService @Inject constructor(
         )
     ))
 
+    // --- Tipo B: controllo (reazioni/delete) dentro il content cifrato del kind:1060 ---
+    // I gruppi Tipo B non usano gift wrap NIP-59, quindi kind:7/5 del Tipo A qui non si
+    // applicano. Reazioni ed elimina-per-tutti viaggiano come un kind:1060 il cui content
+    // cifrato (con la group key) è un envelope { __flectosCtrl, ctrl, target, emoji }. Il
+    // target è l'id del messaggio kind:1060 bersaglio. Compatibile col web. Vedi
+    // docs/wire-format.md sez.5.
+
+    data class GroupControl(val ctrl: String, val target: String, val emoji: String?)
+
+    /** Serializza un envelope di controllo di gruppo Tipo B (poi cifrato con la group key). */
+    fun encodeGroupControl(ctrl: String, target: String, emoji: String? = null): String {
+        val map = linkedMapOf<String, Any>("__flectosCtrl" to 1, "ctrl" to ctrl, "target" to target)
+        if (emoji != null) map["emoji"] = emoji
+        return gson.toJson(map)
+    }
+
+    /** Interpreta il content decifrato di un kind:1060 come envelope di controllo, o null. */
+    fun parseGroupControl(plaintext: String): GroupControl? {
+        if (!(plaintext.startsWith("{") && plaintext.contains("\"__flectosCtrl\""))) return null
+        return try {
+            @Suppress("UNCHECKED_CAST")
+            val map = gson.fromJson(plaintext, Map::class.java) as? Map<String, Any?>
+            val ctrl = map?.get("ctrl") as? String
+            val target = map?.get("target") as? String
+            if ((map?.get("__flectosCtrl") as? Double)?.toInt() == 1 &&
+                (ctrl == "reaction" || ctrl == "delete") && target != null) {
+                GroupControl(ctrl, target, map["emoji"] as? String)
+            } else null
+        } catch (_: Exception) { null }
+    }
+
     /** Interpreta il content decifrato di un kind:1060: testo semplice o media. */
     fun parseGroupContent(plaintext: String): GroupContent {
         if (plaintext.startsWith("{") && plaintext.contains("\"__flectosFile\"")) {

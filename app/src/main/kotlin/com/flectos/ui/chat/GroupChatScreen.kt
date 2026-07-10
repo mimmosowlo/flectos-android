@@ -20,6 +20,7 @@ import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -104,6 +105,11 @@ fun GroupChatScreen(
     val savedContactPubkeys by groupViewModel.savedContactPubkeys.collectAsState()
     val reactions by groupViewModel.reactions.collectAsState()
     var reactingTo by remember { mutableStateOf<MessageEntity?>(null) }
+    var deleteDialogFor by remember { mutableStateOf<MessageEntity?>(null) }
+
+    // Chiave della reazione: Tipo A → rumorId; Tipo B → id del messaggio kind:1060.
+    val isSmallGroup = activeGroup?.groupType == "small"
+    fun reactionKey(m: MessageEntity): String? = if (isSmallGroup) m.rumorId else m.id
 
     // Timer messaggi effimeri di gruppo (NIP-40): locale per-gruppo.
     val ephemeralSeconds by groupViewModel.ephemeralSeconds.collectAsState()
@@ -159,8 +165,8 @@ fun GroupChatScreen(
                         }
                     },
                     actions = {
-                        // Reazione: solo nei gruppi Tipo A e se il messaggio ha un rumorId.
-                        if (activeGroup?.groupType == "small" && selectedMessage?.rumorId != null) {
+                        // Reazione: Tipo A se il messaggio ha rumorId, Tipo B sempre (target = id).
+                        if (selectedMessage?.let { reactionKey(it) } != null) {
                             IconButton(onClick = {
                                 reactingTo = selectedMessage
                                 selectedMessage = null
@@ -170,6 +176,16 @@ fun GroupChatScreen(
                             replyTo = selectedMessage
                             selectedMessage = null
                         }) { Icon(Icons.AutoMirrored.Filled.Reply, "Rispondi") }
+                        // Elimina: messaggio proprio → scelta per me / per tutti; altrimenti locale.
+                        IconButton(onClick = {
+                            val sel = selectedMessage!!
+                            val canDeleteForAll = sel.isOwn && reactionKey(sel) != null
+                            if (canDeleteForAll) deleteDialogFor = sel
+                            else groupViewModel.deleteMessage(sel.id)
+                            selectedMessage = null
+                        }) {
+                            Icon(Icons.Default.Delete, "Elimina", tint = MaterialTheme.colorScheme.error)
+                        }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MaterialTheme.colorScheme.primaryContainer
@@ -281,7 +297,7 @@ fun GroupChatScreen(
                             false -> memberNames[msg.senderPubkey] ?: NpubUtils.npubShort(msg.senderPubkey)
                             null -> null
                         }
-                        val msgReactions = msg.rumorId?.let { reactions[it] }
+                        val msgReactions = reactionKey(msg)?.let { reactions[it] }
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalAlignment = if (msg.isOwn) Alignment.End else Alignment.Start
@@ -387,13 +403,34 @@ fun GroupChatScreen(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable {
-                                    target.rumorId?.let { groupViewModel.sendReaction(it, emoji) }
+                                    reactionKey(target)?.let { groupViewModel.sendReaction(it, emoji) }
                                     reactingTo = null
                                 }
                                 .padding(8.dp)
                         )
                     }
                 }
+            }
+        )
+    }
+
+    // Dialog eliminazione di un messaggio proprio: per me (locale) o per tutti (best-effort).
+    deleteDialogFor?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteDialogFor = null },
+            title = { Text("Elimina messaggio") },
+            text = { Text("«Per tutti» chiede agli altri membri di eliminare la loro copia. Non è garantito.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    groupViewModel.deleteForEveryone(target)
+                    deleteDialogFor = null
+                }) { Text("Per tutti", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    groupViewModel.deleteMessage(target.id)
+                    deleteDialogFor = null
+                }) { Text("Solo per me") }
             }
         )
     }

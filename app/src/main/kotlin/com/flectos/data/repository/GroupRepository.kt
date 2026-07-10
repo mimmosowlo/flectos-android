@@ -3,6 +3,7 @@ package com.flectos.data.repository
 import android.util.Log
 import com.flectos.data.local.GroupDao
 import com.flectos.data.local.MessageDao
+import com.flectos.data.local.entities.DeletedMessageEntity
 import com.flectos.data.local.entities.GroupEntity
 import com.flectos.data.local.entities.GroupKeyEntity
 import com.flectos.data.local.entities.GroupMemberEntity
@@ -50,7 +51,9 @@ class GroupRepository @Inject constructor(
     private val notificationHelper: NotificationHelper,
     private val appState: AppStateTracker,
     private val nip05Verifier: Nip05Verifier,
-    private val leftGroups: LeftGroupsRepository
+    private val leftGroups: LeftGroupsRepository,
+    private val reactionRepository: ReactionRepository,
+    private val deletedMessageDao: com.flectos.data.local.DeletedMessageDao
 ) {
 
     /** Risolve npub1…/hex/NIP-05 (nome@dominio) in pubkey hex lowercase, o null. */
@@ -200,6 +203,27 @@ class GroupRepository @Inject constructor(
             Log.e(TAG, "Decrypt kind:1060 fallito con tutte le versioni di chiave ${event.id}")
             return
         }
+
+        // Controllo Tipo B: reazioni/delete veicolati come kind:1060 con content =
+        // envelope di controllo. Intercettati PRIMA di trattarli come messaggio.
+        val ctrl = groupCrypto.parseGroupControl(content)
+        if (ctrl != null) {
+            if (ctrl.ctrl == "reaction") {
+                if (ctrl.emoji != null) reactionRepository.setReaction(ctrl.target, event.pubkey, ctrl.emoji, event.createdAt)
+            } else {
+                // Elimina per tutti: solo l'AUTORE del messaggio target può eliminarlo.
+                val target = messageDao.findById(ctrl.target)
+                if (target != null && target.senderPubkey == event.pubkey) {
+                    messageDao.deleteMessage(target.id)
+                }
+                deletedMessageDao.upsert(DeletedMessageEntity(ctrl.target, event.pubkey))
+            }
+            return
+        }
+
+        // Tombstone Tipo B: un kind:1060 già eliminato dal suo autore non va ri-mostrato
+        // quando i relay lo ri-consegnano (i messaggi Tipo B si salvano con id=event.id).
+        if (deletedMessageDao.deleterOf(event.id) == event.pubkey) return
 
         // Il content decifrato è testo semplice o l'envelope media { url, file }.
         val parsed = groupCrypto.parseGroupContent(content)
@@ -481,16 +505,53 @@ class GroupRepository @Inject constructor(
         }
     }
 
-    /** Reazione (kind:7) in un gruppo Tipo A: wrap a tutti i membri. Solo Tipo A. */
-    suspend fun sendGroupReaction(groupId: String, targetRumorId: String, emoji: String) {
+    /**
+     * Reazione a un messaggio di gruppo. Tipo A (small): kind:7 wrappato a tutti i
+     * membri (target = rumorId). Tipo B (large): envelope di controllo dentro un
+     * kind:1060 cifrato con la group key (target = id del messaggio kind:1060).
+     * Vedi docs/wire-format.md.
+     */
+    suspend fun sendGroupReaction(groupId: String, targetId: String, emoji: String) {
         val group = groupDao.getGroupById(groupId) ?: return
-        if (group.groupType != "small") return
         val myPubkey = keyManager.getPublicKeyHex() ?: return
-        val members = groupDao.getMembersForGroup(groupId).map { it.pubkey }
-        val wraps = nip17.createGroupControlGiftWrapsAny(
-            7, emoji, groupId, members, myPubkey, listOf(listOf("e", targetRumorId))
-        )
-        wraps.forEach { wsClient.publish(it) }
+        if (group.groupType == "small") {
+            val members = groupDao.getMembersForGroup(groupId).map { it.pubkey }
+            val wraps = nip17.createGroupControlGiftWrapsAny(
+                7, emoji, groupId, members, myPubkey, listOf(listOf("e", targetId))
+            )
+            wraps.forEach { wsClient.publish(it) }
+        } else {
+            val key = groupDao.getCurrentGroupKey(groupId) ?: error("Nessuna group key")
+            val envelope = groupCrypto.encodeGroupControl("reaction", targetId, emoji)
+            val event = groupCrypto.buildAndSignGroupEvent(envelope, groupId, key.keyHex, key.keyVersion)
+            wsClient.publish(event)
+        }
+    }
+
+    /**
+     * Elimina per tutti in un gruppo (best-effort, NIP-09). Tipo A: kind:5 wrappato a
+     * tutti i membri (target = rumorId). Tipo B: envelope di controllo delete in un
+     * kind:1060 (target = id del messaggio). Rimuove subito la copia locale + tombstone.
+     */
+    suspend fun sendGroupDeleteForEveryone(groupId: String, targetId: String, targetMessageId: String) {
+        val group = groupDao.getGroupById(groupId) ?: return
+        val myPubkey = keyManager.getPublicKeyHex() ?: return
+        if (group.groupType == "small") {
+            val members = groupDao.getMembersForGroup(groupId).map { it.pubkey }
+            val wraps = nip17.createGroupControlGiftWrapsAny(
+                5, "", groupId, members, myPubkey, listOf(listOf("e", targetId))
+            )
+            deletedMessageDao.upsert(DeletedMessageEntity(targetId, myPubkey))
+            messageDao.deleteMessage(targetMessageId)
+            wraps.forEach { wsClient.publish(it) }
+        } else {
+            val key = groupDao.getCurrentGroupKey(groupId) ?: error("Nessuna group key")
+            val envelope = groupCrypto.encodeGroupControl("delete", targetId)
+            val event = groupCrypto.buildAndSignGroupEvent(envelope, groupId, key.keyHex, key.keyVersion)
+            deletedMessageDao.upsert(DeletedMessageEntity(targetId, myPubkey))
+            messageDao.deleteMessage(targetMessageId)
+            wsClient.publish(event)
+        }
     }
 
     /**
