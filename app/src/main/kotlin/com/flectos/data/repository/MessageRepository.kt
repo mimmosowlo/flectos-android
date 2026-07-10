@@ -2,7 +2,9 @@ package com.flectos.data.repository
 
 import com.flectos.data.local.BlockedDao
 import com.flectos.data.local.ContactDao
+import com.flectos.data.local.DeletedMessageDao
 import com.flectos.data.local.MessageDao
+import com.flectos.data.local.entities.DeletedMessageEntity
 import com.flectos.data.local.ProfileDao
 import com.flectos.domain.DisplayNameResolver
 import com.flectos.data.local.entities.MessageEntity
@@ -29,6 +31,7 @@ class MessageRepository @Inject constructor(
     private val profileDao: ProfileDao,
     private val contactDao: ContactDao,
     private val blockedDao: BlockedDao,
+    private val deletedMessageDao: DeletedMessageDao,
     private val reactionRepository: ReactionRepository,
     private val keyManager: KeyManager,
     private val nip17: Nip17,
@@ -87,6 +90,24 @@ class MessageRepository @Inject constructor(
             recipientPubkeyHex = peerPubkeyHex
         )
         reactionRepository.setReaction(targetRumorId, pubHex, emoji, System.currentTimeMillis() / 1000)
+        wsClient.publish(pair.toRecipient)
+        wsClient.publish(pair.toSelf)
+    }
+
+    /**
+     * Elimina per tutti (NIP-09 kind:5 wrappato): richiesta best-effort al peer di
+     * cancellare la sua copia. Rimuove subito la copia locale + tombstone.
+     */
+    suspend fun sendDeleteForEveryone(targetRumorId: String, targetMessageId: String, peerPubkeyHex: String) {
+        val pubHex = keyManager.getPublicKeyHex() ?: error("Nessuna chiave pubblica")
+        val pair = nip17.createControlGiftWrapsAny(
+            kind = 5,
+            content = "",
+            extraRumorTags = listOf(listOf("e", targetRumorId)),
+            recipientPubkeyHex = peerPubkeyHex
+        )
+        deletedMessageDao.upsert(DeletedMessageEntity(targetRumorId, pubHex))
+        messageDao.deleteMessage(targetMessageId)
         wsClient.publish(pair.toRecipient)
         wsClient.publish(pair.toSelf)
     }
@@ -214,6 +235,28 @@ class MessageRepository @Inject constructor(
                 if (target != null && unwrapped.content.isNotBlank()) {
                     reactionRepository.setReaction(target, unwrapped.senderPubkey, unwrapped.content, unwrapped.createdAt)
                 }
+                return
+            }
+
+            // Elimina per tutti (NIP-09 kind:5): SOLO l'autore del messaggio può eliminarlo.
+            // Cancella la copia locale (se il target è già arrivato) e registra il tombstone
+            // così non riappare quando il gift wrap del messaggio viene ri-consegnato.
+            if (unwrapped.kind == 5) {
+                val target = unwrapped.replyToId
+                if (target != null) {
+                    val existing = messageDao.getMessageByRumorId(target)
+                    if (existing != null && existing.senderPubkey == unwrapped.senderPubkey) {
+                        messageDao.deleteMessage(existing.id)
+                    }
+                    deletedMessageDao.upsert(DeletedMessageEntity(target, unwrapped.senderPubkey))
+                }
+                return
+            }
+
+            // Soppressione all'arrivo: un messaggio già eliminato "per tutti" dal suo autore
+            // (delete arrivato prima del messaggio) non va salvato/mostrato.
+            if (unwrapped.rumorId.isNotEmpty() &&
+                deletedMessageDao.deleterOf(unwrapped.rumorId) == unwrapped.senderPubkey) {
                 return
             }
 

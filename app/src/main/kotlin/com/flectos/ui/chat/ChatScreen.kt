@@ -141,6 +141,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     var showNicknameDialog by remember { mutableStateOf(false) }
     var showProfile by remember { mutableStateOf(false) }
     var reactingTo by remember { mutableStateOf<MessageEntity?>(null) }
+    var deleteDialogFor by remember { mutableStateOf<MessageEntity?>(null) }
     var highlightedMessageId by remember { mutableStateOf<String?>(null) }
 
     val clipboard = LocalClipboard.current
@@ -250,7 +251,14 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                         }) { Icon(Icons.AutoMirrored.Filled.Reply, "Rispondi") }
 
                         IconButton(onClick = {
-                            viewModel.deleteMessage(selectedMessage!!.id)
+                            val sel = selectedMessage!!
+                            // Messaggio proprio con rumorId → scelta "per me" / "per tutti";
+                            // altrimenti eliminazione locale diretta.
+                            if (sel.isOwn && sel.rumorId != null) {
+                                deleteDialogFor = sel
+                            } else {
+                                viewModel.deleteMessage(sel.id)
+                            }
                             selectedMessage = null
                         }) {
                             Icon(Icons.Default.Delete, "Elimina",
@@ -551,6 +559,27 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                         )
                     }
                 }
+            }
+        )
+    }
+
+    // Dialog eliminazione di un messaggio proprio: per me (locale) o per tutti (kind:5)
+    deleteDialogFor?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteDialogFor = null },
+            title = { Text("Elimina messaggio") },
+            text = { Text("«Per tutti» chiede al destinatario di eliminare la sua copia. Non è garantito.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteForEveryone(target)
+                    deleteDialogFor = null
+                }) { Text("Per tutti", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    viewModel.deleteMessage(target.id)
+                    deleteDialogFor = null
+                }) { Text("Solo per me") }
             }
         )
     }

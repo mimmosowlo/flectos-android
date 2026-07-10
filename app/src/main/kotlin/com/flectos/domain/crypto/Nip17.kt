@@ -221,8 +221,8 @@ class Nip17 @Inject constructor(
      * Usato dal percorso chiave locale e da quello signer esterno.
      */
     private fun parseRumor(seal: NostrEvent, rumor: NostrEvent, giftWrap: NostrEvent): UnwrappedMessage {
-        // kind:14 testo, kind:15 file cifrato, kind:7 reazione (NIP-25). Vedi wire-format.md.
-        require(rumor.kind == 14 || rumor.kind == 15 || rumor.kind == 7) { "decryption failed" }
+        // kind:14 testo, 15 file, 7 reazione (NIP-25), 5 delete (NIP-09). Vedi wire-format.md.
+        require(rumor.kind == 14 || rumor.kind == 15 || rumor.kind == 7 || rumor.kind == 5) { "decryption failed" }
         // SECURITY NIP-17 MUST: il pubkey del Rumor DEVE coincidere con quello del Seal
         // (kind:13, firmato e verificato dal relay). Anti-impersonazione del mittente.
         require(rumor.pubkey == seal.pubkey) { "decryption failed" }

@@ -101,6 +101,12 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch { repository.sendReaction(targetRumorId, emoji, contactPubkey) }
     }
 
+    /** Elimina per tutti (NIP-09): best-effort, richiede al peer di cancellare la copia. */
+    fun deleteForEveryone(message: MessageEntity) {
+        val rumorId = message.rumorId ?: return
+        viewModelScope.launch { repository.sendDeleteForEveryone(rumorId, message.id, contactPubkey) }
+    }
+
     val npubDisplayName: String get() = NpubUtils.npubShort(contactPubkey)
 
     private val _replyTo = MutableStateFlow<MessageEntity?>(null)
