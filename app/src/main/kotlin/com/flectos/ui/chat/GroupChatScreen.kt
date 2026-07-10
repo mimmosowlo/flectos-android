@@ -39,6 +39,11 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.flectos.data.local.entities.MessageEntity
 import com.flectos.domain.crypto.NpubUtils
+import com.flectos.ui.profile.ProfileDialog
+import android.content.ClipData
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import java.text.SimpleDateFormat
 import java.util.*
 import kotlin.math.roundToInt
@@ -90,9 +95,15 @@ fun GroupChatScreen(
     var optimisticText by remember { mutableStateOf<String?>(null) }
     var replyTo by remember { mutableStateOf<MessageEntity?>(null) }
     var selectedMessage by remember { mutableStateOf<MessageEntity?>(null) }
+    var profilePubkey by remember { mutableStateOf<String?>(null) }
+
+    val memberProfiles by groupViewModel.memberProfiles.collectAsState()
+    val memberNicknames by groupViewModel.memberNicknames.collectAsState()
+    val showExternalAvatars by groupViewModel.showExternalAvatars.collectAsState()
 
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboard.current
 
     val chatItems = remember(messages) { messages.toGroupChatListItems() }
 
@@ -243,6 +254,7 @@ fun GroupChatScreen(
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 replyTo = msg
                             },
+                            onSenderClick = { profilePubkey = msg.senderPubkey },
                             onDecryptMedia = { groupViewModel.decryptMediaBytes(it) }
                         )
                     }
@@ -283,6 +295,24 @@ fun GroupChatScreen(
             }
         }
     }
+
+    // Dialog profilo Nostr (click sul nome mittente di un membro)
+    profilePubkey?.let { pk ->
+        ProfileDialog(
+            pubkey = pk,
+            profile = memberProfiles[pk],
+            nickname = memberNicknames[pk],
+            showExternalAvatars = showExternalAvatars,
+            onCopyNpub = {
+                scope.launch {
+                    clipboard.setClipEntry(
+                        ClipEntry(ClipData.newPlainText("flectos", NpubUtils.npub(pk)))
+                    )
+                }
+            },
+            onDismiss = { profilePubkey = null }
+        )
+    }
 }
 
 // ─── GroupMessageBubble ───────────────────────────────────────────────────────
@@ -298,6 +328,7 @@ private fun GroupMessageBubble(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onReply: () -> Unit,
+    onSenderClick: (() -> Unit)? = null,
     onDecryptMedia: (suspend (MessageEntity) -> ByteArray)? = null
 ) {
     val haptic = LocalHapticFeedback.current
@@ -347,7 +378,9 @@ private fun GroupMessageBubble(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(start = 4.dp, bottom = 2.dp)
+                modifier = Modifier
+                    .then(if (onSenderClick != null) Modifier.clickable(onClick = onSenderClick) else Modifier)
+                    .padding(start = 4.dp, bottom = 2.dp)
             )
         }
 

@@ -79,6 +79,13 @@ class GroupViewModel @Inject constructor(
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
+    // Esposti per il ProfileDialog (click sul nome mittente → profilo del membro).
+    val memberProfiles: StateFlow<Map<String, ProfileEntity>> get() = _memberProfiles
+    val memberNicknames: StateFlow<Map<String, String>> =
+        contactRepository.getAllNicknames()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+    val showExternalAvatars: StateFlow<Boolean> = relayRepository.showExternalAvatars
+
     val joinRequests: StateFlow<List<String>> = _activeGroupId
         .flatMapLatest { groupId ->
             if (groupId == null) flowOf(emptyList())
