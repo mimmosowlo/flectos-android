@@ -48,6 +48,7 @@ class SettingsViewModel @Inject constructor(
     private val biometricKeyManager: BiometricKeyManager,
     private val nip46Signer: Nip46SignerManager,
     private val accountsRepository: com.flectos.data.repository.AccountsRepository,
+    private val blockRepository: com.flectos.data.repository.BlockRepository,
 ) : ViewModel() {
 
     // ── Multi-account ──────────────────────────────────────────────────────────
@@ -79,6 +80,15 @@ class SettingsViewModel @Inject constructor(
 
     val biometricEnabled: StateFlow<Boolean> = biometricRepository.isEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    // Utenti bloccati (per la sezione in Impostazioni). Sblocco per pubkey.
+    val blockedUsers: StateFlow<List<com.flectos.data.local.entities.BlockedUserEntity>> =
+        blockRepository.blocked()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun unblock(pubkey: String) {
+        viewModelScope.launch { blockRepository.unblock(pubkey) }
+    }
 
     /**
      * True se il dispositivo supporta biometrica FORTE (impronta/volto).

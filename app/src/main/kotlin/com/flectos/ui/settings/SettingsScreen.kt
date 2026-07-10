@@ -125,6 +125,7 @@ fun SettingsScreen(
     val biometricEnabled by viewModel.biometricEnabled.collectAsState()
     val showExternalAvatars by viewModel.showExternalAvatars.collectAsState()
     val myNip05 by viewModel.myNip05.collectAsState()
+    val blockedUsers by viewModel.blockedUsers.collectAsState()
     val npub = viewModel.npub
     var newRelayInput by remember { mutableStateOf("") }
     var inputError by remember { mutableStateOf<String?>(null) }
@@ -289,6 +290,34 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(if (hasNip05) "Il mio NIP-05: $myNip05" else "Registra il tuo indirizzo NIP-05")
+                }
+            }
+
+            // ── Sezione Utenti bloccati (solo se non vuota) ──────────
+            if (blockedUsers.isNotEmpty()) {
+                item {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Utenti bloccati",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                items(blockedUsers, key = { it.pubkey }) { blocked ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            NpubUtils.npubShort(blocked.pubkey),
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        TextButton(onClick = { viewModel.unblock(blocked.pubkey) }) {
+                            Text("Sblocca")
+                        }
+                    }
                 }
             }
 
