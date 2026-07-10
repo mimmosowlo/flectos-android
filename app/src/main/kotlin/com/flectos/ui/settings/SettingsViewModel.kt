@@ -49,6 +49,7 @@ class SettingsViewModel @Inject constructor(
     private val nip46Signer: Nip46SignerManager,
     private val accountsRepository: com.flectos.data.repository.AccountsRepository,
     private val blockRepository: com.flectos.data.repository.BlockRepository,
+    private val muteSyncRepository: com.flectos.data.repository.MuteSyncRepository,
 ) : ViewModel() {
 
     // ── Multi-account ──────────────────────────────────────────────────────────
@@ -88,6 +89,17 @@ class SettingsViewModel @Inject constructor(
 
     fun unblock(pubkey: String) {
         viewModelScope.launch { blockRepository.unblock(pubkey) }
+    }
+
+    // Sync cifrato dei blocchi (NIP-51 kind:10000, opt-in).
+    val syncBlocks: StateFlow<Boolean> = relayRepository.syncBlocks
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    fun setSyncBlocks(enabled: Boolean) {
+        viewModelScope.launch {
+            relayRepository.setSyncBlocks(enabled)
+            if (enabled) { muteSyncRepository.push(); muteSyncRepository.subscribe() }
+        }
     }
 
     /**

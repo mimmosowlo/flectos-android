@@ -14,6 +14,7 @@ import javax.inject.Singleton
 @Singleton
 class BlockRepository @Inject constructor(
     private val blockedDao: BlockedDao,
+    private val muteSync: MuteSyncRepository,
 ) {
     fun blocked(): Flow<List<BlockedUserEntity>> = blockedDao.getAll()
 
@@ -23,8 +24,13 @@ class BlockRepository @Inject constructor(
 
     suspend fun isBlocked(pubkey: String): Boolean = blockedDao.isBlocked(pubkey)
 
-    suspend fun block(pubkey: String) =
+    suspend fun block(pubkey: String) {
         blockedDao.upsert(BlockedUserEntity(pubkey, System.currentTimeMillis() / 1000))
+        muteSync.push() // sync opt-in (no-op se disattivato)
+    }
 
-    suspend fun unblock(pubkey: String) = blockedDao.delete(pubkey)
+    suspend fun unblock(pubkey: String) {
+        blockedDao.delete(pubkey)
+        muteSync.push()
+    }
 }

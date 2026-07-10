@@ -377,6 +377,32 @@ class Nip17 @Inject constructor(
      * MEDIA CIFRATI. I server NIP-96 rifiutano il ciphertext octet-stream; Blossom
      * lo accetta. Tag "x" = SHA-256 del blob (lega il token al file), scadenza breve.
      */
+    /** NIP-44 self-encrypt/decrypt (verso la propria pubkey), instradato per login.
+     *  Usato per la mute list NIP-51 kind:10000 (content cifrato). */
+    suspend fun nip44EncryptSelfAny(plaintext: String): String {
+        val pubHex = keyManager.getPublicKeyHex() ?: error("Nessuna pubkey")
+        return when {
+            keyManager.isAmberLogin() -> signer.nip44Encrypt(plaintext, pubHex)
+            keyManager.isNip46Login() -> nip46Signer.nip44Encrypt(plaintext, pubHex)
+            else -> {
+                val priv = keyManager.getPrivateKeyHex() ?: error("Nessuna chiave privata")
+                nip44.encrypt(plaintext, priv, pubHex)
+            }
+        }
+    }
+
+    suspend fun nip44DecryptSelfAny(ciphertext: String): String {
+        val pubHex = keyManager.getPublicKeyHex() ?: error("Nessuna pubkey")
+        return when {
+            keyManager.isAmberLogin() -> signer.nip44Decrypt(ciphertext, pubHex)
+            keyManager.isNip46Login() -> nip46Signer.nip44Decrypt(ciphertext, pubHex)
+            else -> {
+                val priv = keyManager.getPrivateKeyHex() ?: error("Nessuna chiave privata")
+                nip44.decrypt(ciphertext, priv, pubHex)
+            }
+        }
+    }
+
     suspend fun createBlossomAuthEventAny(xHash: String): NostrEvent {
         val pubHex = keyManager.getPublicKeyHex() ?: error("Nessuna pubkey")
         val now = System.currentTimeMillis() / 1000

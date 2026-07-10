@@ -124,6 +124,7 @@ fun SettingsScreen(
     val themePreference by viewModel.themePreference.collectAsState()
     val biometricEnabled by viewModel.biometricEnabled.collectAsState()
     val showExternalAvatars by viewModel.showExternalAvatars.collectAsState()
+    val syncBlocks by viewModel.syncBlocks.collectAsState()
     val myNip05 by viewModel.myNip05.collectAsState()
     val blockedUsers by viewModel.blockedUsers.collectAsState()
     val npub = viewModel.npub
@@ -598,6 +599,29 @@ fun SettingsScreen(
                             Switch(
                                 checked = showExternalAvatars,
                                 onCheckedChange = { viewModel.setShowExternalAvatars(it) }
+                            )
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(
+                                    "Sincronizza i blocchi tra dispositivi",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    "Disabilitato per default: pubblica una lista CIFRATA (NIP-51) dei tuoi blocchi sui relay, leggibile solo da te",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = syncBlocks,
+                                onCheckedChange = { viewModel.setSyncBlocks(it) }
                             )
                         }
                         if (viewModel.isBiometricAvailable) {

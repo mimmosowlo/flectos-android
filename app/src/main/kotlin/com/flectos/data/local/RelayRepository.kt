@@ -49,6 +49,7 @@ class RelayRepository @Inject constructor(
         private val UPLOAD_SERVER_KEY = stringPreferencesKey("nip96_upload_server")
         private val BLOSSOM_SERVER_KEY = stringPreferencesKey("blossom_server")
         private val SHOW_EXTERNAL_AVATARS_KEY = booleanPreferencesKey("show_external_avatars")
+        private val SYNC_BLOCKS_KEY = booleanPreferencesKey("sync_blocks")
     }
 
     // Fix SEC-12: filtra URL invalidi al restore da DataStore — un'app malevola
@@ -108,5 +109,13 @@ class RelayRepository @Inject constructor(
 
     suspend fun setShowExternalAvatars(enabled: Boolean) {
         context.dataStore.edit { prefs -> prefs[SHOW_EXTERNAL_AVATARS_KEY] = enabled }
+    }
+
+    // Sync cifrato della block list via NIP-51 kind:10000 (opt-in, default OFF).
+    val syncBlocks: Flow<Boolean> = context.dataStore.data
+        .map { prefs -> prefs[SYNC_BLOCKS_KEY] ?: false }
+
+    suspend fun setSyncBlocks(enabled: Boolean) {
+        context.dataStore.edit { prefs -> prefs[SYNC_BLOCKS_KEY] = enabled }
     }
 }

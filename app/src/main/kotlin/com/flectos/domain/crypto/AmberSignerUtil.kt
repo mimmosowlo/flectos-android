@@ -47,6 +47,7 @@ object AmberSignerUtil {
             put(JSONObject().apply { put("type", "sign_event"); put("kind", 13) })     // Seal NIP-17
             put(JSONObject().apply { put("type", "sign_event"); put("kind", 22242) })  // NIP-42 AUTH
             put(JSONObject().apply { put("type", "sign_event"); put("kind", 10050) })  // DM relay list
+            put(JSONObject().apply { put("type", "sign_event"); put("kind", 10000) })  // mute list NIP-51
             put(JSONObject().apply { put("type", "nip44_encrypt") })
             put(JSONObject().apply { put("type", "nip44_decrypt") })
         }
