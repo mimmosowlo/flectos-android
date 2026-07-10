@@ -126,6 +126,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     val contactProfile by viewModel.contactProfile.collectAsState()
     val showExternalAvatars by viewModel.showExternalAvatars.collectAsState()
     val isContactBlocked by viewModel.isContactBlocked.collectAsState()
+    val reactions by viewModel.reactions.collectAsState()
     val conversationsForForward by viewModel.conversationsForForward.collectAsState()
 
     // Ordine nomi UNICO (nickname → display_name → name → nip05 → npub): DisplayNameResolver.
@@ -139,6 +140,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     var forwardContent by remember { mutableStateOf<String?>(null) }
     var showNicknameDialog by remember { mutableStateOf(false) }
     var showProfile by remember { mutableStateOf(false) }
+    var reactingTo by remember { mutableStateOf<MessageEntity?>(null) }
     var highlightedMessageId by remember { mutableStateOf<String?>(null) }
 
     val clipboard = LocalClipboard.current
@@ -213,6 +215,13 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                         }
                     },
                     actions = {
+                        // Reazione: apre il picker emoji (solo se il messaggio ha un rumorId).
+                        if (selectedMessage?.rumorId != null) {
+                            IconButton(onClick = {
+                                reactingTo = selectedMessage
+                                selectedMessage = null
+                            }) { Text("😊", style = MaterialTheme.typography.titleMedium) }
+                        }
                         IconButton(onClick = {
                             // Per i messaggi media content è ""; usa mediaUrl come fallback
                             val textToCopy = selectedMessage!!.content.ifBlank {
@@ -403,27 +412,36 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                     is ChatListItem.DateHeader -> DateSeparator(item.date)
                     is ChatListItem.MessageItem -> {
                         val msg = item.message
-                        MessageBubble(
-                            message = msg,
-                            isOwn = msg.isOwn,
-                            isSelected = selectedMessage?.id == msg.id,
-                            isHighlighted = highlightedMessageId == msg.id,
-                            replyToSenderLabel = when (msg.replyToIsOwn) {
-                                true -> "Tu"
-                                false -> title
-                                null -> null
-                            },
-                            onClick = { if (selectedMessage != null) selectedMessage = null },
-                            onLongClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                selectedMessage = msg
-                            },
-                            onReply = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                viewModel.setReplyTo(msg)
-                            },
-                            onDecryptMedia = { viewModel.decryptMediaBytes(it) }
-                        )
+                        val msgReactions = msg.rumorId?.let { reactions[it] }
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = if (msg.isOwn) Alignment.End else Alignment.Start
+                        ) {
+                            MessageBubble(
+                                message = msg,
+                                isOwn = msg.isOwn,
+                                isSelected = selectedMessage?.id == msg.id,
+                                isHighlighted = highlightedMessageId == msg.id,
+                                replyToSenderLabel = when (msg.replyToIsOwn) {
+                                    true -> "Tu"
+                                    false -> title
+                                    null -> null
+                                },
+                                onClick = { if (selectedMessage != null) selectedMessage = null },
+                                onLongClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    selectedMessage = msg
+                                },
+                                onReply = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    viewModel.setReplyTo(msg)
+                                },
+                                onDecryptMedia = { viewModel.decryptMediaBytes(it) }
+                            )
+                            if (!msgReactions.isNullOrEmpty()) {
+                                ReactionRow(msgReactions.values.map { it.emoji })
+                            }
+                        }
                     }
                 }
             }
@@ -506,6 +524,58 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
             isBlocked = isContactBlocked,
             onToggleBlock = { viewModel.toggleBlock() }
         )
+    }
+
+    // Picker emoji per reagire al messaggio selezionato
+    reactingTo?.let { target ->
+        AlertDialog(
+            onDismissRequest = { reactingTo = null },
+            confirmButton = {},
+            title = { Text("Reagisci") },
+            text = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    QUICK_REACTIONS.forEach { emoji ->
+                        Text(
+                            emoji,
+                            style = MaterialTheme.typography.headlineSmall,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    target.rumorId?.let { viewModel.sendReaction(it, emoji) }
+                                    reactingTo = null
+                                }
+                                .padding(8.dp)
+                        )
+                    }
+                }
+            }
+        )
+    }
+}
+
+// Emoji del picker rapido delle reazioni (parità web).
+private val QUICK_REACTIONS = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
+
+// Riga di pill delle reazioni sotto una bolla.
+@Composable
+private fun ReactionRow(emojis: List<String>) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+    ) {
+        emojis.forEach { emoji ->
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                Text(emoji, style = MaterialTheme.typography.bodySmall)
+            }
+        }
     }
 }
 

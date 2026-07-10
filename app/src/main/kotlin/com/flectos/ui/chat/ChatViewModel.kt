@@ -35,7 +35,8 @@ class ChatViewModel @Inject constructor(
     private val relayRepository: RelayRepository,
     private val mediaCrypto: com.flectos.domain.crypto.MediaCrypto,
     private val blossom: com.flectos.data.remote.BlossomUploader,
-    private val blockRepository: com.flectos.data.repository.BlockRepository
+    private val blockRepository: com.flectos.data.repository.BlockRepository,
+    private val reactionRepository: com.flectos.data.repository.ReactionRepository
 ) : ViewModel() {
 
     val contactPubkey: String = checkNotNull(savedStateHandle["pubkey"])
@@ -90,6 +91,14 @@ class ChatViewModel @Inject constructor(
             if (blockRepository.isBlocked(contactPubkey)) blockRepository.unblock(contactPubkey)
             else blockRepository.block(contactPubkey)
         }
+    }
+
+    // Reazioni (NIP-25): mappa rumorId → (autore → {emoji, ts}) condivisa in-memory.
+    val reactions: StateFlow<Map<String, Map<String, com.flectos.data.repository.ReactionRepository.Entry>>> =
+        reactionRepository.reactions
+
+    fun sendReaction(targetRumorId: String, emoji: String) {
+        viewModelScope.launch { repository.sendReaction(targetRumorId, emoji, contactPubkey) }
     }
 
     val npubDisplayName: String get() = NpubUtils.npubShort(contactPubkey)
