@@ -33,6 +33,7 @@ class MessageRepository @Inject constructor(
     private val blockedDao: BlockedDao,
     private val deletedMessageDao: DeletedMessageDao,
     private val reactionRepository: ReactionRepository,
+    private val ephemeralTimerRepository: EphemeralTimerRepository,
     private val keyManager: KeyManager,
     private val nip17: Nip17,
     private val notificationHelper: NotificationHelper,
@@ -120,11 +121,13 @@ class MessageRepository @Inject constructor(
         replyToIsOwn: Boolean? = null
     ) {
         val pubHex = keyManager.getPublicKeyHex() ?: error("Nessuna chiave pubblica")
+        val expiresAt = ephemeralExpiration(recipientPubkeyHex)
         val pair = nip17.createGiftWrapsAny(
             content = content,
             senderPubkeyHex = pubHex,
             recipientPubkeyHex = recipientPubkeyHex,
-            replyToId = replyToId
+            replyToId = replyToId,
+            expiration = expiresAt
         )
         wsClient.publish(pair.toRecipient)
         wsClient.publish(pair.toSelf)
@@ -138,8 +141,29 @@ class MessageRepository @Inject constructor(
             rumorId = pair.rumorId,
             replyToId = replyToId,
             replyToContent = replyToContent,
-            replyToIsOwn = replyToIsOwn
+            replyToIsOwn = replyToIsOwn,
+            expiresAt = expiresAt
         ))
+    }
+
+    /** Scadenza NIP-40 per un nuovo messaggio verso `peer` (null se il timer è off). */
+    private suspend fun ephemeralExpiration(peer: String): Long? {
+        val secs = ephemeralTimerRepository.secondsOnce(peer)
+        return if (secs > 0) System.currentTimeMillis() / 1000 + secs else null
+    }
+
+    /**
+     * Imposta il timer effimero della conversazione e lo comunica al peer con un rumor
+     * di controllo (kind:14 JSON {type:ephemeral_timer, seconds}). Vedi docs/wire-format.md.
+     */
+    suspend fun setEphemeralTimer(peer: String, seconds: Int) {
+        val pubHex = keyManager.getPublicKeyHex() ?: error("Nessuna chiave pubblica")
+        val now = System.currentTimeMillis() / 1000
+        ephemeralTimerRepository.setTimer(peer, seconds, now)
+        val json = """{"type":"ephemeral_timer","seconds":$seconds}"""
+        val pair = nip17.createGiftWrapsAny(content = json, senderPubkeyHex = pubHex, recipientPubkeyHex = peer)
+        wsClient.publish(pair.toRecipient)
+        wsClient.publish(pair.toSelf)
     }
 
     suspend fun sendMediaMessage(
@@ -152,6 +176,7 @@ class MessageRepository @Inject constructor(
         replyToIsOwn: Boolean? = null
     ) {
         val pubHex = keyManager.getPublicKeyHex() ?: error("Nessuna chiave pubblica")
+        val expiresAt = ephemeralExpiration(recipientPubkeyHex)
         // file presente → rumor kind:15 (l'URL del ciphertext è il content, chiave/
         // nonce/hash nei tag del rumor cifrato). Assente → legacy kind:14 URL in chiaro.
         val pair = nip17.createGiftWrapsAny(
@@ -159,7 +184,8 @@ class MessageRepository @Inject constructor(
             senderPubkeyHex = pubHex,
             recipientPubkeyHex = recipientPubkeyHex,
             replyToId = replyToId,
-            file = file
+            file = file,
+            expiration = expiresAt
         )
         wsClient.publish(pair.toRecipient)
         wsClient.publish(pair.toSelf)
@@ -179,7 +205,8 @@ class MessageRepository @Inject constructor(
             rumorId = pair.rumorId,
             replyToId = replyToId,
             replyToContent = replyToContent,
-            replyToIsOwn = replyToIsOwn
+            replyToIsOwn = replyToIsOwn,
+            expiresAt = expiresAt
         ))
     }
 
@@ -305,6 +332,15 @@ class MessageRepository @Inject constructor(
                 val payload = gson.fromJson(unwrapped.content, Map::class.java) as? Map<String, Any>
                 val type = payload?.get("type") as? String
                 val groupId = payload?.get("groupId") as? String
+                // Timer effimero (NIP-40): il peer ha impostato/cambiato la durata. Non è
+                // un messaggio da mostrare. Ordinato per created_at reale del rumor.
+                if (type == "ephemeral_timer") {
+                    val seconds = ((payload?.get("seconds") as? Double)?.toInt() ?: 0).coerceAtLeast(0)
+                    val peer = if (unwrapped.senderPubkey == pubHex)
+                        (unwrapped.recipientPubkey ?: unwrapped.senderPubkey) else unwrapped.senderPubkey
+                    ephemeralTimerRepository.setTimer(peer, seconds, unwrapped.createdAt)
+                    return
+                }
                 if (type != null && groupId != null) {
                     when (type) {
                         "group_key" -> {

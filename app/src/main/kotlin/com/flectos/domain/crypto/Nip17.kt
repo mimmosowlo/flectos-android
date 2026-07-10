@@ -101,20 +101,23 @@ class Nip17 @Inject constructor(
         senderPubkeyHex: String,
         recipientPubkeyHex: String,
         replyToId: String? = null,
-        file: FileMeta? = null
+        file: FileMeta? = null,
+        expiration: Long? = null
     ): GiftWrapPair = when {
         keyManager.isAmberLogin() ->
             createGiftWrapsWithSigner(content, senderPubkeyHex, recipientPubkeyHex, replyToId, file,
                 signFn = { signer.signEvent(it) },
-                encryptFn = { pt, pub -> signer.nip44Encrypt(pt, pub) })
+                encryptFn = { pt, pub -> signer.nip44Encrypt(pt, pub) },
+                expiration = expiration)
         keyManager.isNip46Login() ->
             createGiftWrapsWithSigner(content, senderPubkeyHex, recipientPubkeyHex, replyToId, file,
                 signFn = { nip46Signer.signEvent(it) },
-                encryptFn = { pt, pub -> nip46Signer.nip44Encrypt(pt, pub) })
+                encryptFn = { pt, pub -> nip46Signer.nip44Encrypt(pt, pub) },
+                expiration = expiration)
         else -> {
             val priv = keyManager.getPrivateKeyHex()
                 ?: error("Nessuna chiave privata e login non-Amber/NIP-46")
-            createGiftWraps(content, priv, senderPubkeyHex, recipientPubkeyHex, replyToId, file)
+            createGiftWraps(content, priv, senderPubkeyHex, recipientPubkeyHex, replyToId, file, expiration)
         }
     }
 
@@ -176,28 +179,33 @@ class Nip17 @Inject constructor(
 
     // ── Percorso chiave locale (GENERATED / NSEC) ──────────────────────────────
 
+    /** Tag NIP-40 ["expiration", ts] per il gift wrap esterno (effimeri); vuoto se null. */
+    private fun expirationWrapTags(expiration: Long?): List<List<String>> =
+        if (expiration != null && expiration > 0) listOf(listOf("expiration", expiration.toString())) else emptyList()
+
     fun createGiftWraps(
         content: String,
         senderPrivkeyHex: String,
         senderPubkeyHex: String,
         recipientPubkeyHex: String,
         replyToId: String? = null,
-        file: FileMeta? = null
+        file: FileMeta? = null,
+        expiration: Long? = null
     ): GiftWrapPair {
         val timestamp = System.currentTimeMillis() / 1000
         val rumor = buildRumor(content, senderPubkeyHex, recipientPubkeyHex, timestamp, replyToId, file)
+        val wrapTags = expirationWrapTags(expiration)
         // Seal per il destinatario: Rumor cifrato per recipientPubkeyHex.
         val sealForRecipient = buildSeal(rumor, senderPrivkeyHex, senderPubkeyHex, recipientPubkeyHex)
         // Seal per il mittente (self-copy): Rumor cifrato per senderPubkeyHex,
         // così il mittente può leggere la propria copia con la propria chiave.
         // Identico al pattern del web (createGiftWrapsNip07) e al path Amber.
         val sealForSelf = buildSeal(rumor, senderPrivkeyHex, senderPubkeyHex, senderPubkeyHex)
-        // PRIVACY: il gift wrap kind:1059 porta SOLO ["p", destinatario-del-wrap] (NIP-59).
-        // Il vecchio tag ["intended", ...] sulle self-copy esponeva in chiaro sui relay il
-        // destinatario reale (grafo sociale queryabile con #intended) — rimosso. Il dato
-        // vive già nel tag "p" del rumor, che è cifrato.
-        val toRecipient = buildGiftWrap(sealForRecipient, recipientPubkeyHex, emptyList())
-        val toSelf = buildGiftWrap(sealForSelf, senderPubkeyHex, emptyList())
+        // PRIVACY: il gift wrap kind:1059 porta SOLO ["p", destinatario-del-wrap] (NIP-59)
+        // (+ eventuale "expiration" NIP-40). Il vecchio tag ["intended", ...] sulle
+        // self-copy esponeva in chiaro il destinatario reale — rimosso.
+        val toRecipient = buildGiftWrap(sealForRecipient, recipientPubkeyHex, wrapTags)
+        val toSelf = buildGiftWrap(sealForSelf, senderPubkeyHex, wrapTags)
         return GiftWrapPair(toRecipient, toSelf, rumor.id)
     }
 
@@ -265,16 +273,18 @@ class Nip17 @Inject constructor(
         replyToId: String?,
         file: FileMeta?,
         signFn: suspend (String) -> String,
-        encryptFn: suspend (String, String) -> String
+        encryptFn: suspend (String, String) -> String,
+        expiration: Long? = null
     ): GiftWrapPair {
         val timestamp = System.currentTimeMillis() / 1000
         val rumor = buildRumor(content, senderPubkeyHex, recipientPubkeyHex, timestamp, replyToId, file)
         val rumorJson = serializeRumor(rumor)
+        val wrapTags = expirationWrapTags(expiration)
         val sealForRecipient = buildSignedSealExternal(rumorJson, senderPubkeyHex, recipientPubkeyHex, signFn, encryptFn)
         val sealForSelf      = buildSignedSealExternal(rumorJson, senderPubkeyHex, senderPubkeyHex, signFn, encryptFn)
         // PRIVACY: niente tag "intended" sulla self-copy (vedi createGiftWraps).
-        val toRecipient = buildGiftWrap(sealForRecipient, recipientPubkeyHex, emptyList())
-        val toSelf = buildGiftWrap(sealForSelf, senderPubkeyHex, emptyList())
+        val toRecipient = buildGiftWrap(sealForRecipient, recipientPubkeyHex, wrapTags)
+        val toSelf = buildGiftWrap(sealForSelf, senderPubkeyHex, wrapTags)
         return GiftWrapPair(toRecipient, toSelf, rumor.id)
     }
 

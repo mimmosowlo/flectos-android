@@ -5,6 +5,7 @@ import androidx.room.RoomDatabase
 import com.flectos.data.local.entities.BlockedUserEntity
 import com.flectos.data.local.entities.ContactEntity
 import com.flectos.data.local.entities.DeletedMessageEntity
+import com.flectos.data.local.entities.EphemeralTimerEntity
 import com.flectos.data.local.entities.GroupEntity
 import com.flectos.data.local.entities.GroupKeyEntity
 import com.flectos.data.local.entities.GroupMemberEntity
@@ -21,8 +22,9 @@ import com.flectos.data.local.entities.ProfileEntity
         GroupKeyEntity::class,
         BlockedUserEntity::class,
         DeletedMessageEntity::class,
+        EphemeralTimerEntity::class,
     ],
-    version = 10,
+    version = 11,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -32,4 +34,5 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun groupDao(): GroupDao
     abstract fun blockedDao(): BlockedDao
     abstract fun deletedMessageDao(): DeletedMessageDao
+    abstract fun ephemeralTimerDao(): EphemeralTimerDao
 }

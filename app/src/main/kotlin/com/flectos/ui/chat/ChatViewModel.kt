@@ -36,7 +36,8 @@ class ChatViewModel @Inject constructor(
     private val mediaCrypto: com.flectos.domain.crypto.MediaCrypto,
     private val blossom: com.flectos.data.remote.BlossomUploader,
     private val blockRepository: com.flectos.data.repository.BlockRepository,
-    private val reactionRepository: com.flectos.data.repository.ReactionRepository
+    private val reactionRepository: com.flectos.data.repository.ReactionRepository,
+    private val ephemeralTimerRepository: com.flectos.data.repository.EphemeralTimerRepository
 ) : ViewModel() {
 
     val contactPubkey: String = checkNotNull(savedStateHandle["pubkey"])
@@ -105,6 +106,18 @@ class ChatViewModel @Inject constructor(
     fun deleteForEveryone(message: MessageEntity) {
         val rumorId = message.rumorId ?: return
         viewModelScope.launch { repository.sendDeleteForEveryone(rumorId, message.id, contactPubkey) }
+    }
+
+    // Messaggi effimeri (NIP-40): durata di scadenza della conversazione (0 = off).
+    val ephemeralSeconds: StateFlow<Int> = ephemeralTimerRepository.secondsFlow(contactPubkey)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    fun setEphemeralTimer(seconds: Int) {
+        viewModelScope.launch { repository.setEphemeralTimer(contactPubkey, seconds) }
+    }
+
+    fun purgeExpired() {
+        viewModelScope.launch { repository.purgeExpired() }
     }
 
     val npubDisplayName: String get() = NpubUtils.npubShort(contactPubkey)

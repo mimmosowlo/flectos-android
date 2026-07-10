@@ -127,6 +127,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     val showExternalAvatars by viewModel.showExternalAvatars.collectAsState()
     val isContactBlocked by viewModel.isContactBlocked.collectAsState()
     val reactions by viewModel.reactions.collectAsState()
+    val ephemeralSeconds by viewModel.ephemeralSeconds.collectAsState()
     val conversationsForForward by viewModel.conversationsForForward.collectAsState()
 
     // Ordine nomi UNICO (nickname → display_name → name → nip05 → npub): DisplayNameResolver.
@@ -142,6 +143,15 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     var showProfile by remember { mutableStateOf(false) }
     var reactingTo by remember { mutableStateOf<MessageEntity?>(null) }
     var deleteDialogFor by remember { mutableStateOf<MessageEntity?>(null) }
+    var showTimerMenu by remember { mutableStateOf(false) }
+
+    // Purge periodico dei messaggi effimeri scaduti mentre la chat è aperta.
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(30_000)
+            viewModel.purgeExpired()
+        }
+    }
     var highlightedMessageId by remember { mutableStateOf<String?>(null) }
 
     val clipboard = LocalClipboard.current
@@ -305,6 +315,25 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                         }
                     },
                     actions = {
+                        // Timer messaggi effimeri (NIP-40)
+                        Box {
+                            IconButton(onClick = { showTimerMenu = true }) {
+                                Text(
+                                    "⏲",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = if (ephemeralSeconds > 0) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            DropdownMenu(expanded = showTimerMenu, onDismissRequest = { showTimerMenu = false }) {
+                                EPHEMERAL_OPTIONS.forEach { (label, secs) ->
+                                    DropdownMenuItem(
+                                        text = { Text((if (ephemeralSeconds == secs) "✓ " else "") + label) },
+                                        onClick = { viewModel.setEphemeralTimer(secs); showTimerMenu = false }
+                                    )
+                                }
+                            }
+                        }
                         IconButton(onClick = { showNicknameDialog = true }) {
                             Icon(Icons.Default.Edit, "Modifica nickname")
                         }
@@ -587,6 +616,14 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
 
 // Emoji del picker rapido delle reazioni (parità web).
 private val QUICK_REACTIONS = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
+
+// Durate del timer messaggi effimeri (NIP-40). 0 = disattivato.
+private val EPHEMERAL_OPTIONS = listOf(
+    "Disattivato" to 0,
+    "1 ora" to 3600,
+    "1 giorno" to 86400,
+    "1 settimana" to 604800,
+)
 
 // Riga di pill delle reazioni sotto una bolla.
 @Composable
