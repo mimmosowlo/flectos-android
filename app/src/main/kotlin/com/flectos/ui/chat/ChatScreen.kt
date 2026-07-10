@@ -126,6 +126,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     val contactProfile by viewModel.contactProfile.collectAsState()
     val showExternalAvatars by viewModel.showExternalAvatars.collectAsState()
     val isContactBlocked by viewModel.isContactBlocked.collectAsState()
+    val isContactSaved by viewModel.isContactSaved.collectAsState()
     val reactions by viewModel.reactions.collectAsState()
     val ephemeralSeconds by viewModel.ephemeralSeconds.collectAsState()
     val conversationsForForward by viewModel.conversationsForForward.collectAsState()
@@ -559,7 +560,9 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
             },
             onDismiss = { showProfile = false },
             isBlocked = isContactBlocked,
-            onToggleBlock = { viewModel.toggleBlock() }
+            onToggleBlock = { viewModel.toggleBlock() },
+            isContact = isContactSaved,
+            onToggleContact = { viewModel.toggleSaveContact() }
         )
     }
 

@@ -40,6 +40,8 @@ fun ProfileDialog(
     onDismiss: () -> Unit,
     isBlocked: Boolean = false,
     onToggleBlock: (() -> Unit)? = null,
+    isContact: Boolean = false,
+    onToggleContact: (() -> Unit)? = null,
 ) {
     val name = DisplayNameResolver.resolve(nickname, profile, pubkey)
     val npub = NpubUtils.npub(pubkey)
@@ -94,6 +96,12 @@ fun ProfileDialog(
                     Text(npub.take(16) + "…", maxLines = 1)
                     Spacer(Modifier.width(6.dp))
                     Text("Copia", style = MaterialTheme.typography.labelMedium)
+                }
+                if (onToggleContact != null) {
+                    Spacer(Modifier.height(4.dp))
+                    TextButton(onClick = onToggleContact, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (isContact) "★ Rimuovi dalla rubrica" else "☆ Salva in rubrica")
+                    }
                 }
                 if (onToggleBlock != null) {
                     Spacer(Modifier.height(4.dp))

@@ -37,7 +37,8 @@ class ChatViewModel @Inject constructor(
     private val blossom: com.flectos.data.remote.BlossomUploader,
     private val blockRepository: com.flectos.data.repository.BlockRepository,
     private val reactionRepository: com.flectos.data.repository.ReactionRepository,
-    private val ephemeralTimerRepository: com.flectos.data.repository.EphemeralTimerRepository
+    private val ephemeralTimerRepository: com.flectos.data.repository.EphemeralTimerRepository,
+    private val savedContactRepository: com.flectos.data.repository.SavedContactRepository
 ) : ViewModel() {
 
     val contactPubkey: String = checkNotNull(savedStateHandle["pubkey"])
@@ -91,6 +92,18 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             if (blockRepository.isBlocked(contactPubkey)) blockRepository.unblock(contactPubkey)
             else blockRepository.block(contactPubkey)
+        }
+    }
+
+    /** Rubrica: true se il contatto è salvato (per il toggle nel ProfileDialog). */
+    val isContactSaved: StateFlow<Boolean> = savedContactRepository.contactPubkeys()
+        .map { contactPubkey in it }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    fun toggleSaveContact() {
+        viewModelScope.launch {
+            if (savedContactRepository.isSaved(contactPubkey)) savedContactRepository.remove(contactPubkey)
+            else savedContactRepository.save(contactPubkey)
         }
     }
 

@@ -10,6 +10,7 @@ import com.flectos.data.local.BlockedDao
 import com.flectos.data.local.ContactDao
 import com.flectos.data.local.DeletedMessageDao
 import com.flectos.data.local.EphemeralTimerDao
+import com.flectos.data.local.SavedContactDao
 import com.flectos.data.local.DatabaseHolder
 import com.flectos.data.local.GroupDao
 import com.flectos.data.local.MessageDao
@@ -170,6 +171,16 @@ private val MIGRATION_10_11 = object : Migration(10, 11) {
     }
 }
 
+// Rubrica: contatti salvati.
+private val MIGRATION_11_12 = object : Migration(11, 12) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS saved_contacts " +
+            "(pubkey TEXT NOT NULL PRIMARY KEY, savedAt INTEGER NOT NULL)"
+        )
+    }
+}
+
 @Module
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
@@ -227,7 +238,7 @@ object DatabaseModule {
         val factory = SupportFactory(passphrase, null, true)
         val db = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
             .openHelperFactory(factory)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
             // SECURITY: NON usare fallbackToDestructiveMigration — cancellerebbe
             // silenziosamente tutti i messaggi in caso di migrazione mancante.
             .build()
@@ -263,4 +274,7 @@ object DatabaseModule {
 
     @Provides
     fun provideEphemeralTimerDao(holder: DatabaseHolder): EphemeralTimerDao = holder.get().ephemeralTimerDao()
+
+    @Provides
+    fun provideSavedContactDao(holder: DatabaseHolder): SavedContactDao = holder.get().savedContactDao()
 }

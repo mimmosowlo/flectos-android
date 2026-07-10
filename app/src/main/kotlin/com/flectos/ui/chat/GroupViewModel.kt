@@ -33,6 +33,7 @@ class GroupViewModel @Inject constructor(
     private val profileRepository: ProfileRepository,
     private val contactRepository: ContactRepository,
     private val blockRepository: com.flectos.data.repository.BlockRepository,
+    private val savedContactRepository: com.flectos.data.repository.SavedContactRepository,
 ) : ViewModel() {
 
     // ── Lista gruppi ─────────────────────────────────────────────────────────────
@@ -96,6 +97,17 @@ class GroupViewModel @Inject constructor(
         viewModelScope.launch {
             if (blockRepository.isBlocked(pubkey)) blockRepository.unblock(pubkey)
             else blockRepository.block(pubkey)
+        }
+    }
+
+    // Rubrica: set dei contatti salvati + toggle (per il ProfileDialog di un membro).
+    val savedContactPubkeys: StateFlow<Set<String>> = savedContactRepository.contactPubkeys()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+
+    fun toggleSaveContact(pubkey: String) {
+        viewModelScope.launch {
+            if (savedContactRepository.isSaved(pubkey)) savedContactRepository.remove(pubkey)
+            else savedContactRepository.save(pubkey)
         }
     }
 

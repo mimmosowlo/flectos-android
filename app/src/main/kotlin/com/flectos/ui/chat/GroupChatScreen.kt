@@ -101,6 +101,7 @@ fun GroupChatScreen(
     val memberNicknames by groupViewModel.memberNicknames.collectAsState()
     val showExternalAvatars by groupViewModel.showExternalAvatars.collectAsState()
     val blockedPubkeys by groupViewModel.blockedPubkeys.collectAsState()
+    val savedContactPubkeys by groupViewModel.savedContactPubkeys.collectAsState()
 
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -313,7 +314,9 @@ fun GroupChatScreen(
             },
             onDismiss = { profilePubkey = null },
             isBlocked = pk in blockedPubkeys,
-            onToggleBlock = { groupViewModel.toggleBlock(pk) }
+            onToggleBlock = { groupViewModel.toggleBlock(pk) },
+            isContact = pk in savedContactPubkeys,
+            onToggleContact = { groupViewModel.toggleSaveContact(pk) }
         )
     }
 }
