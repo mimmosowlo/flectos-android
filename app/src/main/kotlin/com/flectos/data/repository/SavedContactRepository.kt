@@ -14,6 +14,7 @@ import javax.inject.Singleton
 @Singleton
 class SavedContactRepository @Inject constructor(
     private val dao: SavedContactDao,
+    private val contactSync: ContactSyncRepository,
 ) {
     fun contacts(): Flow<List<SavedContactEntity>> = dao.getAll()
 
@@ -22,8 +23,13 @@ class SavedContactRepository @Inject constructor(
 
     suspend fun isSaved(pubkey: String): Boolean = dao.isSaved(pubkey)
 
-    suspend fun save(pubkey: String) =
+    suspend fun save(pubkey: String) {
         dao.upsert(SavedContactEntity(pubkey, System.currentTimeMillis() / 1000))
+        contactSync.push() // sync opt-in (no-op se disattivato)
+    }
 
-    suspend fun remove(pubkey: String) = dao.delete(pubkey)
+    suspend fun remove(pubkey: String) {
+        dao.delete(pubkey)
+        contactSync.push()
+    }
 }

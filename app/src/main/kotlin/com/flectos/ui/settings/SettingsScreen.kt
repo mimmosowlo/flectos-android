@@ -125,6 +125,7 @@ fun SettingsScreen(
     val biometricEnabled by viewModel.biometricEnabled.collectAsState()
     val showExternalAvatars by viewModel.showExternalAvatars.collectAsState()
     val syncBlocks by viewModel.syncBlocks.collectAsState()
+    val syncContacts by viewModel.syncContacts.collectAsState()
     val myNip05 by viewModel.myNip05.collectAsState()
     val blockedUsers by viewModel.blockedUsers.collectAsState()
     val npub = viewModel.npub
@@ -622,6 +623,29 @@ fun SettingsScreen(
                             Switch(
                                 checked = syncBlocks,
                                 onCheckedChange = { viewModel.setSyncBlocks(it) }
+                            )
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(
+                                    "Sincronizza la rubrica tra dispositivi",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    "Disabilitato per default: pubblica una rubrica CIFRATA (NIP-51) sui relay, leggibile solo da te. Non usa una contact list pubblica",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = syncContacts,
+                                onCheckedChange = { viewModel.setSyncContacts(it) }
                             )
                         }
                         if (viewModel.isBiometricAvailable) {

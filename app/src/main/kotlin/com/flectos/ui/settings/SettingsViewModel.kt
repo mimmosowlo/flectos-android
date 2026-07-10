@@ -50,6 +50,7 @@ class SettingsViewModel @Inject constructor(
     private val accountsRepository: com.flectos.data.repository.AccountsRepository,
     private val blockRepository: com.flectos.data.repository.BlockRepository,
     private val muteSyncRepository: com.flectos.data.repository.MuteSyncRepository,
+    private val contactSyncRepository: com.flectos.data.repository.ContactSyncRepository,
 ) : ViewModel() {
 
     // ── Multi-account ──────────────────────────────────────────────────────────
@@ -99,6 +100,17 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             relayRepository.setSyncBlocks(enabled)
             if (enabled) { muteSyncRepository.push(); muteSyncRepository.subscribe() }
+        }
+    }
+
+    // Sync cifrato della rubrica (NIP-51 kind:30000, opt-in).
+    val syncContacts: StateFlow<Boolean> = relayRepository.syncContacts
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    fun setSyncContacts(enabled: Boolean) {
+        viewModelScope.launch {
+            relayRepository.setSyncContacts(enabled)
+            if (enabled) { contactSyncRepository.push(); contactSyncRepository.subscribe() }
         }
     }
 
