@@ -517,6 +517,50 @@ class Nip17 @Inject constructor(
     }
 
     /**
+     * Rumor di CONTROLLO di gruppo Tipo A (kind:7 reazione) wrappato a tutti i membri:
+     * tag ["g", groupId] + ["p", membro]* + extraTags (es. ["e", targetRumorId]).
+     * Ricezione gestita dal dispatch kind:7 (per rumorId). Solo Tipo A. Vedi wire-format.md.
+     */
+    suspend fun createGroupControlGiftWrapsAny(
+        kind: Int,
+        content: String,
+        groupId: String,
+        memberPubkeys: List<String>,
+        senderPubkeyHex: String,
+        extraTags: List<List<String>>
+    ): List<NostrEvent> {
+        val timestamp = System.currentTimeMillis() / 1000
+        val tags = buildList {
+            add(listOf("g", groupId))
+            memberPubkeys.forEach { pk -> add(listOf("p", pk)) }
+            addAll(extraTags)
+        }
+        val base = NostrEvent("", senderPubkeyHex, timestamp, kind, tags, content, "")
+        val rumor = base.copy(id = computeEventId(base))
+        return when {
+            keyManager.isAmberLogin() -> {
+                val rumorJson = serializeRumor(rumor)
+                memberPubkeys.map { pk ->
+                    buildGiftWrap(buildSignedSealExternal(rumorJson, senderPubkeyHex, pk,
+                        { signer.signEvent(it) }, { pt, pub -> signer.nip44Encrypt(pt, pub) }), pk, emptyList())
+                }
+            }
+            keyManager.isNip46Login() -> {
+                val rumorJson = serializeRumor(rumor)
+                memberPubkeys.map { pk ->
+                    buildGiftWrap(buildSignedSealExternal(rumorJson, senderPubkeyHex, pk,
+                        { nip46Signer.signEvent(it) }, { pt, pub -> nip46Signer.nip44Encrypt(pt, pub) }), pk, emptyList())
+                }
+            }
+            else -> {
+                val priv = keyManager.getPrivateKeyHex()
+                    ?: error("Nessuna chiave privata e login non-Amber/NIP-46")
+                memberPubkeys.map { pk -> buildGiftWrap(buildSeal(rumor, priv, senderPubkeyHex, pk), pk, emptyList()) }
+            }
+        }
+    }
+
+    /**
      * Tipo B (>10 membri): costruisce e firma un evento kind:1060.
      */
     suspend fun buildGroupEventAny(encryptedContent: String, groupId: String, keyVersion: Int): NostrEvent =

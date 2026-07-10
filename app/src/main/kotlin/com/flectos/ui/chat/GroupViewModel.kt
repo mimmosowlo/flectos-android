@@ -34,6 +34,7 @@ class GroupViewModel @Inject constructor(
     private val contactRepository: ContactRepository,
     private val blockRepository: com.flectos.data.repository.BlockRepository,
     private val savedContactRepository: com.flectos.data.repository.SavedContactRepository,
+    private val reactionRepository: com.flectos.data.repository.ReactionRepository,
 ) : ViewModel() {
 
     // ── Lista gruppi ─────────────────────────────────────────────────────────────
@@ -108,6 +109,20 @@ class GroupViewModel @Inject constructor(
         viewModelScope.launch {
             if (savedContactRepository.isSaved(pubkey)) savedContactRepository.remove(pubkey)
             else savedContactRepository.save(pubkey)
+        }
+    }
+
+    // Reazioni di gruppo (Tipo A). Ricezione già gestita dal dispatch kind:7 (per rumorId).
+    val reactions: StateFlow<Map<String, Map<String, com.flectos.data.repository.ReactionRepository.Entry>>> =
+        reactionRepository.reactions
+
+    fun sendReaction(targetRumorId: String, emoji: String) {
+        val groupId = _activeGroupId.value ?: return
+        val myPubkey = keyManager.getPublicKeyHex() ?: return
+        viewModelScope.launch {
+            reactionRepository.setReaction(targetRumorId, myPubkey, emoji, System.currentTimeMillis() / 1000)
+            try { groupRepository.sendGroupReaction(groupId, targetRumorId, emoji) }
+            catch (e: Exception) { android.util.Log.e("GroupViewModel", "reazione fallita: ${e.message}") }
         }
     }
 

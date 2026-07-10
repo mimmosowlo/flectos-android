@@ -102,6 +102,8 @@ fun GroupChatScreen(
     val showExternalAvatars by groupViewModel.showExternalAvatars.collectAsState()
     val blockedPubkeys by groupViewModel.blockedPubkeys.collectAsState()
     val savedContactPubkeys by groupViewModel.savedContactPubkeys.collectAsState()
+    val reactions by groupViewModel.reactions.collectAsState()
+    var reactingTo by remember { mutableStateOf<MessageEntity?>(null) }
 
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -145,6 +147,13 @@ fun GroupChatScreen(
                         }
                     },
                     actions = {
+                        // Reazione: solo nei gruppi Tipo A e se il messaggio ha un rumorId.
+                        if (activeGroup?.groupType == "small" && selectedMessage?.rumorId != null) {
+                            IconButton(onClick = {
+                                reactingTo = selectedMessage
+                                selectedMessage = null
+                            }) { Text("😊", style = MaterialTheme.typography.titleMedium) }
+                        }
                         IconButton(onClick = {
                             replyTo = selectedMessage
                             selectedMessage = null
@@ -241,24 +250,33 @@ fun GroupChatScreen(
                             false -> memberNames[msg.senderPubkey] ?: NpubUtils.npubShort(msg.senderPubkey)
                             null -> null
                         }
-                        GroupMessageBubble(
-                            message = msg,
-                            isOwn = msg.isOwn,
-                            senderLabel = senderLabel,
-                            isSelected = selectedMessage?.id == msg.id,
-                            replyToSenderLabel = replyToSender,
-                            onClick = { if (selectedMessage != null) selectedMessage = null },
-                            onLongClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                selectedMessage = msg
-                            },
-                            onReply = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                replyTo = msg
-                            },
-                            onSenderClick = { profilePubkey = msg.senderPubkey },
-                            onDecryptMedia = { groupViewModel.decryptMediaBytes(it) }
-                        )
+                        val msgReactions = msg.rumorId?.let { reactions[it] }
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = if (msg.isOwn) Alignment.End else Alignment.Start
+                        ) {
+                            GroupMessageBubble(
+                                message = msg,
+                                isOwn = msg.isOwn,
+                                senderLabel = senderLabel,
+                                isSelected = selectedMessage?.id == msg.id,
+                                replyToSenderLabel = replyToSender,
+                                onClick = { if (selectedMessage != null) selectedMessage = null },
+                                onLongClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    selectedMessage = msg
+                                },
+                                onReply = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    replyTo = msg
+                                },
+                                onSenderClick = { profilePubkey = msg.senderPubkey },
+                                onDecryptMedia = { groupViewModel.decryptMediaBytes(it) }
+                            )
+                            if (!msgReactions.isNullOrEmpty()) {
+                                GroupReactionRow(msgReactions.values.map { it.emoji })
+                            }
+                        }
                     }
                 }
             }
@@ -318,6 +336,56 @@ fun GroupChatScreen(
             isContact = pk in savedContactPubkeys,
             onToggleContact = { groupViewModel.toggleSaveContact(pk) }
         )
+    }
+
+    // Picker emoji per reagire al messaggio di gruppo selezionato (Tipo A)
+    reactingTo?.let { target ->
+        AlertDialog(
+            onDismissRequest = { reactingTo = null },
+            confirmButton = {},
+            title = { Text("Reagisci") },
+            text = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    GROUP_QUICK_REACTIONS.forEach { emoji ->
+                        Text(
+                            emoji,
+                            style = MaterialTheme.typography.headlineSmall,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    target.rumorId?.let { groupViewModel.sendReaction(it, emoji) }
+                                    reactingTo = null
+                                }
+                                .padding(8.dp)
+                        )
+                    }
+                }
+            }
+        )
+    }
+}
+
+private val GROUP_QUICK_REACTIONS = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
+
+@Composable
+private fun GroupReactionRow(emojis: List<String>) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+    ) {
+        emojis.forEach { emoji ->
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                Text(emoji, style = MaterialTheme.typography.bodySmall)
+            }
+        }
     }
 }
 

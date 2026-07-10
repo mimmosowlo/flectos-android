@@ -475,6 +475,18 @@ class GroupRepository @Inject constructor(
         }
     }
 
+    /** Reazione (kind:7) in un gruppo Tipo A: wrap a tutti i membri. Solo Tipo A. */
+    suspend fun sendGroupReaction(groupId: String, targetRumorId: String, emoji: String) {
+        val group = groupDao.getGroupById(groupId) ?: return
+        if (group.groupType != "small") return
+        val myPubkey = keyManager.getPublicKeyHex() ?: return
+        val members = groupDao.getMembersForGroup(groupId).map { it.pubkey }
+        val wraps = nip17.createGroupControlGiftWrapsAny(
+            7, emoji, groupId, members, myPubkey, listOf(listOf("e", targetRumorId))
+        )
+        wraps.forEach { wsClient.publish(it) }
+    }
+
     /**
      * Invio media E2E in un gruppo. Il file è già cifrato e caricato su Blossom
      * (dal ViewModel): qui viaggia solo l'URL del ciphertext + i FileMeta.
