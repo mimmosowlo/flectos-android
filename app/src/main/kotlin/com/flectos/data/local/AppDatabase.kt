@@ -22,7 +22,7 @@ import com.flectos.data.local.entities.ProfileEntity
         BlockedUserEntity::class,
         DeletedMessageEntity::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {

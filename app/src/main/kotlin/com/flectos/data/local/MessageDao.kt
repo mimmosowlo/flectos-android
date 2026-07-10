@@ -38,6 +38,10 @@ interface MessageDao {
     @Query("DELETE FROM messages WHERE id = :messageId")
     suspend fun deleteMessage(messageId: String)
 
+    // NIP-40: purge dei messaggi effimeri scaduti.
+    @Query("DELETE FROM messages WHERE expiresAt IS NOT NULL AND expiresAt <= :now")
+    suspend fun deleteExpired(now: Long)
+
     @Query("SELECT * FROM messages WHERE content LIKE '%' || :query || '%' ORDER BY createdAt DESC LIMIT 50")
     suspend fun searchMessages(query: String): List<MessageEntity>
 

@@ -183,7 +183,11 @@ class MessageRepository @Inject constructor(
         ))
     }
 
+    /** NIP-40: rimuove i messaggi effimeri scaduti. */
+    suspend fun purgeExpired() = messageDao.deleteExpired(System.currentTimeMillis() / 1000)
+
     suspend fun subscribeToMessages(publicKey: String) {
+        purgeExpired()
         // NIP-01 limita subscription_id a 64 char. "dm-inbox-" (9) + 64 hex pubkey = 73
         // → strfry-based relays (nos.lol, nostr.wine, ecc.) silenziosamente droppano
         // la REQ e la subscription non si attiva. Tronchiamo a 16 char (64 bit di
@@ -227,6 +231,11 @@ class MessageRepository @Inject constructor(
             if (unwrapped.senderPubkey != pubHex && blockedDao.isBlocked(unwrapped.senderPubkey)) {
                 return
             }
+
+            // NIP-40: scadenza dal tag "expiration" del gift wrap esterno. Se già
+            // scaduto non lo salviamo; altrimenti lo memorizziamo per il purge.
+            val expiresAt = event.tags.firstOrNull { it.firstOrNull() == "expiration" }?.getOrNull(1)?.toLongOrNull()
+            if (expiresAt != null && expiresAt <= System.currentTimeMillis() / 1000) return
 
             // Reazione (NIP-25 kind:7): memorizza in-memory (ordinata per created_at
             // reale del rumor) e non salvare come messaggio. Vedi docs/wire-format.md.
@@ -381,7 +390,8 @@ class MessageRepository @Inject constructor(
                 rumorId = savedRumorId,
                 replyToId = replyToId,
                 replyToContent = replyToContent,
-                replyToIsOwn = replyToIsOwn
+                replyToIsOwn = replyToIsOwn,
+                expiresAt = expiresAt
             ))
 
             // Aggiorna retroattivamente le risposte che citano questo messaggio ma

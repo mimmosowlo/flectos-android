@@ -27,5 +27,6 @@ data class MessageEntity(
     val replyToId: String? = null,       // rumorId del messaggio citato (tag ["e", ...] NIP-17)
     val replyToContent: String? = null,
     val replyToIsOwn: Boolean? = null,
-    val groupId: String? = null          // null per DM, valorizzato per messaggi di gruppo
+    val groupId: String? = null,         // null per DM, valorizzato per messaggi di gruppo
+    val expiresAt: Long? = null          // NIP-40: unix di scadenza (dal tag "expiration" del gift wrap); purge dopo
 )
