@@ -38,6 +38,8 @@ fun ProfileDialog(
     showExternalAvatars: Boolean,
     onCopyNpub: () -> Unit,
     onDismiss: () -> Unit,
+    isBlocked: Boolean = false,
+    onToggleBlock: (() -> Unit)? = null,
 ) {
     val name = DisplayNameResolver.resolve(nickname, profile, pubkey)
     val npub = NpubUtils.npub(pubkey)
@@ -92,6 +94,16 @@ fun ProfileDialog(
                     Text(npub.take(16) + "…", maxLines = 1)
                     Spacer(Modifier.width(6.dp))
                     Text("Copia", style = MaterialTheme.typography.labelMedium)
+                }
+                if (onToggleBlock != null) {
+                    Spacer(Modifier.height(4.dp))
+                    TextButton(onClick = onToggleBlock, modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            if (isBlocked) "Sblocca utente" else "Blocca utente",
+                            color = if (isBlocked) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.error
+                        )
+                    }
                 }
             }
         }

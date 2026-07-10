@@ -2,6 +2,7 @@ package com.flectos.data.local
 
 import androidx.room.Database
 import androidx.room.RoomDatabase
+import com.flectos.data.local.entities.BlockedUserEntity
 import com.flectos.data.local.entities.ContactEntity
 import com.flectos.data.local.entities.GroupEntity
 import com.flectos.data.local.entities.GroupKeyEntity
@@ -17,8 +18,9 @@ import com.flectos.data.local.entities.ProfileEntity
         GroupEntity::class,
         GroupMemberEntity::class,
         GroupKeyEntity::class,
+        BlockedUserEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -26,4 +28,5 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun contactDao(): ContactDao
     abstract fun profileDao(): ProfileDao
     abstract fun groupDao(): GroupDao
+    abstract fun blockedDao(): BlockedDao
 }

@@ -34,7 +34,8 @@ class ChatViewModel @Inject constructor(
     private val nip96: Nip96Uploader,
     private val relayRepository: RelayRepository,
     private val mediaCrypto: com.flectos.domain.crypto.MediaCrypto,
-    private val blossom: com.flectos.data.remote.BlossomUploader
+    private val blossom: com.flectos.data.remote.BlossomUploader,
+    private val blockRepository: com.flectos.data.repository.BlockRepository
 ) : ViewModel() {
 
     val contactPubkey: String = checkNotNull(savedStateHandle["pubkey"])
@@ -78,6 +79,18 @@ class ChatViewModel @Inject constructor(
 
     val showExternalAvatars: StateFlow<Boolean> = relayRepository.showExternalAvatars
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    /** True se il contatto della chat è bloccato (per il toggle nel ProfileDialog). */
+    val isContactBlocked: StateFlow<Boolean> = blockRepository.blockedPubkeys()
+        .map { contactPubkey in it }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    fun toggleBlock() {
+        viewModelScope.launch {
+            if (blockRepository.isBlocked(contactPubkey)) blockRepository.unblock(contactPubkey)
+            else blockRepository.block(contactPubkey)
+        }
+    }
 
     val npubDisplayName: String get() = NpubUtils.npubShort(contactPubkey)
 

@@ -1,5 +1,6 @@
 package com.flectos.data.repository
 
+import com.flectos.data.local.BlockedDao
 import com.flectos.data.local.ContactDao
 import com.flectos.data.local.MessageDao
 import com.flectos.data.local.ProfileDao
@@ -27,6 +28,7 @@ class MessageRepository @Inject constructor(
     private val messageDao: MessageDao,
     private val profileDao: ProfileDao,
     private val contactDao: ContactDao,
+    private val blockedDao: BlockedDao,
     private val keyManager: KeyManager,
     private val nip17: Nip17,
     private val notificationHelper: NotificationHelper,
@@ -179,6 +181,13 @@ class MessageRepository @Inject constructor(
         try {
             // unwrapGiftWrapAny sceglie Amber o chiave locale internamente (suspend).
             val unwrapped = nip17.unwrapGiftWrapAny(event)
+
+            // Block locale (parità web): scarta tutto ciò che arriva da un mittente
+            // bloccato — DM, gruppo Tipo A, inviti — prima di salvare o notificare.
+            // Le self-copy (senderPubkey == pubHex) non vengono mai filtrate.
+            if (unwrapped.senderPubkey != pubHex && blockedDao.isBlocked(unwrapped.senderPubkey)) {
+                return
+            }
 
             // Messaggio di gruppo Tipo A: delega a GroupRepository, non salvare come DM.
             if (unwrapped.groupId != null) {

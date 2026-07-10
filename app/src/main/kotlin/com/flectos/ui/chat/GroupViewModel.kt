@@ -32,6 +32,7 @@ class GroupViewModel @Inject constructor(
     private val blossom: com.flectos.data.remote.BlossomUploader,
     private val profileRepository: ProfileRepository,
     private val contactRepository: ContactRepository,
+    private val blockRepository: com.flectos.data.repository.BlockRepository,
 ) : ViewModel() {
 
     // ── Lista gruppi ─────────────────────────────────────────────────────────────
@@ -85,6 +86,17 @@ class GroupViewModel @Inject constructor(
         contactRepository.getAllNicknames()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
     val showExternalAvatars: StateFlow<Boolean> = relayRepository.showExternalAvatars
+
+    // Block/mute: set delle pubkey bloccate + toggle (per il ProfileDialog di un membro).
+    val blockedPubkeys: StateFlow<Set<String>> = blockRepository.blockedPubkeys()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+
+    fun toggleBlock(pubkey: String) {
+        viewModelScope.launch {
+            if (blockRepository.isBlocked(pubkey)) blockRepository.unblock(pubkey)
+            else blockRepository.block(pubkey)
+        }
+    }
 
     val joinRequests: StateFlow<List<String>> = _activeGroupId
         .flatMapLatest { groupId ->

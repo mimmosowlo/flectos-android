@@ -125,6 +125,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     val nickname by viewModel.contactNickname.collectAsState()
     val contactProfile by viewModel.contactProfile.collectAsState()
     val showExternalAvatars by viewModel.showExternalAvatars.collectAsState()
+    val isContactBlocked by viewModel.isContactBlocked.collectAsState()
     val conversationsForForward by viewModel.conversationsForForward.collectAsState()
 
     // Ordine nomi UNICO (nickname → display_name → name → nip05 → npub): DisplayNameResolver.
@@ -501,7 +502,9 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                     )
                 }
             },
-            onDismiss = { showProfile = false }
+            onDismiss = { showProfile = false },
+            isBlocked = isContactBlocked,
+            onToggleBlock = { viewModel.toggleBlock() }
         )
     }
 }
