@@ -86,6 +86,7 @@ class GroupViewModel @Inject constructor(
         contactRepository.getAllNicknames()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
     val showExternalAvatars: StateFlow<Boolean> = relayRepository.showExternalAvatars
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     // Block/mute: set delle pubkey bloccate + toggle (per il ProfileDialog di un membro).
     val blockedPubkeys: StateFlow<Set<String>> = blockRepository.blockedPubkeys()
