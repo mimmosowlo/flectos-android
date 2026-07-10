@@ -29,6 +29,7 @@ class MessageRepository @Inject constructor(
     private val profileDao: ProfileDao,
     private val contactDao: ContactDao,
     private val blockedDao: BlockedDao,
+    private val reactionRepository: ReactionRepository,
     private val keyManager: KeyManager,
     private val nip17: Nip17,
     private val notificationHelper: NotificationHelper,
@@ -72,6 +73,23 @@ class MessageRepository @Inject constructor(
 
     suspend fun deleteMessage(messageId: String) =
         messageDao.deleteMessage(messageId)
+
+    /**
+     * Invia una reazione (NIP-25 kind:7 wrappato) a un messaggio DM. content = emoji,
+     * tag ["e", targetRumorId]. Aggiorna subito lo stato locale (ottimistico).
+     */
+    suspend fun sendReaction(targetRumorId: String, emoji: String, peerPubkeyHex: String) {
+        val pubHex = keyManager.getPublicKeyHex() ?: error("Nessuna chiave pubblica")
+        val pair = nip17.createControlGiftWrapsAny(
+            kind = 7,
+            content = emoji,
+            extraRumorTags = listOf(listOf("e", targetRumorId)),
+            recipientPubkeyHex = peerPubkeyHex
+        )
+        reactionRepository.setReaction(targetRumorId, pubHex, emoji, System.currentTimeMillis() / 1000)
+        wsClient.publish(pair.toRecipient)
+        wsClient.publish(pair.toSelf)
+    }
 
     suspend fun sendMessage(
         content: String,
@@ -186,6 +204,16 @@ class MessageRepository @Inject constructor(
             // bloccato — DM, gruppo Tipo A, inviti — prima di salvare o notificare.
             // Le self-copy (senderPubkey == pubHex) non vengono mai filtrate.
             if (unwrapped.senderPubkey != pubHex && blockedDao.isBlocked(unwrapped.senderPubkey)) {
+                return
+            }
+
+            // Reazione (NIP-25 kind:7): memorizza in-memory (ordinata per created_at
+            // reale del rumor) e non salvare come messaggio. Vedi docs/wire-format.md.
+            if (unwrapped.kind == 7) {
+                val target = unwrapped.replyToId // tag "e" = rumorId del messaggio target
+                if (target != null && unwrapped.content.isNotBlank()) {
+                    reactionRepository.setReaction(target, unwrapped.senderPubkey, unwrapped.content, unwrapped.createdAt)
+                }
                 return
             }
 

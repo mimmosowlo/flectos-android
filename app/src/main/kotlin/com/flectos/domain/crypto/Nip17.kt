@@ -34,6 +34,8 @@ class Nip17 @Inject constructor(
     )
 
     data class UnwrappedMessage(
+        // kind del rumor interno: 14 testo, 15 file, 7 reazione (NIP-25). Vedi wire-format.md.
+        val kind: Int,
         val content: String,
         val senderPubkey: String,
         val createdAt: Long,
@@ -116,6 +118,49 @@ class Nip17 @Inject constructor(
         }
     }
 
+    /**
+     * Crea i due Gift Wrap per un rumor di CONTROLLO di kind arbitrario (kind:7
+     * reazione, in futuro kind:5 delete). extraRumorTags: es. ["e", targetRumorId].
+     * wrapTags: tag NIP-40 ["expiration", ...] sul gift wrap esterno (effimeri, futuro).
+     * Instrada per login come createGiftWrapsAny. Vedi docs/wire-format.md.
+     */
+    suspend fun createControlGiftWrapsAny(
+        kind: Int,
+        content: String,
+        extraRumorTags: List<List<String>>,
+        recipientPubkeyHex: String,
+        wrapTags: List<List<String>> = emptyList()
+    ): GiftWrapPair {
+        val senderPubkeyHex = keyManager.getPublicKeyHex() ?: error("Nessuna pubkey")
+        val timestamp = System.currentTimeMillis() / 1000
+        val rumor = buildControlRumor(kind, content, senderPubkeyHex, recipientPubkeyHex, extraRumorTags, timestamp)
+        return when {
+            keyManager.isAmberLogin() -> {
+                val rumorJson = serializeRumor(rumor)
+                val sealR = buildSignedSealExternal(rumorJson, senderPubkeyHex, recipientPubkeyHex,
+                    { signer.signEvent(it) }, { pt, pub -> signer.nip44Encrypt(pt, pub) })
+                val sealS = buildSignedSealExternal(rumorJson, senderPubkeyHex, senderPubkeyHex,
+                    { signer.signEvent(it) }, { pt, pub -> signer.nip44Encrypt(pt, pub) })
+                GiftWrapPair(buildGiftWrap(sealR, recipientPubkeyHex, wrapTags), buildGiftWrap(sealS, senderPubkeyHex, wrapTags), rumor.id)
+            }
+            keyManager.isNip46Login() -> {
+                val rumorJson = serializeRumor(rumor)
+                val sealR = buildSignedSealExternal(rumorJson, senderPubkeyHex, recipientPubkeyHex,
+                    { nip46Signer.signEvent(it) }, { pt, pub -> nip46Signer.nip44Encrypt(pt, pub) })
+                val sealS = buildSignedSealExternal(rumorJson, senderPubkeyHex, senderPubkeyHex,
+                    { nip46Signer.signEvent(it) }, { pt, pub -> nip46Signer.nip44Encrypt(pt, pub) })
+                GiftWrapPair(buildGiftWrap(sealR, recipientPubkeyHex, wrapTags), buildGiftWrap(sealS, senderPubkeyHex, wrapTags), rumor.id)
+            }
+            else -> {
+                val priv = keyManager.getPrivateKeyHex()
+                    ?: error("Nessuna chiave privata e login non-Amber/NIP-46")
+                val sealR = buildSeal(rumor, priv, senderPubkeyHex, recipientPubkeyHex)
+                val sealS = buildSeal(rumor, priv, senderPubkeyHex, senderPubkeyHex)
+                GiftWrapPair(buildGiftWrap(sealR, recipientPubkeyHex, wrapTags), buildGiftWrap(sealS, senderPubkeyHex, wrapTags), rumor.id)
+            }
+        }
+    }
+
     /** Unwrap scegliendo il metodo in base al login. */
     suspend fun unwrapGiftWrapAny(giftWrap: NostrEvent): UnwrappedMessage = when {
         keyManager.isAmberLogin() ->
@@ -176,8 +221,8 @@ class Nip17 @Inject constructor(
      * Usato dal percorso chiave locale e da quello signer esterno.
      */
     private fun parseRumor(seal: NostrEvent, rumor: NostrEvent, giftWrap: NostrEvent): UnwrappedMessage {
-        // kind:14 testo, kind:15 file cifrato.
-        require(rumor.kind == 14 || rumor.kind == 15) { "decryption failed" }
+        // kind:14 testo, kind:15 file cifrato, kind:7 reazione (NIP-25). Vedi wire-format.md.
+        require(rumor.kind == 14 || rumor.kind == 15 || rumor.kind == 7) { "decryption failed" }
         // SECURITY NIP-17 MUST: il pubkey del Rumor DEVE coincidere con quello del Seal
         // (kind:13, firmato e verificato dal relay). Anti-impersonazione del mittente.
         require(rumor.pubkey == seal.pubkey) { "decryption failed" }
@@ -197,6 +242,7 @@ class Nip17 @Inject constructor(
         val file = if (rumor.kind == 15) tagsToFileMeta(rumor.tags) else null
 
         return UnwrappedMessage(
+            kind = rumor.kind,
             content = rumor.content,
             senderPubkey = seal.pubkey,
             createdAt = rumor.createdAt,
@@ -502,6 +548,23 @@ class Nip17 @Inject constructor(
             if (file != null) addAll(fileMetaToTags(file))
         }
         val kind = if (file != null) 15 else 14
+        val event = NostrEvent("", senderPubkey, timestamp, kind, tags, content, "")
+        return event.copy(id = computeEventId(event))
+    }
+
+    /** Rumor di controllo (kind:7 reazione, ecc.): tag ["p", peer] + extraTags. */
+    private fun buildControlRumor(
+        kind: Int,
+        content: String,
+        senderPubkey: String,
+        recipientPubkey: String,
+        extraTags: List<List<String>>,
+        timestamp: Long
+    ): NostrEvent {
+        val tags = buildList {
+            add(listOf("p", recipientPubkey))
+            addAll(extraTags)
+        }
         val event = NostrEvent("", senderPubkey, timestamp, kind, tags, content, "")
         return event.copy(id = computeEventId(event))
     }
