@@ -20,6 +20,7 @@ import com.flectos.ui.chat.ChatScreen
 import com.flectos.ui.chat.GroupChatScreen
 import com.flectos.ui.chat.GroupInfoScreen
 import com.flectos.ui.chat.NewGroupScreen
+import com.flectos.ui.contacts.ContactsScreen
 import com.flectos.ui.conversations.ConversationListScreen
 import com.flectos.ui.nip05.Nip05Screen
 import com.flectos.ui.profile.ProfileEditScreen
@@ -84,7 +85,15 @@ fun FlectosNavHost(
                         },
                         onOpenSettings = { navController.navigate("settings") },
                         onOpenGroup = { groupId -> navController.navigate("group/$groupId") },
-                        onNewGroup = { navController.navigate("new_group") }
+                        onNewGroup = { navController.navigate("new_group") },
+                        onOpenContacts = { navController.navigate("contacts") }
+                    )
+                }
+
+                composable("contacts") {
+                    ContactsScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenChat = { pubkey -> navController.navigate("chat/$pubkey") }
                     )
                 }
 

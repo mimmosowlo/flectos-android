@@ -64,6 +64,7 @@ fun ConversationListScreen(
     onOpenSettings: () -> Unit,
     onOpenGroup: (groupId: String) -> Unit,
     onNewGroup: () -> Unit,
+    onOpenContacts: () -> Unit,
     viewModel: ConversationViewModel = hiltViewModel(),
     groupViewModel: GroupViewModel = hiltViewModel()
 ) {
@@ -154,6 +155,9 @@ fun ConversationListScreen(
                             Icon(Icons.Default.Search, "Cerca")
                         }
                         RelayStatusBar(relayStatuses)
+                        IconButton(onClick = onOpenContacts) {
+                            Icon(Icons.Default.Person, "Rubrica")
+                        }
                         IconButton(onClick = onOpenSettings) {
                             Icon(Icons.Default.Settings, "Impostazioni")
                         }
