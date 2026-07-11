@@ -48,7 +48,6 @@ import com.flectos.data.local.entities.GroupEntity
 import com.flectos.data.local.entities.ProfileEntity
 import com.flectos.data.remote.RelayStatus
 import com.flectos.domain.DisplayNameResolver
-import com.flectos.domain.crypto.Bech32
 import com.flectos.data.repository.GroupRepository
 import androidx.compose.ui.platform.LocalContext
 import android.widget.Toast
@@ -413,6 +412,8 @@ fun ConversationListScreen(
         NewChatDialog(
             onDismiss = { showNewChatDialog = false },
             onConfirm = { pubkey -> showNewChatDialog = false; onOpenChat(pubkey, null) },
+            // Risoluzione npub/hex/NIP-05 (nome@dominio) via lo stesso resolver dei gruppi.
+            onResolve = { input, cb -> groupViewModel.resolveMember(input, cb) },
             onJoinLink = { url ->
                 showNewChatDialog = false
                 groupViewModel.joinViaLink(url) { res ->
@@ -791,41 +792,43 @@ fun NicknameDialog(
 private fun NewChatDialog(
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
+    onResolve: (String, (String?) -> Unit) -> Unit,
     onJoinLink: (String) -> Unit
 ) {
     var input by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    var resolving by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Nuova chat o gruppo") },
         text = {
             OutlinedTextField(
                 value = input, onValueChange = { input = it; error = null },
-                label = { Text("npub, hex pubkey o link d'invito") },
+                label = { Text("npub, hex, nome@dominio o link d'invito") },
                 isError = error != null,
                 supportingText = error?.let { { Text(it) } },
                 singleLine = true, modifier = Modifier.fillMaxWidth()
             )
         },
         confirmButton = {
-            TextButton(onClick = {
+            TextButton(enabled = !resolving, onClick = {
                 val t = input.trim()
                 when {
+                    t.isEmpty() -> {}
                     // Link d'invito a un gruppo (stesso formato del sito web)
                     t.contains("/group/join") -> onJoinLink(t)
-                    t.startsWith("npub1") -> {
-                        try {
-                            val hex = Bech32.decode(t)
-                            require(hex.length == 64) { "Lunghezza hex non valida" }
-                            onConfirm(hex)
-                        } catch (e: Exception) {
-                            error = "npub non valida: ${e.message}"
+                    // npub1…/hex/NIP-05 (nome@dominio): risolto async (il NIP-05 richiede rete).
+                    else -> {
+                        resolving = true
+                        error = null
+                        onResolve(t) { hex ->
+                            resolving = false
+                            if (hex == null) error = "npub1…, hex o NIP-05 (nome@dominio) non valido"
+                            else onConfirm(hex)
                         }
                     }
-                    t.matches(Regex("^[0-9a-fA-F]{64}$")) -> onConfirm(t.lowercase())
-                    else -> error = "Inserisci una npub1…, hex pubkey o un link d'invito"
                 }
-            }) { Text("Apri") }
+            }) { Text(if (resolving) "Risolvo…" else "Apri") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla") } }
     )

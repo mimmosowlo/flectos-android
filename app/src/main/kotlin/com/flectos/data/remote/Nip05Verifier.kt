@@ -133,10 +133,14 @@ class Nip05Verifier @Inject constructor() {
     private data class Parsed(val name: String, val domain: String)
 
     private fun parse(nip05: String): Parsed? {
-        val at = nip05.indexOf('@')
-        if (at <= 0 || at == nip05.length - 1) return null
-        val name = nip05.substring(0, at)
-        val domain = nip05.substring(at + 1)
+        val trimmed = nip05.trim()
+        val at = trimmed.indexOf('@')
+        if (at <= 0 || at == trimmed.length - 1) return null
+        // NIP-05: il local-part e il dominio sono case-insensitive. Normalizziamo a
+        // lowercase così la query `?name=` e il match della chiave in "names"
+        // combaciano coi server che listano i nomi in minuscolo (convenzione della spec).
+        val name = trimmed.substring(0, at).lowercase()
+        val domain = trimmed.substring(at + 1).lowercase()
         if (!NIP05_NAME_REGEX.matches(name)) return null
         if (!NIP05_DOMAIN_REGEX.matches(domain)) return null
         return Parsed(name, domain)
