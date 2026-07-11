@@ -84,7 +84,7 @@ class Nip05Verifier @Inject constructor() {
                 val json = JsonParser.parseString(text).asJsonObject
                 val names = json["names"]?.takeIf { it.isJsonObject }?.asJsonObject
                     ?: return@use false
-                val claimed = names[parsed.name]?.takeIf { !it.isJsonNull }?.asString
+                val claimed = extractName(names, parsed.name)
                     ?: return@use false
                 claimed.equals(pubkeyHex, ignoreCase = true)
             }
@@ -100,7 +100,10 @@ class Nip05Verifier @Inject constructor() {
      *         Non solleva mai eccezioni. Usato per aggiungere membri via NIP-05.
      */
     suspend fun lookup(nip05: String): String? {
-        val parsed = parse(nip05) ?: return null
+        val parsed = parse(nip05) ?: run {
+            Log.w(TAG, "lookup: formato NIP-05 non valido: '$nip05'")
+            return null
+        }
         val url = "https://${parsed.domain}/.well-known/nostr.json?name=${parsed.name}"
         val request = Request.Builder()
             .url(url)
@@ -109,7 +112,10 @@ class Nip05Verifier @Inject constructor() {
 
         return try {
             client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@use null
+                if (!response.isSuccessful) {
+                    Log.w(TAG, "lookup $url: HTTP ${response.code}")
+                    return@use null
+                }
                 val body = response.body ?: return@use null
                 if (body.contentLength() > MAX_RESPONSE_BYTES) return@use null
                 val source = body.source()
@@ -119,15 +125,27 @@ class Nip05Verifier @Inject constructor() {
 
                 val json = JsonParser.parseString(text).asJsonObject
                 val names = json["names"]?.takeIf { it.isJsonObject }?.asJsonObject
-                    ?: return@use null
-                val claimed = names[parsed.name]?.takeIf { !it.isJsonNull }?.asString
-                    ?: return@use null
-                if (claimed.matches(Regex("^[0-9a-fA-F]{64}$"))) claimed.lowercase() else null
+                    ?: run { Log.w(TAG, "lookup $url: campo 'names' assente/non oggetto"); return@use null }
+                // Match case-insensitive della chiave: alcuni server rispondono con la
+                // chiave nel case di registrazione, non necessariamente lowercase.
+                val claimed = extractName(names, parsed.name)
+                    ?: run { Log.w(TAG, "lookup $url: nome '${parsed.name}' non presente in 'names'"); return@use null }
+                if (claimed.matches(Regex("^[0-9a-fA-F]{64}$"))) claimed.lowercase()
+                else { Log.w(TAG, "lookup $url: pubkey non hex valida"); null }
             }
         } catch (e: Exception) {
-            Log.d(TAG, "$nip05 lookup: ${e.message}")
+            Log.w(TAG, "lookup ${parsed.domain} ($nip05): ${e.javaClass.simpleName} ${e.message}")
             null
         }
+    }
+
+    /** Estrae names[name] con match esatto e, in fallback, case-insensitive sulle chiavi. */
+    private fun extractName(names: com.google.gson.JsonObject, name: String): String? {
+        names[name]?.takeIf { !it.isJsonNull }?.let { return it.asString }
+        for ((k, v) in names.entrySet()) {
+            if (k.equals(name, ignoreCase = true) && !v.isJsonNull) return v.asString
+        }
+        return null
     }
 
     private data class Parsed(val name: String, val domain: String)
