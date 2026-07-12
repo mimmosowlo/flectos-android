@@ -2,6 +2,8 @@ package com.flectos.data.remote
 
 import android.util.Log
 import com.google.gson.JsonParser
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
@@ -49,9 +51,9 @@ class Nip05Verifier @Inject constructor() {
      *         risponde 200, JSON malformato, name assente o pubkey diversa.
      *         Non solleva mai eccezioni.
      */
-    suspend fun verify(nip05: String, pubkeyHex: String): Boolean {
-        val parsed = parse(nip05) ?: return false
-        if (!pubkeyHex.matches(Regex("^[0-9a-fA-F]{64}$"))) return false
+    suspend fun verify(nip05: String, pubkeyHex: String): Boolean = withContext(Dispatchers.IO) {
+        val parsed = parse(nip05) ?: return@withContext false
+        if (!pubkeyHex.matches(Regex("^[0-9a-fA-F]{64}$"))) return@withContext false
 
         val url = "https://${parsed.domain}/.well-known/nostr.json?name=${parsed.name}"
         val request = Request.Builder()
@@ -59,7 +61,7 @@ class Nip05Verifier @Inject constructor() {
             .header("Accept", "application/json")
             .build()
 
-        return try {
+        try {
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     Log.d(TAG, "$nip05: HTTP ${response.code}")
@@ -99,10 +101,10 @@ class Nip05Verifier @Inject constructor() {
      * @return la pubkey (hex lowercase, 64 char) o null se non trovata/errore.
      *         Non solleva mai eccezioni. Usato per aggiungere membri via NIP-05.
      */
-    suspend fun lookup(nip05: String): String? {
+    suspend fun lookup(nip05: String): String? = withContext(Dispatchers.IO) {
         val parsed = parse(nip05) ?: run {
             Log.w(TAG, "lookup: formato NIP-05 non valido: '$nip05'")
-            return null
+            return@withContext null
         }
         val url = "https://${parsed.domain}/.well-known/nostr.json?name=${parsed.name}"
         val request = Request.Builder()
@@ -110,7 +112,7 @@ class Nip05Verifier @Inject constructor() {
             .header("Accept", "application/json")
             .build()
 
-        return try {
+        try {
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     Log.w(TAG, "lookup $url: HTTP ${response.code}")
