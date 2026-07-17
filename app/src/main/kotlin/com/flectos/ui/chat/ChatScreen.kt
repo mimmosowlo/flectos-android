@@ -49,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import com.flectos.ui.theme.FlectosBrand
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.focus.FocusRequester
@@ -739,14 +740,23 @@ private fun MessageBubble(
                 .combinedClickable(onClick = onClick, onLongClick = onLongClick),
             horizontalArrangement = if (isOwn) Arrangement.End else Arrangement.Start
         ) {
+            val bubbleShape = RoundedCornerShape(
+                topStart = 16.dp, topEnd = 16.dp,
+                bottomStart = if (isOwn) 16.dp else 4.dp,
+                bottomEnd = if (isOwn) 4.dp else 16.dp
+            )
             Surface(
-                shape = RoundedCornerShape(
-                    topStart = 16.dp, topEnd = 16.dp,
-                    bottomStart = if (isOwn) 16.dp else 4.dp,
-                    bottomEnd = if (isOwn) 4.dp else 16.dp
-                ),
-                color = bubbleColor,
-                modifier = Modifier.widthIn(max = 280.dp)
+                shape = bubbleShape,
+                // Bolle proprie: gradiente di brand (Surface non accetta un Brush,
+                // quindi colore trasparente + background brush con la stessa shape).
+                // Bolle ricevute: colore piatto surfaceVariant.
+                color = if (isOwn) Color.Transparent else bubbleColor,
+                modifier = Modifier
+                    .widthIn(max = 280.dp)
+                    .then(
+                        if (isOwn) Modifier.background(FlectosBrand.gradient(), bubbleShape)
+                        else Modifier
+                    )
             ) {
                 Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                     // Anteprima del messaggio a cui si risponde
