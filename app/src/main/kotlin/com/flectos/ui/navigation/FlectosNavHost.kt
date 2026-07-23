@@ -20,6 +20,7 @@ import com.flectos.ui.chat.ChatScreen
 import com.flectos.ui.chat.GroupChatScreen
 import com.flectos.ui.chat.GroupInfoScreen
 import com.flectos.ui.chat.NewGroupScreen
+import com.flectos.ui.drive.DriveScreen
 import com.flectos.ui.nip05.Nip05Screen
 import com.flectos.ui.profile.ProfileEditScreen
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -84,6 +85,7 @@ fun FlectosNavHost(
                         onNewGroup = { navController.navigate("new_group") },
                         onOpenNip05 = { navController.navigate("nip05") },
                         onOpenProfileEdit = { navController.navigate("profile_edit") },
+                        onOpenDrive = { navController.navigate("drive") },
                         onAddAccount = { navController.navigate("login") },
                         onLogout = {
                             navController.navigate("login") {
@@ -112,6 +114,10 @@ fun FlectosNavHost(
 
                 composable("profile_edit") {
                     ProfileEditScreen(onBack = { navController.popBackStack() })
+                }
+
+                composable("drive") {
+                    DriveScreen(onBack = { navController.popBackStack() })
                 }
 
                 composable("nip05") {

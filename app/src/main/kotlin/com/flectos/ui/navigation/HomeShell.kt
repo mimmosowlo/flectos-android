@@ -45,6 +45,7 @@ fun HomeShell(
     onNewGroup: () -> Unit,
     onOpenNip05: () -> Unit,
     onOpenProfileEdit: () -> Unit,
+    onOpenDrive: () -> Unit,
     onAddAccount: () -> Unit,
     onLogout: () -> Unit,
 ) {
@@ -84,6 +85,7 @@ fun HomeShell(
                     onLogout = onLogout,
                     onOpenNip05 = onOpenNip05,
                     onOpenProfileEdit = onOpenProfileEdit,
+                    onOpenDrive = onOpenDrive,
                     onAddAccount = onAddAccount,
                 )
             }

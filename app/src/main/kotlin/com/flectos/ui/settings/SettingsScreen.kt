@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Lock
@@ -134,6 +135,7 @@ fun SettingsScreen(
     onOpenNip05: () -> Unit = {},
     onAddAccount: () -> Unit = {},
     onOpenProfileEdit: () -> Unit = {},
+    onOpenDrive: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val accounts by viewModel.accounts.collectAsState()
@@ -557,6 +559,19 @@ fun SettingsScreen(
             item {
                 Spacer(Modifier.height(8.dp))
                 SettingsSectionHeader("Spazio", Icons.Default.Storage)
+            }
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable { onOpenDrive() }.padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Drive", style = MaterialTheme.typography.bodyLarge)
+                        Text("I tuoi file cifrati end-to-end", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
             item {
                 Column {
