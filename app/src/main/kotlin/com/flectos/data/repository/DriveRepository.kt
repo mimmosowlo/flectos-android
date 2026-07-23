@@ -14,7 +14,9 @@ import com.flectos.domain.drive.ShareRef
 import com.flectos.domain.drive.addEntry
 import com.flectos.domain.drive.addShare
 import com.flectos.domain.drive.emptyManifest
+import com.flectos.domain.drive.moveEntries
 import com.flectos.domain.drive.moveEntry
+import com.flectos.domain.drive.removeEntries
 import com.flectos.domain.drive.removeEntry
 import com.flectos.domain.drive.renameEntry
 import com.flectos.domain.model.NostrEvent
@@ -200,6 +202,18 @@ class DriveRepository @Inject constructor(
 
     suspend fun moveFile(id: String, folder: String, current: DriveManifest): DriveManifest = withContext(Dispatchers.IO) {
         val updated = current.moveEntry(id, folder)
+        saveManifest(updated)
+        updated
+    }
+
+    suspend fun deleteFiles(ids: Set<String>, current: DriveManifest): DriveManifest = withContext(Dispatchers.IO) {
+        val updated = current.removeEntries(ids)
+        saveManifest(updated)
+        updated
+    }
+
+    suspend fun moveFiles(ids: Set<String>, folder: String, current: DriveManifest): DriveManifest = withContext(Dispatchers.IO) {
+        val updated = current.moveEntries(ids, folder)
         saveManifest(updated)
         updated
     }

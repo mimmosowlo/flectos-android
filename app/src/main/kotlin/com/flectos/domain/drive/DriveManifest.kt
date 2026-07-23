@@ -89,6 +89,16 @@ fun DriveManifest.moveEntry(id: String, folder: String): DriveManifest {
     return copy(updatedAt = nowSec(), files = files.map { if (it.id == id) it.copy(folder = nf) else it })
 }
 
+/** Rimuove più entry per id. PURA. */
+fun DriveManifest.removeEntries(ids: Set<String>): DriveManifest =
+    copy(updatedAt = nowSec(), files = files.filterNot { it.id in ids })
+
+/** Sposta più entry in una cartella. PURA. */
+fun DriveManifest.moveEntries(ids: Set<String>, folder: String): DriveManifest {
+    val nf = normFolder(folder)
+    return copy(updatedAt = nowSec(), files = files.map { if (it.id in ids) it.copy(folder = nf) else it })
+}
+
 /** File nella cartella indicata (solo diretti), ordinati per nome. PURA. */
 fun DriveManifest.filesIn(folder: String): List<DriveEntry> {
     val dir = normFolder(folder)

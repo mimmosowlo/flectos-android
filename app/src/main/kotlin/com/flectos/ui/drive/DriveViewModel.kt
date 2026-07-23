@@ -14,6 +14,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.InputStream
 import java.io.OutputStream
@@ -37,12 +38,32 @@ class DriveViewModel @Inject constructor(
     private val _busy = MutableStateFlow<String?>(null)
     val busy: StateFlow<String?> = _busy.asStateFlow()
 
+    /** Id dei file selezionati (multi-selezione). Vuoto = modalità normale. */
+    private val _selection = MutableStateFlow<Set<String>>(emptySet())
+    val selection: StateFlow<Set<String>> = _selection.asStateFlow()
+
     private var manifest: DriveManifest? = null
     private var currentFolder = "/"
 
     init { load() }
 
+    fun toggleSelect(id: String) { _selection.update { if (id in it) it - id else it + id } }
+    fun clearSelection() { _selection.value = emptySet() }
+
+    fun bulkDelete() {
+        val ids = _selection.value.takeIf { it.isNotEmpty() } ?: return
+        clearSelection()
+        mutate("Elimino…") { driveRepository.deleteFiles(ids, it) }
+    }
+
+    fun bulkMove(folder: String) {
+        val ids = _selection.value.takeIf { it.isNotEmpty() } ?: return
+        clearSelection()
+        mutate("Sposto…") { driveRepository.moveFiles(ids, folder, it) }
+    }
+
     fun load() {
+        clearSelection()
         _state.value = DriveUiState.Loading
         viewModelScope.launch {
             when (val r = driveRepository.loadManifest()) {
@@ -59,10 +80,11 @@ class DriveViewModel @Inject constructor(
 
     // --- Navigazione cartelle -------------------------------------------------
 
-    fun enterFolder(name: String) { currentFolder = normFolder("$currentFolder/$name"); publishReady() }
+    fun enterFolder(name: String) { clearSelection(); currentFolder = normFolder("$currentFolder/$name"); publishReady() }
 
     fun goUp() {
         if (currentFolder == "/") return
+        clearSelection()
         currentFolder = currentFolder.substringBeforeLast('/').ifEmpty { "/" }
         publishReady()
     }

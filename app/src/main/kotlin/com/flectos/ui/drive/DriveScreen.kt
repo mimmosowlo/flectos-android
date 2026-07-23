@@ -9,7 +9,10 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,8 +28,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
@@ -52,6 +59,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,8 +78,12 @@ fun DriveScreen(
     val context = LocalContext.current
     val resolver = context.contentResolver
 
+    val selection by viewModel.selection.collectAsState()
+    val selectionMode = selection.isNotEmpty()
     val currentFolder = (state as? DriveUiState.Ready)?.folder ?: "/"
-    BackHandler(enabled = currentFolder != "/") { viewModel.goUp() }
+    BackHandler(enabled = selectionMode || currentFolder != "/") {
+        if (selectionMode) viewModel.clearSelection() else viewModel.goUp()
+    }
 
     var pendingDownload by remember { mutableStateOf<DriveEntry?>(null) }
     var confirmDelete by remember { mutableStateOf<DriveEntry?>(null) }
@@ -79,6 +91,8 @@ fun DriveScreen(
     var moveTarget by remember { mutableStateOf<DriveEntry?>(null) }
     var showNewFolder by remember { mutableStateOf(false) }
     var shareUrl by remember { mutableStateOf<String?>(null) }
+    var bulkDeleteConfirm by remember { mutableStateOf(false) }
+    var bulkMoveOpen by remember { mutableStateOf(false) }
 
     val pickLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -110,21 +124,35 @@ fun DriveScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Drive") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Indietro") }
-                },
-                actions = {
-                    if (state is DriveUiState.Ready) {
-                        IconButton(onClick = { showNewFolder = true }) { Icon(Icons.Default.CreateNewFolder, "Nuova cartella") }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-            )
+            if (selectionMode) {
+                TopAppBar(
+                    title = { Text("${selection.size} selezionati") },
+                    navigationIcon = {
+                        IconButton(onClick = { viewModel.clearSelection() }) { Icon(Icons.Default.Close, "Annulla") }
+                    },
+                    actions = {
+                        IconButton(onClick = { bulkMoveOpen = true }) { Icon(Icons.Default.DriveFileMove, "Sposta") }
+                        IconButton(onClick = { bulkDeleteConfirm = true }) { Icon(Icons.Default.Delete, "Elimina") }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+                )
+            } else {
+                TopAppBar(
+                    title = { Text("Drive") },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Indietro") }
+                    },
+                    actions = {
+                        if (state is DriveUiState.Ready) {
+                            IconButton(onClick = { showNewFolder = true }) { Icon(Icons.Default.CreateNewFolder, "Nuova cartella") }
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+                )
+            }
         },
         floatingActionButton = {
-            if (state is DriveUiState.Ready && busy == null) {
+            if (state is DriveUiState.Ready && busy == null && !selectionMode) {
                 ExtendedFloatingActionButton(
                     onClick = { pickLauncher.launch(arrayOf("*/*")) },
                     icon = { Icon(Icons.Default.Add, null) },
@@ -170,6 +198,10 @@ fun DriveScreen(
                             items(s.files, key = { it.id }) { entry ->
                                 FileRow(
                                     entry = entry,
+                                    selected = entry.id in selection,
+                                    selectionMode = selectionMode,
+                                    onClick = { if (selectionMode) viewModel.toggleSelect(entry.id) },
+                                    onLongClick = { viewModel.toggleSelect(entry.id) },
                                     onDownload = { pendingDownload = entry; saveLauncher.launch(entry.name) },
                                     onShare = { viewModel.createShare(entry) { url -> shareUrl = url } },
                                     onRename = { renameTarget = entry },
@@ -291,6 +323,42 @@ fun DriveScreen(
             dismissButton = { TextButton(onClick = { moveTarget = null }) { Text("Annulla") } },
         )
     }
+
+    if (bulkDeleteConfirm) {
+        val count = selection.size
+        AlertDialog(
+            onDismissRequest = { bulkDeleteConfirm = false },
+            title = { Text("Elimina file") },
+            text = { Text("Rimuovere $count file dal Drive?") },
+            confirmButton = {
+                TextButton(onClick = { viewModel.bulkDelete(); bulkDeleteConfirm = false }) {
+                    Text("Elimina", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { bulkDeleteConfirm = false }) { Text("Annulla") } },
+        )
+    }
+
+    if (bulkMoveOpen) {
+        val folders = viewModel.folders()
+        AlertDialog(
+            onDismissRequest = { bulkMoveOpen = false },
+            title = { Text("Sposta i selezionati in…") },
+            text = {
+                Column {
+                    folders.forEach { f ->
+                        Text(
+                            if (f == "/") "/ (radice)" else f,
+                            modifier = Modifier.fillMaxWidth().clickable { viewModel.bulkMove(f); bulkMoveOpen = false }.padding(vertical = 12.dp),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { bulkMoveOpen = false }) { Text("Annulla") } },
+        )
+    }
 }
 
 @Composable
@@ -305,9 +373,14 @@ private fun FolderRow(name: String, onClick: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FileRow(
     entry: DriveEntry,
+    selected: Boolean,
+    selectionMode: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
     onDownload: () -> Unit,
     onShare: () -> Unit,
     onRename: () -> Unit,
@@ -316,23 +389,33 @@ private fun FileRow(
 ) {
     var menu by remember { mutableStateOf(false) }
     Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .background(if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f) else Color.Transparent)
+            .padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Default.Description, null, tint = MaterialTheme.colorScheme.primary)
+        Icon(
+            if (selected) Icons.Default.CheckCircle else Icons.Default.Description,
+            null,
+            tint = MaterialTheme.colorScheme.primary,
+        )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(entry.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(fmtBytes(entry.size), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Box {
-            IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Azioni") }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text("Scarica") }, onClick = { menu = false; onDownload() })
-                DropdownMenuItem(text = { Text("Condividi") }, onClick = { menu = false; onShare() })
-                DropdownMenuItem(text = { Text("Sposta") }, onClick = { menu = false; onMove() })
-                DropdownMenuItem(text = { Text("Rinomina") }, onClick = { menu = false; onRename() })
-                DropdownMenuItem(text = { Text("Elimina") }, onClick = { menu = false; onDelete() })
+        if (!selectionMode) {
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Azioni") }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text("Scarica") }, onClick = { menu = false; onDownload() })
+                    DropdownMenuItem(text = { Text("Condividi") }, onClick = { menu = false; onShare() })
+                    DropdownMenuItem(text = { Text("Sposta") }, onClick = { menu = false; onMove() })
+                    DropdownMenuItem(text = { Text("Rinomina") }, onClick = { menu = false; onRename() })
+                    DropdownMenuItem(text = { Text("Elimina") }, onClick = { menu = false; onDelete() })
+                }
             }
         }
     }
