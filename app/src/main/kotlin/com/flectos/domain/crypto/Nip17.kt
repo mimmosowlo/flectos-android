@@ -430,6 +430,37 @@ class Nip17 @Inject constructor(
     }
 
     /**
+     * Auth Blossom (kind:24242) per un verbo qualsiasi: t=verb, x=hash (assente per
+     * "list"), expiration +1h. verb ∈ upload | delete | list.
+     */
+    suspend fun createBlossomVerbAuthAny(verb: String, xHash: String?): NostrEvent {
+        val pubHex = keyManager.getPublicKeyHex() ?: error("Nessuna pubkey")
+        val now = System.currentTimeMillis() / 1000
+        val content = when (verb) {
+            "delete" -> "Elimina blob"
+            "list" -> "Elenca blob"
+            else -> "Upload media cifrato"
+        }
+        val tags = buildList {
+            add(listOf("t", verb))
+            if (xHash != null) add(listOf("x", xHash))
+            add(listOf("expiration", (now + 3600).toString()))
+        }
+        return when {
+            keyManager.isAmberLogin() ->
+                gson.fromJson(signer.signEvent(gson.toJson(NostrEvent("", pubHex, now, 24242, tags, content, ""))), NostrEvent::class.java)
+            keyManager.isNip46Login() ->
+                gson.fromJson(nip46Signer.signEvent(gson.toJson(NostrEvent("", pubHex, now, 24242, tags, content, ""))), NostrEvent::class.java)
+            else -> {
+                val priv = keyManager.getPrivateKeyHex() ?: error("Nessuna chiave privata")
+                val event = NostrEvent("", pubHex, now, 24242, tags, content, "")
+                val withId = event.copy(id = computeEventId(event))
+                withId.copy(sig = signEvent(withId, priv))
+            }
+        }
+    }
+
+    /**
      * Firma un evento arbitrario (kind/content/tags) con il signer corrente
      * (Amber / NIP-46 / chiave locale). Usato per pubblicare eventi propri come
      * il kind:0 di profilo. Stesso routing di [createNip98AuthEventAny].

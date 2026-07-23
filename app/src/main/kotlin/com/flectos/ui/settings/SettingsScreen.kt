@@ -153,6 +153,7 @@ fun SettingsScreen(
     var showInboxPlanModal by remember { mutableStateOf(false) }
     val storageUsage by viewModel.storageUsage.collectAsState()
     var showBlossomPlanModal by remember { mutableStateOf(false) }
+    var showStorageCleanupModal by remember { mutableStateOf(false) }
     val myNip05 by viewModel.myNip05.collectAsState()
     val blockedUsers by viewModel.blockedUsers.collectAsState()
     val npub = viewModel.npub
@@ -601,6 +602,10 @@ fun SettingsScreen(
                     Button(onClick = { showBlossomPlanModal = true }, modifier = Modifier.fillMaxWidth()) {
                         Text("Aumenta spazio")
                     }
+                    Spacer(Modifier.height(4.dp))
+                    TextButton(onClick = { showStorageCleanupModal = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Libera spazio")
+                    }
                 }
             }
 
@@ -967,6 +972,13 @@ fun SettingsScreen(
                 showBlossomPlanModal = false
                 viewModel.refreshStorage()
             },
+        )
+    }
+
+    if (showStorageCleanupModal) {
+        StorageCleanupModal(
+            onDismiss = { showStorageCleanupModal = false },
+            onChanged = { viewModel.refreshStorage() },
         )
     }
 

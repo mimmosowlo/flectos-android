@@ -1,0 +1,69 @@
+package com.flectos.ui.settings
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.flectos.data.repository.BlossomBlob
+import com.flectos.data.repository.BlossomStorageRepository
+import com.flectos.data.repository.DriveRepository
+import com.flectos.data.repository.ManifestLoad
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+sealed interface StorageCleanupState {
+    object Loading : StorageCleanupState
+    data class Ready(val orphans: List<BlossomBlob>, val reclaimable: Long) : StorageCleanupState
+    data class Error(val message: String) : StorageCleanupState
+}
+
+/**
+ * "Libera spazio": elenca i blob sul Blossom di Flectos e individua gli ORFANI
+ * (non referenziati dal manifest Drive corrente: chunk di file eliminati, vecchie
+ * versioni dell'indice). Solo gli orfani sono eliminabili → i file in uso e
+ * l'indice corrente non si possono cancellare per errore.
+ */
+@HiltViewModel
+class StorageCleanupViewModel @Inject constructor(
+    private val blossomStorage: BlossomStorageRepository,
+    private val driveRepository: DriveRepository,
+) : ViewModel() {
+
+    private val _state = MutableStateFlow<StorageCleanupState>(StorageCleanupState.Loading)
+    val state: StateFlow<StorageCleanupState> = _state.asStateFlow()
+
+    private val _busy = MutableStateFlow(false)
+    val busy: StateFlow<Boolean> = _busy.asStateFlow()
+
+    init { load() }
+
+    fun load() {
+        _state.value = StorageCleanupState.Loading
+        viewModelScope.launch {
+            when (val m = driveRepository.loadManifest()) {
+                is ManifestLoad.Error -> _state.value = StorageCleanupState.Error(m.message)
+                is ManifestLoad.Ok -> {
+                    val referenced = buildSet {
+                        m.sha?.let { add(it) }
+                        m.manifest.files.forEach { f -> f.chunks.forEach { add(it.sha256) } }
+                    }
+                    val blobs = runCatching { blossomStorage.list() }.getOrDefault(emptyList())
+                    val orphans = blobs.filter { it.sha256 !in referenced }
+                    _state.value = StorageCleanupState.Ready(orphans, orphans.sumOf { it.size })
+                }
+            }
+        }
+    }
+
+    fun deleteOrphans(orphans: List<BlossomBlob>, onDone: () -> Unit) {
+        viewModelScope.launch {
+            _busy.value = true
+            for (b in orphans) runCatching { blossomStorage.delete(b.sha256) }
+            _busy.value = false
+            onDone()
+            load()
+        }
+    }
+}
