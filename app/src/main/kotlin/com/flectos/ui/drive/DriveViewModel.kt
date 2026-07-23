@@ -112,6 +112,18 @@ class DriveViewModel @Inject constructor(
 
     fun rename(entry: DriveEntry, newName: String) = mutate("Rinomino…", { driveRepository.renameFile(entry.id, newName.trim(), it) })
 
+    /** Crea un link di condivisione pubblico e lo restituisce via callback. */
+    fun createShare(entry: DriveEntry, onUrl: (String) -> Unit) {
+        val cur = manifest ?: return
+        viewModelScope.launch {
+            _busy.value = "Creo il link…"
+            runCatching { driveRepository.createShare(entry, cur) }
+                .onSuccess { (url, m) -> manifest = m; publishReady(); onUrl(url) }
+                .onFailure { _state.value = DriveUiState.Error(it.message ?: "Condivisione non riuscita.") }
+            _busy.value = null
+        }
+    }
+
     private fun mutate(busyMsg: String, op: suspend (DriveManifest) -> DriveManifest) {
         val cur = manifest ?: return
         viewModelScope.launch {

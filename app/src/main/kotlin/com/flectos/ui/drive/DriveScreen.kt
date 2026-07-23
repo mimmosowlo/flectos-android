@@ -1,5 +1,9 @@
 package com.flectos.ui.drive
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
 import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -74,6 +78,7 @@ fun DriveScreen(
     var renameTarget by remember { mutableStateOf<DriveEntry?>(null) }
     var moveTarget by remember { mutableStateOf<DriveEntry?>(null) }
     var showNewFolder by remember { mutableStateOf(false) }
+    var shareUrl by remember { mutableStateOf<String?>(null) }
 
     val pickLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -166,6 +171,7 @@ fun DriveScreen(
                                 FileRow(
                                     entry = entry,
                                     onDownload = { pendingDownload = entry; saveLauncher.launch(entry.name) },
+                                    onShare = { viewModel.createShare(entry) { url -> shareUrl = url } },
                                     onRename = { renameTarget = entry },
                                     onMove = { moveTarget = entry },
                                     onDelete = { confirmDelete = entry },
@@ -226,6 +232,45 @@ fun DriveScreen(
         )
     }
 
+    shareUrl?.let { url ->
+        AlertDialog(
+            onDismissRequest = { shareUrl = null },
+            title = { Text("Link di condivisione") },
+            text = {
+                Column {
+                    Text(
+                        "Chiunque abbia il link può scaricare il file. Il file resta cifrato; la chiave sta nel link.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.size(8.dp))
+                    Text(url, style = MaterialTheme.typography.bodySmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    context.startActivity(
+                        Intent.createChooser(
+                            Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, url) },
+                            "Condividi link",
+                        ),
+                    )
+                    shareUrl = null
+                }) { Text("Condividi…") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cb.setPrimaryClip(ClipData.newPlainText("share", url))
+                        Toast.makeText(context, "Link copiato", Toast.LENGTH_SHORT).show()
+                    }) { Text("Copia") }
+                    TextButton(onClick = { shareUrl = null }) { Text("Chiudi") }
+                }
+            },
+        )
+    }
+
     moveTarget?.let { entry ->
         val folders = viewModel.folders()
         AlertDialog(
@@ -264,6 +309,7 @@ private fun FolderRow(name: String, onClick: () -> Unit) {
 private fun FileRow(
     entry: DriveEntry,
     onDownload: () -> Unit,
+    onShare: () -> Unit,
     onRename: () -> Unit,
     onMove: () -> Unit,
     onDelete: () -> Unit,
@@ -283,6 +329,7 @@ private fun FileRow(
             IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Azioni") }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(text = { Text("Scarica") }, onClick = { menu = false; onDownload() })
+                DropdownMenuItem(text = { Text("Condividi") }, onClick = { menu = false; onShare() })
                 DropdownMenuItem(text = { Text("Sposta") }, onClick = { menu = false; onMove() })
                 DropdownMenuItem(text = { Text("Rinomina") }, onClick = { menu = false; onRename() })
                 DropdownMenuItem(text = { Text("Elimina") }, onClick = { menu = false; onDelete() })

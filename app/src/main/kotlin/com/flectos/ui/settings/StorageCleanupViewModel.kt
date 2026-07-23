@@ -48,6 +48,7 @@ class StorageCleanupViewModel @Inject constructor(
                     val referenced = buildSet {
                         m.sha?.let { add(it) }
                         m.manifest.files.forEach { f -> f.chunks.forEach { add(it.sha256) } }
+                        m.manifest.shares.forEach { add(it.sha) } // condivisioni attive
                     }
                     val blobs = runCatching { blossomStorage.list() }.getOrDefault(emptyList())
                     val orphans = blobs.filter { it.sha256 !in referenced }

@@ -33,6 +33,16 @@ data class ShareRef(
     val createdAt: Long,
 )
 
+/** Descriptor cifrato di una condivisione (formato interop col web, v2). */
+data class ShareDescriptor(
+    val v: Int = 2,
+    val name: String,
+    val mime: String,
+    val size: Long,
+    val chunks: List<DriveChunk>,
+    val fileKey: String, // chiave AES del file (base64), per decifrare i chunk
+)
+
 data class DriveManifest(
     val v: Int = DRIVE_MANIFEST_VERSION,
     val updatedAt: Long = System.currentTimeMillis() / 1000,
@@ -60,6 +70,14 @@ fun DriveManifest.addEntry(entry: DriveEntry): DriveManifest =
 /** Rimuove una entry per id. PURA. */
 fun DriveManifest.removeEntry(id: String): DriveManifest =
     copy(updatedAt = nowSec(), files = files.filter { it.id != id })
+
+/** Registra una condivisione (sostituisce per sha). PURA. */
+fun DriveManifest.addShare(ref: ShareRef): DriveManifest =
+    copy(updatedAt = nowSec(), shares = shares.filter { it.sha != ref.sha } + ref)
+
+/** Rimuove una condivisione per sha del descriptor. PURA. */
+fun DriveManifest.removeShare(sha: String): DriveManifest =
+    copy(updatedAt = nowSec(), shares = shares.filter { it.sha != sha })
 
 /** Rinomina una entry. PURA. */
 fun DriveManifest.renameEntry(id: String, name: String): DriveManifest =

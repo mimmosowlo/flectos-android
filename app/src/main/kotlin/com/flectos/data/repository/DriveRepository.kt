@@ -9,7 +9,10 @@ import com.flectos.domain.crypto.Nip17
 import com.flectos.domain.drive.DriveChunk
 import com.flectos.domain.drive.DriveEntry
 import com.flectos.domain.drive.DriveManifest
+import com.flectos.domain.drive.ShareDescriptor
+import com.flectos.domain.drive.ShareRef
 import com.flectos.domain.drive.addEntry
+import com.flectos.domain.drive.addShare
 import com.flectos.domain.drive.emptyManifest
 import com.flectos.domain.drive.moveEntry
 import com.flectos.domain.drive.removeEntry
@@ -205,6 +208,31 @@ class DriveRepository @Inject constructor(
         val updated = current.renameEntry(id, name)
         saveManifest(updated)
         updated
+    }
+
+    /**
+     * Crea un link di condivisione pubblico per un file: un descriptor cifrato con
+     * una share-key dedicata (che contiene la chiave del file) viene caricato su
+     * Blossom. Il link porta la share-key nel fragment. Formato interop col web.
+     * Ritorna (url, manifest aggiornato con la ShareRef).
+     */
+    suspend fun createShare(entry: DriveEntry, current: DriveManifest): Pair<String, DriveManifest> = withContext(Dispatchers.IO) {
+        val shareKey = driveCrypto.generateFileKey()
+        val desc = ShareDescriptor(
+            v = 2, name = entry.name, mime = entry.mime, size = entry.size, chunks = entry.chunks, fileKey = entry.key,
+        )
+        val bytes = driveCrypto.encryptBytes(gson.toJson(desc).toByteArray(Charsets.UTF_8), shareKey)
+        val sha = mediaCrypto.sha256Hex(bytes)
+        blossomUploader.upload(bytes, DRIVE_BLOSSOM_SERVER)
+        val ref = ShareRef(
+            sha = sha, entryId = entry.id, name = entry.name, server = DRIVE_BLOSSOM_SERVER,
+            createdAt = System.currentTimeMillis() / 1000,
+        )
+        val updated = current.addShare(ref)
+        saveManifest(updated)
+        val k = driveCrypto.keyToB64(shareKey).replace('+', '-').replace('/', '_').trimEnd('=')
+        val srv = java.net.URLEncoder.encode(DRIVE_BLOSSOM_SERVER, "UTF-8")
+        "https://flectos.com/#/s/$sha?k=$k&srv=$srv" to updated
     }
 
     // --- Pointer NIP-78 -------------------------------------------------------
