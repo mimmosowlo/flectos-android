@@ -18,6 +18,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -36,6 +37,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontFamily
@@ -43,9 +45,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.flectos.domain.crypto.AmberSignerUtil
+import com.flectos.ui.theme.FlectosBrand
+import com.flectos.ui.theme.FlectosLogoChip
 
 @Composable
 fun LoginScreen(
@@ -116,7 +119,7 @@ fun LoginScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text(text = "⚡", fontSize = 64.sp)
+            FlectosLogoChip(size = 72.dp, corner = 22.dp)
             Text(
                 text = "FLECTOS",
                 style = MaterialTheme.typography.headlineLarge,
@@ -134,7 +137,7 @@ fun LoginScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            Button(
+            BrandButton(
                 onClick = { viewModel.generateNewKeys() },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = uiState !is LoginUiState.Loading
@@ -183,7 +186,7 @@ fun LoginScreen(
                         ),
                         singleLine = true
                     )
-                    Button(
+                    BrandButton(
                         onClick = {
                             keyboardController?.hide()
                             viewModel.importKey(nsecInput)
@@ -521,7 +524,7 @@ private fun NewIdentityBackupScreen(
                 )
             }
 
-            Button(
+            BrandButton(
                 onClick = onConfirm,
                 modifier = Modifier.fillMaxWidth(),
                 enabled = confirmed
@@ -609,5 +612,41 @@ private fun HelpRow(title: String, body: String) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+    }
+}
+
+// ─── Bottone primario a gradiente di brand ────────────────────────────────────
+// Stessa API di Button (onClick/modifier/enabled/content) ma riempimento a
+// gradiente Flectos; disabilitato → surfaceVariant. I chiamanti passano il Text.
+@Composable
+private fun BrandButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val shape = RoundedCornerShape(16.dp)
+    val contentColor = if (enabled) FlectosBrand.onGradient() else MaterialTheme.colorScheme.outline
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(
+                if (enabled) FlectosBrand.gradient()
+                else androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.surfaceVariant)
+            )
+            .clickable(enabled = enabled, onClick = onClick)
+            .heightIn(min = 52.dp)
+            .padding(horizontal = 20.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        CompositionLocalProvider(LocalContentColor provides contentColor) {
+            ProvideTextStyle(MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    content = content,
+                )
+            }
+        }
     }
 }
