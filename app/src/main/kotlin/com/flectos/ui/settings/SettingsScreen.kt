@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.ManageAccounts
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PermMedia
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.*
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.runtime.*
@@ -118,6 +119,14 @@ private fun generateQrBitmap(content: String, size: Int = 512): Bitmap? {
     }
 }
 
+// Formatta byte in una taglia leggibile (KB/MB/GB) per la sezione Spazio.
+private fun fmtBytes(n: Long): String = when {
+    n < 1024 -> "$n B"
+    n < 1024L * 1024 -> "${n / 1024} KB"
+    n < 1024L * 1024 * 1024 -> "%.1f MB".format(n / (1024.0 * 1024))
+    else -> "%.2f GB".format(n / (1024.0 * 1024 * 1024))
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun SettingsScreen(
@@ -140,6 +149,8 @@ fun SettingsScreen(
     val inboxStatus by viewModel.inboxStatus.collectAsState()
     val inboxRetentionDays by viewModel.inboxRetentionDays.collectAsState()
     var showInboxPlanModal by remember { mutableStateOf(false) }
+    val storageUsage by viewModel.storageUsage.collectAsState()
+    var showBlossomPlanModal by remember { mutableStateOf(false) }
     val myNip05 by viewModel.myNip05.collectAsState()
     val blockedUsers by viewModel.blockedUsers.collectAsState()
     val npub = viewModel.npub
@@ -161,8 +172,11 @@ fun SettingsScreen(
         }
     }
 
-    // Stato del piano Inbox (gating switch + badge retention): letto all'apertura.
-    LaunchedEffect(Unit) { viewModel.refreshInboxPlan() }
+    // Stato del piano Inbox (gating switch + badge retention) + uso storage.
+    LaunchedEffect(Unit) {
+        viewModel.refreshInboxPlan()
+        viewModel.refreshStorage()
+    }
 
     Scaffold(
         topBar = {
@@ -539,6 +553,42 @@ fun SettingsScreen(
                 }
             }
 
+            // ── Sezione Spazio (storage Blossom) ─────────────────────
+            item {
+                Spacer(Modifier.height(8.dp))
+                SettingsSectionHeader("Spazio", Icons.Default.Storage)
+            }
+            item {
+                Column {
+                    val usage = storageUsage
+                    if (usage != null && usage.quotaBytes > 0) {
+                        val pct = (usage.usedBytes.toFloat() / usage.quotaBytes).coerceIn(0f, 1f)
+                        Text(
+                            "${fmtBytes(usage.usedBytes)} di ${fmtBytes(usage.quotaBytes)} usati",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        LinearProgressIndicator(progress = { pct }, modifier = Modifier.fillMaxWidth())
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Piano: ${usage.tier}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        Text(
+                            "Storage cifrato per i file del Drive e gli allegati.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Button(onClick = { showBlossomPlanModal = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Aumenta spazio")
+                    }
+                }
+            }
+
             // ── Sezione Media ───────────────────────────────────────
             item {
                 Spacer(Modifier.height(8.dp))
@@ -891,6 +941,16 @@ fun SettingsScreen(
                 showInboxPlanModal = false
                 viewModel.refreshInboxPlan()
                 viewModel.setInboxEnabled(true)
+            },
+        )
+    }
+
+    if (showBlossomPlanModal) {
+        BlossomPlanModal(
+            onDismiss = { showBlossomPlanModal = false },
+            onActivated = {
+                showBlossomPlanModal = false
+                viewModel.refreshStorage()
             },
         )
     }

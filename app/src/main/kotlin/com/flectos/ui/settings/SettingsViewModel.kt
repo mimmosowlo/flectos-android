@@ -151,6 +151,16 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    // Uso/quota storage Blossom (sezione Spazio).
+    private val _storageUsage = MutableStateFlow<com.flectos.data.repository.StorageUsage?>(null)
+    val storageUsage: StateFlow<com.flectos.data.repository.StorageUsage?> = _storageUsage
+
+    fun refreshStorage() {
+        viewModelScope.launch {
+            _storageUsage.value = runCatching { entitlementRepository.fetchStorageUsage() }.getOrNull()
+        }
+    }
+
     /**
      * True se il dispositivo supporta biometrica FORTE (impronta/volto).
      * DEVICE_CREDENTIAL (PIN/pattern) non è supportato con CryptoObject:

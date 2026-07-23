@@ -58,7 +58,7 @@ class InboxPlanViewModel @Inject constructor(
                     when {
                         bolt11 != null -> {
                             _state.value = InboxPlanState.Invoice(bolt11, res.payment?.amount_sat, tier)
-                            startPolling()
+                            startPolling(tier)
                         }
                         res.status == "active" -> _state.value = InboxPlanState.Success
                         else -> _state.value = InboxPlanState.Error("Invoice non disponibile.")
@@ -68,13 +68,16 @@ class InboxPlanViewModel @Inject constructor(
         }
     }
 
-    private fun startPolling() {
+    // Completo quando l'entitlement è attivo SUL tier acquistato: un tier diverso
+    // già attivo (es. upgrade base→plus) non deve far scattare il successo prima
+    // del pagamento.
+    private fun startPolling(targetTier: String) {
         pollJob?.cancel()
         pollJob = viewModelScope.launch {
             while (isActive) {
                 delay(3000)
                 val st = runCatching { entitlementRepository.status("inbox") }.getOrNull()
-                if (st?.active == true) {
+                if (st?.active == true && st.tier == targetTier) {
                     _state.value = InboxPlanState.Success
                     break
                 }

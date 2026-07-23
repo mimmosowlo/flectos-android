@@ -54,7 +54,22 @@ data class EntitlementStatus(
     val reserved_until: Long? = null,
 )
 
-private data class TiersResponse(val service: String? = null, val tiers: List<EntitlementTier> = emptyList())
+data class BlossomPricing(
+    val satPerGbMonth: Long = 0,
+    val satPerGbYear: Long = 0,
+    val maxGb: Int = 0,
+    val presets: List<Int> = emptyList(),
+)
+
+data class BlossomCatalog(val tiers: List<EntitlementTier>, val pricing: BlossomPricing?)
+
+data class StorageUsage(val usedBytes: Long = 0, val quotaBytes: Long = 0, val tier: String = "")
+
+private data class TiersResponse(
+    val service: String? = null,
+    val tiers: List<EntitlementTier> = emptyList(),
+    val pricing: BlossomPricing? = null,
+)
 
 class EntitlementException(message: String, val code: Int? = null) : Exception(message)
 
@@ -86,6 +101,24 @@ class EntitlementRepository @Inject constructor(
             gson.fromJson(raw, TiersResponse::class.java).tiers
         }
     }
+
+    /** Catalogo blossom con le tariffe per-GB (per calcolare i tagli personalizzati). */
+    suspend fun fetchBlossomCatalog(): BlossomCatalog = withContext(Dispatchers.IO) {
+        val req = Request.Builder()
+            .url("$BASE/api/entitlement/tiers?service=blossom")
+            .header("Accept", "application/json").get().build()
+        okHttpClient.newCall(req).execute().use { res ->
+            val raw = res.body?.string()
+            if (!res.isSuccessful || raw.isNullOrBlank())
+                throw EntitlementException("Catalogo non disponibile (HTTP ${res.code})", res.code)
+            val r = gson.fromJson(raw, TiersResponse::class.java)
+            BlossomCatalog(r.tiers, r.pricing)
+        }
+    }
+
+    /** Uso storage blossom della pubkey firmante (byte usati, quota, tier). */
+    suspend fun fetchStorageUsage(): StorageUsage =
+        signedPost("/api/blossom/usage", emptyMap<String, String>(), StorageUsage::class.java)
 
     /** Stato dell'entitlement della pubkey firmante (per il polling post-invoice). */
     suspend fun status(service: String): EntitlementStatus =
