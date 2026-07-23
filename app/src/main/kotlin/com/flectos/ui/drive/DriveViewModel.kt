@@ -18,7 +18,6 @@ import javax.inject.Inject
 
 sealed interface DriveUiState {
     object Loading : DriveUiState
-    object NoKey : DriveUiState // login con signer esterno: Drive non ancora disponibile
     data class Ready(val files: List<DriveEntry>) : DriveUiState
     data class Error(val message: String) : DriveUiState
 }
@@ -44,7 +43,6 @@ class DriveViewModel @Inject constructor(
         viewModelScope.launch {
             when (val r = driveRepository.loadManifest()) {
                 is ManifestLoad.Ok -> { manifest = r.manifest; _state.value = DriveUiState.Ready(r.manifest.filesIn("/")) }
-                is ManifestLoad.NoKey -> _state.value = DriveUiState.NoKey
                 is ManifestLoad.Error -> _state.value = DriveUiState.Error(r.message)
             }
         }

@@ -32,6 +32,7 @@ private const val DRIVE_BLOSSOM_SERVER = "https://flectos.com/blossom"
 private const val CHUNK_SIZE = 32 * 1024 * 1024 // 32 MiB (< cap per-blob 100 MiB del server)
 private const val POINTER_KIND = 30078
 private const val POINTER_D = "flectos/drive"
+private const val ESCROW_D = "flectos/dbkey" // escrow della DB-key per signer remoti
 private val HEX64 = Regex("^[0-9a-f]{64}$")
 
 data class DrivePointer(val sha256: String, val server: String)
@@ -39,7 +40,6 @@ data class DrivePointer(val sha256: String, val server: String)
 /** Esito del caricamento del manifest (distingue "nessuna DB-key" da errore). */
 sealed interface ManifestLoad {
     data class Ok(val manifest: DriveManifest, val sha: String?) : ManifestLoad
-    object NoKey : ManifestLoad // signer esterno (Amber/NIP-46): serve l'escrow (incremento 2)
     data class Error(val message: String) : ManifestLoad
 }
 
@@ -49,8 +49,8 @@ sealed interface ManifestLoad {
  * manifest corrente. I file sono spezzati in chunk da 32 MiB, ciascuno cifrato con
  * una chiave per-file e caricato come blob Blossom (indirizzato per SHA-256).
  *
- * Incremento 1: solo login a chiave (DB-key deterministica). Signer esterni →
- * [ManifestLoad.NoKey] finché non aggiungiamo l'escrow.
+ * DB-key: login a chiave → HKDF deterministica; signer esterni (Amber/NIP-46) →
+ * escrow sui relay (kind:30078 d=flectos/dbkey), come il web.
  */
 @Singleton
 class DriveRepository @Inject constructor(
@@ -64,13 +64,47 @@ class DriveRepository @Inject constructor(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /** true se possiamo derivare la DB-key (login a chiave). */
-    fun hasDbKey(): Boolean = keyManager.getPrivateKeyHex() != null
+    // DB-key risolta (per non ri-prompt il signer): valida per la pubkey corrente.
+    @Volatile private var cachedKey: ByteArray? = null
+    @Volatile private var cachedFor: String? = null
 
-    private fun dbKey(): ByteArray? = keyManager.getPrivateKeyHex()?.let { driveCrypto.deriveDbKey(it) }
+    /**
+     * DB-key del Drive:
+     *  - login a chiave (nsec): HKDF deterministica (identica al web).
+     *  - signer esterno (Amber/NIP-46): dall'escrow (locale → relay → nuova+pubblica),
+     *    come il web. Cachata in memoria e persistita (hex) hardware-backed.
+     */
+    private suspend fun dbKey(): ByteArray? {
+        val pub = keyManager.getPublicKeyHex() ?: return null
+        cachedKey?.let { if (cachedFor == pub) return it }
+        val key = keyManager.getPrivateKeyHex()?.let { driveCrypto.deriveDbKey(it) }
+            ?: resolveRemoteDbKey(pub)
+        if (key != null) { cachedKey = key; cachedFor = pub }
+        return key
+    }
+
+    private suspend fun resolveRemoteDbKey(pub: String): ByteArray? {
+        // 1) copia locale (nessun round-trip col signer).
+        keyManager.getDriveDbKeyHex(pub)?.let { if (HEX64.matches(it)) return hexToBytes(it) }
+        // 2) escrow sui relay: decifrabile solo dal nostro signer. Se il web l'ha già
+        //    creato, otteniamo la STESSA chiave → stesso Drive.
+        fetchLatestContent(ESCROW_D)?.let { ct ->
+            val hex = runCatching { nip17.nip44DecryptSelfAny(ct) }.getOrNull()?.trim()?.lowercase()
+            if (hex != null && HEX64.matches(hex)) {
+                keyManager.setDriveDbKeyHex(pub, hex)
+                return hexToBytes(hex)
+            }
+        }
+        // 3) nessuna copia: nuova chiave casuale, cifrata verso sé e pubblicata.
+        val hex = randomHex32()
+        val ct = runCatching { nip17.nip44EncryptSelfAny(hex) }.getOrNull() ?: return null
+        publishEscrow(ct)
+        keyManager.setDriveDbKeyHex(pub, hex)
+        return hexToBytes(hex)
+    }
 
     suspend fun loadManifest(): ManifestLoad = withContext(Dispatchers.IO) {
-        val key = dbKey() ?: return@withContext ManifestLoad.NoKey
+        val key = dbKey() ?: return@withContext ManifestLoad.Error("Impossibile ottenere la chiave del Drive.")
         val ptr = fetchPointer() ?: return@withContext ManifestLoad.Ok(emptyManifest(), null)
         val blob = runCatching { blossomUploader.download("${ptr.server.trimEnd('/')}/${ptr.sha256}") }.getOrNull()
             ?: return@withContext ManifestLoad.Error("Manifest non scaricabile.")
@@ -161,23 +195,46 @@ class DriveRepository @Inject constructor(
     // --- Pointer NIP-78 -------------------------------------------------------
 
     private suspend fun fetchPointer(): DrivePointer? {
+        val ct = fetchLatestContent(POINTER_D) ?: return null
+        val json = runCatching { nip17.nip44DecryptSelfAny(ct) }.getOrNull() ?: return null
+        return parsePointer(json)
+    }
+
+    /** Content dell'ultimo kind:30078 con quel d-tag (grezzo, non decifrato), o null. */
+    private suspend fun fetchLatestContent(dTag: String): String? {
         val myPub = keyManager.getPublicKeyHex() ?: return null
-        val subId = "drive-ptr-${myPub.take(8)}"
+        val subId = "drive-${dTag.hashCode()}-${myPub.take(8)}"
         var best: NostrEvent? = null
         val job = wsClient.events
-            .filter { it.kind == POINTER_KIND && it.pubkey == myPub && it.tags.any { t -> t.getOrNull(0) == "d" && t.getOrNull(1) == POINTER_D } }
+            .filter { it.kind == POINTER_KIND && it.pubkey == myPub && it.tags.any { t -> t.getOrNull(0) == "d" && t.getOrNull(1) == dTag } }
             .onEach { e -> if (best == null || e.createdAt > best!!.createdAt) best = e }
             .launchIn(scope)
         wsClient.subscribe(
             subId,
-            mapOf("kinds" to listOf(POINTER_KIND), "authors" to listOf(myPub), "#d" to listOf(POINTER_D), "limit" to 1),
+            mapOf("kinds" to listOf(POINTER_KIND), "authors" to listOf(myPub), "#d" to listOf(dTag), "limit" to 1),
         )
         delay(3500)
         wsClient.unsubscribe(subId)
         job.cancel()
-        val ev = best ?: return null
-        val json = runCatching { nip17.nip44DecryptSelfAny(ev.content) }.getOrNull() ?: return null
-        return parsePointer(json)
+        return best?.content
+    }
+
+    private suspend fun publishEscrow(ciphertext: String) {
+        val ev = nip17.signEventAny(POINTER_KIND, ciphertext, listOf(listOf("d", ESCROW_D)))
+        wsClient.publish(ev)
+    }
+
+    private fun randomHex32(): String {
+        val b = ByteArray(32)
+        java.security.SecureRandom().nextBytes(b)
+        return b.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun hexToBytes(hex: String): ByteArray {
+        val c = hex.trim()
+        return ByteArray(c.length / 2) {
+            ((Character.digit(c[it * 2], 16) shl 4) + Character.digit(c[it * 2 + 1], 16)).toByte()
+        }
     }
 
     private suspend fun publishPointer(p: DrivePointer) {

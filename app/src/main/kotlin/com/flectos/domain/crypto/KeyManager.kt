@@ -165,6 +165,15 @@ class KeyManager @Inject constructor(
 
     fun getPrivateKeyHex(): String? = prefs.getString(KEY_PRIVATE, null)
 
+    // DB-key del Drive per login con signer esterno (Amber/NIP-46): l'hex (32 byte)
+    // recuperato dall'escrow, persistito hardware-backed per non ri-prompt il signer
+    // a ogni apertura. Per nsec la DB-key si deriva e NON si persiste qui.
+    fun getDriveDbKeyHex(pubkeyHex: String): String? = prefs.getString("drive_dbkey_$pubkeyHex", null)
+
+    fun setDriveDbKeyHex(pubkeyHex: String, hex: String) {
+        prefs.edit().putString("drive_dbkey_$pubkeyHex", hex).apply()
+    }
+
     fun getLoginMethod(): LoginMethod = when (prefs.getString(KEY_METHOD, null)) {
         "AMBER" -> LoginMethod.AMBER
         "NSEC"  -> LoginMethod.NSEC

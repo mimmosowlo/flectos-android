@@ -117,19 +117,6 @@ fun DriveScreen(
         Box(Modifier.fillMaxSize().padding(padding)) {
             when (val s = state) {
                 is DriveUiState.Loading -> Centered { CircularProgressIndicator(strokeWidth = 2.dp) }
-                is DriveUiState.NoKey -> Centered {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
-                        Icon(Icons.Default.Description, null, modifier = Modifier.size(40.dp), tint = MaterialTheme.colorScheme.outline)
-                        Spacer(Modifier.size(12.dp))
-                        Text("Drive disponibile con login a chiave", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.size(6.dp))
-                        Text(
-                            "Con Amber o signer remoto arriverà a breve. Accedi con la tua nsec per usare il Drive.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.outline,
-                        )
-                    }
-                }
                 is DriveUiState.Error -> Centered {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
                         Text(s.message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
