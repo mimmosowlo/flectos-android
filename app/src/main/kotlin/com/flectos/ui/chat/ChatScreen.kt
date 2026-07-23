@@ -1142,6 +1142,15 @@ private fun MessageInputBar(
                 placeholder = { Text("Scrivi un messaggio…") },
                 modifier = Modifier.weight(1f).focusRequester(focusRequester), enabled = enabled,
                 maxLines = 5, shape = RoundedCornerShape(24.dp),
+                // Pill "filled" senza bordo: sfondo surfaceVariant, look di brand.
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Color.Transparent,
+                    unfocusedBorderColor = Color.Transparent,
+                    disabledBorderColor = Color.Transparent,
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                ),
                 supportingText = if (text.length > maxLen - 200) {
                     { Text("${text.length}/$maxLen",
                         color = if (text.length >= maxLen)
@@ -1159,16 +1168,31 @@ private fun MessageInputBar(
             )
             Spacer(Modifier.width(4.dp))
             if (sending || uploading) {
-                CircularProgressIndicator(Modifier.size(40.dp).padding(8.dp), strokeWidth = 2.dp)
+                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                }
             } else {
-                FilledIconButton(
-                    onClick = {
-                        onSend()
-                        focusRequester.requestFocus()
-                    },
-                    enabled = text.isNotBlank() && enabled
+                val canSend = text.isNotBlank() && enabled
+                val sendShape = RoundedCornerShape(16.dp)
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(sendShape)
+                        .background(
+                            if (canSend) FlectosBrand.gradient()
+                            else androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.surfaceVariant)
+                        )
+                        .clickable(enabled = canSend) {
+                            onSend()
+                            focusRequester.requestFocus()
+                        },
+                    contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, "Invia")
+                    Icon(
+                        Icons.AutoMirrored.Filled.Send, "Invia",
+                        tint = if (canSend) FlectosBrand.onGradient()
+                               else MaterialTheme.colorScheme.outline
+                    )
                 }
             }
         }
