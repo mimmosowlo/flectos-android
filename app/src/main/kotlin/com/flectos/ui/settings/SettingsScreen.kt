@@ -137,6 +137,9 @@ fun SettingsScreen(
     val syncContacts by viewModel.syncContacts.collectAsState()
     val inboxEnabled by viewModel.inboxEnabled.collectAsState()
     val inboxUrl by viewModel.inboxUrl.collectAsState()
+    val inboxStatus by viewModel.inboxStatus.collectAsState()
+    val inboxRetentionDays by viewModel.inboxRetentionDays.collectAsState()
+    var showInboxPlanModal by remember { mutableStateOf(false) }
     val myNip05 by viewModel.myNip05.collectAsState()
     val blockedUsers by viewModel.blockedUsers.collectAsState()
     val npub = viewModel.npub
@@ -157,6 +160,9 @@ fun SettingsScreen(
             if (npub.isNotBlank()) generateQrBitmap(npub) else null
         }
     }
+
+    // Stato del piano Inbox (gating switch + badge retention): letto all'apertura.
+    LaunchedEffect(Unit) { viewModel.refreshInboxPlan() }
 
     Scaffold(
         topBar = {
@@ -406,7 +412,7 @@ fun SettingsScreen(
                             Spacer(Modifier.width(8.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    "Flectos Inbox",
+                                    "Flectos Inbox" + (inboxRetentionDays?.let { " · $it gg" } ?: ""),
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -477,18 +483,43 @@ fun SettingsScreen(
             }
             item {
                 var inboxCopied by remember { mutableStateOf(false) }
+                val entitled = inboxStatus?.active == true
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("Flectos Inbox", style = MaterialTheme.typography.bodyLarge)
                             Text(
-                                "Relay personale: riceve i tuoi DM anche quando il mittente non conosce i tuoi relay. Richiede un piano attivo.",
+                                "Relay personale: riceve i tuoi DM anche quando il mittente non conosce i tuoi relay.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            val planLine = when {
+                                entitled && inboxRetentionDays != null -> "Piano attivo · conserva ${inboxRetentionDays} giorni"
+                                entitled -> "Piano attivo"
+                                else -> "Nessun piano attivo"
+                            }
+                            Text(
+                                planLine,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (entitled) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                         Spacer(Modifier.width(12.dp))
-                        Switch(checked = inboxEnabled, onCheckedChange = { viewModel.setInboxEnabled(it) })
+                        Switch(
+                            checked = inboxEnabled,
+                            onCheckedChange = { want ->
+                                if (want && !entitled) showInboxPlanModal = true
+                                else viewModel.setInboxEnabled(want)
+                            }
+                        )
+                    }
+                    if (!entitled) {
+                        Spacer(Modifier.height(8.dp))
+                        Button(
+                            onClick = { showInboxPlanModal = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Attiva un piano") }
                     }
                     if (inboxEnabled) inboxUrl?.let { url ->
                         Spacer(Modifier.height(8.dp))
@@ -851,6 +882,17 @@ fun SettingsScreen(
                 Spacer(Modifier.height(16.dp))
             }
         }
+    }
+
+    if (showInboxPlanModal) {
+        InboxPlanModal(
+            onDismiss = { showInboxPlanModal = false },
+            onActivated = {
+                showInboxPlanModal = false
+                viewModel.refreshInboxPlan()
+                viewModel.setInboxEnabled(true)
+            },
+        )
     }
 
     if (showLogoutDialog) {

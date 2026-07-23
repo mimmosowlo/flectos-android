@@ -52,6 +52,7 @@ class SettingsViewModel @Inject constructor(
     private val muteSyncRepository: com.flectos.data.repository.MuteSyncRepository,
     private val contactSyncRepository: com.flectos.data.repository.ContactSyncRepository,
     private val inboxRepository: com.flectos.data.repository.InboxRepository,
+    private val entitlementRepository: com.flectos.data.repository.EntitlementRepository,
 ) : ViewModel() {
 
     // ── Multi-account ──────────────────────────────────────────────────────────
@@ -127,6 +128,26 @@ class SettingsViewModel @Inject constructor(
     fun setInboxEnabled(enabled: Boolean) {
         viewModelScope.launch {
             if (enabled) inboxRepository.activate() else inboxRepository.deactivate()
+        }
+    }
+
+    // Stato entitlement dell'inbox (paid-only): gating dello switch + badge retention.
+    private val _inboxStatus = MutableStateFlow<com.flectos.data.repository.EntitlementStatus?>(null)
+    val inboxStatus: StateFlow<com.flectos.data.repository.EntitlementStatus?> = _inboxStatus
+
+    private val _inboxRetentionDays = MutableStateFlow<Int?>(null)
+    val inboxRetentionDays: StateFlow<Int?> = _inboxRetentionDays
+
+    /** Rilegge stato + (se attivo) la retention del tier dal catalogo. Best-effort. */
+    fun refreshInboxPlan() {
+        viewModelScope.launch {
+            val st = runCatching { entitlementRepository.status("inbox") }.getOrNull()
+            _inboxStatus.value = st
+            val tier = st?.tier
+            _inboxRetentionDays.value = if (st?.active == true && tier != null) {
+                val cat = runCatching { entitlementRepository.fetchCatalog("inbox") }.getOrNull()
+                cat?.firstOrNull { it.id == tier }?.quota?.retentionSec?.let { (it / 86400).toInt() }
+            } else null
         }
     }
 
