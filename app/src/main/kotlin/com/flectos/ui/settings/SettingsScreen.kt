@@ -21,8 +21,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.ManageAccounts
 import androidx.compose.material.icons.filled.Palette
@@ -409,6 +411,46 @@ fun SettingsScreen(
                             onClick = { viewModel.resetRelays() },
                             modifier = Modifier.weight(1f)
                         ) { Text("Ripristina") }
+                    }
+                }
+            }
+
+            // ── Sezione Inbox (Fase 4 — relay personale) ─────────────
+            item {
+                Spacer(Modifier.height(8.dp))
+                SettingsSectionHeader("Inbox", Icons.Default.Inbox)
+            }
+            item {
+                val inboxOn by viewModel.inboxEnabled.collectAsState()
+                val inboxUrl by viewModel.inboxUrl.collectAsState()
+                var inboxCopied by remember { mutableStateOf(false) }
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Flectos Inbox", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "Relay personale: riceve i tuoi DM anche quando il mittente non conosce i tuoi relay. Richiede un piano attivo.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Switch(checked = inboxOn, onCheckedChange = { viewModel.setInboxEnabled(it) })
+                    }
+                    if (inboxOn) inboxUrl?.let { url ->
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = {
+                                clipboard.setPrimaryClip(ClipData.newPlainText("inbox", url))
+                                inboxCopied = true
+                                scope.launch { delay(2000); inboxCopied = false }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (inboxCopied) "✓ URL copiato" else "Copia URL")
+                        }
                     }
                 }
             }

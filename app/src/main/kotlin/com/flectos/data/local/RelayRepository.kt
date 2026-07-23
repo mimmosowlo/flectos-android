@@ -45,12 +45,18 @@ class RelayRepository @Inject constructor(
         // Server Blossom per i MEDIA CIFRATI E2E: i server NIP-96 rifiutano il
         // ciphertext octet-stream, Blossom lo accetta (store di blob per SHA-256).
         const val DEFAULT_BLOSSOM_SERVER = "https://blossom.primal.net"
+        // Fase 4 — Inbox relay personale (paid-only, gating lato server). URL per-pubkey:
+        // "<host>/<pubkeyHex>". host di default = produzione.
+        const val DEFAULT_INBOX_HOST = "wss://inbox.flectos.com"
+        fun inboxRelayUrl(host: String, pubkeyHex: String) = "$host/$pubkeyHex"
         private val RELAY_KEY = stringSetPreferencesKey("relay_list")
         private val UPLOAD_SERVER_KEY = stringPreferencesKey("nip96_upload_server")
         private val BLOSSOM_SERVER_KEY = stringPreferencesKey("blossom_server")
         private val SHOW_EXTERNAL_AVATARS_KEY = booleanPreferencesKey("show_external_avatars")
         private val SYNC_BLOCKS_KEY = booleanPreferencesKey("sync_blocks")
         private val SYNC_CONTACTS_KEY = booleanPreferencesKey("sync_contacts")
+        private val INBOX_ENABLED_KEY = booleanPreferencesKey("inbox_enabled")
+        private val INBOX_HOST_KEY = stringPreferencesKey("inbox_host")
     }
 
     // Fix SEC-12: filtra URL invalidi al restore da DataStore — un'app malevola
@@ -126,5 +132,16 @@ class RelayRepository @Inject constructor(
 
     suspend fun setSyncContacts(enabled: Boolean) {
         context.dataStore.edit { prefs -> prefs[SYNC_CONTACTS_KEY] = enabled }
+    }
+
+    // Fase 4 — attivazione dell'inbox relay personale (default OFF).
+    val inboxEnabled: Flow<Boolean> = context.dataStore.data
+        .map { prefs -> prefs[INBOX_ENABLED_KEY] ?: false }
+
+    val inboxHost: Flow<String> = context.dataStore.data
+        .map { prefs -> prefs[INBOX_HOST_KEY] ?: DEFAULT_INBOX_HOST }
+
+    suspend fun setInboxEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs -> prefs[INBOX_ENABLED_KEY] = enabled }
     }
 }

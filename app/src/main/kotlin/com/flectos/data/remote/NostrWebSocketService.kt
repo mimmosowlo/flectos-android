@@ -14,7 +14,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -70,9 +71,21 @@ class NostrWebSocketService : Service() {
                 // Stesso ordine del ViewModel (FIX S55): registra la sub PRIMA di
                 // connettere i relay, così è sempre presente quando arriva l'OK dell'AUTH.
                 messageRepository.subscribeToMessages(pubkey)
-                val relays = relayRepository.relays.first()
-                wsClient.updateRelays(relays)
-                Log.d(TAG, "Service avviato: subscription attiva su ${relays.size} relay utente + discovery")
+                // Set di relay reattivo: relay utente + inbox personale (se attivo).
+                // Un cambio di attivazione inbox (o della lista relay) riconnette
+                // senza riavviare il service.
+                combine(
+                    relayRepository.relays,
+                    relayRepository.inboxEnabled,
+                    relayRepository.inboxHost,
+                ) { relays, inboxOn, host ->
+                    if (inboxOn) relays + RelayRepository.inboxRelayUrl(host, pubkey) else relays
+                }
+                    .distinctUntilChanged()
+                    .collect { effective ->
+                        wsClient.updateRelays(effective)
+                        Log.d(TAG, "Relay aggiornati: ${effective.size} (+ discovery)")
+                    }
             }
         }
 

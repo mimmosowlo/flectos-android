@@ -51,6 +51,7 @@ class SettingsViewModel @Inject constructor(
     private val blockRepository: com.flectos.data.repository.BlockRepository,
     private val muteSyncRepository: com.flectos.data.repository.MuteSyncRepository,
     private val contactSyncRepository: com.flectos.data.repository.ContactSyncRepository,
+    private val inboxRepository: com.flectos.data.repository.InboxRepository,
 ) : ViewModel() {
 
     // ── Multi-account ──────────────────────────────────────────────────────────
@@ -111,6 +112,21 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             relayRepository.setSyncContacts(enabled)
             if (enabled) { contactSyncRepository.push(); contactSyncRepository.subscribe() }
+        }
+    }
+
+    // ── Fase 4 — Inbox relay personale ──────────────────────────────────────────
+    val inboxEnabled: StateFlow<Boolean> = relayRepository.inboxEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    /** URL dell'inbox per l'identità corrente (per "Copia URL"), o null. */
+    val inboxUrl: StateFlow<String?> = relayRepository.inboxHost
+        .map { host -> keyManager.getPublicKeyHex()?.let { RelayRepository.inboxRelayUrl(host, it) } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    fun setInboxEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            if (enabled) inboxRepository.activate() else inboxRepository.deactivate()
         }
     }
 
