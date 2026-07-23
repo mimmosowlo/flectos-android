@@ -20,11 +20,8 @@ import com.flectos.ui.chat.ChatScreen
 import com.flectos.ui.chat.GroupChatScreen
 import com.flectos.ui.chat.GroupInfoScreen
 import com.flectos.ui.chat.NewGroupScreen
-import com.flectos.ui.contacts.ContactsScreen
-import com.flectos.ui.conversations.ConversationListScreen
 import com.flectos.ui.nip05.Nip05Screen
 import com.flectos.ui.profile.ProfileEditScreen
-import com.flectos.ui.settings.SettingsScreen
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -63,19 +60,19 @@ fun FlectosNavHost(
         if (!isAppLocked) {
             NavHost(
                 navController = navController,
-                startDestination = if (isLoggedIn) "conversations" else "login"
+                startDestination = if (isLoggedIn) "home" else "login"
             ) {
                 composable("login") {
                     LoginScreen(onLoginSuccess = {
                         onLoggedIn()
-                        navController.navigate("conversations") {
+                        navController.navigate("home") {
                             popUpTo("login") { inclusive = true }
                         }
                     })
                 }
 
-                composable("conversations") {
-                    ConversationListScreen(
+                composable("home") {
+                    HomeShell(
                         onOpenChat = { pubkey, messageId ->
                             if (messageId != null) {
                                 navController.navigate("chat/$pubkey?messageId=$messageId")
@@ -83,17 +80,16 @@ fun FlectosNavHost(
                                 navController.navigate("chat/$pubkey")
                             }
                         },
-                        onOpenSettings = { navController.navigate("settings") },
                         onOpenGroup = { groupId -> navController.navigate("group/$groupId") },
                         onNewGroup = { navController.navigate("new_group") },
-                        onOpenContacts = { navController.navigate("contacts") }
-                    )
-                }
-
-                composable("contacts") {
-                    ContactsScreen(
-                        onBack = { navController.popBackStack() },
-                        onOpenChat = { pubkey -> navController.navigate("chat/$pubkey") }
+                        onOpenNip05 = { navController.navigate("nip05") },
+                        onOpenProfileEdit = { navController.navigate("profile_edit") },
+                        onAddAccount = { navController.navigate("login") },
+                        onLogout = {
+                            navController.navigate("login") {
+                                popUpTo(0) { inclusive = true }
+                            }
+                        },
                     )
                 }
 
@@ -114,22 +110,6 @@ fun FlectosNavHost(
                     )
                 }
 
-                composable("settings") {
-                    SettingsScreen(
-                        onBack = { navController.popBackStack() },
-                        onLogout = {
-                            navController.navigate("login") {
-                                popUpTo(0) { inclusive = true }
-                            }
-                        },
-                        onOpenNip05 = { navController.navigate("nip05") },
-                        onOpenProfileEdit = { navController.navigate("profile_edit") },
-                        // Aggiungi account: apre il login senza svuotare il backstack.
-                        // Al login riuscito, onLoggedIn (DB già aperto) riavvia l'app
-                        // sulla nuova identità appena registrata come attiva.
-                        onAddAccount = { navController.navigate("login") }
-                    )
-                }
                 composable("profile_edit") {
                     ProfileEditScreen(onBack = { navController.popBackStack() })
                 }
@@ -165,8 +145,8 @@ fun FlectosNavHost(
                     NewGroupScreen(
                         onBack = { navController.popBackStack() },
                         onCreated = {
-                            navController.navigate("conversations") {
-                                popUpTo("conversations") { inclusive = true }
+                            navController.navigate("home") {
+                                popUpTo("home") { inclusive = true }
                             }
                         }
                     )

@@ -20,14 +20,13 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Group
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -49,6 +48,8 @@ import com.flectos.data.local.entities.ProfileEntity
 import com.flectos.data.remote.RelayStatus
 import com.flectos.domain.DisplayNameResolver
 import com.flectos.data.repository.GroupRepository
+import com.flectos.ui.theme.FlectosBrand
+import com.flectos.ui.theme.FlectosLogoChip
 import androidx.compose.ui.platform.LocalContext
 import android.widget.Toast
 import com.flectos.ui.chat.GroupViewModel
@@ -61,10 +62,8 @@ import java.util.*
 @Composable
 fun ConversationListScreen(
     onOpenChat: (pubkey: String, messageId: String?) -> Unit,
-    onOpenSettings: () -> Unit,
     onOpenGroup: (groupId: String) -> Unit,
     onNewGroup: () -> Unit,
-    onOpenContacts: () -> Unit,
     viewModel: ConversationViewModel = hiltViewModel(),
     groupViewModel: GroupViewModel = hiltViewModel()
 ) {
@@ -135,7 +134,11 @@ fun ConversationListScreen(
                             )
                         )
                     } else {
-                        Text("FLECTOS", fontWeight = FontWeight.Bold)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            FlectosLogoChip(size = 30.dp, corner = 15.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Text("Flectos", fontWeight = FontWeight.Bold)
+                        }
                     }
                 },
                 navigationIcon = {
@@ -155,12 +158,7 @@ fun ConversationListScreen(
                             Icon(Icons.Default.Search, "Cerca")
                         }
                         RelayStatusBar(relayStatuses)
-                        IconButton(onClick = onOpenContacts) {
-                            Icon(Icons.Default.Person, "Rubrica")
-                        }
-                        IconButton(onClick = onOpenSettings) {
-                            Icon(Icons.Default.Settings, "Impostazioni")
-                        }
+                        Spacer(Modifier.width(4.dp))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -170,21 +168,24 @@ fun ConversationListScreen(
         },
         floatingActionButton = {
             if (!searchActive) {
-                Column(
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                val fabShape = RoundedCornerShape(18.dp)
+                Row(
+                    modifier = Modifier
+                        .shadow(10.dp, fabShape)
+                        .clip(fabShape)
+                        .background(FlectosBrand.gradient())
+                        .clickable { showNewChatDialog = true }
+                        .heightIn(min = 56.dp)
+                        .padding(horizontal = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    SmallFloatingActionButton(
-                        onClick = onNewGroup,
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer
-                    ) { Icon(Icons.Default.Group, "Nuovo gruppo") }
-                    FloatingActionButton(
-                        onClick = { showNewChatDialog = true },
-                        containerColor = MaterialTheme.colorScheme.primary
-                    ) { Icon(Icons.Default.Add, "Nuova chat") }
+                    Icon(Icons.Default.Add, contentDescription = null, tint = FlectosBrand.onGradient())
+                    Spacer(Modifier.width(10.dp))
+                    Text("Nuova chat", color = FlectosBrand.onGradient(), fontWeight = FontWeight.SemiBold)
                 }
             }
-        }
+        },
+        contentWindowInsets = WindowInsets(0, 0, 0, 0)
     ) { padding ->
         val hasResults = filteredConversations.isNotEmpty() || messageSearchResults.isNotEmpty() || (groups.isNotEmpty() && !searchActive)
         if (!hasResults) {
@@ -412,6 +413,7 @@ fun ConversationListScreen(
         NewChatDialog(
             onDismiss = { showNewChatDialog = false },
             onConfirm = { pubkey -> showNewChatDialog = false; onOpenChat(pubkey, null) },
+            onNewGroup = { showNewChatDialog = false; onNewGroup() },
             // Risoluzione npub/hex/NIP-05 (nome@dominio) via lo stesso resolver dei gruppi.
             onResolve = { input, cb -> groupViewModel.resolveMember(input, cb) },
             onJoinLink = { url ->
@@ -793,7 +795,8 @@ private fun NewChatDialog(
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
     onResolve: (String, (String?) -> Unit) -> Unit,
-    onJoinLink: (String) -> Unit
+    onJoinLink: (String) -> Unit,
+    onNewGroup: () -> Unit
 ) {
     var input by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -802,13 +805,21 @@ private fun NewChatDialog(
         onDismissRequest = onDismiss,
         title = { Text("Nuova chat o gruppo") },
         text = {
-            OutlinedTextField(
-                value = input, onValueChange = { input = it; error = null },
-                label = { Text("npub, hex, nome@dominio o link d'invito") },
-                isError = error != null,
-                supportingText = error?.let { { Text(it) } },
-                singleLine = true, modifier = Modifier.fillMaxWidth()
-            )
+            Column {
+                OutlinedTextField(
+                    value = input, onValueChange = { input = it; error = null },
+                    label = { Text("npub, hex, nome@dominio o link d'invito") },
+                    isError = error != null,
+                    supportingText = error?.let { { Text(it) } },
+                    singleLine = true, modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                TextButton(onClick = onNewGroup, modifier = Modifier.align(Alignment.Start)) {
+                    Icon(Icons.Default.Group, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Crea un nuovo gruppo")
+                }
+            }
         },
         confirmButton = {
             TextButton(enabled = !resolving, onClick = {
