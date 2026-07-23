@@ -135,6 +135,8 @@ fun SettingsScreen(
     val showExternalAvatars by viewModel.showExternalAvatars.collectAsState()
     val syncBlocks by viewModel.syncBlocks.collectAsState()
     val syncContacts by viewModel.syncContacts.collectAsState()
+    val inboxEnabled by viewModel.inboxEnabled.collectAsState()
+    val inboxUrl by viewModel.inboxUrl.collectAsState()
     val myNip05 by viewModel.myNip05.collectAsState()
     val blockedUsers by viewModel.blockedUsers.collectAsState()
     val npub = viewModel.npub
@@ -374,6 +376,59 @@ fun SettingsScreen(
                 }
             }
 
+            // Riga gestita: inbox relay Flectos (non rimovibile), visibile se attivo.
+            if (inboxEnabled) inboxUrl?.let { iurl ->
+                item(key = "inbox-relay") {
+                    val status = relayStatuses[iurl]
+                    val dotColor = when (status) {
+                        RelayStatus.CONNECTED  -> Color(0xFF22C55E)
+                        RelayStatus.CONNECTING -> Color(0xFFFACC15)
+                        RelayStatus.ERROR      -> Color(0xFFEF4444)
+                        null                   -> MaterialTheme.colorScheme.outline
+                    }
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(dotColor)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "Flectos Inbox",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    iurl.removePrefix("wss://"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(
+                                Icons.Default.Lock,
+                                contentDescription = "Relay gestito da Flectos",
+                                tint = MaterialTheme.colorScheme.outline,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
             item {
                 Column {
                     OutlinedTextField(
@@ -421,8 +476,6 @@ fun SettingsScreen(
                 SettingsSectionHeader("Inbox", Icons.Default.Inbox)
             }
             item {
-                val inboxOn by viewModel.inboxEnabled.collectAsState()
-                val inboxUrl by viewModel.inboxUrl.collectAsState()
                 var inboxCopied by remember { mutableStateOf(false) }
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -435,9 +488,9 @@ fun SettingsScreen(
                             )
                         }
                         Spacer(Modifier.width(12.dp))
-                        Switch(checked = inboxOn, onCheckedChange = { viewModel.setInboxEnabled(it) })
+                        Switch(checked = inboxEnabled, onCheckedChange = { viewModel.setInboxEnabled(it) })
                     }
-                    if (inboxOn) inboxUrl?.let { url ->
+                    if (inboxEnabled) inboxUrl?.let { url ->
                         Spacer(Modifier.height(8.dp))
                         OutlinedButton(
                             onClick = {
