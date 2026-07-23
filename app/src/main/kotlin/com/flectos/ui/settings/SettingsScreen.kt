@@ -20,7 +20,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.ManageAccounts
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PermMedia
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.*
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.runtime.*
@@ -29,10 +36,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -167,12 +176,7 @@ fun SettingsScreen(
             // ── Sezione Identità ────────────────────────────────────
             item {
                 Spacer(Modifier.height(8.dp))
-                Text(
-                    "Identità",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary
-                )
+                SettingsSectionHeader("Identità", Icons.Default.Person)
             }
             item {
                 Card(
@@ -293,12 +297,7 @@ fun SettingsScreen(
             if (blockedUsers.isNotEmpty()) {
                 item {
                     Spacer(Modifier.height(8.dp))
-                    Text(
-                        "Utenti bloccati",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                    SettingsSectionHeader("Utenti bloccati", Icons.Default.Block)
                 }
                 items(blockedUsers, key = { it.pubkey }) { blocked ->
                     Row(
@@ -320,12 +319,7 @@ fun SettingsScreen(
             // ── Sezione Relay ───────────────────────────────────────
             item {
                 Spacer(Modifier.height(8.dp))
-                Text(
-                    "Relay",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary
-                )
+                SettingsSectionHeader("Relay", Icons.Default.Hub)
             }
 
             items(relays, key = { it }) { url ->
@@ -422,12 +416,7 @@ fun SettingsScreen(
             // ── Sezione Media ───────────────────────────────────────
             item {
                 Spacer(Modifier.height(8.dp))
-                Text(
-                    "Media",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary
-                )
+                SettingsSectionHeader("Media", Icons.Default.PermMedia)
             }
             item {
                 val uploadServer by viewModel.uploadServer.collectAsState()
@@ -511,12 +500,7 @@ fun SettingsScreen(
             // ── Sezione Aspetto ─────────────────────────────────────
             item {
                 Spacer(Modifier.height(8.dp))
-                Text(
-                    "Aspetto",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary
-                )
+                SettingsSectionHeader("Aspetto", Icons.Default.Palette)
             }
             item {
                 Card(
@@ -555,12 +539,7 @@ fun SettingsScreen(
             // ── Sezione Privacy ─────────────────────────────────────
             item {
                 Spacer(Modifier.height(8.dp))
-                Text(
-                    "Privacy",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary
-                )
+                SettingsSectionHeader("Privacy", Icons.Default.Lock)
             }
             item {
                 Card(
@@ -718,12 +697,7 @@ fun SettingsScreen(
             // ── Sezione Account ────────────────────────────────────
             item {
                 Spacer(Modifier.height(8.dp))
-                Text(
-                    "Account",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary
-                )
+                SettingsSectionHeader("Account", Icons.Default.ManageAccounts)
             }
             // Switcher multi-account: elenca le identità note; il tap su una diversa
             // la attiva e riavvia l'app sul suo DB. "Aggiungi account" apre il login.
@@ -811,6 +785,29 @@ fun SettingsScreen(
             dismissButton = {
                 TextButton(onClick = { showLogoutDialog = false }) { Text("Annulla") }
             }
+        )
+    }
+}
+
+// ─── Header di sezione (stile mockup: icona + maiuscoletto spaziato in primary) ─
+@Composable
+private fun SettingsSectionHeader(title: String, icon: ImageVector) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
+    ) {
+        Icon(
+            icon, contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(16.dp)
+        )
+        Text(
+            title.uppercase(),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.8.sp,
+            color = MaterialTheme.colorScheme.primary
         )
     }
 }
