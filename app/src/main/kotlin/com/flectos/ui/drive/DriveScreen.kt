@@ -2,8 +2,10 @@ package com.flectos.ui.drive
 
 import android.provider.OpenableColumns
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,17 +21,20 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -61,8 +66,14 @@ fun DriveScreen(
     val context = LocalContext.current
     val resolver = context.contentResolver
 
+    val currentFolder = (state as? DriveUiState.Ready)?.folder ?: "/"
+    BackHandler(enabled = currentFolder != "/") { viewModel.goUp() }
+
     var pendingDownload by remember { mutableStateOf<DriveEntry?>(null) }
     var confirmDelete by remember { mutableStateOf<DriveEntry?>(null) }
+    var renameTarget by remember { mutableStateOf<DriveEntry?>(null) }
+    var moveTarget by remember { mutableStateOf<DriveEntry?>(null) }
+    var showNewFolder by remember { mutableStateOf(false) }
 
     val pickLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -86,10 +97,8 @@ fun DriveScreen(
         pendingDownload = null
         if (uri != null && entry != null) {
             val out = resolver.openOutputStream(uri)
-            if (out != null) {
-                viewModel.download(entry, out) { ok ->
-                    Toast.makeText(context, if (ok) "Scaricato: ${entry.name}" else "Download non riuscito", Toast.LENGTH_SHORT).show()
-                }
+            if (out != null) viewModel.download(entry, out) { ok ->
+                Toast.makeText(context, if (ok) "Scaricato: ${entry.name}" else "Download non riuscito", Toast.LENGTH_SHORT).show()
             } else Toast.makeText(context, "Impossibile creare il file", Toast.LENGTH_SHORT).show()
         }
     }
@@ -100,6 +109,11 @@ fun DriveScreen(
                 title = { Text("Drive") },
                 navigationIcon = {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Indietro") }
+                },
+                actions = {
+                    if (state is DriveUiState.Ready) {
+                        IconButton(onClick = { showNewFolder = true }) { Icon(Icons.Default.CreateNewFolder, "Nuova cartella") }
+                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
@@ -124,21 +138,36 @@ fun DriveScreen(
                         TextButton(onClick = { viewModel.load() }) { Text("Riprova") }
                     }
                 }
-                is DriveUiState.Ready -> {
-                    if (s.files.isEmpty()) {
-                        Centered {
+                is DriveUiState.Ready -> Column(Modifier.fillMaxSize()) {
+                    if (s.folder != "/") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clickable { viewModel.goUp() }.padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.width(10.dp))
+                            Text(s.folder, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    if (s.subfolders.isEmpty() && s.files.isEmpty()) {
+                        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
-                                Text("Nessun file", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Cartella vuota", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Spacer(Modifier.size(6.dp))
                                 Text("Tocca “Carica” per aggiungere un file cifrato.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.outline)
                             }
                         }
                     } else {
-                        LazyColumn(Modifier.fillMaxSize()) {
+                        LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+                            items(s.subfolders, key = { "d_$it" }) { name ->
+                                FolderRow(name = name, onClick = { viewModel.enterFolder(name) })
+                            }
                             items(s.files, key = { it.id }) { entry ->
                                 FileRow(
                                     entry = entry,
                                     onDownload = { pendingDownload = entry; saveLauncher.launch(entry.name) },
+                                    onRename = { renameTarget = entry },
+                                    onMove = { moveTarget = entry },
                                     onDelete = { confirmDelete = entry },
                                 )
                             }
@@ -176,12 +205,72 @@ fun DriveScreen(
             dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Annulla") } },
         )
     }
+
+    renameTarget?.let { entry ->
+        TextInputDialog(
+            title = "Rinomina",
+            initial = entry.name,
+            confirmLabel = "Salva",
+            onConfirm = { viewModel.rename(entry, it); renameTarget = null },
+            onDismiss = { renameTarget = null },
+        )
+    }
+
+    if (showNewFolder) {
+        TextInputDialog(
+            title = "Nuova cartella",
+            initial = "",
+            confirmLabel = "Crea",
+            onConfirm = { viewModel.newFolder(it); showNewFolder = false },
+            onDismiss = { showNewFolder = false },
+        )
+    }
+
+    moveTarget?.let { entry ->
+        val folders = viewModel.folders()
+        AlertDialog(
+            onDismissRequest = { moveTarget = null },
+            title = { Text("Sposta in…") },
+            text = {
+                Column {
+                    folders.forEach { f ->
+                        Text(
+                            if (f == "/") "/ (radice)" else f,
+                            modifier = Modifier.fillMaxWidth().clickable { viewModel.move(entry, f); moveTarget = null }.padding(vertical = 12.dp),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { moveTarget = null }) { Text("Annulla") } },
+        )
+    }
 }
 
 @Composable
-private fun FileRow(entry: DriveEntry, onDownload: () -> Unit, onDelete: () -> Unit) {
+private fun FolderRow(name: String, onClick: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Default.Folder, null, tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(12.dp))
+        Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun FileRow(
+    entry: DriveEntry,
+    onDownload: () -> Unit,
+    onRename: () -> Unit,
+    onMove: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Icons.Default.Description, null, tint = MaterialTheme.colorScheme.primary)
@@ -190,9 +279,38 @@ private fun FileRow(entry: DriveEntry, onDownload: () -> Unit, onDelete: () -> U
             Text(entry.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(fmtBytes(entry.size), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        IconButton(onClick = onDownload) { Icon(Icons.Default.Download, "Scarica") }
-        IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, "Elimina", tint = MaterialTheme.colorScheme.error) }
+        Box {
+            IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Azioni") }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text("Scarica") }, onClick = { menu = false; onDownload() })
+                DropdownMenuItem(text = { Text("Sposta") }, onClick = { menu = false; onMove() })
+                DropdownMenuItem(text = { Text("Rinomina") }, onClick = { menu = false; onRename() })
+                DropdownMenuItem(text = { Text("Elimina") }, onClick = { menu = false; onDelete() })
+            }
+        }
     }
+}
+
+@Composable
+private fun TextInputDialog(
+    title: String,
+    initial: String,
+    confirmLabel: String,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var text by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        },
+        confirmButton = {
+            TextButton(enabled = text.isNotBlank(), onClick = { onConfirm(text) }) { Text(confirmLabel) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla") } },
+    )
 }
 
 @Composable

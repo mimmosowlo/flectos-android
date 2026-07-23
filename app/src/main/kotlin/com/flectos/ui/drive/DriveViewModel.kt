@@ -6,7 +6,10 @@ import com.flectos.data.repository.DriveRepository
 import com.flectos.data.repository.ManifestLoad
 import com.flectos.domain.drive.DriveEntry
 import com.flectos.domain.drive.DriveManifest
+import com.flectos.domain.drive.allFolders
 import com.flectos.domain.drive.filesIn
+import com.flectos.domain.drive.normFolder
+import com.flectos.domain.drive.subfolders
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,7 +21,7 @@ import javax.inject.Inject
 
 sealed interface DriveUiState {
     object Loading : DriveUiState
-    data class Ready(val files: List<DriveEntry>) : DriveUiState
+    data class Ready(val folder: String, val subfolders: List<String>, val files: List<DriveEntry>) : DriveUiState
     data class Error(val message: String) : DriveUiState
 }
 
@@ -30,11 +33,12 @@ class DriveViewModel @Inject constructor(
     private val _state = MutableStateFlow<DriveUiState>(DriveUiState.Loading)
     val state: StateFlow<DriveUiState> = _state.asStateFlow()
 
-    /** Messaggio di avanzamento (upload/download) o null se inattivo. */
+    /** Messaggio di avanzamento (upload/download/op) o null se inattivo. */
     private val _busy = MutableStateFlow<String?>(null)
     val busy: StateFlow<String?> = _busy.asStateFlow()
 
     private var manifest: DriveManifest? = null
+    private var currentFolder = "/"
 
     init { load() }
 
@@ -42,21 +46,50 @@ class DriveViewModel @Inject constructor(
         _state.value = DriveUiState.Loading
         viewModelScope.launch {
             when (val r = driveRepository.loadManifest()) {
-                is ManifestLoad.Ok -> { manifest = r.manifest; _state.value = DriveUiState.Ready(r.manifest.filesIn("/")) }
+                is ManifestLoad.Ok -> { manifest = r.manifest; currentFolder = "/"; publishReady() }
                 is ManifestLoad.Error -> _state.value = DriveUiState.Error(r.message)
             }
         }
     }
 
+    private fun publishReady() {
+        val m = manifest ?: return
+        _state.value = DriveUiState.Ready(currentFolder, m.subfolders(currentFolder), m.filesIn(currentFolder))
+    }
+
+    // --- Navigazione cartelle -------------------------------------------------
+
+    fun enterFolder(name: String) { currentFolder = normFolder("$currentFolder/$name"); publishReady() }
+
+    fun goUp() {
+        if (currentFolder == "/") return
+        currentFolder = currentFolder.substringBeforeLast('/').ifEmpty { "/" }
+        publishReady()
+    }
+
+    /** Entra in una nuova cartella (vuota finché non ci carichi qualcosa). */
+    fun newFolder(name: String) {
+        val clean = name.trim().replace('/', '-')
+        if (clean.isEmpty()) return
+        currentFolder = normFolder("$currentFolder/$clean")
+        publishReady()
+    }
+
+    /** Cartelle esistenti (destinazioni per "sposta"). */
+    fun folders(): List<String> = manifest?.allFolders() ?: listOf("/")
+
+    // --- Operazioni sui file --------------------------------------------------
+
     fun upload(input: InputStream, size: Long, name: String, mime: String) {
         val cur = manifest ?: return
+        val folder = currentFolder
         viewModelScope.launch {
             _busy.value = "Carico…"
             runCatching {
-                driveRepository.uploadFile(input, size, name, mime, cur) { done, total ->
+                driveRepository.uploadFile(input, size, name, mime, folder, cur) { done, total ->
                     _busy.value = "Carico… $done/$total"
                 }
-            }.onSuccess { m -> manifest = m; _state.value = DriveUiState.Ready(m.filesIn("/")) }
+            }.onSuccess { m -> manifest = m; publishReady() }
                 .onFailure { _state.value = DriveUiState.Error(it.message ?: "Upload non riuscito.") }
             _busy.value = null
         }
@@ -73,12 +106,20 @@ class DriveViewModel @Inject constructor(
         }
     }
 
-    fun delete(entry: DriveEntry) {
+    fun delete(entry: DriveEntry) = mutate("Elimino…", { driveRepository.deleteFile(entry.id, it) })
+
+    fun move(entry: DriveEntry, target: String) = mutate("Sposto…", { driveRepository.moveFile(entry.id, target, it) })
+
+    fun rename(entry: DriveEntry, newName: String) = mutate("Rinomino…", { driveRepository.renameFile(entry.id, newName.trim(), it) })
+
+    private fun mutate(busyMsg: String, op: suspend (DriveManifest) -> DriveManifest) {
         val cur = manifest ?: return
         viewModelScope.launch {
-            runCatching { driveRepository.deleteFile(entry.id, cur) }
-                .onSuccess { m -> manifest = m; _state.value = DriveUiState.Ready(m.filesIn("/")) }
-                .onFailure { _state.value = DriveUiState.Error(it.message ?: "Eliminazione non riuscita.") }
+            _busy.value = busyMsg
+            runCatching { op(cur) }
+                .onSuccess { m -> manifest = m; publishReady() }
+                .onFailure { _state.value = DriveUiState.Error(it.message ?: "Operazione non riuscita.") }
+            _busy.value = null
         }
     }
 }

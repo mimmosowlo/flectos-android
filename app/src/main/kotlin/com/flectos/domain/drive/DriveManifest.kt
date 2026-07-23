@@ -65,8 +65,40 @@ fun DriveManifest.removeEntry(id: String): DriveManifest =
 fun DriveManifest.renameEntry(id: String, name: String): DriveManifest =
     copy(updatedAt = nowSec(), files = files.map { if (it.id == id) it.copy(name = name) else it })
 
+/** Sposta una entry in un'altra cartella. PURA. */
+fun DriveManifest.moveEntry(id: String, folder: String): DriveManifest {
+    val nf = normFolder(folder)
+    return copy(updatedAt = nowSec(), files = files.map { if (it.id == id) it.copy(folder = nf) else it })
+}
+
 /** File nella cartella indicata (solo diretti), ordinati per nome. PURA. */
 fun DriveManifest.filesIn(folder: String): List<DriveEntry> {
     val dir = normFolder(folder)
     return files.filter { it.folder == dir }.sortedBy { it.name.lowercase() }
+}
+
+/** Nomi delle sottocartelle immediate della cartella indicata, ordinati. PURA. */
+fun DriveManifest.subfolders(folder: String): List<String> {
+    val dir = normFolder(folder)
+    val prefix = if (dir == "/") "/" else "$dir/"
+    val subs = sortedSetOf<String>()
+    for (f in files) {
+        if (f.folder != dir && f.folder.startsWith(prefix)) {
+            subs.add(f.folder.removePrefix(prefix).substringBefore('/'))
+        }
+    }
+    return subs.toList()
+}
+
+/** Tutte le cartelle esistenti (con gli antenati), incluso "/". PURA. */
+fun DriveManifest.allFolders(): List<String> {
+    val set = sortedSetOf("/")
+    for (f in files) {
+        var cur = ""
+        for (part in f.folder.split('/').filter { it.isNotEmpty() }) {
+            cur += "/$part"
+            set.add(cur)
+        }
+    }
+    return set.toList()
 }

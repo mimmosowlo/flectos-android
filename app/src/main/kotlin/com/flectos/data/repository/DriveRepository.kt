@@ -11,7 +11,9 @@ import com.flectos.domain.drive.DriveEntry
 import com.flectos.domain.drive.DriveManifest
 import com.flectos.domain.drive.addEntry
 import com.flectos.domain.drive.emptyManifest
+import com.flectos.domain.drive.moveEntry
 import com.flectos.domain.drive.removeEntry
+import com.flectos.domain.drive.renameEntry
 import com.flectos.domain.model.NostrEvent
 import com.google.gson.Gson
 import kotlinx.coroutines.CoroutineScope
@@ -133,6 +135,7 @@ class DriveRepository @Inject constructor(
         fileSize: Long,
         name: String,
         mime: String,
+        folder: String,
         current: DriveManifest,
         onProgress: (done: Int, total: Int) -> Unit,
     ): DriveManifest = withContext(Dispatchers.IO) {
@@ -158,7 +161,7 @@ class DriveRepository @Inject constructor(
         val entry = DriveEntry(
             id = UUID.randomUUID().toString(),
             name = name,
-            folder = "/",
+            folder = folder,
             size = fileSize,
             mime = mime,
             createdAt = System.currentTimeMillis() / 1000,
@@ -188,6 +191,18 @@ class DriveRepository @Inject constructor(
     /** Rimuove il file dal manifest (i blob orfani si liberano con "Libera spazio"). */
     suspend fun deleteFile(id: String, current: DriveManifest): DriveManifest = withContext(Dispatchers.IO) {
         val updated = current.removeEntry(id)
+        saveManifest(updated)
+        updated
+    }
+
+    suspend fun moveFile(id: String, folder: String, current: DriveManifest): DriveManifest = withContext(Dispatchers.IO) {
+        val updated = current.moveEntry(id, folder)
+        saveManifest(updated)
+        updated
+    }
+
+    suspend fun renameFile(id: String, name: String, current: DriveManifest): DriveManifest = withContext(Dispatchers.IO) {
+        val updated = current.renameEntry(id, name)
         saveManifest(updated)
         updated
     }
