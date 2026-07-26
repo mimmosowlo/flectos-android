@@ -95,18 +95,30 @@ import kotlinx.coroutines.withContext
 
 private sealed interface ChatListItem {
     data class DateHeader(val date: String) : ChatListItem
+    data class UnreadHeader(val count: Int) : ChatListItem
     data class MessageItem(val message: MessageEntity) : ChatListItem
 }
 
-private fun List<MessageEntity>.toChatListItems(): List<ChatListItem> {
+// Costruisce la lista con i separatori data e — col principio "ultimo inviato" — il
+// separatore "N non letti" subito prima del primo messaggio RICEVUTO dopo il confine
+// (unreadBoundary = più recente tra ultima apertura e ultimo inviato). N = ricevuti
+// dopo il confine, coerente col badge nella lista conversazioni.
+private fun List<MessageEntity>.toChatListItems(unreadBoundary: Long): List<ChatListItem> {
     val formatter = SimpleDateFormat("d MMMM yyyy", Locale.getDefault())
     var lastDate = ""
+    val unreadCount = if (unreadBoundary > 0L)
+        count { !it.isOwn && it.createdAt > unreadBoundary } else 0
+    var unreadHeaderAdded = false
     return buildList {
         for (msg in this@toChatListItems) {
             val date = formatter.format(Date(msg.createdAt * 1000))
             if (date != lastDate) {
                 add(ChatListItem.DateHeader(date))
                 lastDate = date
+            }
+            if (!unreadHeaderAdded && unreadCount > 0 && !msg.isOwn && msg.createdAt > unreadBoundary) {
+                add(ChatListItem.UnreadHeader(unreadCount))
+                unreadHeaderAdded = true
             }
             add(ChatListItem.MessageItem(msg))
         }
@@ -161,8 +173,17 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
 
-    val chatItems = remember(messages) { messages.toChatListItems() }
     val firstUnreadTs by viewModel.firstUnreadTimestamp.collectAsState()
+    // Confine del separatore "non letti": il più recente tra lo snapshot all'apertura
+    // (max lastRead / ultimo inviato) e l'ultimo inviato CORRENTE. Così, se rispondi
+    // mentre la chat è aperta, il confine avanza oltre i ricevuti e il separatore
+    // sparisce — stesso comportamento del web (che si basa sull'ultimo isOwn).
+    val unreadBoundary = remember(messages, firstUnreadTs) {
+        val snapshot = firstUnreadTs ?: return@remember Long.MAX_VALUE // non ancora caricato
+        val lastOwnTs = messages.lastOrNull { it.isOwn }?.createdAt ?: 0L
+        maxOf(snapshot, lastOwnTs)
+    }
+    val chatItems = remember(messages, unreadBoundary) { messages.toChatListItems(unreadBoundary) }
     var initialScrollDone by remember { mutableStateOf(false) }
 
     // Primo scroll: al messaggio target dalla ricerca, o al primo non letto, o all'ultimo.
@@ -443,12 +464,14 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                 key = { item ->
                     when (item) {
                         is ChatListItem.DateHeader -> "date_${item.date}"
+                        is ChatListItem.UnreadHeader -> "unread_header"
                         is ChatListItem.MessageItem -> item.message.id
                     }
                 }
             ) { item ->
                 when (item) {
                     is ChatListItem.DateHeader -> DateSeparator(item.date)
+                    is ChatListItem.UnreadHeader -> UnreadSeparator(item.count)
                     is ChatListItem.MessageItem -> {
                         val msg = item.message
                         val msgReactions = msg.rumorId?.let { reactions[it] }
@@ -958,6 +981,33 @@ private fun DateSeparator(date: String) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+    }
+}
+
+// ─── UnreadSeparator ("N non letti") ────────────────────────────────────────────
+
+@Composable
+private fun UnreadSeparator(count: Int) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp, horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        HorizontalDivider(
+            modifier = Modifier.weight(1f),
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+        )
+        Text(
+            text = "$count non letti",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary
+        )
+        HorizontalDivider(
+            modifier = Modifier.weight(1f),
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+        )
     }
 }
 

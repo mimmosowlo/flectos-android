@@ -53,10 +53,13 @@ class ChatViewModel @Inject constructor(
     init {
         appState.activeChat = contactPubkey
         viewModelScope.launch {
-            // Leggi il lastRead PRIMA di aggiornarlo: serve per calcolare il
-            // primo messaggio non letto al momento dell'apertura della chat.
-            val lastRead = readStatusRepository.getAllLastRead().first()
-            _firstUnreadTimestamp.value = lastRead[contactPubkey] ?: 0L
+            // Confine dei non letti col principio "ultimo inviato" (come sul web):
+            // il più recente tra l'ultima apertura (lastRead, letto PRIMA di aggiornarlo)
+            // e il tuo ultimo messaggio INVIATO. Inviare implica aver letto ciò che
+            // precede, quindi la chat si apre sul primo ricevuto dopo l'ultimo inviato.
+            val lastRead = readStatusRepository.getAllLastRead().first()[contactPubkey] ?: 0L
+            val lastSent = repository.getLastSentTimestamp(contactPubkey)
+            _firstUnreadTimestamp.value = maxOf(lastRead, lastSent)
 
             profileRepository.setTrackedContacts(
                 contactPubkeys = setOf(contactPubkey),

@@ -71,6 +71,10 @@ class MessageRepository @Inject constructor(
     fun getConversations(): Flow<List<MessageEntity>> =
         messageDao.getLatestMessagePerConversation()
 
+    /** Epoch (secondi) dell'ultimo messaggio INVIATO nella conversazione, o 0. */
+    suspend fun getLastSentTimestamp(contactPubkey: String): Long =
+        messageDao.getLastSentTimestamp(contactPubkey)
+
     suspend fun searchMessages(query: String): List<MessageEntity> =
         messageDao.searchMessages(query)
 

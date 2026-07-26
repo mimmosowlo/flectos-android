@@ -45,8 +45,24 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE content LIKE '%' || :query || '%' ORDER BY createdAt DESC LIMIT 50")
     suspend fun searchMessages(query: String): List<MessageEntity>
 
-    @Query("SELECT COUNT(*) FROM messages WHERE conversationId = :pubkey AND isOwn = 0 AND createdAt > :since")
-    suspend fun countUnread(pubkey: String, since: Long): Int
+    // Non letti col principio "ultimo inviato": conta i messaggi RICEVUTI dopo il
+    // confine, dove il confine è il più recente tra l'ultima apertura (:lastRead) e
+    // il tuo ultimo messaggio INVIATO. Inviare implica aver letto ciò che precede,
+    // quindi un invio azzera i non letti anche senza aprire la chat. Coerente col
+    // separatore in chat e con la versione web.
+    @Query("""
+        SELECT COUNT(*) FROM messages
+        WHERE conversationId = :pubkey AND isOwn = 0
+        AND createdAt > MAX(:lastRead, (
+            SELECT COALESCE(MAX(createdAt), 0) FROM messages
+            WHERE conversationId = :pubkey AND isOwn = 1
+        ))
+    """)
+    suspend fun countUnreadFromLastSent(pubkey: String, lastRead: Long): Int
+
+    /** Epoch (secondi) dell'ultimo messaggio INVIATO in questa conversazione, o 0 se non hai mai inviato. */
+    @Query("SELECT COALESCE(MAX(createdAt), 0) FROM messages WHERE conversationId = :pubkey AND isOwn = 1")
+    suspend fun getLastSentTimestamp(pubkey: String): Long
 
     @Query("SELECT COUNT(*) > 0 FROM messages WHERE id = :id")
     suspend fun existsById(id: String): Boolean

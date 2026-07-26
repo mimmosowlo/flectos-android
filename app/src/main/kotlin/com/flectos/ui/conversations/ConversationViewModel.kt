@@ -97,7 +97,7 @@ class ConversationViewModel @Inject constructor(
     }
 
     private fun loadConversations() {
-        // combine() accetta lambda suspend: possiamo chiamare messageDao.countUnread
+        // combine() accetta lambda suspend: possiamo chiamare countUnreadFromLastSent
         // (suspend) direttamente nel blocco senza operatori aggiuntivi.
         combine(
             repository.getConversations(),
@@ -105,7 +105,7 @@ class ConversationViewModel @Inject constructor(
         ) { messages, lastRead ->
             messages.map { msg ->
                 val since = lastRead[msg.conversationId] ?: 0L
-                val unread = messageDao.countUnread(msg.conversationId, since)
+                val unread = messageDao.countUnreadFromLastSent(msg.conversationId, since)
                 ConversationItem(
                     contactPubkey = msg.conversationId,
                     lastMessage = msg.content.take(60),
