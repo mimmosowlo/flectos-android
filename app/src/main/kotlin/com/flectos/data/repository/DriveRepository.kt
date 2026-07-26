@@ -6,19 +6,24 @@ import com.flectos.domain.crypto.DriveCrypto
 import com.flectos.domain.crypto.KeyManager
 import com.flectos.domain.crypto.MediaCrypto
 import com.flectos.domain.crypto.Nip17
+import com.flectos.domain.drive.ATTACHMENTS_FOLDER
+import com.flectos.domain.drive.ChatBlobRef
 import com.flectos.domain.drive.DriveChunk
 import com.flectos.domain.drive.DriveEntry
 import com.flectos.domain.drive.DriveManifest
 import com.flectos.domain.drive.ShareDescriptor
 import com.flectos.domain.drive.ShareRef
+import com.flectos.domain.drive.addAttachmentEntries
 import com.flectos.domain.drive.addEntry
 import com.flectos.domain.drive.addShare
 import com.flectos.domain.drive.emptyManifest
+import com.flectos.domain.drive.expiredAttachments
 import com.flectos.domain.drive.moveEntries
 import com.flectos.domain.drive.moveEntry
 import com.flectos.domain.drive.removeEntries
 import com.flectos.domain.drive.removeEntry
 import com.flectos.domain.drive.renameEntry
+import com.flectos.data.local.MessageDao
 import com.flectos.domain.model.NostrEvent
 import com.google.gson.Gson
 import kotlinx.coroutines.CoroutineScope
@@ -68,6 +73,7 @@ class DriveRepository @Inject constructor(
     private val mediaCrypto: MediaCrypto,
     private val driveCrypto: DriveCrypto,
     private val gson: Gson,
+    private val messageDao: MessageDao,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -184,6 +190,20 @@ class DriveRepository @Inject constructor(
         out: OutputStream,
         onProgress: (done: Int, total: Int) -> Unit,
     ) = withContext(Dispatchers.IO) {
+        // Allegato chat: singolo blob cifrato con mediaCrypto (chiave+nonce dal rumor),
+        // NON i chunk del Drive. Blob in chiaro (gruppi legacy) = key/nonce assenti.
+        val chat = entry.chat
+        if (chat != null) {
+            val url = chat.url ?: "${chat.server}/${chat.sha256}"
+            val enc = blossomUploader.download(url)
+            val bytes = if (chat.key != null && chat.nonce != null)
+                mediaCrypto.decrypt(enc, chat.key, chat.nonce, chat.sha256.ifBlank { null })
+            else enc
+            out.write(bytes)
+            onProgress(1, 1)
+            out.flush()
+            return@withContext
+        }
         val fileKey = driveCrypto.keyFromB64(entry.key)
         entry.chunks.forEachIndexed { i, ch ->
             val enc = blossomUploader.download("$DRIVE_BLOSSOM_SERVER/${ch.sha256}")
@@ -191,6 +211,77 @@ class DriveRepository @Inject constructor(
             onProgress(i + 1, entry.chunks.size)
         }
         out.flush()
+    }
+
+    // --- Allegati chat → Drive /allegati (parità web attachments.ts) --------------
+
+    /**
+     * Indicizza i media chat non ancora visti come entry in /allegati. Ritorna lo stesso
+     * manifest se non c'è nulla di nuovo (il chiamante evita il salvataggio).
+     */
+    suspend fun indexChatAttachments(m: DriveManifest): DriveManifest = withContext(Dispatchers.IO) {
+        val seen = (m.attachmentSeen ?: emptyList()).toSet()
+        val entries = messageDao.getMediaMessages()
+            .filter { it.id !in seen }
+            .mapNotNull { entryFromMessage(it) }
+        if (entries.isEmpty()) m else m.addAttachmentEntries(entries)
+    }
+
+    /**
+     * Retention: rimuove dal manifest gli allegati scaduti (il msgId resta in
+     * attachmentSeen, così non "resuscitano"). I blob restano orfani su Blossom e si
+     * recuperano con "Libera spazio". Ritorna lo stesso manifest se niente da purgare.
+     */
+    fun purgeExpiredAttachments(m: DriveManifest, retentionDays: Int): DriveManifest {
+        val now = System.currentTimeMillis() / 1000
+        val expired = m.expiredAttachments(retentionDays, now)
+        if (expired.isEmpty()) return m
+        var next = m
+        for (e in expired) next = next.removeEntry(e.id)
+        return next
+    }
+
+    /** Entry Drive per un messaggio con allegato, o null se manca l'URL. */
+    private fun entryFromMessage(msg: com.flectos.data.local.entities.MessageEntity): DriveEntry? {
+        val url = msg.mediaUrl ?: return null
+        val mime = msg.mediaMime ?: mimeByType(msg.mediaType)
+        val encrypted = msg.mediaHash != null && msg.mediaKey != null && msg.mediaNonce != null
+        val chat = if (encrypted)
+            ChatBlobRef(serverFromUrl(url), msg.mediaHash!!, msg.mediaKey, msg.mediaNonce, 0, url)
+        else
+            ChatBlobRef(serverFromUrl(url), "", null, null, 0, url)
+        return DriveEntry(
+            id = java.util.UUID.randomUUID().toString(),
+            name = attachmentName(msg, mime),
+            folder = ATTACHMENTS_FOLDER,
+            size = 0,
+            mime = mime,
+            createdAt = msg.createdAt,
+            key = "",
+            chunks = emptyList(),
+            origin = "chat",
+            chat = chat,
+            msgId = msg.id,
+        )
+    }
+
+    private fun serverFromUrl(url: String): String {
+        val i = url.lastIndexOf('/')
+        return if (i > 0) url.substring(0, i) else url
+    }
+
+    private fun mimeByType(type: String?): String = when (type) {
+        "image" -> "image/jpeg"; "video" -> "video/mp4"; "audio" -> "audio/mpeg"
+        else -> "application/octet-stream"
+    }
+
+    private fun attachmentName(msg: com.flectos.data.local.entities.MessageEntity, mime: String): String {
+        val date = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(msg.createdAt * 1000))
+        val label = when (msg.mediaType) { "image" -> "Immagine"; "video" -> "Video"; "audio" -> "Audio"; else -> "File" }
+        val ext = mime.substringAfterLast('/', "bin").substringBefore(';').substringBefore('+').let {
+            if (Regex("^[a-z0-9]{1,6}$", RegexOption.IGNORE_CASE).matches(it)) it.lowercase() else "bin"
+        }
+        return "$label $date.$ext"
     }
 
     /** Rimuove il file dal manifest (i blob orfani si liberano con "Libera spazio"). */

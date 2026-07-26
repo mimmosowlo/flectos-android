@@ -45,6 +45,10 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE content LIKE '%' || :query || '%' ORDER BY createdAt DESC LIMIT 50")
     suspend fun searchMessages(query: String): List<MessageEntity>
 
+    /** Messaggi con allegato media (per indicizzarli nel Drive in /allegati). */
+    @Query("SELECT * FROM messages WHERE mediaUrl IS NOT NULL ORDER BY createdAt ASC")
+    suspend fun getMediaMessages(): List<MessageEntity>
+
     // Non letti col principio "ultimo inviato": conta i messaggi RICEVUTI dopo il
     // confine, dove il confine è il più recente tra l'ultima apertura (:lastRead) e
     // il tuo ultimo messaggio INVIATO. Inviare implica aver letto ciò che precede,

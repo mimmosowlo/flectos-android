@@ -128,6 +128,14 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    // Retention degli allegati chat in /allegati (giorni; 0 = mai). Default 360.
+    val attachmentRetentionDays: StateFlow<Int> = relayRepository.attachmentRetentionDays
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 360)
+
+    fun setAttachmentRetentionDays(days: Int) {
+        viewModelScope.launch { relayRepository.setAttachmentRetentionDays(days) }
+    }
+
     // ── Fase 4 — Inbox relay personale ──────────────────────────────────────────
     val inboxEnabled: StateFlow<Boolean> = relayRepository.inboxEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)

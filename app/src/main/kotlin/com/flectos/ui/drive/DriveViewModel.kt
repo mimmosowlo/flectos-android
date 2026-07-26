@@ -14,6 +14,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.InputStream
@@ -34,6 +35,7 @@ class DriveViewModel @Inject constructor(
     private val driveRepository: DriveRepository,
     private val messageRepository: com.flectos.data.repository.MessageRepository,
     private val nip05Verifier: com.flectos.data.remote.Nip05Verifier,
+    private val relayRepository: com.flectos.data.local.RelayRepository,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<DriveUiState>(DriveUiState.Loading)
@@ -110,7 +112,17 @@ class DriveViewModel @Inject constructor(
         _state.value = DriveUiState.Loading
         viewModelScope.launch {
             when (val r = driveRepository.loadManifest()) {
-                is ManifestLoad.Ok -> { manifest = r.manifest; currentFolder = "/"; publishReady() }
+                is ManifestLoad.Ok -> {
+                    // Allegati chat → /allegati: indicizza i nuovi e applica la retention.
+                    // Salva solo se qualcosa è cambiato (evita rewrite inutili del manifest).
+                    val retention = runCatching { relayRepository.attachmentRetentionDays.first() }.getOrDefault(360)
+                    val indexed = runCatching { driveRepository.indexChatAttachments(r.manifest) }.getOrDefault(r.manifest)
+                    val purged = driveRepository.purgeExpiredAttachments(indexed, retention)
+                    if (indexed !== r.manifest || purged !== indexed) {
+                        runCatching { driveRepository.saveManifest(purged) }
+                    }
+                    manifest = purged; currentFolder = "/"; publishReady()
+                }
                 is ManifestLoad.Error -> _state.value = DriveUiState.Error(r.message)
             }
         }

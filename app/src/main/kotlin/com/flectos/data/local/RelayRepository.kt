@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -56,6 +57,7 @@ class RelayRepository @Inject constructor(
         private val SYNC_BLOCKS_KEY = booleanPreferencesKey("sync_blocks")
         private val SYNC_CONTACTS_KEY = booleanPreferencesKey("sync_contacts")
         private val SYNC_NICKNAMES_KEY = booleanPreferencesKey("sync_nicknames")
+        private val ATTACHMENT_RETENTION_KEY = intPreferencesKey("attachment_retention_days")
         private val INBOX_ENABLED_KEY = booleanPreferencesKey("inbox_enabled")
         private val INBOX_HOST_KEY = stringPreferencesKey("inbox_host")
     }
@@ -141,6 +143,14 @@ class RelayRepository @Inject constructor(
 
     suspend fun setSyncNicknames(enabled: Boolean) {
         context.dataStore.edit { prefs -> prefs[SYNC_NICKNAMES_KEY] = enabled }
+    }
+
+    // Giorni di conservazione degli allegati chat in /allegati (0 = mai). Default 360.
+    val attachmentRetentionDays: Flow<Int> = context.dataStore.data
+        .map { prefs -> prefs[ATTACHMENT_RETENTION_KEY] ?: 360 }
+
+    suspend fun setAttachmentRetentionDays(days: Int) {
+        context.dataStore.edit { prefs -> prefs[ATTACHMENT_RETENTION_KEY] = days.coerceAtLeast(0) }
     }
 
     // Fase 4 — attivazione dell'inbox relay personale (default OFF).

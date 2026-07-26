@@ -147,6 +147,7 @@ fun SettingsScreen(
     val syncBlocks by viewModel.syncBlocks.collectAsState()
     val syncContacts by viewModel.syncContacts.collectAsState()
     val syncNicknames by viewModel.syncNicknames.collectAsState()
+    val attachmentRetentionDays by viewModel.attachmentRetentionDays.collectAsState()
     val inboxEnabled by viewModel.inboxEnabled.collectAsState()
     val inboxUrl by viewModel.inboxUrl.collectAsState()
     val inboxStatus by viewModel.inboxStatus.collectAsState()
@@ -606,6 +607,26 @@ fun SettingsScreen(
                     Spacer(Modifier.height(4.dp))
                     TextButton(onClick = { showStorageCleanupModal = true }, modifier = Modifier.fillMaxWidth()) {
                         Text("Libera spazio")
+                    }
+                }
+            }
+            item {
+                Column(Modifier.padding(top = 12.dp)) {
+                    Text("Scadenza allegati chat", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text(
+                        "Gli allegati inviati/ricevuti in chat compaiono nel Drive in /allegati e vengono rimossi dopo questo periodo. I file caricati nel Drive non scadono mai.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(90 to "90 gg", 180 to "180 gg", 360 to "360 gg", 0 to "Mai").forEach { (days, label) ->
+                            FilterChip(
+                                selected = attachmentRetentionDays == days,
+                                onClick = { viewModel.setAttachmentRetentionDays(days) },
+                                label = { Text(label) },
+                            )
+                        }
                     }
                 }
             }
