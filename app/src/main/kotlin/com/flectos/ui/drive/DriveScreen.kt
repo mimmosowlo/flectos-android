@@ -92,6 +92,7 @@ fun DriveScreen(
     var moveTarget by remember { mutableStateOf<DriveEntry?>(null) }
     var showNewFolder by remember { mutableStateOf(false) }
     var shareUrl by remember { mutableStateOf<String?>(null) }
+    var sendTarget by remember { mutableStateOf<DriveEntry?>(null) }
     var bulkDeleteConfirm by remember { mutableStateOf(false) }
     var bulkMoveOpen by remember { mutableStateOf(false) }
 
@@ -205,6 +206,7 @@ fun DriveScreen(
                                     onLongClick = { viewModel.toggleSelect(entry.id) },
                                     onDownload = { pendingDownload = entry; saveLauncher.launch(entry.name) },
                                     onShare = { viewModel.createShare(entry) { url -> shareUrl = url } },
+                                    onSendToContact = { sendTarget = entry },
                                     onRename = { renameTarget = entry },
                                     onMove = { moveTarget = entry },
                                     onDelete = { confirmDelete = entry },
@@ -304,6 +306,47 @@ fun DriveScreen(
         )
     }
 
+    sendTarget?.let { entry ->
+        var recipient by remember { mutableStateOf("") }
+        var sending by remember { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { if (!sending) sendTarget = null },
+            title = { Text("Invia in chat") },
+            text = {
+                Column {
+                    Text(
+                        "Invia “${entry.name}” a un contatto via messaggio cifrato (NIP-17). La chiave viaggia nel DM, non in un link pubblico.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.size(10.dp))
+                    OutlinedTextField(
+                        value = recipient,
+                        onValueChange = { recipient = it },
+                        singleLine = true,
+                        enabled = !sending,
+                        label = { Text("npub… o nome@dominio") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = recipient.isNotBlank() && !sending,
+                    onClick = {
+                        sending = true
+                        viewModel.shareToContact(entry, recipient) { ok, err ->
+                            sending = false
+                            Toast.makeText(context, if (ok) "Inviato" else (err ?: "Invio non riuscito"), Toast.LENGTH_SHORT).show()
+                            if (ok) sendTarget = null
+                        }
+                    },
+                ) { Text(if (sending) "Invio…" else "Invia") }
+            },
+            dismissButton = { TextButton(enabled = !sending, onClick = { sendTarget = null }) { Text("Annulla") } },
+        )
+    }
+
     moveTarget?.let { entry ->
         val folders = viewModel.folders()
         AlertDialog(
@@ -384,6 +427,7 @@ private fun FileRow(
     onLongClick: () -> Unit,
     onDownload: () -> Unit,
     onShare: () -> Unit,
+    onSendToContact: () -> Unit,
     onRename: () -> Unit,
     onMove: () -> Unit,
     onDelete: () -> Unit,
@@ -412,7 +456,8 @@ private fun FileRow(
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Azioni") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("Scarica") }, onClick = { menu = false; onDownload() })
-                    DropdownMenuItem(text = { Text("Condividi") }, onClick = { menu = false; onShare() })
+                    DropdownMenuItem(text = { Text("Invia in chat") }, onClick = { menu = false; onSendToContact() })
+                    DropdownMenuItem(text = { Text("Link pubblico") }, onClick = { menu = false; onShare() })
                     DropdownMenuItem(text = { Text("Sposta") }, onClick = { menu = false; onMove() })
                     DropdownMenuItem(text = { Text("Rinomina") }, onClick = { menu = false; onRename() })
                     DropdownMenuItem(text = { Text("Elimina") }, onClick = { menu = false; onDelete() })

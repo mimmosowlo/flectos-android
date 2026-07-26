@@ -29,6 +29,8 @@ sealed interface DriveUiState {
 @HiltViewModel
 class DriveViewModel @Inject constructor(
     private val driveRepository: DriveRepository,
+    private val messageRepository: com.flectos.data.repository.MessageRepository,
+    private val nip05Verifier: com.flectos.data.remote.Nip05Verifier,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<DriveUiState>(DriveUiState.Loading)
@@ -143,6 +145,43 @@ class DriveViewModel @Inject constructor(
                 .onSuccess { (url, m) -> manifest = m; publishReady(); onUrl(url) }
                 .onFailure { _state.value = DriveUiState.Error(it.message ?: "Condivisione non riuscita.") }
             _busy.value = null
+        }
+    }
+
+    /**
+     * Condivide un file con un contatto (npub o NIP-05) via DM NIP-17: crea il link di
+     * share e lo invia cifrato E2E nel messaggio. La chiave viaggia nel DM, non in un URL
+     * pubblico. Parità web (shareSend.ts).
+     */
+    fun shareToContact(entry: DriveEntry, recipient: String, onResult: (ok: Boolean, error: String?) -> Unit) {
+        val cur = manifest ?: return
+        viewModelScope.launch {
+            _busy.value = "Invio…"
+            val res = runCatching {
+                val pubkey = resolveRecipient(recipient)
+                    ?: throw IllegalArgumentException("Destinatario non valido: usa npub… oppure nome@dominio.")
+                val (url, m) = driveRepository.createShare(entry, cur)
+                manifest = m; publishReady()
+                messageRepository.sendMessage("📎 File condiviso dal Drive: ${entry.name}\n$url", pubkey)
+            }
+            _busy.value = null
+            res.onSuccess { onResult(true, null) }
+                .onFailure { onResult(false, it.message) }
+        }
+    }
+
+    /** npub1…/hex/NIP-05 (nome@dominio) → pubkey hex lowercase, o null. */
+    private suspend fun resolveRecipient(input: String): String? {
+        val v = input.trim()
+        if (v.isEmpty()) return null
+        val hex64 = Regex("^[0-9a-fA-F]{64}$")
+        return when {
+            v.startsWith("npub1") -> runCatching {
+                com.flectos.domain.crypto.Bech32.decode(v).takeIf { it.length == 64 }?.lowercase()
+            }.getOrNull()
+            v.matches(hex64) -> v.lowercase()
+            v.contains('@') -> nip05Verifier.lookup(v)
+            else -> null
         }
     }
 
