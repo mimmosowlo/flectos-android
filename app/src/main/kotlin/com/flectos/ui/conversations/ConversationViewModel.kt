@@ -46,7 +46,9 @@ class ConversationViewModel @Inject constructor(
     private val keyManager: KeyManager,
     private val relayRepository: RelayRepository,
     private val messageDao: MessageDao,
-    private val readStatusRepository: ReadStatusRepository
+    private val readStatusRepository: ReadStatusRepository,
+    private val inboxRepository: com.flectos.data.repository.InboxRepository,
+    private val entitlementRepository: com.flectos.data.repository.EntitlementRepository,
 ) : ViewModel() {
 
     private val _conversations = MutableStateFlow<List<ConversationItem>>(emptyList())
@@ -58,10 +60,20 @@ class ConversationViewModel @Inject constructor(
      * sia quando lo stato di connessione cambia.
      */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    val relayStatuses: StateFlow<Map<String, RelayStatus>> = relayRepository.relays
-        .flatMapLatest { userRelays ->
+    val relayStatuses: StateFlow<Map<String, RelayStatus>> = combine(
+        relayRepository.relays,
+        relayRepository.inboxEnabled,
+        relayRepository.inboxHost,
+    ) { userRelays, inboxOn, host ->
+        // Includi anche l'inbox Flectos (quando attivo) tra i relay mostrati in chat:
+        // il service già lo connette, quindi ne vediamo lo stato REALE. Parità web.
+        val set = userRelays.toMutableSet()
+        if (inboxOn) keyManager.getPublicKeyHex()?.let { set.add(RelayRepository.inboxRelayUrl(host, it)) }
+        set as Set<String>
+    }
+        .flatMapLatest { effective ->
             wsClient.relayStatuses.map { allStatuses ->
-                allStatuses.filterKeys { it in userRelays }
+                allStatuses.filterKeys { it in effective }
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
@@ -136,6 +148,7 @@ class ConversationViewModel @Inject constructor(
 
     private fun connectAndSubscribe() {
         val pubkey = keyManager.getPublicKeyHex() ?: return
+        reconcileInbox()
         // Registra le subscription PRIMA di connettere i relay (FIX S55).
         viewModelScope.launch { repository.subscribeToMessages(pubkey) }
         // Ripristina subscription kind:1060/39100/39101 per i gruppi già in DB.
@@ -149,6 +162,19 @@ class ConversationViewModel @Inject constructor(
         relayRepository.relays
             .onEach { relays -> wsClient.updateRelays(relays) }
             .launchIn(viewModelScope)
+    }
+
+    /**
+     * Riconcilia l'inbox all'avvio (parità web 43b7d40): se l'entitlement inbox è
+     * ATTIVO, assicura che l'inbox sia acceso e ripubblica il kind:10050 con l'inbox
+     * incluso — così compare e riceve senza dover aprire le Impostazioni, e il 10050
+     * non resta "clobberato" da una pubblicazione senza inbox. Best-effort.
+     */
+    private fun reconcileInbox() {
+        viewModelScope.launch {
+            val active = runCatching { entitlementRepository.status("inbox").active }.getOrNull() ?: return@launch
+            if (active) runCatching { inboxRepository.activate() }
+        }
     }
 
     fun npubShort(pubkey: String): String = NpubUtils.npubShort(pubkey)
