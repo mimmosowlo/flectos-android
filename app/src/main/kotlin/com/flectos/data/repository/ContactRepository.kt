@@ -9,7 +9,8 @@ import javax.inject.Singleton
 
 @Singleton
 class ContactRepository @Inject constructor(
-    private val contactDao: ContactDao
+    private val contactDao: ContactDao,
+    private val nicknameSync: NicknameSyncRepository,
 ) {
     fun getNickname(pubkey: String): Flow<String?> =
         contactDao.getContact(pubkey).map { it?.nickname }
@@ -21,5 +22,6 @@ class ContactRepository @Inject constructor(
         val trimmed = nickname.trim()
         if (trimmed.isEmpty()) contactDao.delete(pubkey)
         else contactDao.upsert(ContactEntity(pubkey, trimmed))
+        nicknameSync.push() // sync opt-in cross-device (no-op se disattivato)
     }
 }

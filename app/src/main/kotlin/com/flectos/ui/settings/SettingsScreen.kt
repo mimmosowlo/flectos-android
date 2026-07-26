@@ -146,6 +146,7 @@ fun SettingsScreen(
     val showExternalAvatars by viewModel.showExternalAvatars.collectAsState()
     val syncBlocks by viewModel.syncBlocks.collectAsState()
     val syncContacts by viewModel.syncContacts.collectAsState()
+    val syncNicknames by viewModel.syncNicknames.collectAsState()
     val inboxEnabled by viewModel.inboxEnabled.collectAsState()
     val inboxUrl by viewModel.inboxUrl.collectAsState()
     val inboxStatus by viewModel.inboxStatus.collectAsState()
@@ -815,6 +816,29 @@ fun SettingsScreen(
                             Switch(
                                 checked = syncContacts,
                                 onCheckedChange = { viewModel.setSyncContacts(it) }
+                            )
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(
+                                    "Sincronizza i soprannomi tra dispositivi",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    "Disabilitato per default: pubblica una mappa CIFRATA (NIP-78) dei tuoi soprannomi sui relay, leggibile solo da te.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = syncNicknames,
+                                onCheckedChange = { viewModel.setSyncNicknames(it) }
                             )
                         }
                         if (viewModel.isBiometricAvailable) {

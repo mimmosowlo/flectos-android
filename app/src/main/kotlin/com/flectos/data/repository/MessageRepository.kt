@@ -36,6 +36,7 @@ class MessageRepository @Inject constructor(
     private val ephemeralTimerRepository: EphemeralTimerRepository,
     private val muteSyncRepository: MuteSyncRepository,
     private val contactSyncRepository: ContactSyncRepository,
+    private val nicknameSyncRepository: NicknameSyncRepository,
     private val keyManager: KeyManager,
     private val nip17: Nip17,
     private val notificationHelper: NotificationHelper,
@@ -223,6 +224,7 @@ class MessageRepository @Inject constructor(
         purgeExpired()
         muteSyncRepository.subscribe() // pull della mute list cifrata (no-op se sync OFF)
         contactSyncRepository.subscribe() // pull della rubrica cifrata (no-op se sync OFF)
+        nicknameSyncRepository.subscribe() // pull dei soprannomi cifrati (no-op se sync OFF)
         // NIP-01 limita subscription_id a 64 char. "dm-inbox-" (9) + 64 hex pubkey = 73
         // → strfry-based relays (nos.lol, nostr.wine, ecc.) silenziosamente droppano
         // la REQ e la subscription non si attiva. Tronchiamo a 16 char (64 bit di

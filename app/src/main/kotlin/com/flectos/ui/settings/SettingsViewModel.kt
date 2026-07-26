@@ -51,6 +51,7 @@ class SettingsViewModel @Inject constructor(
     private val blockRepository: com.flectos.data.repository.BlockRepository,
     private val muteSyncRepository: com.flectos.data.repository.MuteSyncRepository,
     private val contactSyncRepository: com.flectos.data.repository.ContactSyncRepository,
+    private val nicknameSyncRepository: com.flectos.data.repository.NicknameSyncRepository,
     private val inboxRepository: com.flectos.data.repository.InboxRepository,
     private val entitlementRepository: com.flectos.data.repository.EntitlementRepository,
 ) : ViewModel() {
@@ -113,6 +114,17 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             relayRepository.setSyncContacts(enabled)
             if (enabled) { contactSyncRepository.push(); contactSyncRepository.subscribe() }
+        }
+    }
+
+    // Sync cifrato dei soprannomi (NIP-78 kind:30078, opt-in).
+    val syncNicknames: StateFlow<Boolean> = relayRepository.syncNicknames
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    fun setSyncNicknames(enabled: Boolean) {
+        viewModelScope.launch {
+            relayRepository.setSyncNicknames(enabled)
+            if (enabled) { nicknameSyncRepository.push(); nicknameSyncRepository.subscribe() }
         }
     }
 

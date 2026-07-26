@@ -55,6 +55,7 @@ class RelayRepository @Inject constructor(
         private val SHOW_EXTERNAL_AVATARS_KEY = booleanPreferencesKey("show_external_avatars")
         private val SYNC_BLOCKS_KEY = booleanPreferencesKey("sync_blocks")
         private val SYNC_CONTACTS_KEY = booleanPreferencesKey("sync_contacts")
+        private val SYNC_NICKNAMES_KEY = booleanPreferencesKey("sync_nicknames")
         private val INBOX_ENABLED_KEY = booleanPreferencesKey("inbox_enabled")
         private val INBOX_HOST_KEY = stringPreferencesKey("inbox_host")
     }
@@ -132,6 +133,14 @@ class RelayRepository @Inject constructor(
 
     suspend fun setSyncContacts(enabled: Boolean) {
         context.dataStore.edit { prefs -> prefs[SYNC_CONTACTS_KEY] = enabled }
+    }
+
+    // Sync cifrato dei soprannomi via NIP-78 kind:30078 (opt-in, default OFF).
+    val syncNicknames: Flow<Boolean> = context.dataStore.data
+        .map { prefs -> prefs[SYNC_NICKNAMES_KEY] ?: false }
+
+    suspend fun setSyncNicknames(enabled: Boolean) {
+        context.dataStore.edit { prefs -> prefs[SYNC_NICKNAMES_KEY] = enabled }
     }
 
     // Fase 4 — attivazione dell'inbox relay personale (default OFF).
