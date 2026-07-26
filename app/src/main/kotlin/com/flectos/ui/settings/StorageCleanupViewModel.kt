@@ -58,10 +58,12 @@ class StorageCleanupViewModel @Inject constructor(
         }
     }
 
-    fun deleteOrphans(orphans: List<BlossomBlob>, onDone: () -> Unit) {
+    /** Elimina i blob indicati (tutti orfani/sicuri) — selezione o "elimina tutto". */
+    fun deleteBlobs(blobs: List<BlossomBlob>, onDone: () -> Unit) {
+        if (blobs.isEmpty()) return
         viewModelScope.launch {
             _busy.value = true
-            for (b in orphans) runCatching { blossomStorage.delete(b.sha256) }
+            for (b in blobs) runCatching { blossomStorage.delete(b.sha256) }
             _busy.value = false
             onDone()
             load()

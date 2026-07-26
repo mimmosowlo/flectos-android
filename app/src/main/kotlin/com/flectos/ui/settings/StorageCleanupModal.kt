@@ -1,31 +1,54 @@
 package com.flectos.ui.settings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.flectos.data.repository.BlossomBlob
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private enum class SortMode { SIZE, DATE }
 
 /**
- * "Libera spazio": mostra quanti blob orfani ci sono e permette di eliminarli in
- * blocco (sono sicuri per definizione — non referenziati dal manifest corrente).
+ * "Libera spazio": elenca i blob ORFANI (non referenziati dal manifest corrente),
+ * ordinabili per dimensione o data, con selezione per-elemento. I file in uso e
+ * l'indice corrente non compaiono (sono protetti per definizione). Parità web:
+ * ordinamento + "Elimina tutto".
  */
 @Composable
 fun StorageCleanupModal(
@@ -36,9 +59,12 @@ fun StorageCleanupModal(
     val state by viewModel.state.collectAsState()
     val busy by viewModel.busy.collectAsState()
 
+    var sort by remember { mutableStateOf(SortMode.SIZE) }
+    val selected = remember { mutableStateListOf<String>() }
+
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.padding(20.dp).widthIn(max = 360.dp)) {
+            Column(Modifier.padding(20.dp).widthIn(max = 400.dp)) {
                 Text("Libera spazio", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(10.dp))
                 when (val s = state) {
@@ -60,17 +86,57 @@ fun StorageCleanupModal(
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                "Sono chunk di file eliminati o vecchie versioni dell'indice. I file in uso e l'indice corrente sono protetti.",
+                                "Chunk di file eliminati o vecchie versioni dell'indice. I file in uso e l'indice corrente sono protetti.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            Spacer(Modifier.height(14.dp))
+                            Spacer(Modifier.height(10.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Ordina:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                FilterChip(selected = sort == SortMode.SIZE, onClick = { sort = SortMode.SIZE }, label = { Text("Dimensione") })
+                                FilterChip(selected = sort == SortMode.DATE, onClick = { sort = SortMode.DATE }, label = { Text("Data") })
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            val sorted = remember(s.orphans, sort) {
+                                if (sort == SortMode.SIZE) s.orphans.sortedByDescending { it.size }
+                                else s.orphans.sortedByDescending { it.uploaded }
+                            }
+                            Box(Modifier.heightIn(max = 320.dp)) {
+                                LazyColumn(Modifier.fillMaxWidth()) {
+                                    items(sorted, key = { it.sha256 }) { b ->
+                                        BlobRow(
+                                            blob = b,
+                                            checked = b.sha256 in selected,
+                                            onToggle = {
+                                                if (b.sha256 in selected) selected.remove(b.sha256) else selected.add(b.sha256)
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            val selBlobs = s.orphans.filter { it.sha256 in selected }
+                            val selSize = selBlobs.sumOf { it.size }
                             Button(
-                                onClick = { viewModel.deleteOrphans(s.orphans, onChanged) },
+                                onClick = { viewModel.deleteBlobs(selBlobs) { selected.clear(); onChanged() } },
+                                enabled = !busy && selBlobs.isNotEmpty(),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    when {
+                                        busy -> "Elimino…"
+                                        selBlobs.isEmpty() -> "Seleziona elementi da eliminare"
+                                        else -> "Elimina ${selBlobs.size} · libera ${fmtBytes(selSize)}"
+                                    }
+                                )
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            OutlinedButton(
+                                onClick = { viewModel.deleteBlobs(s.orphans) { selected.clear(); onChanged() } },
                                 enabled = !busy,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Text(if (busy) "Elimino…" else "Elimina ${s.orphans.size} · libera ${fmtBytes(s.reclaimable)}")
+                                Text("Elimina tutto · ${fmtBytes(s.reclaimable)}")
                             }
                         }
                     }
@@ -82,6 +148,38 @@ fun StorageCleanupModal(
             }
         }
     }
+}
+
+@Composable
+private fun BlobRow(blob: BlossomBlob, checked: Boolean, onToggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = checked, onCheckedChange = { onToggle() })
+        Spacer(Modifier.width(4.dp))
+        Column(Modifier.weight(1f)) {
+            Text(typeLabel(blob.type), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                blob.sha256.take(10) + "… · " + (if (blob.uploaded > 0) DATE_FMT.format(Date(blob.uploaded * 1000)) else "—"),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(fmtBytes(blob.size), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+private val DATE_FMT = SimpleDateFormat("d MMM yyyy", Locale.getDefault())
+
+private fun typeLabel(type: String?): String = when (type) {
+    "application/vnd.flectos.backup" -> "Backup"
+    "application/vnd.flectos.drive-manifest" -> "Indice Drive"
+    "application/vnd.flectos.drive-share" -> "Condivisione"
+    else -> "File / allegato"
 }
 
 private fun fmtBytes(n: Long): String = when {
