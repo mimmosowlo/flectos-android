@@ -26,6 +26,9 @@ sealed interface DriveUiState {
     data class Error(val message: String) : DriveUiState
 }
 
+/** File decifrato in cache pronto per l'anteprima in-app. */
+data class PreviewData(val file: java.io.File, val category: String, val name: String, val mime: String)
+
 @HiltViewModel
 class DriveViewModel @Inject constructor(
     private val driveRepository: DriveRepository,
@@ -44,10 +47,48 @@ class DriveViewModel @Inject constructor(
     private val _selection = MutableStateFlow<Set<String>>(emptySet())
     val selection: StateFlow<Set<String>> = _selection.asStateFlow()
 
+    /** File aperto in anteprima (decifrato in cache) o null. */
+    private val _preview = MutableStateFlow<PreviewData?>(null)
+    val preview: StateFlow<PreviewData?> = _preview.asStateFlow()
+
     private var manifest: DriveManifest? = null
     private var currentFolder = "/"
 
     init { load() }
+
+    /**
+     * Decifra il file in un file di cache e apre l'anteprima in-app (immagine, video,
+     * audio, PDF, testo) — parità web. Tipi non supportati: apertura con app esterna.
+     */
+    fun openPreview(entry: DriveEntry, cacheDir: java.io.File) {
+        viewModelScope.launch {
+            _busy.value = "Apro…"
+            runCatching {
+                val dir = java.io.File(cacheDir, "drive_preview").apply { mkdirs() }
+                val safe = entry.name.filter { it.isLetterOrDigit() || it == '.' || it == '_' || it == '-' }
+                    .takeLast(64).ifEmpty { "file" }
+                val f = java.io.File(dir, safe)
+                java.io.FileOutputStream(f).use { out -> driveRepository.downloadFile(entry, out) { _, _ -> } }
+                PreviewData(f, categoryOf(entry.mime, entry.name), entry.name, entry.mime.ifBlank { "application/octet-stream" })
+            }.onSuccess { _busy.value = null; _preview.value = it }
+                .onFailure { _busy.value = null; _state.value = DriveUiState.Error(it.message ?: "Anteprima non riuscita.") }
+        }
+    }
+
+    fun closePreview() { _preview.value = null }
+
+    private fun categoryOf(mime: String, name: String): String {
+        val m = mime.lowercase()
+        val ext = name.substringAfterLast('.', "").lowercase()
+        return when {
+            m.startsWith("image/") || ext in setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic") -> "image"
+            m.startsWith("video/") || ext in setOf("mp4", "webm", "mkv", "mov", "3gp") -> "video"
+            m.startsWith("audio/") || ext in setOf("mp3", "m4a", "aac", "ogg", "wav", "opus", "flac") -> "audio"
+            m == "application/pdf" || ext == "pdf" -> "pdf"
+            m.startsWith("text/") || ext in setOf("txt", "md", "json", "csv", "log", "xml", "kt", "java", "js", "ts", "html", "css", "yml", "yaml") -> "text"
+            else -> "other"
+        }
+    }
 
     fun toggleSelect(id: String) { _selection.update { if (id in it) it - id else it + id } }
     fun clearSelection() { _selection.value = emptySet() }

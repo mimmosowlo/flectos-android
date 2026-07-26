@@ -76,6 +76,7 @@ fun DriveScreen(
 ) {
     val state by viewModel.state.collectAsState()
     val busy by viewModel.busy.collectAsState()
+    val preview by viewModel.preview.collectAsState()
     val context = LocalContext.current
     val resolver = context.contentResolver
 
@@ -202,8 +203,9 @@ fun DriveScreen(
                                     entry = entry,
                                     selected = entry.id in selection,
                                     selectionMode = selectionMode,
-                                    onClick = { if (selectionMode) viewModel.toggleSelect(entry.id) },
+                                    onClick = { if (selectionMode) viewModel.toggleSelect(entry.id) else viewModel.openPreview(entry, context.cacheDir) },
                                     onLongClick = { viewModel.toggleSelect(entry.id) },
+                                    onPreview = { viewModel.openPreview(entry, context.cacheDir) },
                                     onDownload = { pendingDownload = entry; saveLauncher.launch(entry.name) },
                                     onShare = { viewModel.createShare(entry) { url -> shareUrl = url } },
                                     onSendToContact = { sendTarget = entry },
@@ -403,6 +405,10 @@ fun DriveScreen(
             dismissButton = { TextButton(onClick = { bulkMoveOpen = false }) { Text("Annulla") } },
         )
     }
+
+    preview?.let { p ->
+        DrivePreviewDialog(data = p, onDismiss = { viewModel.closePreview() })
+    }
 }
 
 @Composable
@@ -425,6 +431,7 @@ private fun FileRow(
     selectionMode: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    onPreview: () -> Unit,
     onDownload: () -> Unit,
     onShare: () -> Unit,
     onSendToContact: () -> Unit,
@@ -455,6 +462,7 @@ private fun FileRow(
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Azioni") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text("Anteprima") }, onClick = { menu = false; onPreview() })
                     DropdownMenuItem(text = { Text("Scarica") }, onClick = { menu = false; onDownload() })
                     DropdownMenuItem(text = { Text("Invia in chat") }, onClick = { menu = false; onSendToContact() })
                     DropdownMenuItem(text = { Text("Link pubblico") }, onClick = { menu = false; onShare() })
