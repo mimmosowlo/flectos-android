@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Forward
@@ -928,8 +929,12 @@ private fun MessageBubble(
                         if (Geohash.parseGeoUri(message.content) != null) {
                             LocationCard(message.content, isOwn, textColor)
                         } else {
-                            Text(annotated, color = textColor,
-                                style = MaterialTheme.typography.bodyMedium)
+                            // Solo il testo è selezionabile: media, controlli e la bolla
+                            // stessa restano fuori, per non degradare scroll e long-press.
+                            SelectionContainer {
+                                Text(annotated, color = textColor,
+                                    style = MaterialTheme.typography.bodyMedium)
+                            }
                         }
                     }
                     Spacer(Modifier.height(2.dp))
