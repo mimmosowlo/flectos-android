@@ -1,0 +1,122 @@
+package com.flectos.data.repository
+
+import com.flectos.data.remote.NostrWebSocketClient
+import com.flectos.domain.model.NostrEvent
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.withTimeout
+import java.net.URI
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import javax.inject.Inject
+import javax.inject.Singleton
+
+private const val DM_RELAY_TTL_MS = 24 * 60 * 60 * 1000L
+private const val FETCH_TIMEOUT_MS = 2_000L
+private const val MAX_RELAYS = 6
+
+private data class DmRelayEntry(
+    val relays: List<String>,
+    val fetchedAt: Long,   // per il nostro TTL locale (24h)
+    val eventCreatedAt: Long  // per non farci sovrascrivere da un 10050 più vecchio
+)
+
+/**
+ * Fase 1 (piano A1 DM routing) — scoperta dei DM-relay (kind:10050 NIP-17) altrui.
+ *
+ * Serve a sapere DOVE recapitare un gift wrap oltre ai relay propri: senza questo,
+ * un destinatario con inbox relay attiva non riceve mai il gift wrap sui relay che
+ * ha dichiarato, quindi niente push né event-driven né fallback cron. Vedi
+ * PIANO-android-A1-dm-routing.md.
+ *
+ * Cache in memoria, mai su disco: è un dato riscopribile dai relay. TTL 24h, alimentata
+ * sia da fetch esplicite sia — punto chiave — dall'ascolto passivo di TUTTI i kind:10050
+ * che transitano dal client: `seenIds` in NostrWebSocketClient scarta ogni id una volta
+ * sola, quindi una nuova REQ per un 10050 già visto altrove non lo ri-emetterebbe mai.
+ */
+@Singleton
+class DmRelayRepository @Inject constructor(
+    private val wsClient: NostrWebSocketClient
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val cache = ConcurrentHashMap<String, DmRelayEntry>()
+
+    // Una fetchDmRelays() in corso per una pubkey si risolve non appena l'ascolto
+    // passivo vede il 10050 corrispondente, invece di fare polling sulla cache.
+    private val waiters = ConcurrentHashMap<String, CompletableDeferred<List<String>>>()
+
+    init {
+        wsClient.events
+            .filter { it.kind == 10050 }
+            .onEach { event ->
+                val relays = updateCache(event)
+                waiters.remove(event.pubkey)?.complete(relays)
+            }
+            .launchIn(scope)
+    }
+
+    /** Lettura sincrona della cache, senza mai innescare una fetch. TTL scaduto = vuota. */
+    fun cachedRelaysOrEmpty(pubkeyHex: String): List<String> {
+        val entry = cache[pubkeyHex] ?: return emptyList()
+        if (System.currentTimeMillis() - entry.fetchedAt >= DM_RELAY_TTL_MS) return emptyList()
+        return entry.relays
+    }
+
+    /**
+     * Ritorna i DM-relay di [pubkeyHex]. Cache-first; su miss emette una REQ con subId
+     * casuale (MAI derivato dalla pubkey cercata: correlerebbe "chi cerco" con la
+     * ricerca stessa agli occhi del relay), attende fino a 2s, poi torna lista vuota.
+     * Non lancia mai eccezioni: una discovery mancata non deve far fallire l'invio.
+     */
+    suspend fun fetchDmRelays(pubkeyHex: String): List<String> {
+        cache[pubkeyHex]?.let { entry ->
+            if (System.currentTimeMillis() - entry.fetchedAt < DM_RELAY_TTL_MS) return entry.relays
+        }
+        val deferred = waiters.getOrPut(pubkeyHex) { CompletableDeferred() }
+        val subId = "dm-relay-disc-" + UUID.randomUUID().toString().take(12).replace("-", "")
+        wsClient.subscribe(subId, mapOf(
+            "kinds" to listOf(10050),
+            "authors" to listOf(pubkeyHex)
+        ))
+        return try {
+            withTimeout(FETCH_TIMEOUT_MS) { deferred.await() }
+        } catch (e: TimeoutCancellationException) {
+            waiters.remove(pubkeyHex)
+            val empty = emptyList<String>()
+            // Negativo cacheable quanto un esito positivo (stessa TTL): evita di
+            // rifare la stessa REQ a vuoto a ogni invio verso un peer senza inbox.
+            cache[pubkeyHex] = DmRelayEntry(empty, System.currentTimeMillis(), 0L)
+            empty
+        } finally {
+            wsClient.unsubscribe(subId)
+        }
+    }
+
+    private fun updateCache(event: NostrEvent): List<String> {
+        val existing = cache[event.pubkey]
+        // kind:10050 è replaceable: un evento non più recente di quello già in cache
+        // non deve sovrascriverla (potrebbe arrivare in ritardo da un relay lento).
+        if (existing != null && event.createdAt <= existing.eventCreatedAt) return existing.relays
+
+        val relays = event.tags
+            .filter { it.size >= 2 && it[0] == "relay" }
+            .mapNotNull { validRelayUrl(it[1]) }
+            .distinct()
+            .take(MAX_RELAYS)
+        cache[event.pubkey] = DmRelayEntry(relays, System.currentTimeMillis(), event.createdAt)
+        return relays
+    }
+
+    private fun validRelayUrl(raw: String): String? = try {
+        val uri = URI(raw)
+        if (uri.scheme == "wss" && !uri.host.isNullOrBlank()) raw else null
+    } catch (e: Exception) {
+        null
+    }
+}
