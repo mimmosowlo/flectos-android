@@ -22,6 +22,7 @@ private const val TAG = "NostrWS"
 private const val NORMAL_CLOSURE = 1000
 private const val MAX_RETRY_DELAY_MS = 32_000L
 private const val INITIAL_RETRY_MS = 1_000L
+private const val EPHEMERAL_PUBLISH_TIMEOUT_MS = 5_000L
 
 // Fix SEC-13 (rev): dedup in-memory degli event.id già visti in questa sessione.
 // Sostituisce il vecchio rate limit hard a 20 eventi/s per relay che dropava
@@ -319,6 +320,77 @@ class NostrWebSocketClient @Inject constructor(
         val msg = gson.toJson(listOf("EVENT", event))
         Log.d(TAG, "Publish kind=${event.kind} id=${event.id} su ${connections.size} relay")
         connections.values.forEach { it.send(msg) }
+    }
+
+    /**
+     * Piano A1 (DM routing) — pubblica [event] anche su relay NON nella pool
+     * dell'utente (es. i DM-relay del destinatario), senza aggiungerli a
+     * `connections`. Farlo comprometterebbe la privacy: ogni NostrRelayConnection
+     * ri-emette TUTTE le subscription attive a ogni onOpen (vedi subscribe()),
+     * quindi un relay del destinatario che non controlliamo vedrebbe le nostre REQ
+     * coi filtri #p sul nostro pubkey. Qui invece si apre, per ogni URL nuovo, una
+     * connessione EFFIMERA di sola scrittura: un solo EVENT, nessuna REQ, nessuna
+     * subscription, nessuno stato in `activeSubscriptions`/`_relayStatuses`/`_events`.
+     * Best-effort: nessun retry, nessuna eccezione propagata, mai bloccante per il
+     * chiamante oltre il timeout dei singoli invii in parallelo.
+     */
+    suspend fun publishTo(event: NostrEvent, relayUrls: Collection<String>) {
+        val msg = gson.toJson(listOf("EVENT", event))
+        val targets = relayUrls.filter { it.startsWith("wss://") }.toSet()
+        if (targets.isEmpty()) return
+        coroutineScope {
+            targets.forEach { url ->
+                val existing = connections[url]
+                if (existing != null) {
+                    // Relay già nella nostra pool (utente o discovery): riusa la
+                    // connessione esistente, nessuna connessione doppia.
+                    existing.send(msg)
+                } else {
+                    launch { publishEphemeral(url, event.id, msg) }
+                }
+            }
+        }
+    }
+
+    /** Apre, scrive, chiude. Nessuna AUTH: le scritture sui DM-relay sono aperte. */
+    private suspend fun publishEphemeral(url: String, eventId: String, msg: String) {
+        try {
+            val done = CompletableDeferred<Unit>()
+            val request = Request.Builder().url(url).build()
+            val ws = okHttpClient.newWebSocket(request, object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    webSocket.send(msg)
+                }
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    try {
+                        val array = JsonParser.parseString(text).asJsonArray
+                        if (array[0].asString == "OK" && array[1].asString == eventId) {
+                            done.complete(Unit)
+                        }
+                        // Qualunque altra risposta (NOTICE, "auth-required", ecc.) viene
+                        // ignorata: il publisher effimero non implementa NIP-42 AUTH.
+                    } catch (e: Exception) { /* ignora messaggi malformati */ }
+                }
+                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    Log.d(TAG, "[$url] publishTo effimero: connessione fallita: ${t.message}")
+                    done.complete(Unit)
+                }
+                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                    done.complete(Unit)
+                }
+            })
+            try {
+                withTimeout(EPHEMERAL_PUBLISH_TIMEOUT_MS) { done.await() }
+            } catch (e: TimeoutCancellationException) {
+                Log.d(TAG, "[$url] publishTo effimero: timeout OK, chiudo comunque")
+            } finally {
+                ws.close(NORMAL_CLOSURE, "Publish effimero completato")
+            }
+        } catch (e: Exception) {
+            // Un relay altrui irraggiungibile o che si comporta in modo inatteso non
+            // deve mai far fallire sendMessage(): consegna aggiuntiva, best-effort.
+            Log.d(TAG, "[$url] publishTo effimero fallito: ${e.message}")
+        }
     }
 
     fun subscribe(subscriptionId: String, filter: Map<String, Any>) {

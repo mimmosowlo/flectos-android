@@ -18,6 +18,7 @@ import com.google.gson.Gson
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -41,6 +42,7 @@ class MessageRepository @Inject constructor(
     private val nip17: Nip17,
     private val notificationHelper: NotificationHelper,
     private val appState: AppStateTracker,
+    private val dmRelayRepository: DmRelayRepository,
     // Lazy per evitare dipendenza circolare (GroupRepository → MessageRepository transitivo via Nip17)
     private val groupRepository: dagger.Lazy<GroupRepository>
 ) {
@@ -64,6 +66,26 @@ class MessageRepository @Inject constructor(
             }
         }
         observeIncomingEvents()
+    }
+
+    /**
+     * Piano A1 — instrada il gift wrap [toRecipient] verso il destinatario reale:
+     * relay propri (immediato, come oggi) UNIONE ai suoi DM-relay (kind:10050), se
+     * noti. Con cache vuota pubblica solo sui relay propri e completa la scoperta
+     * in background, ripubblicando lo stesso evento (idempotente, dedup per id) sui
+     * relay scoperti. La self-copy NON passa da qui: resta sui soli relay propri.
+     */
+    private fun routeToRecipient(toRecipient: NostrEvent, recipientPubkeyHex: String) {
+        wsClient.publish(toRecipient)
+        val cachedRelays = dmRelayRepository.cachedRelaysOrEmpty(recipientPubkeyHex)
+        if (cachedRelays.isNotEmpty()) {
+            scope.launch { wsClient.publishTo(toRecipient, cachedRelays) }
+        } else {
+            scope.launch {
+                val discovered = dmRelayRepository.fetchDmRelays(recipientPubkeyHex)
+                if (discovered.isNotEmpty()) wsClient.publishTo(toRecipient, discovered)
+            }
+        }
     }
 
     fun getMessages(contactPubkey: String): Flow<List<MessageEntity>> =
@@ -98,7 +120,7 @@ class MessageRepository @Inject constructor(
             recipientPubkeyHex = peerPubkeyHex
         )
         reactionRepository.setReaction(targetRumorId, pubHex, emoji, System.currentTimeMillis() / 1000)
-        wsClient.publish(pair.toRecipient)
+        routeToRecipient(pair.toRecipient, peerPubkeyHex)
         wsClient.publish(pair.toSelf)
     }
 
@@ -116,7 +138,7 @@ class MessageRepository @Inject constructor(
         )
         deletedMessageDao.upsert(DeletedMessageEntity(targetRumorId, pubHex))
         messageDao.deleteMessage(targetMessageId)
-        wsClient.publish(pair.toRecipient)
+        routeToRecipient(pair.toRecipient, peerPubkeyHex)
         wsClient.publish(pair.toSelf)
     }
 
@@ -136,7 +158,7 @@ class MessageRepository @Inject constructor(
             replyToId = replyToId,
             expiration = expiresAt
         )
-        wsClient.publish(pair.toRecipient)
+        routeToRecipient(pair.toRecipient, recipientPubkeyHex)
         wsClient.publish(pair.toSelf)
         messageDao.insert(MessageEntity(
             id = pair.toSelf.id,
@@ -169,7 +191,7 @@ class MessageRepository @Inject constructor(
         ephemeralTimerRepository.setTimer(peer, seconds, now)
         val json = """{"type":"ephemeral_timer","seconds":$seconds}"""
         val pair = nip17.createGiftWrapsAny(content = json, senderPubkeyHex = pubHex, recipientPubkeyHex = peer)
-        wsClient.publish(pair.toRecipient)
+        routeToRecipient(pair.toRecipient, peer)
         wsClient.publish(pair.toSelf)
     }
 
@@ -194,7 +216,7 @@ class MessageRepository @Inject constructor(
             file = file,
             expiration = expiresAt
         )
-        wsClient.publish(pair.toRecipient)
+        routeToRecipient(pair.toRecipient, recipientPubkeyHex)
         wsClient.publish(pair.toSelf)
         messageDao.insert(MessageEntity(
             id = pair.toSelf.id,

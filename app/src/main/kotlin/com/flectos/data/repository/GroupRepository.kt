@@ -22,6 +22,7 @@ import com.google.gson.GsonBuilder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -53,7 +54,8 @@ class GroupRepository @Inject constructor(
     private val nip05Verifier: Nip05Verifier,
     private val leftGroups: LeftGroupsRepository,
     private val reactionRepository: ReactionRepository,
-    private val deletedMessageDao: com.flectos.data.local.DeletedMessageDao
+    private val deletedMessageDao: com.flectos.data.local.DeletedMessageDao,
+    private val dmRelayRepository: DmRelayRepository
 ) {
 
     /** Risolve npub1…/hex/NIP-05 (nome@dominio) in pubkey hex lowercase, o null. */
@@ -71,6 +73,26 @@ class GroupRepository @Inject constructor(
         }
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * Piano A1 — stessa logica di MessageRepository.routeToRecipient: i gift wrap
+     * Tipo A (chiave di gruppo, invito, join_request) sono wrap NIP-17 1:1 come i
+     * DM, quindi soffrono lo stesso bug. Relay propri subito, DM-relay del
+     * destinatario (cache o discovery in background) in più.
+     */
+    private fun routeToRecipient(toRecipient: NostrEvent, recipientPubkeyHex: String) {
+        wsClient.publish(toRecipient)
+        val cachedRelays = dmRelayRepository.cachedRelaysOrEmpty(recipientPubkeyHex)
+        if (cachedRelays.isNotEmpty()) {
+            scope.launch { wsClient.publishTo(toRecipient, cachedRelays) }
+        } else {
+            scope.launch {
+                val discovered = dmRelayRepository.fetchDmRelays(recipientPubkeyHex)
+                if (discovered.isNotEmpty()) wsClient.publishTo(toRecipient, discovered)
+            }
+        }
+    }
+
     private val gson: Gson = GsonBuilder().disableHtmlEscaping().create()
     // Serializza anche i null: usato per i payload che portano la foto del gruppo,
     // così "picture": null = foto rimossa (l'admin manda sempre il valore corrente).
@@ -763,7 +785,7 @@ class GroupRepository @Inject constructor(
         ))
         for (recipient in recipients) {
             val pair = nip17.createGiftWrapsAny(keyPayload, senderPubkey, recipient)
-            wsClient.publish(pair.toRecipient)
+            routeToRecipient(pair.toRecipient, recipient)
             wsClient.publish(pair.toSelf)
         }
     }
@@ -803,7 +825,7 @@ class GroupRepository @Inject constructor(
         ))
         for (member in recipients) {
             val pair = nip17.createGiftWrapsAny(payload, senderPubkey, member)
-            wsClient.publish(pair.toRecipient)
+            routeToRecipient(pair.toRecipient, member)
         }
     }
 
@@ -885,7 +907,7 @@ class GroupRepository @Inject constructor(
                 "groupName" to p.name
             ))
             val pair = nip17.createGiftWrapsAny(payload, myPubkey, p.admin)
-            wsClient.publish(pair.toRecipient)
+            routeToRecipient(pair.toRecipient, p.admin)
             Log.d(TAG, "join_request inviata all'admin ${p.admin} per ${p.groupId}")
             return JoinResult.RequestSent(p.name)
         }
