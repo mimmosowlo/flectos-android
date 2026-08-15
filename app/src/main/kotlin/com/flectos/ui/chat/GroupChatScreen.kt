@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Reply
@@ -637,11 +638,15 @@ private fun GroupMessageBubble(
                         }
 
                         if (message.content.isNotBlank()) {
-                            Text(
-                                message.content,
-                                color = textColor,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
+                            // Solo il testo è selezionabile: media, controlli e la bolla
+                            // stessa restano fuori, per non degradare scroll e long-press.
+                            SelectionContainer {
+                                Text(
+                                    message.content,
+                                    color = textColor,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
                         }
 
                         Spacer(Modifier.height(2.dp))
