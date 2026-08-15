@@ -163,7 +163,10 @@ fun ConversationListScreen(
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background
-                )
+                ),
+                // windowInsets = 0: la status bar è già riservata dallo Scaffold
+                // esterno di HomeShell, altrimenti il TopAppBar la conta due volte.
+                windowInsets = WindowInsets(0, 0, 0, 0)
             )
         },
         floatingActionButton = {

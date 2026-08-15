@@ -185,11 +185,14 @@ fun SettingsScreen(
 
     Scaffold(
         topBar = {
+            // windowInsets = 0: la status bar è già riservata dallo Scaffold
+            // esterno di HomeShell, altrimenti il TopAppBar la conta due volte.
             TopAppBar(
                 title = { Text("Impostazioni") },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background
-                )
+                ),
+                windowInsets = WindowInsets(0, 0, 0, 0)
             )
         },
         contentWindowInsets = WindowInsets(0, 0, 0, 0)

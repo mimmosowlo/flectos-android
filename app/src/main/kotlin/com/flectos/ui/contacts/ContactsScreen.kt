@@ -49,7 +49,9 @@ fun ContactsScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(title = { Text("Rubrica") })
+            // windowInsets = 0: la status bar è già riservata dallo Scaffold
+            // esterno di HomeShell, altrimenti il TopAppBar la conta due volte.
+            TopAppBar(title = { Text("Rubrica") }, windowInsets = WindowInsets(0, 0, 0, 0))
         },
         contentWindowInsets = WindowInsets(0, 0, 0, 0)
     ) { padding ->
