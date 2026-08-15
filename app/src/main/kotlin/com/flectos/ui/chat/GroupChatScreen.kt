@@ -28,11 +28,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -749,6 +752,8 @@ private fun GroupMessageInputBar(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val focusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
     val fileLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -798,7 +803,7 @@ private fun GroupMessageInputBar(
                     value = text,
                     onValueChange = { if (it.length <= maxLen) onTextChange(it) },
                     placeholder = { Text("Scrivi un messaggio…") },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).focusRequester(focusRequester),
                     enabled = enabled,
                     maxLines = 5,
                     shape = RoundedCornerShape(24.dp),
@@ -812,7 +817,13 @@ private fun GroupMessageInputBar(
                 )
                 Spacer(Modifier.width(4.dp))
                 FilledIconButton(
-                    onClick = onSend,
+                    onClick = {
+                        onSend()
+                        // FilledIconButton è focusable: toccarlo ruba il focus IME al
+                        // campo di testo e chiude la tastiera. Lo si riporta sul campo.
+                        focusRequester.requestFocus()
+                        keyboardController?.show()
+                    },
                     enabled = text.isNotBlank() && enabled
                 ) {
                     Icon(Icons.AutoMirrored.Filled.Send, "Invia")

@@ -60,6 +60,7 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -1119,6 +1120,7 @@ private fun MessageInputBar(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val focusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
 
     val fileLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -1239,7 +1241,12 @@ private fun MessageInputBar(
                         )
                         .clickable(enabled = canSend) {
                             onSend()
+                            // Il pulsante d'invio è focusable (clickable lo rende tale):
+                            // toccarlo sposta il focus IME via, chiudendo la tastiera.
+                            // requestFocus() da solo non sempre la riapre: serve anche
+                            // show() esplicito sul controller.
                             focusRequester.requestFocus()
+                            keyboardController?.show()
                         },
                     contentAlignment = Alignment.Center
                 ) {
