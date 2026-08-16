@@ -104,11 +104,20 @@ class DmRelayRepository @Inject constructor(
         // non deve sovrascriverla (potrebbe arrivare in ritardo da un relay lento).
         if (existing != null && event.createdAt <= existing.eventCreatedAt) return existing.relays
 
-        val relays = event.tags
+        val all = event.tags
             .filter { it.size >= 2 && it[0] == "relay" }
             .mapNotNull { validRelayUrl(it[1]) }
             .distinct()
-            .take(MAX_RELAYS)
+        // L'inbox personale del destinatario va tenuta SEMPRE, anche oltre il cap.
+        // Un inbox relay ha per costruzione il path `/<pubkey del titolare>` e chi lo
+        // pubblica lo mette in coda al proprio 10050 (InboxRepository.publishDmRelayList):
+        // con un `take` cieco, bastava che il destinatario avesse MAX_RELAYS relay
+        // normali perché l'inbox venisse tagliata proprio a lui — niente consegna
+        // sull'inbox, quindi niente push event-driven, e nemmeno il fallback via cron
+        // (che salta di proposito gli utenti con inbox). Fallimento silenzioso e
+        // dipendente dal NUMERO di relay altrui, quindi invisibile in test.
+        val (inbox, others) = all.partition { it.endsWith("/${event.pubkey}", ignoreCase = true) }
+        val relays = (inbox + others).take(maxOf(MAX_RELAYS, inbox.size))
         cache[event.pubkey] = DmRelayEntry(relays, System.currentTimeMillis(), event.createdAt)
         return relays
     }
