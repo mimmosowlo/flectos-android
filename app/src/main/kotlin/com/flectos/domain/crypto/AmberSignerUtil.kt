@@ -49,6 +49,11 @@ object AmberSignerUtil {
             put(JSONObject().apply { put("type", "sign_event"); put("kind", 10050) })  // DM relay list
             put(JSONObject().apply { put("type", "sign_event"); put("kind", 10000) })  // mute list NIP-51
             put(JSONObject().apply { put("type", "sign_event"); put("kind", 30000) })  // rubrica NIP-51
+            // NIP-98 (kind:27235): autorizza le chiamate /api/entitlement/* (stato del
+            // piano inbox e Blossom). Senza il permesso qui, Amber apre una modale la
+            // prima volta che si aprono le Impostazioni. Vale per i login NUOVI: chi è
+            // già loggato concede al primo prompt e poi Amber ricorda.
+            put(JSONObject().apply { put("type", "sign_event"); put("kind", 27235) })
             put(JSONObject().apply { put("type", "nip44_encrypt") })
             put(JSONObject().apply { put("type", "nip44_decrypt") })
         }
