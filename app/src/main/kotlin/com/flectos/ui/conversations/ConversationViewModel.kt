@@ -62,7 +62,10 @@ class ConversationViewModel @Inject constructor(
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val relayStatuses: StateFlow<Map<String, RelayStatus>> = combine(
         relayRepository.relays,
-        relayRepository.inboxEnabled,
+        // L'attivazione inbox è per-identità. La pubkey si legge una volta sola: uno
+        // switch di account riavvia l'app (SettingsViewModel.switchAccount), quindi
+        // questo ViewModel viene ricostruito con l'identità giusta.
+        keyManager.getPublicKeyHex()?.let { relayRepository.inboxEnabled(it) } ?: flowOf(false),
         relayRepository.inboxHost,
     ) { userRelays, inboxOn, host ->
         // Includi anche l'inbox Flectos (quando attivo) tra i relay mostrati in chat:

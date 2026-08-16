@@ -58,8 +58,24 @@ class RelayRepository @Inject constructor(
         private val SYNC_CONTACTS_KEY = booleanPreferencesKey("sync_contacts")
         private val SYNC_NICKNAMES_KEY = booleanPreferencesKey("sync_nicknames")
         private val ATTACHMENT_RETENTION_KEY = intPreferencesKey("attachment_retention_days")
-        private val INBOX_ENABLED_KEY = booleanPreferencesKey("inbox_enabled")
         private val INBOX_HOST_KEY = stringPreferencesKey("inbox_host")
+        // Chiave storica GLOBALE dell'attivazione inbox. Non più letta: sostituita da
+        // una chiave per-pubkey (vedi inboxEnabledKey). Resta qui solo per poterla
+        // cancellare — vedi pruneLegacyInboxFlag.
+        private val LEGACY_INBOX_ENABLED_KEY = booleanPreferencesKey("inbox_enabled")
+
+        /**
+         * L'attivazione dell'inbox è PER IDENTITÀ, non globale: questo DataStore è
+         * condiviso da tutti gli account (a differenza del DB, che è per-account —
+         * vedi AccountsRepository.activeDbName). Con una chiave unica, uno switch di
+         * account portava il flag della vecchia identità in quella nuova, che finiva
+         * per connettersi a un inbox non suo (rifiutato dal gating server) o, peggio,
+         * a pubblicare un kind:10050 sbagliato. Lo switch NON passa dal logout
+         * (AccountsRepository.activate), quindi azzerare il flag al logout non
+         * sarebbe bastato.
+         */
+        private fun inboxEnabledKey(pubkeyHex: String) =
+            booleanPreferencesKey("inbox_enabled_${pubkeyHex.lowercase()}")
     }
 
     // Fix SEC-12: filtra URL invalidi al restore da DataStore — un'app malevola
@@ -153,14 +169,24 @@ class RelayRepository @Inject constructor(
         context.dataStore.edit { prefs -> prefs[ATTACHMENT_RETENTION_KEY] = days.coerceAtLeast(0) }
     }
 
-    // Fase 4 — attivazione dell'inbox relay personale (default OFF).
-    val inboxEnabled: Flow<Boolean> = context.dataStore.data
-        .map { prefs -> prefs[INBOX_ENABLED_KEY] ?: false }
+    // Fase 4 — attivazione dell'inbox relay personale, PER IDENTITÀ (default OFF).
+    fun inboxEnabled(pubkeyHex: String): Flow<Boolean> = context.dataStore.data
+        .map { prefs -> prefs[inboxEnabledKey(pubkeyHex)] ?: false }
 
     val inboxHost: Flow<String> = context.dataStore.data
         .map { prefs -> prefs[INBOX_HOST_KEY] ?: DEFAULT_INBOX_HOST }
 
-    suspend fun setInboxEnabled(enabled: Boolean) {
-        context.dataStore.edit { prefs -> prefs[INBOX_ENABLED_KEY] = enabled }
+    suspend fun setInboxEnabled(pubkeyHex: String, enabled: Boolean) {
+        context.dataStore.edit { prefs -> prefs[inboxEnabledKey(pubkeyHex)] = enabled }
+    }
+
+    /**
+     * Cancella la vecchia chiave globale `inbox_enabled`. Non va migrata verso una
+     * chiave per-pubkey: il valore non dice A QUALE identità appartenesse, e
+     * assegnarlo a quella attiva sarebbe una tirata a indovinare. Lo stato corretto
+     * viene ricostruito dal proprio kind:10050 (InboxRepository.reconcileFromOwnDmRelayList).
+     */
+    suspend fun pruneLegacyInboxFlag() {
+        context.dataStore.edit { prefs -> prefs.remove(LEGACY_INBOX_ENABLED_KEY) }
     }
 }

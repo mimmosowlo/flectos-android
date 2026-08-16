@@ -7,6 +7,7 @@ import android.os.IBinder
 import android.util.Log
 import com.flectos.data.local.RelayRepository
 import com.flectos.data.notifications.NotificationHelper
+import com.flectos.data.repository.InboxRepository
 import com.flectos.data.repository.MessageRepository
 import com.flectos.domain.crypto.KeyManager
 import dagger.hilt.android.AndroidEntryPoint
@@ -25,6 +26,7 @@ class NostrWebSocketService : Service() {
     @Inject lateinit var wsClient: NostrWebSocketClient
     @Inject lateinit var messageRepository: MessageRepository
     @Inject lateinit var relayRepository: RelayRepository
+    @Inject lateinit var inboxRepository: InboxRepository
     @Inject lateinit var keyManager: KeyManager
     @Inject lateinit var notificationHelper: NotificationHelper
 
@@ -71,12 +73,20 @@ class NostrWebSocketService : Service() {
                 // Stesso ordine del ViewModel (FIX S55): registra la sub PRIMA di
                 // connettere i relay, così è sempre presente quando arriva l'OK dell'AUTH.
                 messageRepository.subscribeToMessages(pubkey)
+                // Idratazione dello stato inbox dal proprio kind:10050 (nessuna firma,
+                // quindi nessun prompt del signer all'avvio). Serve perché
+                // l'attivazione è persistita SOLO in locale: chi ha comprato l'inbox
+                // sul web, o rientra su un device nuovo, altrimenti non se la vedrebbe
+                // fra i relay — e un kind:10050 ripubblicato da qui la perderebbe,
+                // rompendo il push per chi gli scrive. Non blocca: il collect sotto
+                // parte subito e la riconciliazione lo aggiorna quando risponde.
+                inboxRepository.reconcileFromOwnDmRelayList()
                 // Set di relay reattivo: relay utente + inbox personale (se attivo).
                 // Un cambio di attivazione inbox (o della lista relay) riconnette
                 // senza riavviare il service.
                 combine(
                     relayRepository.relays,
-                    relayRepository.inboxEnabled,
+                    relayRepository.inboxEnabled(pubkey),
                     relayRepository.inboxHost,
                 ) { relays, inboxOn, host ->
                     if (inboxOn) relays + RelayRepository.inboxRelayUrl(host, pubkey) else relays

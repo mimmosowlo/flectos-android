@@ -26,6 +26,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -137,8 +138,11 @@ class SettingsViewModel @Inject constructor(
     }
 
     // ── Fase 4 — Inbox relay personale ──────────────────────────────────────────
-    val inboxEnabled: StateFlow<Boolean> = relayRepository.inboxEnabled
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+    // Per-identità: la chiave in DataStore include la pubkey, perché il DataStore è
+    // condiviso da tutti gli account mentre l'inbox è di uno solo.
+    val inboxEnabled: StateFlow<Boolean> =
+        (keyManager.getPublicKeyHex()?.let { relayRepository.inboxEnabled(it) } ?: flowOf(false))
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     /** URL dell'inbox per l'identità corrente (per "Copia URL"), o null. */
     val inboxUrl: StateFlow<String?> = relayRepository.inboxHost
