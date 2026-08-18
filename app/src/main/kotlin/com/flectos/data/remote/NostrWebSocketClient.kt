@@ -23,6 +23,16 @@ private const val NORMAL_CLOSURE = 1000
 private const val MAX_RETRY_DELAY_MS = 32_000L
 private const val INITIAL_RETRY_MS = 1_000L
 private const val EPHEMERAL_PUBLISH_TIMEOUT_MS = 5_000L
+private const val RELAY_LOG_CAP = 300
+
+/**
+ * Riga del diario di connessione dei relay, mostrata in Impostazioni → Diagnostica.
+ * Esiste perché i log di sistema (logcat) richiedono un cavo USB: senza, una
+ * connessione che cade in background è indiagnosticabile. Solo in memoria, mai su
+ * disco. NON contiene contenuti di messaggi né pubkey di terzi: solo URL di relay,
+ * codici di chiusura ed esiti di AUTH.
+ */
+data class RelayLogEntry(val ts: Long, val url: String, val msg: String)
 
 // Fix SEC-13 (rev): dedup in-memory degli event.id già visti in questa sessione.
 // Sostituisce il vecchio rate limit hard a 20 eventi/s per relay che dropava
@@ -102,7 +112,9 @@ class NostrRelayConnection(
     /** Fix SEC-13 (rev): predicato di dedup condiviso tra tutte le connessioni. */
     private val isDuplicate: (id: String) -> Boolean,
     /** True se [url] è un relay configurato dall'utente (non solo un discovery). */
-    private val isUserRelay: (url: String) -> Boolean
+    private val isUserRelay: (url: String) -> Boolean,
+    /** Diario di connessione leggibile dall'utente (Impostazioni → Diagnostica). */
+    private val onLog: (String) -> Unit = {}
 ) {
     private var ws: WebSocket? = null
     private var retryDelayMs = INITIAL_RETRY_MS
@@ -118,12 +130,14 @@ class NostrRelayConnection(
 
     fun connect() {
         intentionallyClosed = false
+        onLog("connect()")
         onStatusChange(url, RelayStatus.CONNECTING)
         openSocket()
     }
 
     fun disconnect() {
         intentionallyClosed = true
+        onLog("disconnect() volontario")
         ws?.close(NORMAL_CLOSURE, "Disconnessione volontaria")
         ws = null; isConnected = false
         onStatusChange(url, RelayStatus.ERROR)
@@ -139,6 +153,7 @@ class NostrRelayConnection(
         ws = okHttpClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 Log.d(TAG, "[$url] Connesso")
+                onLog("APERTA (http ${response.code})")
                 isConnected = true; retryDelayMs = INITIAL_RETRY_MS
                 onStatusChange(url, RelayStatus.CONNECTED)
 
@@ -163,12 +178,24 @@ class NostrRelayConnection(
                 // riempire logcat di warning ripetuti. Per i relay dell'utente resta warn.
                 if (isUserRelay(url)) Log.w(TAG, "[$url] Errore: ${t.message}")
                 else Log.d(TAG, "[$url] discovery relay non raggiunto (best-effort): ${t.message}")
+                onLog("FALLITA: ${t::class.java.simpleName}: ${t.message} (http ${response?.code ?: "-"})")
                 isConnected = false
                 onStatusChange(url, RelayStatus.ERROR)
                 scheduleReconnect()
             }
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                // Il peer ha iniziato la chiusura: distingue "il relay ci ha chiuso"
+                // da "il socket e' morto" (onFailure), che in logcat si confondono.
+                onLog("CHIUSURA dal peer code=$code reason='${reason.take(80)}'")
+                // Va completato l'handshake di chiusura: OkHttp invoca onClosed SOLO
+                // se anche noi abbiamo chiuso. Senza questa chiamata la connessione
+                // resta semi-aperta, onClosed non arriva, e con esso non parte il
+                // scheduleReconnect: il relay resta giu' senza che nessuno ritenti.
+                webSocket.close(NORMAL_CLOSURE, null)
+            }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 Log.d(TAG, "[$url] Chiuso ($code)")
+                onLog("CHIUSA code=$code reason='${reason.take(80)}' volontaria=$intentionallyClosed")
                 isConnected = false
                 if (!intentionallyClosed) {
                     onStatusChange(url, RelayStatus.ERROR)
@@ -196,7 +223,15 @@ class NostrRelayConnection(
                     onEvent(event)
                 }
                 "AUTH"   -> handleAuth(array[1].asString)
-                "NOTICE" -> Log.d(TAG, "[$url] NOTICE: ${array[1].asString}")
+                "NOTICE" -> {
+                    Log.d(TAG, "[$url] NOTICE: ${array[1].asString}")
+                    onLog("NOTICE: ${array[1].asString.take(80)}")
+                }
+                // CLOSED non era gestito: un relay che rifiuta una subscription
+                // (es. l'inbox senza AUTH) lo diceva, e noi lo ignoravamo in
+                // silenzio. Ora finisce nel diario.
+                "CLOSED" -> onLog("CLOSED sub=${array[1].asString} " +
+                    "motivo='${if (array.size() > 2) array[2].asString.take(80) else ""}'")
                 "EOSE"   -> Log.d(TAG, "[$url] EOSE subId=${array[1].asString}")
                 "OK"     -> handleOk(array[1].asString, array[2].asBoolean,
                                if (array.size() > 3) array[3].asString else "")
@@ -208,8 +243,18 @@ class NostrRelayConnection(
 
     private suspend fun handleAuth(challenge: String) {
         Log.d(TAG, "[$url] AUTH challenge ricevuto: $challenge")
-        val authEvent = onAuthChallenge(challenge, url) ?: run {
+        onLog("AUTH challenge ricevuto, firmo…")
+        val authEvent = try {
+            onAuthChallenge(challenge, url)
+        } catch (t: Throwable) {
+            // Con signer esterno (Amber/NIP-46) la firma puo' fallire in background,
+            // dove il signer non puo' mostrare UI. Va scritto nel diario: altrimenti
+            // il sintomo e' solo "il relay non si autentica", senza il perche'.
+            onLog("AUTH firma FALLITA: ${t::class.java.simpleName}: ${t.message}")
+            null
+        } ?: run {
             Log.w(TAG, "[$url] AUTH: nessun handler disponibile")
+            onLog("AUTH non firmata (nessun handler o firma nulla)")
             return
         }
         // FIX S54: registro l'id PRIMA di inviare, per essere pronti quando arriva OK
@@ -239,11 +284,14 @@ class NostrRelayConnection(
                     subs.forEach { (subId, filter) ->
                         ws?.send(gson.toJson(listOf("REQ", subId, filter)))
                     }
+                    onLog("AUTH OK → ${subs.size} subscription ri-emesse")
                 } else {
                     Log.w(TAG, "[$url] AUTH OK ma activeSubscriptions è vuoto — sub non ancora registrata?")
+                    onLog("AUTH OK ma nessuna subscription da ri-emettere")
                 }
             } else {
                 Log.w(TAG, "[$url] AUTH rifiutato dal relay: $message")
+                onLog("AUTH RIFIUTATA: ${message.take(80)}")
             }
         }
         // OK di pubblicazione normali: nessuna azione (già loggati sopra)
@@ -251,16 +299,37 @@ class NostrRelayConnection(
 
     private fun scheduleReconnect() {
         if (intentionallyClosed) return
+        val waited = retryDelayMs
         scope.launch {
-            delay(retryDelayMs)
+            delay(waited)
+            // Ricontrollo DOPO l'attesa: `intentionallyClosed` può essere diventato
+            // true nel frattempo (updateRelays ha rimosso questo relay). Senza, la
+            // connessione si riapriva comunque e reinseriva la propria voce in
+            // _relayStatuses — un relay fantasma, vivo e invisibile a updateRelays,
+            // che restava a segnare "errore" per un URL non più nel set.
+            if (intentionallyClosed) {
+                onLog("retry annullato (relay rimosso durante l'attesa)")
+                return@launch
+            }
             retryDelayMs = minOf(retryDelayMs * 2, MAX_RETRY_DELAY_MS)
             // FIX S54: puliamo gli AUTH pendenti alla riconnessione
             pendingAuthEventIds.clear()
             // Il set di dedup `seenIds` è condiviso e gestito a livello
             // NostrWebSocketClient: non va resettato qui (un evento già
             // ricevuto resta noto anche se questo specifico relay rinasce).
+            onLog("retry dopo ${waited}ms")
             onStatusChange(url, RelayStatus.CONNECTING)
-            openSocket()
+            // Se openSocket lancia (URL non valido, esaurimento risorse, ...)
+            // l'eccezione ucciderebbe QUESTA coroutine e con essa la catena di
+            // retry: il relay resterebbe in errore per sempre, senza più tentativi.
+            // Qui la catena viene invece riavviata.
+            try {
+                openSocket()
+            } catch (t: Throwable) {
+                onLog("openSocket ha lanciato: ${t::class.java.simpleName}: ${t.message}")
+                onStatusChange(url, RelayStatus.ERROR)
+                scheduleReconnect()
+            }
         }
     }
 }
@@ -290,6 +359,21 @@ class NostrWebSocketClient @Inject constructor(
     private val _relayStatuses = MutableStateFlow<Map<String, RelayStatus>>(emptyMap())
     val relayStatuses: StateFlow<Map<String, RelayStatus>> = _relayStatuses.asStateFlow()
 
+    // Diario di connessione in memoria (Impostazioni → Diagnostica relay). Serve a
+    // diagnosticare senza cavo USB: logcat richiede adb, e un relay che cade mentre
+    // l'app è in background è altrimenti inosservabile.
+    private val logBuf = ArrayDeque<RelayLogEntry>()
+    private val _relayLog = MutableStateFlow<List<RelayLogEntry>>(emptyList())
+    val relayLog: StateFlow<List<RelayLogEntry>> = _relayLog.asStateFlow()
+
+    fun logRelay(url: String, msg: String) {
+        synchronized(logBuf) {
+            logBuf.addLast(RelayLogEntry(System.currentTimeMillis(), url, msg))
+            while (logBuf.size > RELAY_LOG_CAP) logBuf.removeFirst()
+            _relayLog.value = logBuf.toList()
+        }
+    }
+
     var authHandler: (suspend (challenge: String, relayUrl: String) -> NostrEvent?)? = null
 
     // Relay configurati dall'utente (esclusi i DISCOVERY_RELAYS): usato per decidere
@@ -301,11 +385,15 @@ class NostrWebSocketClient @Inject constructor(
         val allNext = (relayUrls + DISCOVERY_RELAYS).toSet()
         val current = connections.keys.toSet()
         (current - allNext).forEach {
+            logRelay(it, "RIMOSSO dal set relay")
             connections[it]?.disconnect()
             connections.remove(it)
             _relayStatuses.update { m -> m - it }
         }
-        (allNext - current).forEach { addRelay(it) }
+        (allNext - current).forEach {
+            logRelay(it, "AGGIUNTO al set relay")
+            addRelay(it)
+        }
     }
 
     fun disconnectAll() {
@@ -436,7 +524,8 @@ class NostrWebSocketClient @Inject constructor(
                 _relayStatuses.update { it + (relayUrl to status) }
             },
             isDuplicate = { id -> seenIds.isDuplicate(id) },
-            isUserRelay = { u -> userRelays.contains(u) }
+            isUserRelay = { u -> userRelays.contains(u) },
+            onLog = { msg -> logRelay(url, msg) }
         )
         connections[url] = conn; conn.connect()
     }
