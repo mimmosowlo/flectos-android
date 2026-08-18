@@ -81,20 +81,32 @@ class NostrWebSocketService : Service() {
                 // rompendo il push per chi gli scrive. Non blocca: il collect sotto
                 // parte subito e la riconciliazione lo aggiorna quando risponde.
                 inboxRepository.reconcileFromOwnDmRelayList()
-                // Set di relay reattivo: relay utente + inbox personale (se attivo).
-                // Un cambio di attivazione inbox (o della lista relay) riconnette
-                // senza riavviare il service.
+                // Lista utente e inbox viaggiano su canali SEPARATI del client.
+                // Prima erano fusi in un unico updateRelays: ma quella stessa
+                // funzione la chiamano anche ConversationViewModel (all'avvio) e
+                // SettingsViewModel (aggiungi/rimuovi/ripristina relay) passando la
+                // sola lista utente — e ogni loro chiamata cancellava l'inbox appena
+                // aggiunta qui, chiudendone la connessione un istante dopo l'apertura.
+                // Con updateExtraRelays l'inbox non dipende più da cosa passano gli
+                // altri chiamanti.
+                launch {
+                    relayRepository.relays
+                        .distinctUntilChanged()
+                        .collect { relays ->
+                            wsClient.updateRelays(relays)
+                            Log.d(TAG, "Relay utente aggiornati: ${relays.size} (+ discovery)")
+                        }
+                }
                 combine(
-                    relayRepository.relays,
                     relayRepository.inboxEnabled(pubkey),
                     relayRepository.inboxHost,
-                ) { relays, inboxOn, host ->
-                    if (inboxOn) relays + RelayRepository.inboxRelayUrl(host, pubkey) else relays
+                ) { inboxOn, host ->
+                    if (inboxOn) setOf(RelayRepository.inboxRelayUrl(host, pubkey)) else emptySet()
                 }
                     .distinctUntilChanged()
-                    .collect { effective ->
-                        wsClient.updateRelays(effective)
-                        Log.d(TAG, "Relay aggiornati: ${effective.size} (+ discovery)")
+                    .collect { inbox ->
+                        wsClient.updateExtraRelays(inbox)
+                        Log.d(TAG, "Inbox nel set relay: ${inbox.isNotEmpty()}")
                     }
             }
         }

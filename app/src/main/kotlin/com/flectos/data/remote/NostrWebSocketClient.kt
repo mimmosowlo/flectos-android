@@ -407,9 +407,30 @@ class NostrWebSocketClient @Inject constructor(
     // il livello di log dei fallimenti di connessione (warn utente vs debug discovery).
     @Volatile private var userRelays: Set<String> = emptySet()
 
+    /**
+     * Relay che NON vengono dalla lista dell'utente ma devono restare connessi:
+     * oggi l'inbox personale. Tenuti separati apposta — più chiamanti aggiornano la
+     * lista utente (ConversationViewModel all'avvio, SettingsViewModel su
+     * aggiungi/rimuovi/ripristina) e passando solo quella facevano cadere l'inbox
+     * appena il service l'aveva aggiunta: la connessione veniva chiusa un istante
+     * dopo essere stata aperta. Con un insieme separato nessun chiamante può più
+     * rimuoverla per omissione.
+     */
+    @Volatile private var extraRelays: Set<String> = emptySet()
+
     fun updateRelays(relayUrls: List<String>) {
         userRelays = relayUrls.toSet()
-        val allNext = (relayUrls + DISCOVERY_RELAYS).toSet()
+        applyRelaySet()
+    }
+
+    /** Aggiorna i relay "extra" (inbox). Vuoto = nessuno. */
+    fun updateExtraRelays(urls: Collection<String>) {
+        extraRelays = urls.toSet()
+        applyRelaySet()
+    }
+
+    private fun applyRelaySet() {
+        val allNext = userRelays + extraRelays + DISCOVERY_RELAYS
         val current = connections.keys.toSet()
         (current - allNext).forEach {
             logRelay(it, "RIMOSSO dal set relay")
@@ -551,7 +572,10 @@ class NostrWebSocketClient @Inject constructor(
                 _relayStatuses.update { it + (relayUrl to status) }
             },
             isDuplicate = { id -> seenIds.isDuplicate(id) },
-            isUserRelay = { u -> userRelays.contains(u) },
+            // L'inbox non è nella lista utente ma i suoi fallimenti interessano
+            // eccome: vanno loggati a warn come quelli dei relay configurati, non
+            // declassati a rumore di discovery.
+            isUserRelay = { u -> userRelays.contains(u) || extraRelays.contains(u) },
             onLog = { msg -> logRelay(url, msg) }
         )
         connections[url] = conn; conn.connect()
