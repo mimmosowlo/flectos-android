@@ -77,6 +77,17 @@ class SettingsViewModel @Inject constructor(
 
     val relayStatuses: StateFlow<Map<String, RelayStatus>> = wsClient.relayStatuses
 
+    /** Diario di connessione dei relay (Diagnostica). Vedi NostrWebSocketClient.relayLog. */
+    val relayLog: StateFlow<List<com.flectos.data.remote.RelayLogEntry>> = wsClient.relayLog
+
+    /** Il diario formattato, pronto da copiare e incollare. */
+    fun relayLogAsText(): String {
+        val fmt = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
+        return relayLog.value.joinToString("\n") { e ->
+            "${fmt.format(java.util.Date(e.ts))}  ${e.url.removePrefix("wss://")}  ${e.msg}"
+        }
+    }
+
     val themePreference: StateFlow<ThemePreference> = themeRepository.getTheme()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ThemePreference.SYSTEM)
 

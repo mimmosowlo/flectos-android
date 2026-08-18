@@ -153,6 +153,8 @@ fun SettingsScreen(
     val inboxStatus by viewModel.inboxStatus.collectAsState()
     val inboxRetentionDays by viewModel.inboxRetentionDays.collectAsState()
     var showInboxPlanModal by remember { mutableStateOf(false) }
+    var showRelayLog by remember { mutableStateOf(false) }
+    val relayLog by viewModel.relayLog.collectAsState()
     val storageUsage by viewModel.storageUsage.collectAsState()
     var showBlossomPlanModal by remember { mutableStateOf(false) }
     var showStorageCleanupModal by remember { mutableStateOf(false) }
@@ -495,6 +497,14 @@ fun SettingsScreen(
                             modifier = Modifier.weight(1f)
                         ) { Text("Ripristina") }
                     }
+                    Spacer(Modifier.height(8.dp))
+                    // Diagnostica: il diario delle connessioni ai relay. Serve quando
+                    // un relay resta in errore e logcat non è raggiungibile (niente
+                    // cavo USB): mostra chi ha chiuso la connessione e con che codice.
+                    TextButton(
+                        onClick = { showRelayLog = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Diagnostica connessioni relay") }
                 }
             }
 
@@ -1000,6 +1010,42 @@ fun SettingsScreen(
                 Spacer(Modifier.height(16.dp))
             }
         }
+    }
+
+    if (showRelayLog) {
+        val fmt = remember { java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()) }
+        AlertDialog(
+            onDismissRequest = { showRelayLog = false },
+            title = { Text("Diagnostica connessioni") },
+            text = {
+                if (relayLog.isEmpty()) {
+                    Text("Nessun evento registrato. Il diario si riempie mentre l'app è in uso.")
+                } else {
+                    // Più recenti in alto: l'ultimo evento è quello che interessa.
+                    LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
+                        items(relayLog.asReversed()) { e ->
+                            Column(Modifier.padding(vertical = 3.dp)) {
+                                Text(
+                                    "${fmt.format(java.util.Date(e.ts))}  ${e.url.removePrefix("wss://").take(42)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(e.msg, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Diagnostica relay", viewModel.relayLogAsText()))
+                    showRelayLog = false
+                }) { Text("Copia tutto") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRelayLog = false }) { Text("Chiudi") }
+            }
+        )
     }
 
     if (showInboxPlanModal) {
