@@ -135,12 +135,31 @@ class NostrRelayConnection(
         openSocket()
     }
 
+    /**
+     * Aggiorna lo stato solo finché questa connessione appartiene ancora al set.
+     *
+     * Dopo un disconnect() volontario il relay è stato rimosso e updateRelays ha già
+     * cancellato la sua voce da _relayStatuses. Ma un socket ancora in volo continua
+     * a ricevere callback: il suo onFailure reinseriva la voce, che restava rossa per
+     * sempre perché intentionallyClosed impedisce ogni retry. È così che l'inbox
+     * risultava "in errore" pur non essendo più nel set.
+     */
+    private fun setStatus(status: RelayStatus) {
+        if (intentionallyClosed) return
+        onStatusChange(url, status)
+    }
+
     fun disconnect() {
         intentionallyClosed = true
         onLog("disconnect() volontario")
+        // cancel(), non solo close(): close() è la chiusura garbata dell'handshake e
+        // su un socket ancora in fase di connessione non ha effetto — restava vivo e
+        // arrivava fino a onOpen. cancel() lo abortisce subito.
         ws?.close(NORMAL_CLOSURE, "Disconnessione volontaria")
+        ws?.cancel()
         ws = null; isConnected = false
-        onStatusChange(url, RelayStatus.ERROR)
+        // Nessun cambio di stato: una rimozione voluta non è un errore, e la voce
+        // viene comunque eliminata da updateRelays/disconnectAll.
     }
 
     fun send(message: String) {
@@ -152,10 +171,18 @@ class NostrRelayConnection(
         val request = Request.Builder().url(url).build()
         ws = okHttpClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                // Il relay può essere stato rimosso mentre il socket si apriva: in tal
+                // caso non va usato, o ci ritroveremmo a mandare le nostre REQ (con la
+                // pubkey nei filtri #p) a un relay che non è più nel set dell'utente.
+                if (intentionallyClosed) {
+                    onLog("APERTA ma relay già rimosso → chiudo")
+                    webSocket.cancel()
+                    return
+                }
                 Log.d(TAG, "[$url] Connesso")
                 onLog("APERTA (http ${response.code})")
                 isConnected = true; retryDelayMs = INITIAL_RETRY_MS
-                onStatusChange(url, RelayStatus.CONNECTED)
+                setStatus(RelayStatus.CONNECTED)
 
                 // FIX S55: ri-emetti TUTTE le subscription attive a questo relay
                 // appena si connette. Copre il caso in cui subscribe() è stata
@@ -180,7 +207,7 @@ class NostrRelayConnection(
                 else Log.d(TAG, "[$url] discovery relay non raggiunto (best-effort): ${t.message}")
                 onLog("FALLITA: ${t::class.java.simpleName}: ${t.message} (http ${response?.code ?: "-"})")
                 isConnected = false
-                onStatusChange(url, RelayStatus.ERROR)
+                setStatus(RelayStatus.ERROR)
                 scheduleReconnect()
             }
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
@@ -198,7 +225,7 @@ class NostrRelayConnection(
                 onLog("CHIUSA code=$code reason='${reason.take(80)}' volontaria=$intentionallyClosed")
                 isConnected = false
                 if (!intentionallyClosed) {
-                    onStatusChange(url, RelayStatus.ERROR)
+                    setStatus(RelayStatus.ERROR)
                     scheduleReconnect()
                 }
             }
@@ -318,7 +345,7 @@ class NostrRelayConnection(
             // NostrWebSocketClient: non va resettato qui (un evento già
             // ricevuto resta noto anche se questo specifico relay rinasce).
             onLog("retry dopo ${waited}ms")
-            onStatusChange(url, RelayStatus.CONNECTING)
+            setStatus(RelayStatus.CONNECTING)
             // Se openSocket lancia (URL non valido, esaurimento risorse, ...)
             // l'eccezione ucciderebbe QUESTA coroutine e con essa la catena di
             // retry: il relay resterebbe in errore per sempre, senza più tentativi.
@@ -327,7 +354,7 @@ class NostrRelayConnection(
                 openSocket()
             } catch (t: Throwable) {
                 onLog("openSocket ha lanciato: ${t::class.java.simpleName}: ${t.message}")
-                onStatusChange(url, RelayStatus.ERROR)
+                setStatus(RelayStatus.ERROR)
                 scheduleReconnect()
             }
         }
