@@ -73,13 +73,13 @@ class NostrWebSocketService : Service() {
                 // Stesso ordine del ViewModel (FIX S55): registra la sub PRIMA di
                 // connettere i relay, così è sempre presente quando arriva l'OK dell'AUTH.
                 messageRepository.subscribeToMessages(pubkey)
-                // Idratazione dello stato inbox dal proprio kind:10050 (nessuna firma,
-                // quindi nessun prompt del signer all'avvio). Serve perché
-                // l'attivazione è persistita SOLO in locale: chi ha comprato l'inbox
-                // sul web, o rientra su un device nuovo, altrimenti non se la vedrebbe
-                // fra i relay — e un kind:10050 ripubblicato da qui la perderebbe,
-                // rompendo il push per chi gli scrive. Non blocca: il collect sotto
-                // parte subito e la riconciliazione lo aggiorna quando risponde.
+                // Idratazione di riserva dello stato inbox, dal proprio kind:10050.
+                // La via principale è l'entitlement (ConversationViewModel.reconcileInbox);
+                // questa copre i casi in cui quella non risponde — offline, server giù,
+                // bunker NIP-46 irraggiungibile — e non richiede firme. Serve perché
+                // l'attivazione è persistita solo in locale: chi ha comprato l'inbox sul
+                // web, o rientra su un device nuovo, altrimenti non se la vedrebbe fra i
+                // relay. Non blocca: i collect sotto partono subito.
                 inboxRepository.reconcileFromOwnDmRelayList()
                 // Lista utente e inbox viaggiano su canali SEPARATI del client.
                 // Prima erano fusi in un unico updateRelays: ma quella stessa

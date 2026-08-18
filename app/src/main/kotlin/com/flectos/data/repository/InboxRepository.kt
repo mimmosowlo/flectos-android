@@ -94,13 +94,12 @@ class InboxRepository @Inject constructor(
     /**
      * Idratazione dello stato inbox al login, dal PROPRIO kind:10050 sui relay.
      *
-     * Perché non dall'entitlement come fa il web (reconcileInboxMembership): quella
-     * strada costa una firma NIP-98 (kind:27235) a ogni avvio, e il kind:27235 NON è
-     * fra i permessi pre-approvati in AmberSignerUtil.buildGetPublicKeyIntent → un
-     * utente Amber si vedrebbe la modale del signer all'apertura dell'app. Il 10050
-     * invece è pubblico: nessuna firma, stesso comportamento per chiave locale,
-     * Amber e NIP-46. L'entitlement resta la fonte autorevole in Impostazioni, dove
-     * il prompt è conseguenza di un gesto esplicito dell'utente (refreshInboxPlan).
+     * SECONDA rete, non la principale: la fonte autorevole è l'entitlement, già
+     * interrogato all'avvio da ConversationViewModel.reconcileInbox(), che sa anche
+     * degli abbonamenti scaduti — cosa che il 10050 non può sapere. Questa via
+     * interviene quando quella fallisce: offline, server giù, bunker NIP-46 non
+     * raggiungibile. Non richiede firme (il 10050 è pubblico), quindi funziona
+     * identica per chiave locale, Amber e NIP-46.
      *
      * Il 10050 è anche la fonte che i MITTENTI usano per decidere dove recapitare i
      * gift wrap: idratando da lì, la vista del client coincide con il routing reale.
