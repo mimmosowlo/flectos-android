@@ -6,11 +6,13 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -76,6 +78,16 @@ class RelayRepository @Inject constructor(
          */
         private fun inboxEnabledKey(pubkeyHex: String) =
             booleanPreferencesKey("inbox_enabled_${pubkeyHex.lowercase()}")
+
+        /**
+         * created_at del kind:10050 più recente che abbiamo applicato o pubblicato.
+         * Persistito perché kind:10050 è replaceable e i relay servono copie stantie:
+         * tenendo la soglia solo in memoria, a ogni riavvio riparte da zero e il primo
+         * evento che arriva vince, fosse anche antecedente all'ultima scelta
+         * dell'utente. Così invece una versione più vecchia non può mai sovrascriverla.
+         */
+        private fun inboxDmRelayListAtKey(pubkeyHex: String) =
+            longPreferencesKey("inbox_10050_at_${pubkeyHex.lowercase()}")
     }
 
     // Fix SEC-12: filtra URL invalidi al restore da DataStore — un'app malevola
@@ -178,6 +190,17 @@ class RelayRepository @Inject constructor(
 
     suspend fun setInboxEnabled(pubkeyHex: String, enabled: Boolean) {
         context.dataStore.edit { prefs -> prefs[inboxEnabledKey(pubkeyHex)] = enabled }
+    }
+
+    /** created_at dell'ultimo kind:10050 applicato o pubblicato (0 se mai). */
+    suspend fun inboxDmRelayListAt(pubkeyHex: String): Long =
+        context.dataStore.data.map { it[inboxDmRelayListAtKey(pubkeyHex)] ?: 0L }.first()
+
+    suspend fun setInboxDmRelayListAt(pubkeyHex: String, createdAt: Long) {
+        context.dataStore.edit { prefs ->
+            val prev = prefs[inboxDmRelayListAtKey(pubkeyHex)] ?: 0L
+            if (createdAt > prev) prefs[inboxDmRelayListAtKey(pubkeyHex)] = createdAt
+        }
     }
 
     /**

@@ -138,10 +138,24 @@ class InboxRepository @Inject constructor(
     }
 
     /**
-     * Applica un kind:10050 PROPRIO allo stato locale: l'inbox è attiva se e solo se
-     * compare fra i suoi tag `relay`. È autorevole in ENTRAMBE le direzioni — se il
-     * 10050 non la elenca, i mittenti non ci recapitano nulla, quindi tenerla accesa
-     * in locale mostrerebbe un relay che non serve a niente.
+     * Applica un kind:10050 PROPRIO allo stato locale. Può solo ACCENDERE l'inbox,
+     * mai spegnerla.
+     *
+     * L'asimmetria è deliberata, e nasce da un bug reale: la prima versione trattava
+     * il 10050 come autorevole in entrambe le direzioni. Ma `appliedAt` riparte da 0
+     * a ogni avvio del processo, quindi il PRIMO 10050 ricevuto vince — e i relay
+     * servono copie stantie di un replaceable. Bastava un relay con una versione
+     * anteriore all'attivazione perché l'inbox venisse spenta, rimossa dal set e
+     * disconnessa, un secondo dopo essere stata aggiunta.
+     *
+     * I due errori non costano uguale: lasciarla accesa a torto significa un relay
+     * inerte in lista (il server rifiuta comunque le scritture di chi non ha il
+     * piano); spegnerla a torto rompe in silenzio consegna dei messaggi e push. Con
+     * rischi asimmetrici, la decisione va presa in una direzione sola.
+     *
+     * Spegnere resta compito di chi ha l'informazione giusta: il toggle in
+     * Impostazioni e il controllo entitlement (refreshInboxPlan), che sa anche degli
+     * abbonamenti scaduti — cosa che il 10050 non può sapere.
      */
     private suspend fun applyOwnDmRelayList(event: NostrEvent) {
         val pub = keyManager.getPublicKeyHex() ?: return
@@ -150,18 +164,26 @@ class InboxRepository @Inject constructor(
         // esce dal ramo sotto) lascerebbe la sub aperta fino al timeout.
         closeReconcileSub()
         // Replaceable: ignora una versione non più recente di quella già applicata.
-        while (true) {
-            val prev = appliedAt.get()
-            if (event.createdAt <= prev) return
-            if (appliedAt.compareAndSet(prev, event.createdAt)) break
-        }
+        // La soglia sta anche su disco, così sopravvive al riavvio del processo: senza,
+        // ripartirebbe da 0 e il primo evento ricevuto vincerebbe anche se anteriore
+        // all'ultima scelta dell'utente. Nessun CAS: qui ci arriva un solo collector
+        // (l'onEach in init), quindi le chiamate sono già serializzate.
+        val threshold = maxOf(appliedAt.get(), relayRepository.inboxDmRelayListAt(pub))
+        if (event.createdAt <= threshold) return
+        appliedAt.set(event.createdAt)
+        relayRepository.setInboxDmRelayListAt(pub, event.createdAt)
         val host = relayRepository.inboxHost.first()
         val mine = RelayRepository.inboxRelayUrl(host, pub)
         val listed = event.tags.any { it.size >= 2 && it[0] == "relay" && it[1].equals(mine, ignoreCase = true) }
-        val current = relayRepository.inboxEnabled(pub).first()
-        if (listed == current) return
-        Log.d(TAG, "Idratazione dal proprio kind:10050: inbox ${if (listed) "ATTIVA" else "non attiva"}")
-        relayRepository.setInboxEnabled(pub, listed)
+        if (!listed) {
+            Log.d(TAG, "kind:10050 senza inbox: lascio lo stato invariato (può essere una copia stantia)")
+            wsClient.logRelay(mine, "idratazione: 10050 senza inbox → stato invariato")
+            return
+        }
+        if (relayRepository.inboxEnabled(pub).first()) return
+        Log.d(TAG, "Idratazione dal proprio kind:10050: inbox ATTIVA")
+        wsClient.logRelay(mine, "idratazione: 10050 elenca l'inbox → ATTIVATA")
+        relayRepository.setInboxEnabled(pub, true)
     }
 
     /** kind:10050 = relay utente (+ inbox se richiesto), come tag ["relay", url]. */
@@ -175,7 +197,10 @@ class InboxRepository @Inject constructor(
         // relay e verrebbe riapplicato da applyOwnDmRelayList — inutile, ma peggio,
         // se una REQ in volo consegnasse subito dopo un 10050 PRECEDENTE, quello
         // vincerebbe. Fissando qui la soglia, gli eventi più vecchi sono scartati.
+        // Anche su disco: è ciò che impedisce a una copia stantia servita da un relay
+        // di riaccendere l'inbox dopo che l'utente l'ha spenta e l'app è ripartita.
         appliedAt.set(maxOf(appliedAt.get(), event.createdAt))
+        keyManager.getPublicKeyHex()?.let { relayRepository.setInboxDmRelayListAt(it, event.createdAt) }
         wsClient.publish(event)
     }
 
