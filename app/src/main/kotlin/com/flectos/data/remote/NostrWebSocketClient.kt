@@ -429,6 +429,17 @@ class NostrWebSocketClient @Inject constructor(
         applyRelaySet()
     }
 
+    /**
+     * Riconcilia le connessioni con il set desiderato. SINCRONIZZATA: la chiamano
+     * più coroutine in parallelo (i due collector del service, ConversationViewModel
+     * all'avvio, SettingsViewModel sulle modifiche). Senza lock, due esecuzioni
+     * concorrenti leggevano entrambe `connections` prima che l'altra scrivesse,
+     * concludevano entrambe che il relay mancava e aprivano DUE socket: il secondo
+     * oggetto sovrascriveva la mappa e il primo restava orfano, invisibile a
+     * updateRelays e quindi mai chiuso, a ritentare per sempre. Nel diario si vedeva
+     * come righe doppie con porte sorgente diverse.
+     */
+    @Synchronized
     private fun applyRelaySet() {
         val allNext = userRelays + extraRelays + DISCOVERY_RELAYS
         val current = connections.keys.toSet()
@@ -553,6 +564,13 @@ class NostrWebSocketClient @Inject constructor(
     }
 
     private fun addRelay(url: String) {
+        // Difesa in profondità: sovrascrivere connections[url] lascerebbe il vecchio
+        // oggetto vivo ma irraggiungibile — nessuno potrebbe più disconnetterlo e
+        // continuerebbe a riconnettersi da solo. Meglio non aprirne un secondo.
+        if (connections.containsKey(url)) {
+            logRelay(url, "addRelay ignorato: connessione già presente")
+            return
+        }
         _relayStatuses.update { it + (url to RelayStatus.CONNECTING) }
         val conn = NostrRelayConnection(
             url = url,
