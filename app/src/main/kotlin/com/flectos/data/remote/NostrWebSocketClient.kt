@@ -22,6 +22,22 @@ private const val TAG = "NostrWS"
 private const val NORMAL_CLOSURE = 1000
 private const val MAX_RETRY_DELAY_MS = 32_000L
 private const val INITIAL_RETRY_MS = 1_000L
+
+// Riconnessione a due fasce. La prima è rapida (1,2,4…32s) e copre il caso comune:
+// rete che balla, relay che si riavvia, passaggio wifi/mobile. Dopo FAST_ATTEMPTS
+// fallimenti consecutivi il relay è verosimilmente giù o irraggiungibile da questa
+// rete, e insistere ogni 32s per ore è solo batteria e traffico buttati — nei log di
+// un dispositivo reale erano decine di tentativi a vuoto per relay in dieci minuti.
+// Da lì si passa a una fascia lenta, più tollerante per i relay di discovery, che
+// sono best-effort e non scelti dall'utente.
+private const val FAST_RETRY_ATTEMPTS = 6
+private const val SLOW_RETRY_USER_MS = 5 * 60_000L
+private const val SLOW_RETRY_DISCOVERY_MS = 15 * 60_000L
+
+// Quanto attendere l'esito dell'AUTH prima di mandare comunque le subscription a un
+// relay che le rifiuta senza autenticazione. Generoso: con un signer esterno la firma
+// può richiedere un round-trip (Amber) o passare da un bunker remoto (NIP-46).
+private const val AUTH_WAIT_BEFORE_SUBS_MS = 15_000L
 private const val EPHEMERAL_PUBLISH_TIMEOUT_MS = 5_000L
 private const val RELAY_LOG_CAP = 300
 
@@ -117,7 +133,18 @@ class NostrRelayConnection(
     private val onLog: (String) -> Unit = {}
 ) {
     private var ws: WebSocket? = null
-    private var retryDelayMs = INITIAL_RETRY_MS
+    /** Fallimenti consecutivi dall'ultima connessione riuscita. Guida il backoff. */
+    @Volatile private var consecutiveFailures = 0
+    /**
+     * True quando questo relay ha già rifiutato una REQ non autenticata
+     * ("auth-required"). Serve a non rimandargli le subscription prima dell'AUTH a
+     * ogni riconnessione: le rifiuterebbe di nuovo, e vanno comunque ri-emesse dopo.
+     * Si impara dal relay invece di assumerlo, perché molti mandano la challenge
+     * NIP-42 ma servono lo stesso le letture non autenticate.
+     */
+    @Volatile private var authRequiredForReads = false
+    /** Subscription già inviate su QUESTA connessione (evita il doppio invio). */
+    @Volatile private var subsEmitted = false
     @Volatile private var intentionallyClosed = false
     private val rateLimiter = TokenBucket()
     // ConcurrentLinkedDeque è thread-safe: send() e onOpen() accedono da thread diversi.
@@ -181,16 +208,37 @@ class NostrRelayConnection(
                 }
                 Log.d(TAG, "[$url] Connesso")
                 onLog("APERTA (http ${response.code})")
-                isConnected = true; retryDelayMs = INITIAL_RETRY_MS
+                isConnected = true; consecutiveFailures = 0
                 setStatus(RelayStatus.CONNECTED)
 
                 // FIX S55: ri-emetti TUTTE le subscription attive a questo relay
                 // appena si connette. Copre il caso in cui subscribe() è stata
                 // chiamata PRIMA che questa connessione esistesse (es. DISCOVERY_RELAYS
                 // aggiunti da updateRelays dopo la registrazione della sub).
-                val subs = getActiveSubscriptions()
-                subs.forEach { (subId, filter) ->
-                    pendingMessages.addLast(gson.toJson(listOf("REQ", subId, filter)))
+                //
+                // Eccezione: i relay che sappiamo rifiutare le letture non
+                // autenticate (l'inbox). Mandargliele ora significa cinque CLOSED
+                // "auth-required" a ogni riconnessione, per poi ri-emetterle
+                // identiche dopo l'AUTH. Qui aspettiamo direttamente l'AUTH.
+                subsEmitted = false
+                if (authRequiredForReads) {
+                    onLog("subscription rimandate all'AUTH (il relay le rifiuta senza)")
+                    // Rete di sicurezza: se l'AUTH non arriva o fallisce (con signer
+                    // esterno può non essere firmabile in background), le mandiamo
+                    // comunque invece di restare connessi e muti per sempre.
+                    scope.launch {
+                        delay(AUTH_WAIT_BEFORE_SUBS_MS)
+                        if (!subsEmitted && isConnected && !intentionallyClosed) {
+                            onLog("AUTH non conclusa entro ${AUTH_WAIT_BEFORE_SUBS_MS}ms → mando comunque le subscription")
+                            emitSubscriptions()
+                        }
+                    }
+                } else {
+                    val subs = getActiveSubscriptions()
+                    subs.forEach { (subId, filter) ->
+                        pendingMessages.addLast(gson.toJson(listOf("REQ", subId, filter)))
+                    }
+                    if (subs.isNotEmpty()) subsEmitted = true
                 }
 
                 var queued = pendingMessages.poll()
@@ -256,9 +304,15 @@ class NostrRelayConnection(
                 }
                 // CLOSED non era gestito: un relay che rifiuta una subscription
                 // (es. l'inbox senza AUTH) lo diceva, e noi lo ignoravamo in
-                // silenzio. Ora finisce nel diario.
-                "CLOSED" -> onLog("CLOSED sub=${array[1].asString} " +
-                    "motivo='${if (array.size() > 2) array[2].asString.take(80) else ""}'")
+                // silenzio. Ora finisce nel diario e, se il motivo è la mancata
+                // autenticazione, ce lo ricordiamo per le prossime riconnessioni.
+                "CLOSED" -> {
+                    val reason = if (array.size() > 2) array[2].asString else ""
+                    if (reason.startsWith("auth-required", ignoreCase = true)) {
+                        authRequiredForReads = true
+                    }
+                    onLog("CLOSED sub=${array[1].asString} motivo='${reason.take(80)}'")
+                }
                 "EOSE"   -> Log.d(TAG, "[$url] EOSE subId=${array[1].asString}")
                 "OK"     -> handleOk(array[1].asString, array[2].asBoolean,
                                if (array.size() > 3) array[3].asString else "")
@@ -292,6 +346,16 @@ class NostrRelayConnection(
         Log.d(TAG, "[$url] AUTH inviato, id=${authEvent.id}")
     }
 
+    /** Invia tutte le subscription attive su questa connessione. Ritorna quante. */
+    private fun emitSubscriptions(): Int {
+        val subs = getActiveSubscriptions()
+        subs.forEach { (subId, filter) ->
+            ws?.send(gson.toJson(listOf("REQ", subId, filter)))
+        }
+        if (subs.isNotEmpty()) subsEmitted = true
+        return subs.size
+    }
+
     private fun handleOk(eventId: String, success: Boolean, message: String) {
         if (success) {
             Log.d(TAG, "[$url] OK eventId=$eventId message=$message")
@@ -305,13 +369,10 @@ class NostrRelayConnection(
         if (eventId in pendingAuthEventIds) {
             pendingAuthEventIds.remove(eventId)
             if (success) {
-                val subs = getActiveSubscriptions()
-                if (subs.isNotEmpty()) {
-                    Log.d(TAG, "[$url] Re-subscribing ${subs.size} subscription(s) post-AUTH")
-                    subs.forEach { (subId, filter) ->
-                        ws?.send(gson.toJson(listOf("REQ", subId, filter)))
-                    }
-                    onLog("AUTH OK → ${subs.size} subscription ri-emesse")
+                val n = emitSubscriptions()
+                if (n > 0) {
+                    Log.d(TAG, "[$url] Re-subscribing $n subscription(s) post-AUTH")
+                    onLog("AUTH OK → $n subscription ri-emesse")
                 } else {
                     Log.w(TAG, "[$url] AUTH OK ma activeSubscriptions è vuoto — sub non ancora registrata?")
                     onLog("AUTH OK ma nessuna subscription da ri-emettere")
@@ -324,9 +385,24 @@ class NostrRelayConnection(
         // OK di pubblicazione normali: nessuna azione (già loggati sopra)
     }
 
+    /**
+     * Ritardo del prossimo tentativo. Fascia rapida per i primi
+     * [FAST_RETRY_ATTEMPTS] fallimenti (1,2,4…32s), poi fascia lenta: un relay che
+     * ha già fallito sei volte di fila non torna su nei prossimi 32 secondi, e
+     * continuare a bussare costa solo batteria. I relay di discovery aspettano di
+     * più: sono best-effort e l'utente non li ha scelti.
+     */
+    private fun nextRetryDelayMs(): Long =
+        if (consecutiveFailures < FAST_RETRY_ATTEMPTS) {
+            minOf(INITIAL_RETRY_MS shl consecutiveFailures, MAX_RETRY_DELAY_MS)
+        } else {
+            if (isUserRelay(url)) SLOW_RETRY_USER_MS else SLOW_RETRY_DISCOVERY_MS
+        }
+
     private fun scheduleReconnect() {
         if (intentionallyClosed) return
-        val waited = retryDelayMs
+        val waited = nextRetryDelayMs()
+        consecutiveFailures++
         scope.launch {
             delay(waited)
             // Ricontrollo DOPO l'attesa: `intentionallyClosed` può essere diventato
@@ -338,7 +414,6 @@ class NostrRelayConnection(
                 onLog("retry annullato (relay rimosso durante l'attesa)")
                 return@launch
             }
-            retryDelayMs = minOf(retryDelayMs * 2, MAX_RETRY_DELAY_MS)
             // FIX S54: puliamo gli AUTH pendenti alla riconnessione
             pendingAuthEventIds.clear()
             // Il set di dedup `seenIds` è condiviso e gestito a livello
