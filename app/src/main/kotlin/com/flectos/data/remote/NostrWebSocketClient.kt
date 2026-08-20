@@ -242,7 +242,16 @@ class NostrRelayConnection(
                 }
 
                 var queued = pendingMessages.poll()
-                while (queued != null) { webSocket.send(queued); queued = pendingMessages.poll() }
+                while (queued != null) {
+                    // Le REQ accodate mentre il relay era giù non vanno spedite prima
+                    // dell'AUTH su un relay che le rifiuta: erano loro a riportare i
+                    // CLOSED "auth-required" nonostante il rinvio qui sopra. Scartarle
+                    // non perde nulla — restano in activeSubscriptions e partono con
+                    // emitSubscriptions() appena l'AUTH riesce (o al fallback a 15s).
+                    val isReq = queued.startsWith("[\"REQ\"")
+                    if (!(authRequiredForReads && isReq)) webSocket.send(queued)
+                    queued = pendingMessages.poll()
+                }
             }
             override fun onMessage(webSocket: WebSocket, text: String) {
                 scope.launch { handleMessage(text) }
