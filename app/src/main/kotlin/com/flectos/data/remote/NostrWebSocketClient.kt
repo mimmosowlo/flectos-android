@@ -136,6 +136,12 @@ class NostrRelayConnection(
     /** Fallimenti consecutivi dall'ultima connessione riuscita. Guida il backoff. */
     @Volatile private var consecutiveFailures = 0
     /**
+     * Invalida i retry già in attesa. Quando la rete torna riconnettiamo subito,
+     * ma può esserci una coroutine di backoff ferma su un delay di minuti: senza
+     * questo contatore, allo scadere aprirebbe un SECONDO socket sullo stesso relay.
+     */
+    @Volatile private var reconnectGeneration = 0
+    /**
      * True quando questo relay ha già rifiutato una REQ non autenticata
      * ("auth-required"). Serve a non rimandargli le subscription prima dell'AUTH a
      * ogni riconnessione: le rifiuterebbe di nuovo, e vanno comunque ri-emesse dopo.
@@ -408,12 +414,39 @@ class NostrRelayConnection(
             if (isUserRelay(url)) SLOW_RETRY_USER_MS else SLOW_RETRY_DISCOVERY_MS
         }
 
+    /**
+     * Riconnessione immediata su segnale esterno (rete tornata disponibile).
+     * Azzera il backoff: i fallimenti precedenti erano dovuti all'assenza di rete,
+     * non a un relay malmesso, quindi non devono pesare sui prossimi tentativi.
+     */
+    fun retryNow() {
+        if (intentionallyClosed || isConnected) return
+        consecutiveFailures = 0
+        reconnectGeneration++ // annulla i retry in attesa: qui riapriamo noi
+        onLog("rete tornata → riconnessione immediata")
+        setStatus(RelayStatus.CONNECTING)
+        try {
+            openSocket()
+        } catch (t: Throwable) {
+            onLog("openSocket ha lanciato: ${t::class.java.simpleName}: ${t.message}")
+            setStatus(RelayStatus.ERROR)
+            scheduleReconnect()
+        }
+    }
+
     private fun scheduleReconnect() {
         if (intentionallyClosed) return
         val waited = nextRetryDelayMs()
         consecutiveFailures++
+        val gen = reconnectGeneration
         scope.launch {
             delay(waited)
+            // Superato da una riconnessione immediata mentre aspettavamo: fermarsi,
+            // altrimenti si aprirebbe un secondo socket per lo stesso relay.
+            if (gen != reconnectGeneration) {
+                onLog("retry annullato (già riconnesso nel frattempo)")
+                return@launch
+            }
             // Ricontrollo DOPO l'attesa: `intentionallyClosed` può essere diventato
             // true nel frattempo (updateRelays ha rimosso questo relay). Senza, la
             // connessione si riapriva comunque e reinseriva la propria voce in
@@ -537,6 +570,16 @@ class NostrWebSocketClient @Inject constructor(
             logRelay(it, "AGGIUNTO al set relay")
             addRelay(it)
         }
+    }
+
+    /**
+     * Riconnette subito i relay giù, azzerandone il backoff. Chiamata quando la
+     * connettività torna (vedi NetworkMonitor): senza, dopo un blackout si resterebbe
+     * ad aspettare la scadenza della fascia lenta — fino a 5 minuti senza ricevere
+     * messaggi, pur avendo di nuovo la rete.
+     */
+    fun reconnectAllNow() {
+        connections.values.forEach { it.retryNow() }
     }
 
     fun disconnectAll() {

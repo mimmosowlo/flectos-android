@@ -27,6 +27,7 @@ class NostrWebSocketService : Service() {
     @Inject lateinit var messageRepository: MessageRepository
     @Inject lateinit var relayRepository: RelayRepository
     @Inject lateinit var inboxRepository: InboxRepository
+    @Inject lateinit var networkMonitor: NetworkMonitor
     @Inject lateinit var keyManager: KeyManager
     @Inject lateinit var notificationHelper: NotificationHelper
 
@@ -69,6 +70,10 @@ class NostrWebSocketService : Service() {
 
         if (!started) {
             started = true
+            // Rete tornata → riconnetti subito i relay giù, azzerandone il backoff.
+            // Senza, dopo un blackout si aspetterebbe la scadenza della fascia lenta
+            // (fino a 5 minuti) pur avendo di nuovo connettività.
+            networkMonitor.onAvailable { wsClient.reconnectAllNow() }
             scope.launch {
                 // Stesso ordine del ViewModel (FIX S55): registra la sub PRIMA di
                 // connettere i relay, così è sempre presente quando arriva l'OK dell'AUTH.

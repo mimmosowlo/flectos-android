@@ -3,6 +3,11 @@
 
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Solo per sapere QUANDO la connettività torna, e riconnettere subito i relay
+         invece di aspettare il backoff (fino a 5 minuti su rete mobile instabile).
+         Permesso "normal": nessun prompt, nessun accesso al traffico o a dati
+         personali — solo lo stato della connessione. Vedi NetworkMonitor. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
