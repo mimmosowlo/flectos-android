@@ -142,6 +142,12 @@ class NostrRelayConnection(
      */
     @Volatile private var reconnectGeneration = 0
     /**
+     * Questo relay ha funzionato almeno una volta da quando l'app è viva. Distingue
+     * "era su e la rete è caduta" da "non ha mai risposto": al ritorno della
+     * connettività solo il primo caso merita di ripartire dalla scala veloce.
+     */
+    @Volatile private var everConnected = false
+    /**
      * True quando questo relay ha già rifiutato una REQ non autenticata
      * ("auth-required"). Serve a non rimandargli le subscription prima dell'AUTH a
      * ogni riconnessione: le rifiuterebbe di nuovo, e vanno comunque ri-emesse dopo.
@@ -214,7 +220,7 @@ class NostrRelayConnection(
                 }
                 Log.d(TAG, "[$url] Connesso")
                 onLog("APERTA (http ${response.code})")
-                isConnected = true; consecutiveFailures = 0
+                isConnected = true; consecutiveFailures = 0; everConnected = true
                 setStatus(RelayStatus.CONNECTED)
 
                 // FIX S55: ri-emetti TUTTE le subscription attive a questo relay
@@ -421,9 +427,22 @@ class NostrRelayConnection(
      */
     fun retryNow() {
         if (intentionallyClosed || isConnected) return
-        consecutiveFailures = 0
+        // Si ritenta sempre — anche un relay mai connesso merita un tentativo, o
+        // un'app aperta in aereo non si riprenderebbe più al ritorno della rete.
+        // Cambia solo se il BACKOFF viene azzerato:
+        //  - relay che aveva già funzionato: la rete è la causa del guasto, quindi
+        //    riparte pulito dalla scala veloce;
+        //  - relay mai connesso: un solo tentativo, contatore intatto. Se fallisce
+        //    ancora, riprende dalla fascia lenta invece di bruciare tutta la scala
+        //    a ogni sbalzo di connettività. Caso reale: un relay che il DNS della
+        //    rete risolve a 0.0.0.0, irraggiungibile finché si resta su quella rete.
+        if (everConnected) {
+            consecutiveFailures = 0
+            onLog("rete tornata → riconnessione immediata")
+        } else {
+            onLog("rete tornata → un tentativo (relay mai connesso, backoff invariato)")
+        }
         reconnectGeneration++ // annulla i retry in attesa: qui riapriamo noi
-        onLog("rete tornata → riconnessione immediata")
         setStatus(RelayStatus.CONNECTING)
         try {
             openSocket()
@@ -672,7 +691,23 @@ class NostrWebSocketClient @Inject constructor(
         // connesso, send() la accoda in pendingMessages e parte su onOpen; se i
         // relay vengono aggiunti dopo (updateRelays), onOpen ri-emette dalla
         // activeSubscriptions. In entrambi i casi la REQ non si perde.
-        activeSubscriptions[subscriptionId] = filter
+        val previous = activeSubscriptions.put(subscriptionId, filter)
+        // Idempotenza: rispedire una REQ con subId già attivo e filtro IDENTICO non
+        // aggiunge nulla, ma costa parecchio — il relay chiude la vecchia
+        // subscription e riesegue la query da capo, rimandando tutto lo storico che
+        // corrisponde. Con "since": 0 sui gift wrap significa l'intera storia
+        // dell'account, per ogni relay, a ogni chiamata ripetuta.
+        //
+        // Succedeva davvero: subscribeToMessages() viene invocata sia dal
+        // NostrWebSocketService sia da ConversationViewModel all'avvio, e con la
+        // ri-emissione in onOpen ogni REQ partiva fino a tre volte. Il dedup lato
+        // client (seenIds) scartava gli eventi, ma solo DOPO averli scaricati.
+        //
+        // Se il filtro cambia si rispedisce, com'è giusto: è una sub diversa.
+        if (previous == filter) {
+            if (BuildConfig.DEBUG) Log.d(TAG, "Subscribe $subscriptionId già attiva e identica: non rispedita")
+            return
+        }
         val msg = gson.toJson(listOf("REQ", subscriptionId, filter))
         // subId contiene i primi 16 hex della pubkey: linkable identifier in logcat.
         // In release lo omettiamo; in debug è utile per correlare REQ/EOSE.
