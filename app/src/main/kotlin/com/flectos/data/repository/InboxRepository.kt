@@ -171,6 +171,14 @@ class InboxRepository @Inject constructor(
         if (event.createdAt <= threshold) return
         appliedAt.set(event.createdAt)
         relayRepository.setInboxDmRelayListAt(pub, event.createdAt)
+        // Memorizza i relay dichiarati: alla prossima pubblicazione andranno fusi con
+        // i nostri, o cancelleremmo quelli aggiunti da un altro client (vedi
+        // publishDmRelayList).
+        val declared = event.tags
+            .filter { it.size >= 2 && it[0] == "relay" && it[1].startsWith("wss://") }
+            .map { it[1] }
+            .toSet()
+        if (declared.isNotEmpty()) relayRepository.setKnownDmRelays(pub, declared)
         val host = relayRepository.inboxHost.first()
         val mine = RelayRepository.inboxRelayUrl(host, pub)
         val listed = event.tags.any { it.size >= 2 && it[0] == "relay" && it[1].equals(mine, ignoreCase = true) }
@@ -185,12 +193,40 @@ class InboxRepository @Inject constructor(
         relayRepository.setInboxEnabled(pub, true)
     }
 
-    /** kind:10050 = relay utente (+ inbox se richiesto), come tag ["relay", url]. */
+    /**
+     * kind:10050 = relay utente (+ inbox se richiesto), come tag ["relay", url].
+     *
+     * FONDE con i relay dell'ultimo 10050 osservato invece di sostituirli. La lista
+     * relay è locale a ogni dispositivo e non viene sincronizzata: l'app e il sito ne
+     * hanno di diverse. Riscrivendo il 10050 con la sola lista locale, attivare
+     * l'inbox da qui cancellava i relay aggiunti sul sito, e chi scrive smetteva di
+     * recapitare lì — senza alcun errore visibile.
+     *
+     * L'unione favorisce la consegna sulla precisione: un relay di troppo costa una
+     * connessione, uno mancante costa messaggi. Rimuovere un relay resta possibile
+     * dalle impostazioni del client che lo ha aggiunto.
+     */
     private suspend fun publishDmRelayList(includeInbox: Boolean) {
-        keyManager.getPublicKeyHex() ?: return
+        val pub = keyManager.getPublicKeyHex() ?: return
         val set = LinkedHashSet(relayRepository.relays.first())
-        if (includeInbox) inboxUrl()?.let { set.add(it) }
-        val tags = set.map { listOf("relay", it) }
+        set.addAll(relayRepository.knownDmRelays(pub))
+        val mine = inboxUrl()
+        // L'inbox va gestita esplicitamente in ENTRAMBE le direzioni: la fusione
+        // potrebbe reintrodurla da un 10050 precedente proprio mentre l'utente la sta
+        // disattivando.
+        if (mine != null) {
+            set.remove(mine)
+            if (includeInbox) set.add(mine)
+        }
+        // Cap sulla lista pubblicata, ma l'inbox non si tocca mai: è la stessa
+        // trappola già vista lato lettura (DmRelayRepository).
+        val capped = LinkedHashSet<String>()
+        if (includeInbox && mine != null) capped.add(mine)
+        for (url in set) {
+            if (capped.size >= MAX_PUBLISHED_DM_RELAYS) break
+            capped.add(url)
+        }
+        val tags = capped.map { listOf("relay", it) }
         val event = nip17.signEventAny(10050, "", tags)
         // Ricordiamo il created_at appena pubblicato: l'evento tornerà indietro dai
         // relay e verrebbe riapplicato da applyOwnDmRelayList — inutile, ma peggio,
@@ -199,7 +235,11 @@ class InboxRepository @Inject constructor(
         // Anche su disco: è ciò che impedisce a una copia stantia servita da un relay
         // di riaccendere l'inbox dopo che l'utente l'ha spenta e l'app è ripartita.
         appliedAt.set(maxOf(appliedAt.get(), event.createdAt))
-        keyManager.getPublicKeyHex()?.let { relayRepository.setInboxDmRelayListAt(it, event.createdAt) }
+        relayRepository.setInboxDmRelayListAt(pub, event.createdAt)
+        // Quello appena pubblicato è ora l'ultimo 10050 noto: senza aggiornarlo qui,
+        // una disattivazione seguita da una riattivazione rileggerebbe la vecchia
+        // lista e reintrodurrebbe l'inbox che l'utente aveva appena tolto.
+        relayRepository.setKnownDmRelays(pub, capped)
         wsClient.publish(event)
     }
 
@@ -209,5 +249,11 @@ class InboxRepository @Inject constructor(
         // fretta, mentre chiudere troppo presto su una rete mobile lenta
         // significherebbe non idratare affatto.
         const val RECONCILE_TIMEOUT_MS = 60_000L
+
+        // Tetto ai relay dichiarati nel kind:10050. La fusione con quanto pubblicato
+        // da altri client può far crescere la lista; oltre un certo punto ogni
+        // mittente paga connessioni in più a ogni invio. L'inbox resta comunque
+        // sempre inclusa, fuori dal conteggio.
+        const val MAX_PUBLISHED_DM_RELAYS = 8
     }
 }

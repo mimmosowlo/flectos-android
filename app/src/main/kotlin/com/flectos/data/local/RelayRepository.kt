@@ -88,6 +88,17 @@ class RelayRepository @Inject constructor(
          */
         private fun inboxDmRelayListAtKey(pubkeyHex: String) =
             longPreferencesKey("inbox_10050_at_${pubkeyHex.lowercase()}")
+
+        /**
+         * Relay visti nell'ultimo kind:10050 PROPRIO. Serve a non cancellare, quando
+         * lo ripubblichiamo, i relay dichiarati da un ALTRO client: la lista relay è
+         * locale a ogni dispositivo e non viene sincronizzata, quindi l'app e il sito
+         * ne hanno di diverse. Senza questa memoria, attivare l'inbox dall'app
+         * riscriveva il 10050 con la sola lista Android, facendo sparire i relay
+         * aggiunti sul sito — e chi scrive smetteva di recapitare lì, in silenzio.
+         */
+        private fun knownDmRelaysKey(pubkeyHex: String) =
+            stringSetPreferencesKey("dm_relays_seen_${pubkeyHex.lowercase()}")
     }
 
     // Fix SEC-12: filtra URL invalidi al restore da DataStore — un'app malevola
@@ -195,6 +206,14 @@ class RelayRepository @Inject constructor(
     /** created_at dell'ultimo kind:10050 applicato o pubblicato (0 se mai). */
     suspend fun inboxDmRelayListAt(pubkeyHex: String): Long =
         context.dataStore.data.map { it[inboxDmRelayListAtKey(pubkeyHex)] ?: 0L }.first()
+
+    /** Relay dell'ultimo kind:10050 proprio osservato (vuoto se mai visto). */
+    suspend fun knownDmRelays(pubkeyHex: String): Set<String> =
+        context.dataStore.data.map { it[knownDmRelaysKey(pubkeyHex)] ?: emptySet() }.first()
+
+    suspend fun setKnownDmRelays(pubkeyHex: String, urls: Set<String>) {
+        context.dataStore.edit { prefs -> prefs[knownDmRelaysKey(pubkeyHex)] = urls }
+    }
 
     suspend fun setInboxDmRelayListAt(pubkeyHex: String, createdAt: Long) {
         context.dataStore.edit { prefs ->
