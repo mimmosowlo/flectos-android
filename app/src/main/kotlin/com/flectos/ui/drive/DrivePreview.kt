@@ -26,7 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
@@ -78,7 +78,7 @@ fun DrivePreviewDialog(data: PreviewData, onDismiss: () -> Unit) {
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    IconButton(onClick = { openExternally(context, data) }) { Icon(Icons.Default.OpenInNew, "Apri con app esterna") }
+                    IconButton(onClick = { openExternally(context, data) }) { Icon(Icons.AutoMirrored.Filled.OpenInNew, "Apri con app esterna") }
                 }
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                     when (data.category) {
@@ -131,7 +131,7 @@ private fun ExternalOnly(onOpen: () -> Unit) {
         )
         Spacer(Modifier.size(8.dp))
         androidx.compose.material3.Button(onClick = onOpen) {
-            Icon(Icons.Default.OpenInNew, null, modifier = Modifier.size(18.dp))
+            Icon(Icons.AutoMirrored.Filled.OpenInNew, null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.size(8.dp))
             Text("Apri con app esterna")
         }

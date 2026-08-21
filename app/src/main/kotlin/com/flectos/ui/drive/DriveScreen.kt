@@ -33,7 +33,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.DriveFileMove
+import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
@@ -134,7 +134,7 @@ fun DriveScreen(
                         IconButton(onClick = { viewModel.clearSelection() }) { Icon(Icons.Default.Close, "Annulla") }
                     },
                     actions = {
-                        IconButton(onClick = { bulkMoveOpen = true }) { Icon(Icons.Default.DriveFileMove, "Sposta") }
+                        IconButton(onClick = { bulkMoveOpen = true }) { Icon(Icons.AutoMirrored.Filled.DriveFileMove, "Sposta") }
                         IconButton(onClick = { bulkDeleteConfirm = true }) { Icon(Icons.Default.Delete, "Elimina") }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
