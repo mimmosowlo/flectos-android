@@ -36,6 +36,13 @@ private const val PROFILE_FETCH_TTL_SECONDS = 6 * 60 * 60L  // 6 ore
 // è l'intervallo standard di rinfresco.
 private const val NIP05_VERIFY_TTL_SECONDS = 24 * 60 * 60L
 
+// Un esito NEGATIVO vale molto meno a lungo. Motivi: un .well-known può essere
+// temporaneamente rotto o dietro un dominio in manutenzione, e soprattutto le
+// versioni precedenti scrivevano `false` anche sui semplici errori di rete —
+// un contatto legittimo poteva restare marcato "non verificato" per un giorno.
+// Con un'ora di validità lo stato sbagliato si ripara da solo, senza migrazioni.
+private const val NIP05_NEGATIVE_TTL_SECONDS = 60 * 60L
+
 // Cap di sicurezza: i kind:0 sono tipicamente piccoli (~500 byte). Un content
 // multi-MB è un tentativo di flooding o un evento corrotto — non vogliamo
 // allocare strutture giganti e processare JSON enormi nel thread del WS.
@@ -121,10 +128,16 @@ class ProfileRepository @Inject constructor(
             val profile = profileDao.getProfileOnce(pubkey) ?: return@launch
             val nip05 = profile.nip05 ?: return@launch
             val now = System.currentTimeMillis() / 1000
-            val fresh = profile.nip05Verified != null &&
-                (now - profile.nip05VerifiedAt) < NIP05_VERIFY_TTL_SECONDS
+            val ttl = if (profile.nip05Verified == true) NIP05_VERIFY_TTL_SECONDS
+                      else NIP05_NEGATIVE_TTL_SECONDS
+            val fresh = profile.nip05Verified != null && (now - profile.nip05VerifiedAt) < ttl
             if (fresh) return@launch
-            val ok = nip05Verifier.verify(nip05, pubkey)
+            // null = non verificabile ORA (rete assente, DNS giù, timeout): non è un
+            // esito. Scriverlo come `false` marcherebbe un contatto legittimo come
+            // NIP-05 non valido per tutta la durata del TTL — 24 ore per un momento
+            // di rete mancante, cosa normalissima su mobile. Si lascia lo stato
+            // com'era e si riproverà al prossimo giro.
+            val ok = nip05Verifier.verify(nip05, pubkey) ?: return@launch
             profileDao.updateNip05Verified(pubkey, ok, now)
         }
     }

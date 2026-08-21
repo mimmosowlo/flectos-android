@@ -46,12 +46,21 @@ class Nip05Verifier @Inject constructor() {
         .build()
 
     /**
-     * @return true se il server NIP-05 conferma la mappatura name → pubkey;
-     *         false se il formato è invalido, network error, server non
-     *         risponde 200, JSON malformato, name assente o pubkey diversa.
-     *         Non solleva mai eccezioni.
+     * @return true  se il server conferma la mappatura name → pubkey;
+     *         false se il server ha RISPOSTO e la mappatura non regge (formato
+     *               invalido, HTTP non-200, JSON malformato, name assente,
+     *               pubkey diversa) — cioè un esito definitivo;
+     *         null  se non è stato possibile verificare ORA (rete assente, DNS
+     *               giù, timeout). NON è un fallimento della verifica.
+     *
+     * La distinzione è il punto. Prima un errore di rete tornava `false` come un
+     * NIP-05 davvero falso, e il chiamante lo scriveva in cache per 24 ore: un
+     * contatto legittimo compariva come non verificato per un giorno intero dopo
+     * un singolo momento di rete assente. Su mobile è la norma, non un caso limite.
+     *
+     * Non solleva mai eccezioni.
      */
-    suspend fun verify(nip05: String, pubkeyHex: String): Boolean = withContext(Dispatchers.IO) {
+    suspend fun verify(nip05: String, pubkeyHex: String): Boolean? = withContext(Dispatchers.IO) {
         val parsed = parse(nip05) ?: return@withContext false
         if (!pubkeyHex.matches(Regex("^[0-9a-fA-F]{64}$"))) return@withContext false
 
@@ -90,8 +99,16 @@ class Nip05Verifier @Inject constructor() {
                     ?: return@use false
                 claimed.equals(pubkeyHex, ignoreCase = true)
             }
+        } catch (e: java.io.IOException) {
+            // Rete assente, DNS giù, timeout, TLS non negoziabile: il server non ha
+            // detto nulla, quindi non sappiamo. `null` così il chiamante non incide
+            // una spunta negativa che poi resterebbe in cache.
+            Log.d(TAG, "$nip05: non verificabile ora (${e.javaClass.simpleName}: ${e.message})")
+            null
         } catch (e: Exception) {
-            Log.d(TAG, "$nip05: ${e.message}")
+            // Risposta ricevuta ma inutilizzabile (JSON malformato, struttura
+            // inattesa): esito definitivo, il server ha parlato.
+            Log.d(TAG, "$nip05: risposta non valida (${e.javaClass.simpleName}: ${e.message})")
             false
         }
     }
