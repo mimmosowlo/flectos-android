@@ -48,11 +48,30 @@ class AccountsRepository @Inject constructor(
         val nip46BunkerSecret: String? = null,
     )
 
+    /**
+     * Account registrati, scartando le voci illeggibili.
+     *
+     * Il filtro non è paranoia: Gson popola i campi per REFLECTION e non rispetta la
+     * non-nullabilità di Kotlin, quindi può restituire un `Account` con `pubkeyHex`
+     * null senza lanciare nulla. È successo davvero — finché le regole R8 non
+     * proteggevano questa classe, i nomi dei campi venivano offuscati e il JSON
+     * salvato aveva chiavi tipo `{"a":…}`. Rese le regole corrette, quel JSON non
+     * corrisponde più a nulla: ogni campo torna null e il primo uso (npubShort nelle
+     * Impostazioni) esplodeva con NullPointerException a ogni apertura.
+     *
+     * Le voci non valide si scartano: l'identità attiva viene ri-registrata da
+     * registerActive(), gli altri account si rifanno con un login. Meglio perdere il
+     * registro che l'app.
+     */
     fun list(): List<Account> {
         val json = prefs.getString(KEY_ACCOUNTS, null) ?: return emptyList()
-        return runCatching {
-            gson.fromJson<List<Account>>(json, object : TypeToken<List<Account>>() {}.type)
-        }.getOrDefault(emptyList())
+        val parsed: List<Account?> = runCatching {
+            gson.fromJson<List<Account?>>(json, object : TypeToken<List<Account?>>() {}.type)
+        }.getOrNull() ?: return emptyList()
+        @Suppress("SENSELESS_COMPARISON")
+        return parsed.filterNotNull().filter { acc ->
+            acc.pubkeyHex != null && HEX64.matches(acc.pubkeyHex) && acc.method != null
+        }
     }
 
     fun activePubkey(): String? = prefs.getString(KEY_ACTIVE, null)
@@ -144,5 +163,6 @@ class AccountsRepository @Inject constructor(
         private const val KEY_ACTIVE = "active_pubkey"
         /** DB storico single-account: ereditato dal primo account (no migrazione). */
         const val LEGACY_DB_NAME = "flectos.db"
+        private val HEX64 = Regex("^[0-9a-f]{64}$", RegexOption.IGNORE_CASE)
     }
 }
