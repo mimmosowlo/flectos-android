@@ -24,7 +24,15 @@ import javax.inject.Inject
 class NostrWebSocketService : Service() {
 
     @Inject lateinit var wsClient: NostrWebSocketClient
-    @Inject lateinit var messageRepository: MessageRepository
+    /**
+     * Lazy, non iniettato subito: MessageRepository dipende dai DAO, e ogni provider
+     * di DAO chiama DatabaseHolder.get(), che LANCIA finché il database non è stato
+     * aperto. Con l'iniezione diretta l'eccezione partiva durante onCreate — prima
+     * che qualunque nostro controllo potesse girare — e faceva crashare il service.
+     */
+    @Inject lateinit var messageRepository: dagger.Lazy<MessageRepository>
+    /** Serve a sapere se il DB è pronto PRIMA di toccare qualsiasi cosa lo usi. */
+    @Inject lateinit var databaseHolder: com.flectos.data.local.DatabaseHolder
     @Inject lateinit var relayRepository: RelayRepository
     @Inject lateinit var inboxRepository: InboxRepository
     @Inject lateinit var networkMonitor: NetworkMonitor
@@ -68,6 +76,19 @@ class NostrWebSocketService : Service() {
             return START_NOT_STICKY
         }
 
+        // Database non ancora aperto: succede quando ANDROID resuscita il service da
+        // solo (START_STICKY) dopo che il processo è morto — per esempio al riavvio
+        // che applica un cambio account, o quando il sistema recupera memoria. In
+        // quel momento nessuno ha ancora sbloccato con la biometrica, quindi il DB
+        // non c'è e ogni DAO lancia. Prima questo diventava un crash a ripetizione:
+        // il service moriva, Android lo ricreava, e daccapo.
+        // Ci fermiamo e basta: MainActivity riavvia il service dopo lo sblocco.
+        if (!databaseHolder.isReady()) {
+            Log.w(TAG, "Database non ancora aperto: il service si ferma e riparte dopo lo sblocco")
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
         if (!started) {
             started = true
             // Rete tornata → riconnetti subito i relay giù, azzerandone il backoff.
@@ -77,7 +98,7 @@ class NostrWebSocketService : Service() {
             scope.launch {
                 // Stesso ordine del ViewModel (FIX S55): registra la sub PRIMA di
                 // connettere i relay, così è sempre presente quando arriva l'OK dell'AUTH.
-                messageRepository.subscribeToMessages(pubkey)
+                messageRepository.get().subscribeToMessages(pubkey)
                 // Idratazione di riserva dello stato inbox, dal proprio kind:10050.
                 // La via principale è l'entitlement (ConversationViewModel.reconcileInbox);
                 // questa copre i casi in cui quella non risponde — offline, server giù,
