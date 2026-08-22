@@ -84,10 +84,33 @@ class AccountsRepository @Inject constructor(
      * Registra (o aggiorna) l'identità ATTUALMENTE attiva in KeyManager come
      * account nel registro, e la marca come attiva. Da chiamare dopo ogni login.
      */
-    /** Nome DB dell'account attivo (fallback: DB storico). Usato per aprire il DB giusto. */
+    /** Chi possiede il DB storico, se lo sappiamo. */
+    private fun legacyDbOwner(): String? = prefs.getString(KEY_LEGACY_DB_OWNER, null)
+
+    /** Nome DB per-identità, usato da chi non può ereditare quello storico. */
+    private fun dbNameFor(pubkeyHex: String) = "flectos-${pubkeyHex.take(16)}.db"
+
+    /**
+     * Nome del file DB dell'account attivo.
+     *
+     * Regola di sicurezza: nessuna identità eredita [LEGACY_DB_NAME] alla cieca. La
+     * passphrase SQLCipher è unica per l'app, quindi aprire il database di un'altra
+     * identità non produce alcun errore — mostrerebbe semplicemente i suoi messaggi
+     * sotto il pubkey sbagliato. È già successo: con il registro illeggibile, un
+     * secondo account si è visto assegnare il DB del primo.
+     */
     fun activeDbName(): String {
         val active = activePubkey() ?: return LEGACY_DB_NAME
-        return get(active)?.dbName ?: LEGACY_DB_NAME
+        get(active)?.dbName?.let { return it }
+        // L'identità attiva non è nel registro: installazione pulita, oppure registro
+        // riparato dopo un danno. Si eredita il DB storico solo quando è sicuro.
+        val owner = legacyDbOwner()
+        return when {
+            owner == active -> LEGACY_DB_NAME          // suo di diritto
+            owner != null -> dbNameFor(active)         // è di un'altra identità
+            list().isEmpty() -> LEGACY_DB_NAME         // nessun altro account: è suo
+            else -> dbNameFor(active)                  // registro incoerente: prudenza
+        }
     }
 
     fun registerActive() {
@@ -96,10 +119,23 @@ class AccountsRepository @Inject constructor(
         // dbName: mantieni quello già assegnato (re-login); altrimenti il primo
         // account eredita "flectos.db", i successivi un file per-pubkey.
         val existing = get(pub)
-        val dbName = existing?.dbName ?: if (list().none { it.dbName == LEGACY_DB_NAME }) {
-            LEGACY_DB_NAME
-        } else {
-            "flectos-${pub.take(16)}.db"
+        // Chi può ereditare il DB storico. Prima si guardava solo se un altro account
+        // lo rivendicasse NEL REGISTRO: con il registro illeggibile quel controllo
+        // diceva "libero" e il nuovo account si prendeva il database del primo. Ora
+        // la proprietà è registrata a parte, in chiaro, e vale più del registro.
+        val owner = legacyDbOwner()
+        val dbName = existing?.dbName ?: when {
+            owner == pub -> LEGACY_DB_NAME
+            owner != null -> dbNameFor(pub)
+            // Nessun proprietario registrato: lo eredita solo se è davvero il primo,
+            // cioè se nessun altro account valido esiste già.
+            list().none { it.pubkeyHex != pub } -> LEGACY_DB_NAME
+            else -> dbNameFor(pub)
+        }
+        // Fissa la proprietà del DB storico alla prima assegnazione: da qui in avanti
+        // nessun'altra identità potrà ereditarlo, qualunque cosa succeda al registro.
+        if (dbName == LEGACY_DB_NAME && owner == null) {
+            prefs.edit().putString(KEY_LEGACY_DB_OWNER, pub).commit()
         }
         val snapshot = Account(
             pubkeyHex = pub,
@@ -161,6 +197,15 @@ class AccountsRepository @Inject constructor(
         private const val PREFS_NAME = "flectos_accounts_v1"
         private const val KEY_ACCOUNTS = "accounts_json"
         private const val KEY_ACTIVE = "active_pubkey"
+        /**
+         * Pubkey proprietaria di [LEGACY_DB_NAME]. Volutamente una preferenza SEMPLICE
+         * e non un campo del JSON del registro: quel JSON è già stato illeggibile una
+         * volta (nomi dei campi offuscati da R8), e proprio in quell'occasione un
+         * secondo account si è visto assegnare il database del primo. Una stringa
+         * piatta non ha nomi di campo da offuscare, quindi non può subire lo stesso
+         * guasto.
+         */
+        private const val KEY_LEGACY_DB_OWNER = "legacy_db_owner"
         /** DB storico single-account: ereditato dal primo account (no migrazione). */
         const val LEGACY_DB_NAME = "flectos.db"
         private val HEX64 = Regex("^[0-9a-f]{64}$", RegexOption.IGNORE_CASE)
