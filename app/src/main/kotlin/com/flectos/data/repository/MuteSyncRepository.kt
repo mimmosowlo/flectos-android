@@ -1,5 +1,6 @@
 package com.flectos.data.repository
 
+import android.util.Log
 import com.flectos.data.local.BlockedDao
 import com.flectos.data.local.RelayRepository
 import com.flectos.data.local.entities.BlockedUserEntity
@@ -18,6 +19,8 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private const val TAG = "MuteSync"
+
 /**
  * Sync cross-device della block list via NIP-51 kind:10000 CIFRATO (opt-in, default OFF).
  * Parità web (nip51Mute): i pubkey bloccati vanno SOLO nel content cifrato NIP-44
@@ -28,6 +31,7 @@ import javax.inject.Singleton
  * best-effort e non distruttiva (Android è tipicamente mono-dispositivo). Scrive/legge
  * solo NIP-44; le mute list NIP-04 legacy vengono ignorate.
  */
+
 @Singleton
 class MuteSyncRepository @Inject constructor(
     private val wsClient: NostrWebSocketClient,
@@ -80,6 +84,14 @@ class MuteSyncRepository @Inject constructor(
             if (!relayRepository.syncBlocks.first()) return@launch
             keyManager.getPublicKeyHex() ?: return@launch
             val blocked = blockedDao.getAll().first()
+            // Mai pubblicare una mute list VUOTA: il kind:10000 è replaceable, quindi
+            // sostituirebbe il backup remoto con il nulla. Qui il danno è peggiore
+            // che altrove — perdere la lista dei bloccati significa tornare a sentire
+            // chi si era scelto di non sentire, su tutti i dispositivi.
+            if (blocked.isEmpty()) {
+                Log.d(TAG, "push saltato: nessun bloccato in locale, non sovrascrivo il backup")
+                return@launch
+            }
             val tags = blocked.map { listOf("p", it.pubkey) }
             val content = nip17.nip44EncryptSelfAny(gson.toJson(tags))
             val event = nip17.signEventAny(10000, content, emptyList())

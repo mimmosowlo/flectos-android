@@ -1,5 +1,6 @@
 package com.flectos.data.repository
 
+import android.util.Log
 import com.flectos.data.local.RelayRepository
 import com.flectos.data.local.SavedContactDao
 import com.flectos.data.local.entities.SavedContactEntity
@@ -18,12 +19,15 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private const val TAG = "ContactSync"
+
 /**
  * Sync cross-device della rubrica via NIP-51 kind:30000 (follow set) CIFRATO (opt-in,
  * default OFF). Parità web (nip51Contacts): i pubkey vanno SOLO nel content cifrato
  * NIP-44 self-encrypt; unico tag pubblico ["d","flectos-contacts"] per l'addressability
  * — il grafo sociale non è mai pubblico (niente kind:3). Pull in UNION (non distruttivo).
  */
+
 @Singleton
 class ContactSyncRepository @Inject constructor(
     private val wsClient: NostrWebSocketClient,
@@ -76,6 +80,16 @@ class ContactSyncRepository @Inject constructor(
             if (!relayRepository.syncContacts.first()) return@launch
             keyManager.getPublicKeyHex() ?: return@launch
             val saved = savedContactDao.getAll().first()
+            // Mai pubblicare una rubrica VUOTA: il kind:30000 è replaceable, quindi
+            // sostituirebbe il backup remoto con il nulla. Dopo un "cancella dati" o
+            // un login su un dispositivo nuovo il DB locale è vuoto per qualche
+            // istante, e un push in quel momento distruggerebbe l'unica copia.
+            // Il prezzo è che svuotare deliberatamente la rubrica non si propaga: si
+            // preferisce non propagare una cancellazione che perderla per sbaglio.
+            if (saved.isEmpty()) {
+                Log.d(TAG, "push saltato: rubrica locale vuota, non sovrascrivo il backup")
+                return@launch
+            }
             val tags = saved.map { listOf("p", it.pubkey) }
             val content = nip17.nip44EncryptSelfAny(gson.toJson(tags))
             val event = nip17.signEventAny(30000, content, listOf(listOf("d", CONTACTS_D)))

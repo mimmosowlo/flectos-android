@@ -1,5 +1,6 @@
 package com.flectos.data.repository
 
+import android.util.Log
 import com.flectos.data.local.ContactDao
 import com.flectos.data.local.RelayRepository
 import com.flectos.data.local.entities.ContactEntity
@@ -19,6 +20,8 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private const val TAG = "NicknameSync"
+
 /**
  * Sync cross-device dei soprannomi (petname per-contatto) via NIP-78 kind:30078
  * CIFRATO verso sé (opt-in, default OFF). Parità web (nip51Nicknames): i nomi vanno
@@ -29,6 +32,7 @@ import javax.inject.Singleton
  * Merge non distruttivo: adotta i nomi remoti (remote-wins sui conflitti) mantenendo i
  * soprannomi presenti solo in locale. Le cancellazioni non si propagano (conservativo).
  */
+
 @Singleton
 class NicknameSyncRepository @Inject constructor(
     private val wsClient: NostrWebSocketClient,
@@ -85,6 +89,14 @@ class NicknameSyncRepository @Inject constructor(
             val map = contactDao.getAllContacts().first()
                 .filter { it.nickname.isNotBlank() }
                 .associate { it.pubkey to it.nickname }
+            // Mai pubblicare una mappa VUOTA: il kind:30078 è addressable, quindi
+            // rimpiazzerebbe il backup remoto con il nulla. Dopo un "cancella dati" o
+            // su un dispositivo nuovo i soprannomi locali sono zero per qualche
+            // istante, e un push in quel momento distruggerebbe l'unica copia.
+            if (map.isEmpty()) {
+                Log.d(TAG, "push saltato: nessun soprannome locale, non sovrascrivo il backup")
+                return@launch
+            }
             val content = nip17.nip44EncryptSelfAny(gson.toJson(map))
             val event = nip17.signEventAny(NICKNAMES_KIND, content, listOf(listOf("d", NICKNAMES_D)))
             wsClient.publish(event)

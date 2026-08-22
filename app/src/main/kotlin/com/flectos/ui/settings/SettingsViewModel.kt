@@ -23,6 +23,7 @@ import com.flectos.domain.crypto.Nip46SignerManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -33,6 +34,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.crypto.Cipher
 import javax.inject.Inject
+
+// Attesa fra il PULL e il PUSH quando si accende una sincronizzazione. Pubblicare
+// subito la lista locale sovrascriverebbe il backup remoto con quello che c'e' su
+// QUESTO dispositivo — e dopo un "cancella dati", o su un telefono nuovo, e' vuoto.
+// I pull sono additivi (uniscono, non rimuovono), quindi dando loro il tempo di
+// arrivare il push successivo pubblica l'unione invece di una cancellazione.
+private const val SYNC_PULL_GRACE_MS = 6_000L
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
@@ -114,7 +122,11 @@ class SettingsViewModel @Inject constructor(
     fun setSyncBlocks(enabled: Boolean) {
         viewModelScope.launch {
             relayRepository.setSyncBlocks(enabled)
-            if (enabled) { muteSyncRepository.push(); muteSyncRepository.subscribe() }
+            if (enabled) {
+                muteSyncRepository.subscribe()
+                delay(SYNC_PULL_GRACE_MS)
+                muteSyncRepository.push()
+            }
         }
     }
 
@@ -125,7 +137,11 @@ class SettingsViewModel @Inject constructor(
     fun setSyncContacts(enabled: Boolean) {
         viewModelScope.launch {
             relayRepository.setSyncContacts(enabled)
-            if (enabled) { contactSyncRepository.push(); contactSyncRepository.subscribe() }
+            if (enabled) {
+                contactSyncRepository.subscribe()
+                delay(SYNC_PULL_GRACE_MS)
+                contactSyncRepository.push()
+            }
         }
     }
 
@@ -136,7 +152,11 @@ class SettingsViewModel @Inject constructor(
     fun setSyncNicknames(enabled: Boolean) {
         viewModelScope.launch {
             relayRepository.setSyncNicknames(enabled)
-            if (enabled) { nicknameSyncRepository.push(); nicknameSyncRepository.subscribe() }
+            if (enabled) {
+                nicknameSyncRepository.subscribe()
+                delay(SYNC_PULL_GRACE_MS)
+                nicknameSyncRepository.push()
+            }
         }
     }
 
