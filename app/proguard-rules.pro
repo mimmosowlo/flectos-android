@@ -16,6 +16,27 @@
 -keep class com.flectos.domain.model.** { <fields>; }
 -keep class com.flectos.data.local.entities.** { <fields>; }
 
+# Modelli Gson che vivono FUORI dai due package qui sopra. Senza queste regole R8
+# ne rinomina i campi — che Gson cerca per nome — e può fondere o rendere astratte
+# le classi. In release l'app falliva così, aprendo il piano inbox:
+#   "Abstract classes can't be instantiated! ... Class name: q6.x3"
+# (vedi https://github.com/google/gson/blob/main/Troubleshooting.md#r8-abstract-class)
+#
+# Il guasto esiste SOLO nelle build minificate: il build-check di debug non lo
+# vede, quindi va tenuto in conto quando si aggiunge un modello nuovo.
+#
+# Entitlement e piani (inbox, Blossom): risposte di /api/entitlement/* e
+# /api/blossom/usage. Rotte queste, l'app crede di non avere alcun piano attivo.
+-keep class com.flectos.data.repository.Entitlement* { *; }
+-keep class com.flectos.data.repository.Blossom* { *; }
+-keep class com.flectos.data.repository.StorageUsage { *; }
+-keep class com.flectos.data.repository.TiersResponse { *; }
+# Registro multi-account: serializzato in JSON nello store cifrato. Se si rompe,
+# gli account registrati diventano invisibili.
+-keep class com.flectos.data.repository.AccountsRepository$Account { *; }
+# Manifest del Drive e descrittori di condivisione.
+-keep class com.flectos.domain.drive.** { *; }
+
 # Preserva i campi annotati con @SerializedName anche se la classe viene obfuscata.
 -keepclassmembers,allowobfuscation class * {
   @com.google.gson.annotations.SerializedName <fields>;
