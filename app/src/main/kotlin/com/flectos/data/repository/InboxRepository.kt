@@ -6,10 +6,12 @@ import com.flectos.data.remote.NostrWebSocketClient
 import com.flectos.domain.crypto.KeyManager
 import com.flectos.domain.crypto.Nip17
 import com.flectos.domain.model.NostrEvent
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
@@ -58,6 +60,11 @@ class InboxRepository @Inject constructor(
     // subId della REQ di riconciliazione in volo, per poterla chiudere appena il
     // 10050 arriva invece di aspettare il timeout.
     private val pendingSubId = AtomicReference<String?>(null)
+
+    // Chi sta aspettando di conoscere il proprio 10050 prima di ripubblicarlo.
+    // Vedi awaitKnownDmRelays: senza, una pubblicazione che parte prima che il
+    // 10050 sia arrivato fonderebbe con un insieme vuoto, cioè sostituirebbe.
+    private val ownListWaiters = java.util.concurrent.CopyOnWriteArrayList<CompletableDeferred<Unit>>()
 
     init {
         // Ascolto passivo del PROPRIO kind:10050, da qualunque subscription arrivi.
@@ -179,6 +186,8 @@ class InboxRepository @Inject constructor(
             .map { it[1] }
             .toSet()
         if (declared.isNotEmpty()) relayRepository.setKnownDmRelays(pub, declared)
+        // Sveglia chi sta aspettando di conoscere il 10050 prima di ripubblicarlo.
+        ownListWaiters.forEach { it.complete(Unit) }
         val host = relayRepository.inboxHost.first()
         val mine = RelayRepository.inboxRelayUrl(host, pub)
         val listed = event.tags.any { it.size >= 2 && it[0] == "relay" && it[1].equals(mine, ignoreCase = true) }
@@ -191,6 +200,31 @@ class InboxRepository @Inject constructor(
         Log.d(TAG, "Idratazione dal proprio kind:10050: inbox ATTIVA")
         wsClient.logRelay(mine, "idratazione: 10050 elenca l'inbox → ATTIVATA")
         relayRepository.setInboxEnabled(pub, true)
+    }
+
+    /**
+     * Relay dell'ultimo 10050 proprio, aspettando che arrivi se non lo conosciamo.
+     *
+     * Serve perché reconcileInbox() (ConversationViewModel) chiama activate() a OGNI
+     * avvio quando l'entitlement è attivo, e activate() ripubblica il 10050: quella
+     * pubblicazione corre contro la REQ che sta recuperando il 10050 esistente. Se
+     * vince la pubblicazione, la fusione lavora su un insieme vuoto — cioè
+     * SOSTITUISCE, ed è esattamente il bug che la fusione doveva impedire.
+     *
+     * Attesa breve e con timeout: se il 10050 non arriva (o non è mai esistito) si
+     * pubblica comunque con quello che si sa, senza bloccare l'attivazione.
+     */
+    private suspend fun awaitKnownDmRelays(pub: String): Set<String> {
+        relayRepository.knownDmRelays(pub).let { if (it.isNotEmpty()) return it }
+        val waiter = CompletableDeferred<Unit>()
+        ownListWaiters.add(waiter)
+        try {
+            reconcileFromOwnDmRelayList() // assicura che una REQ sia in volo
+            withTimeoutOrNull(KNOWN_DM_RELAYS_WAIT_MS) { waiter.await() }
+        } finally {
+            ownListWaiters.remove(waiter)
+        }
+        return relayRepository.knownDmRelays(pub)
     }
 
     /**
@@ -209,7 +243,7 @@ class InboxRepository @Inject constructor(
     private suspend fun publishDmRelayList(includeInbox: Boolean) {
         val pub = keyManager.getPublicKeyHex() ?: return
         val set = LinkedHashSet(relayRepository.relays.first())
-        set.addAll(relayRepository.knownDmRelays(pub))
+        set.addAll(awaitKnownDmRelays(pub))
         val mine = inboxUrl()
         // L'inbox va gestita esplicitamente in ENTRAMBE le direzioni: la fusione
         // potrebbe reintrodurla da un 10050 precedente proprio mentre l'utente la sta
@@ -252,8 +286,14 @@ class InboxRepository @Inject constructor(
 
         // Tetto ai relay dichiarati nel kind:10050. La fusione con quanto pubblicato
         // da altri client può far crescere la lista; oltre un certo punto ogni
-        // mittente paga connessioni in più a ogni invio. L'inbox resta comunque
-        // sempre inclusa, fuori dal conteggio.
+        // mittente paga connessioni in più a ogni invio. L'inbox rientra nel
+        // conteggio, ma viene inserita per PRIMA: così il taglio non può mai
+        // toccarla, che è l'unica garanzia che serve.
         const val MAX_PUBLISHED_DM_RELAYS = 8
+
+        // Quanto aspettare il proprio 10050 prima di ripubblicarlo. Corto: se il
+        // 10050 non esiste ancora (account nuovo) questo tempo è speso a vuoto a
+        // ogni attivazione, e l'attivazione non deve sembrare bloccata.
+        const val KNOWN_DM_RELAYS_WAIT_MS = 4_000L
     }
 }
