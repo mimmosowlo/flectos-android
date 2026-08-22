@@ -10,6 +10,13 @@ import dagger.hilt.android.HiltAndroidApp
 @HiltAndroidApp
 class FlectosApp : Application(), SingletonImageLoader.Factory {
 
+    override fun onCreate() {
+        // PRIMA di super.onCreate(): l'inizializzazione di Hilt può essa stessa
+        // crashare, e in quel caso vogliamo comunque lo stack trace.
+        CrashLog.install(this)
+        super.onCreate()
+    }
+
     /**
      * Coil 3 esternalizza il network fetcher: senza una factory esplicita
      * (o senza che il classpath scanning trovi il modulo coil-network-okhttp)

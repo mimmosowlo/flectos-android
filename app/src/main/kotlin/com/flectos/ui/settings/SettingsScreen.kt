@@ -155,6 +155,7 @@ fun SettingsScreen(
     var showInboxPlanModal by remember { mutableStateOf(false) }
     var showRelayLog by remember { mutableStateOf(false) }
     val relayLog by viewModel.relayLog.collectAsState()
+    var showCrashLog by remember { mutableStateOf(false) }
     val storageUsage by viewModel.storageUsage.collectAsState()
     var showBlossomPlanModal by remember { mutableStateOf(false) }
     var showStorageCleanupModal by remember { mutableStateOf(false) }
@@ -166,6 +167,9 @@ fun SettingsScreen(
     var showLogoutDialog by remember { mutableStateOf(false) }
     var biometricOpError by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
+    // Letto una volta sola: il file non cambia mentre la schermata è aperta, e
+    // rileggerlo a ogni ricomposizione sarebbe I/O inutile sul thread di UI.
+    val lastCrash = remember { com.flectos.CrashLog.read(context) }
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     val scope = rememberCoroutineScope()
     var copiedFeedback by remember { mutableStateOf(false) }
@@ -505,6 +509,19 @@ fun SettingsScreen(
                         onClick = { showRelayLog = true },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Diagnostica connessioni relay") }
+                    // Compare solo se c'è davvero un crash da mostrare: una voce
+                    // sempre presente inviterebbe a cercare problemi inesistenti.
+                    if (lastCrash != null) {
+                        TextButton(
+                            onClick = { showCrashLog = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                "Mostra l'ultimo crash",
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
                 }
             }
 
@@ -1010,6 +1027,38 @@ fun SettingsScreen(
                 Spacer(Modifier.height(16.dp))
             }
         }
+    }
+
+    if (showCrashLog && lastCrash != null) {
+        AlertDialog(
+            onDismissRequest = { showCrashLog = false },
+            title = { Text("Ultimo crash") },
+            text = {
+                LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
+                    item {
+                        Text(
+                            "Anche in: ${com.flectos.CrashLog.path(context)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(lastCrash, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Crash Flectos", lastCrash))
+                    showCrashLog = false
+                }) { Text("Copia tutto") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    com.flectos.CrashLog.clear(context)
+                    showCrashLog = false
+                }) { Text("Cancella") }
+            }
+        )
     }
 
     if (showRelayLog) {
