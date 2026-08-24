@@ -30,7 +30,9 @@ class BlossomUploader @Inject constructor(
     private val gson = GsonBuilder().disableHtmlEscaping().create()
 
     companion object {
-        const val DEFAULT_SERVER = "https://blossom.primal.net"
+        // Allineato a RelayRepository.DEFAULT_BLOSSOM_SERVER e al sito: il Blossom di
+        // Flectos. Un server di terzi non conosce l'utente e rifiuta l'upload.
+        const val DEFAULT_SERVER = "https://flectos.com/blossom"
     }
 
     /** Carica il ciphertext (PUT <server>/upload) e restituisce l'URL https del blob. */

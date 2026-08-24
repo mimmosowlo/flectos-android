@@ -47,7 +47,14 @@ class RelayRepository @Inject constructor(
         const val DEFAULT_UPLOAD_SERVER = "https://nostr.build/api/v2/upload/files"
         // Server Blossom per i MEDIA CIFRATI E2E: i server NIP-96 rifiutano il
         // ciphertext octet-stream, Blossom lo accetta (store di blob per SHA-256).
-        const val DEFAULT_BLOSSOM_SERVER = "https://blossom.primal.net"
+        //
+        // Il default è il Blossom di FLECTOS, lo stesso del sito. Prima qui c'era
+        // blossom.primal.net: un server di terzi, che non conosce l'utente e rifiuta
+        // l'upload — voce e immagini fallivano con un generico "controlla la
+        // connessione". Non si notava finché il valore salvato sopravviveva; bastava
+        // reinstallare o cancellare i dati per ritrovarsi sul default sbagliato.
+        // Chi ha già un valore salvato lo mantiene: cambia solo il default.
+        const val DEFAULT_BLOSSOM_SERVER = "https://flectos.com/blossom"
         // Fase 4 — Inbox relay personale (paid-only, gating lato server). URL per-pubkey:
         // "<host>/<pubkeyHex>". host di default = produzione.
         const val DEFAULT_INBOX_HOST = "wss://inbox.flectos.com"

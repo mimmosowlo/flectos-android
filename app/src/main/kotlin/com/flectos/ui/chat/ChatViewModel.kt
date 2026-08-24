@@ -244,7 +244,11 @@ class ChatViewModel @Inject constructor(
                 repository.sendMediaMessage(url, mediaType, contactPubkey, file = enc.meta)
             } catch (e: Exception) {
                 android.util.Log.e("ChatVM", "sendMedia error", e)
-                _uploadError.value = "Upload fallito. Controlla la connessione."
+                // Il motivo VERO invece di un generico "controlla la connessione":
+                // quel messaggio ha nascosto per giorni un 401 del server Blossom
+                // (default sbagliato), mandando l'utente a cercare un problema di
+                // rete che non c'era. Troncato: e' un messaggio d'errore, non un log.
+                _uploadError.value = "Upload fallito: " + (e.message?.take(140) ?: "errore sconosciuto")
             } finally {
                 _uploading.value = false
             }

@@ -225,7 +225,11 @@ class GroupViewModel @Inject constructor(
                 groupRepository.sendGroupMediaMessage(groupId, url, enc.meta, groupExpiration(groupId))
             } catch (e: Exception) {
                 android.util.Log.e("GroupViewModel", "sendMedia fallito: ${e.message}")
-                _uploadError.value = "Upload fallito. Controlla la connessione."
+                // Il motivo VERO invece di un generico "controlla la connessione":
+                // quel messaggio ha nascosto per giorni un 401 del server Blossom
+                // (default sbagliato), mandando l'utente a cercare un problema di
+                // rete che non c'era. Troncato: è un messaggio d'errore, non un log.
+                _uploadError.value = "Upload fallito: " + (e.message?.take(140) ?: "errore sconosciuto")
             } finally {
                 _uploading.value = false
             }
