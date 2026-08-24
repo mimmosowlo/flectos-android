@@ -130,7 +130,11 @@ class NostrRelayConnection(
     /** True se [url] è un relay configurato dall'utente (non solo un discovery). */
     private val isUserRelay: (url: String) -> Boolean,
     /** Diario di connessione leggibile dall'utente (Impostazioni → Diagnostica). */
-    private val onLog: (String) -> Unit = {}
+    private val onLog: (String) -> Unit = {},
+    /** Esito di una pubblicazione su QUESTO relay: (eventId, ok, motivo). */
+    private val onPublishOutcome: (String, Boolean, String?) -> Unit = { _, _, _ -> },
+    /** Evento ARRIVATO da QUESTO relay. */
+    private val onEventSeen: (String) -> Unit = {}
 ) {
     private var ws: WebSocket? = null
     /** Fallimenti consecutivi dall'ultima connessione riuscita. Guida il backoff. */
@@ -307,6 +311,9 @@ class NostrRelayConnection(
             when (array[0].asString) {
                 "EVENT"  -> {
                     val event = gson.fromJson(array[2], NostrEvent::class.java)
+                    // PRIMA del filtro duplicati: e' proprio il secondo arrivo dello
+                    // stesso evento a rivelare un relay in piu' che l'ha consegnato.
+                    onEventSeen(event.id)
                     if (isDuplicate(event.id)) {
                         // Stesso evento già consegnato in questa sessione (da un
                         // altro relay) → niente di nuovo, ma non è una perdita.
@@ -378,6 +385,9 @@ class NostrRelayConnection(
     }
 
     private fun handleOk(eventId: String, success: Boolean, message: String) {
+        // Prima di ogni altra cosa: e' l'unico punto in cui si sa QUALE relay ha
+        // accettato o rifiutato un evento, e senza registrarlo l'informazione si perde.
+        onPublishOutcome(eventId, success, message.ifBlank { null })
         if (success) {
             Log.d(TAG, "[$url] OK eventId=$eventId message=$message")
         } else {
@@ -500,7 +510,8 @@ class NostrRelayConnection(
 @Singleton
 class NostrWebSocketClient @Inject constructor(
     private val okHttpClient: OkHttpClient,
-    private val gson: Gson
+    private val gson: Gson,
+    private val deliveryTrace: DeliveryTraceStore
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _events = MutableSharedFlow<NostrEvent>(extraBufferCapacity = 128)
@@ -658,6 +669,12 @@ class NostrWebSocketClient @Inject constructor(
                     try {
                         val array = JsonParser.parseString(text).asJsonArray
                         if (array[0].asString == "OK" && array[1].asString == eventId) {
+                            // E' il percorso con cui si scrive sull'inbox del
+                            // destinatario: senza registrarlo qui, il pannello dei
+                            // dettagli non mostrerebbe proprio la riga che conta.
+                            val ok = array.size() > 2 && array[2].asBoolean
+                            val reason = if (array.size() > 3) array[3].asString.ifBlank { null } else null
+                            deliveryTrace.recordOutcome(eventId, url, ok, reason)
                             done.complete(Unit)
                         }
                         // Qualunque altra risposta (NOTICE, "auth-required", ecc.) viene
@@ -756,7 +773,11 @@ class NostrWebSocketClient @Inject constructor(
             // eccome: vanno loggati a warn come quelli dei relay configurati, non
             // declassati a rumore di discovery.
             isUserRelay = { u -> userRelays.contains(u) || extraRelays.contains(u) },
-            onLog = { msg -> logRelay(url, msg) }
+            onLog = { msg -> logRelay(url, msg) },
+            onPublishOutcome = { eventId, ok, reason ->
+                deliveryTrace.recordOutcome(eventId, url, ok, reason)
+            },
+            onEventSeen = { eventId -> deliveryTrace.recordSeen(eventId, url) }
         )
         connections[url] = conn; conn.connect()
     }

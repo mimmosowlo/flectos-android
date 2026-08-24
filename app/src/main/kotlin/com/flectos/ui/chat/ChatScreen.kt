@@ -35,6 +35,7 @@ import com.flectos.data.location.LocationProvider
 import com.flectos.domain.geo.Geohash
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Mic
@@ -154,6 +155,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     var optimisticText by remember { mutableStateOf<String?>(null) }
     val replyTo by viewModel.replyTo.collectAsState()
     var selectedMessage by remember { mutableStateOf<MessageEntity?>(null) }
+    var deliveryFor by remember { mutableStateOf<MessageEntity?>(null) }
     var forwardContent by remember { mutableStateOf<String?>(null) }
     var showNicknameDialog by remember { mutableStateOf(false) }
     var showProfile by remember { mutableStateOf(false) }
@@ -284,6 +286,11 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                             viewModel.setReplyTo(selectedMessage)
                             selectedMessage = null
                         }) { Icon(Icons.AutoMirrored.Filled.Reply, "Rispondi") }
+
+                        IconButton(onClick = {
+                            deliveryFor = selectedMessage
+                            selectedMessage = null
+                        }) { Icon(Icons.Default.Hub, "Dettagli consegna") }
 
                         IconButton(onClick = {
                             val sel = selectedMessage!!
@@ -626,6 +633,17 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     }
 
     // Dialog eliminazione di un messaggio proprio: per me (locale) o per tutti (kind:5)
+    deliveryFor?.let { target ->
+        // Le tracce arrivano DOPO la risposta dei relay, cioè spesso dopo l'apertura
+        // del dialogo: si osserva lo StateFlow invece di leggere una volta sola.
+        val traces by viewModel.deliveryTraces.collectAsState()
+        DeliveryDetailsDialog(
+            trace = viewModel.traceFor(target.id, traces),
+            isOwn = target.isOwn,
+            onDismiss = { deliveryFor = null }
+        )
+    }
+
     deleteDialogFor?.let { target ->
         AlertDialog(
             onDismissRequest = { deleteDialogFor = null },

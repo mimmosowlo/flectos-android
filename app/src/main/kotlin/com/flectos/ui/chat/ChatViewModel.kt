@@ -29,6 +29,7 @@ class ChatViewModel @Inject constructor(
     private val profileRepository: ProfileRepository,
     private val keyManager: KeyManager,
     private val appState: AppStateTracker,
+    private val deliveryTrace: com.flectos.data.remote.DeliveryTraceStore,
     private val readStatusRepository: ReadStatusRepository,
     private val savedStateHandle: SavedStateHandle,
     private val nip96: Nip96Uploader,
@@ -256,6 +257,13 @@ class ChatViewModel @Inject constructor(
     }
 
     fun clearUploadError() { _uploadError.value = null }
+
+    // ── Dettagli di consegna ────────────────────────────────────────────────────
+    val deliveryTraces = deliveryTrace.traces
+
+    /** Traccia da mostrare per il messaggio [messageId]. Vedi DeliveryTraceStore. */
+    fun traceFor(messageId: String, all: Map<String, com.flectos.data.remote.DeliveryTrace>) =
+        deliveryTrace.traceFor(messageId, all)
 
     /**
      * Media E2EE: scarica il ciphertext da Blossom, ne verifica l'integrità

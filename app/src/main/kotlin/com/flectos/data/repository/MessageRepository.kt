@@ -43,6 +43,7 @@ class MessageRepository @Inject constructor(
     private val notificationHelper: NotificationHelper,
     private val appState: AppStateTracker,
     private val dmRelayRepository: DmRelayRepository,
+    private val deliveryTrace: com.flectos.data.remote.DeliveryTraceStore,
     // Lazy per evitare dipendenza circolare (GroupRepository → MessageRepository transitivo via Nip17)
     private val groupRepository: dagger.Lazy<GroupRepository>
 ) {
@@ -75,14 +76,31 @@ class MessageRepository @Inject constructor(
      * in background, ripubblicando lo stesso evento (idempotente, dedup per id) sui
      * relay scoperti. La self-copy NON passa da qui: resta sui soli relay propri.
      */
-    private fun routeToRecipient(toRecipient: NostrEvent, recipientPubkeyHex: String) {
+    private fun routeToRecipient(
+        toRecipient: NostrEvent,
+        recipientPubkeyHex: String,
+        /** id con cui il messaggio è salvato in chat (la copia per sé), se esiste. */
+        displayedId: String? = null,
+    ) {
+        // Lega i due id: in chat si vede la copia per sé, ma la consegna che conta è
+        // quella dell'evento diretto al destinatario. Senza, il pannello mostrerebbe
+        // i propri relay e non direbbe nulla su dove è finito il messaggio per l'altro.
+        displayedId?.let { deliveryTrace.alias(it, toRecipient.id) }
         wsClient.publish(toRecipient)
         val cachedRelays = dmRelayRepository.cachedRelaysOrEmpty(recipientPubkeyHex)
         if (cachedRelays.isNotEmpty()) {
+            deliveryTrace.recordDiscovery(toRecipient.id, cachedRelays, "cache")
             scope.launch { wsClient.publishTo(toRecipient, cachedRelays) }
         } else {
             scope.launch {
                 val discovered = dmRelayRepository.fetchDmRelays(recipientPubkeyHex)
+                // Registrato SEMPRE, anche vuoto: "non ho pubblicato sull'inbox" e
+                // "non sapevo che esistesse" sono guasti diversi, e senza questo dato
+                // il pannello non li distingue.
+                deliveryTrace.recordDiscovery(
+                    toRecipient.id, discovered,
+                    if (discovered.isEmpty()) "nessun DM-relay trovato" else "discovery",
+                )
                 if (discovered.isNotEmpty()) wsClient.publishTo(toRecipient, discovered)
             }
         }
@@ -120,7 +138,7 @@ class MessageRepository @Inject constructor(
             recipientPubkeyHex = peerPubkeyHex
         )
         reactionRepository.setReaction(targetRumorId, pubHex, emoji, System.currentTimeMillis() / 1000)
-        routeToRecipient(pair.toRecipient, peerPubkeyHex)
+        routeToRecipient(pair.toRecipient, peerPubkeyHex, pair.toSelf.id)
         wsClient.publish(pair.toSelf)
     }
 
@@ -138,7 +156,7 @@ class MessageRepository @Inject constructor(
         )
         deletedMessageDao.upsert(DeletedMessageEntity(targetRumorId, pubHex))
         messageDao.deleteMessage(targetMessageId)
-        routeToRecipient(pair.toRecipient, peerPubkeyHex)
+        routeToRecipient(pair.toRecipient, peerPubkeyHex, pair.toSelf.id)
         wsClient.publish(pair.toSelf)
     }
 
@@ -158,7 +176,7 @@ class MessageRepository @Inject constructor(
             replyToId = replyToId,
             expiration = expiresAt
         )
-        routeToRecipient(pair.toRecipient, recipientPubkeyHex)
+        routeToRecipient(pair.toRecipient, recipientPubkeyHex, pair.toSelf.id)
         wsClient.publish(pair.toSelf)
         messageDao.insert(MessageEntity(
             id = pair.toSelf.id,
@@ -191,7 +209,7 @@ class MessageRepository @Inject constructor(
         ephemeralTimerRepository.setTimer(peer, seconds, now)
         val json = """{"type":"ephemeral_timer","seconds":$seconds}"""
         val pair = nip17.createGiftWrapsAny(content = json, senderPubkeyHex = pubHex, recipientPubkeyHex = peer)
-        routeToRecipient(pair.toRecipient, peer)
+        routeToRecipient(pair.toRecipient, peer, pair.toSelf.id)
         wsClient.publish(pair.toSelf)
     }
 
@@ -216,7 +234,7 @@ class MessageRepository @Inject constructor(
             file = file,
             expiration = expiresAt
         )
-        routeToRecipient(pair.toRecipient, recipientPubkeyHex)
+        routeToRecipient(pair.toRecipient, recipientPubkeyHex, pair.toSelf.id)
         wsClient.publish(pair.toSelf)
         messageDao.insert(MessageEntity(
             id = pair.toSelf.id,
