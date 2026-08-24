@@ -441,6 +441,10 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                     sending = sending,
                     uploading = uploading,
                     enabled = !sending && !uploading && selectedMessage == null,
+                    // Si continua a poter scrivere mentre il messaggio precedente
+                    // parte: si blocca solo in modalità selezione, dove la barra
+                    // d'input non è il soggetto dell'interazione.
+                    typingEnabled = selectedMessage == null,
                     replyTo = replyTo,
                     replyToSenderLabel = when {
                         replyTo?.isOwn == true -> "Tu"
@@ -1112,7 +1116,16 @@ private fun MessageInputBar(
     onSendLocation: (String) -> Unit = {},
     sending: Boolean,
     uploading: Boolean,
+    /** Si può INVIARE: falso durante invio/upload o in modalità selezione. */
     enabled: Boolean,
+    /**
+     * Si può DIGITARE. Separato da [enabled] di proposito: disabilitare il campo di
+     * testo durante l'invio gli fa perdere il focus, e un campo disabilitato non lo
+     * riprende — la tastiera si chiudeva a ogni messaggio, mentre nei gruppi (dove il
+     * campo non viene mai disabilitato) restava aperta. Impedire di scrivere il
+     * messaggio successivo mentre parte il precedente non serve a nulla.
+     */
+    typingEnabled: Boolean = true,
     replyTo: MessageEntity? = null,
     replyToSenderLabel: String? = null,
     onCancelReply: () -> Unit = {}
@@ -1197,7 +1210,7 @@ private fun MessageInputBar(
                 value = text,
                 onValueChange = { if (it.length <= maxLen) onTextChange(it) },
                 placeholder = { Text("Scrivi un messaggio…") },
-                modifier = Modifier.weight(1f).focusRequester(focusRequester), enabled = enabled,
+                modifier = Modifier.weight(1f).focusRequester(focusRequester), enabled = typingEnabled,
                 maxLines = 5, shape = RoundedCornerShape(24.dp),
                 // Pill "filled" senza bordo: sfondo surfaceVariant, look di brand.
                 colors = OutlinedTextFieldDefaults.colors(
