@@ -620,10 +620,21 @@ class NostrWebSocketClient @Inject constructor(
         _relayStatuses.value = emptyMap()
     }
 
-    fun publish(event: NostrEvent) {
+    /**
+     * Pubblica su tutti i relay del pool.
+     *
+     * [skipOwnInbox] esclude la PROPRIA inbox. Va usato per gli eventi indirizzati a
+     * QUALCUN ALTRO: l'inbox conserva solo i messaggi del titolare e li rifiuta
+     * comunque ("restricted"), ma prima li VEDE — e un gift wrap porta il pubkey del
+     * destinatario nel tag #p. Mandarglielo direbbe alla nostra stessa infrastruttura
+     * chi stiamo contattando e quando, che è esattamente il metadato che l'inbox non
+     * deve avere. Oltre a essere un rifiuto garantito a ogni messaggio inviato.
+     */
+    fun publish(event: NostrEvent, skipOwnInbox: Boolean = false) {
         val msg = gson.toJson(listOf("EVENT", event))
-        Log.d(TAG, "Publish kind=${event.kind} id=${event.id} su ${connections.size} relay")
-        connections.values.forEach { it.send(msg) }
+        val targets = if (skipOwnInbox) connections.filterKeys { it !in extraRelays } else connections
+        Log.d(TAG, "Publish kind=${event.kind} id=${event.id} su ${targets.size} relay")
+        targets.values.forEach { it.send(msg) }
     }
 
     /**

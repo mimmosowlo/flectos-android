@@ -80,8 +80,14 @@ class GroupRepository @Inject constructor(
      * DM, quindi soffrono lo stesso bug. Relay propri subito, DM-relay del
      * destinatario (cache o discovery in background) in più.
      */
+    /** True se il gift wrap è indirizzato a NOI (tag #p con la nostra pubkey). */
+    private fun isForMe(event: NostrEvent, myPubkey: String): Boolean =
+        event.tags.any { it.size >= 2 && it[0] == "p" && it[1].equals(myPubkey, ignoreCase = true) }
+
     private fun routeToRecipient(toRecipient: NostrEvent, recipientPubkeyHex: String) {
-        wsClient.publish(toRecipient)
+        // Indirizzato a un ALTRO: la nostra inbox lo rifiuterebbe comunque, ma prima
+        // vedrebbe il pubkey del destinatario nel tag #p. Vedi publish(skipOwnInbox).
+        wsClient.publish(toRecipient, skipOwnInbox = true)
         val cachedRelays = dmRelayRepository.cachedRelaysOrEmpty(recipientPubkeyHex)
         if (cachedRelays.isNotEmpty()) {
             scope.launch { wsClient.publishTo(toRecipient, cachedRelays) }
@@ -519,7 +525,11 @@ class GroupRepository @Inject constructor(
         if (group.groupType == "small") {
             val members = groupDao.getMembersForGroup(groupId).map { it.pubkey }
             val wraps = nip17.createGroupGiftWrapsAny(content, groupId, members, myPubkey, replyToId, expiration = expiration)
-            wraps.forEach { wsClient.publish(it) }
+            // Un wrap per membro: mandarli TUTTI alla propria inbox le rivelerebbe
+            // l'elenco dei destinatari di ogni messaggio di gruppo — peggio del caso
+            // 1:1. Ci va solo quello indirizzato a noi, che è anche l'unico che
+            // accetterebbe.
+            wraps.forEach { wsClient.publish(it, skipOwnInbox = !isForMe(it, myPubkey)) }
         } else {
             val key = groupDao.getCurrentGroupKey(groupId) ?: error("Nessuna group key")
             val event = groupCrypto.buildAndSignGroupEvent(content, groupId, key.keyHex, key.keyVersion, expiration)
@@ -541,7 +551,7 @@ class GroupRepository @Inject constructor(
             val wraps = nip17.createGroupControlGiftWrapsAny(
                 7, emoji, groupId, members, myPubkey, listOf(listOf("e", targetId))
             )
-            wraps.forEach { wsClient.publish(it) }
+            wraps.forEach { wsClient.publish(it, skipOwnInbox = !isForMe(it, myPubkey)) }
         } else {
             val key = groupDao.getCurrentGroupKey(groupId) ?: error("Nessuna group key")
             val envelope = groupCrypto.encodeGroupControl("reaction", targetId, emoji)
@@ -565,7 +575,7 @@ class GroupRepository @Inject constructor(
             )
             deletedMessageDao.upsert(DeletedMessageEntity(targetId, myPubkey))
             messageDao.deleteMessage(targetMessageId)
-            wraps.forEach { wsClient.publish(it) }
+            wraps.forEach { wsClient.publish(it, skipOwnInbox = !isForMe(it, myPubkey)) }
         } else {
             val key = groupDao.getCurrentGroupKey(groupId) ?: error("Nessuna group key")
             val envelope = groupCrypto.encodeGroupControl("delete", targetId)
@@ -590,7 +600,7 @@ class GroupRepository @Inject constructor(
         if (group.groupType == "small") {
             val members = groupDao.getMembersForGroup(groupId).map { it.pubkey }
             val wraps = nip17.createGroupGiftWrapsAny(url, groupId, members, myPubkey, file = file, expiration = expiration)
-            wraps.forEach { wsClient.publish(it) }
+            wraps.forEach { wsClient.publish(it, skipOwnInbox = !isForMe(it, myPubkey)) }
         } else {
             val key = groupDao.getCurrentGroupKey(groupId) ?: error("Nessuna group key")
             val envelope = groupCrypto.encodeGroupFileContent(url, file)

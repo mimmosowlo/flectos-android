@@ -86,7 +86,10 @@ class MessageRepository @Inject constructor(
         // quella dell'evento diretto al destinatario. Senza, il pannello mostrerebbe
         // i propri relay e non direbbe nulla su dove è finito il messaggio per l'altro.
         displayedId?.let { deliveryTrace.alias(it, toRecipient.id) }
-        wsClient.publish(toRecipient)
+        // skipOwnInbox: questo gift wrap è indirizzato a un ALTRO. La nostra inbox lo
+        // rifiuterebbe comunque, ma prima lo vedrebbe — e il tag #p contiene il pubkey
+        // del destinatario. La self-copy invece ci va eccome: quella è per noi.
+        wsClient.publish(toRecipient, skipOwnInbox = true)
         val cachedRelays = dmRelayRepository.cachedRelaysOrEmpty(recipientPubkeyHex)
         if (cachedRelays.isNotEmpty()) {
             deliveryTrace.recordDiscovery(toRecipient.id, cachedRelays, "cache")
