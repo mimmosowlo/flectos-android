@@ -93,7 +93,7 @@ class MessageRepository @Inject constructor(
         val cachedRelays = dmRelayRepository.cachedRelaysOrEmpty(recipientPubkeyHex)
         if (cachedRelays.isNotEmpty()) {
             deliveryTrace.recordDiscovery(toRecipient.id, cachedRelays, "cache")
-            scope.launch { wsClient.publishTo(toRecipient, cachedRelays) }
+            scope.launch { wsClient.publishTo(toRecipient, cachedRelays, skipAlreadyInPool = true) }
         } else {
             scope.launch {
                 val discovered = dmRelayRepository.fetchDmRelays(recipientPubkeyHex)
@@ -104,7 +104,7 @@ class MessageRepository @Inject constructor(
                     toRecipient.id, discovered,
                     if (discovered.isEmpty()) "nessun DM-relay trovato" else "discovery",
                 )
-                if (discovered.isNotEmpty()) wsClient.publishTo(toRecipient, discovered)
+                if (discovered.isNotEmpty()) wsClient.publishTo(toRecipient, discovered, skipAlreadyInPool = true)
             }
         }
     }

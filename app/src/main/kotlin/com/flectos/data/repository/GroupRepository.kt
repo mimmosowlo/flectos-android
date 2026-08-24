@@ -90,11 +90,11 @@ class GroupRepository @Inject constructor(
         wsClient.publish(toRecipient, skipOwnInbox = true)
         val cachedRelays = dmRelayRepository.cachedRelaysOrEmpty(recipientPubkeyHex)
         if (cachedRelays.isNotEmpty()) {
-            scope.launch { wsClient.publishTo(toRecipient, cachedRelays) }
+            scope.launch { wsClient.publishTo(toRecipient, cachedRelays, skipAlreadyInPool = true) }
         } else {
             scope.launch {
                 val discovered = dmRelayRepository.fetchDmRelays(recipientPubkeyHex)
-                if (discovered.isNotEmpty()) wsClient.publishTo(toRecipient, discovered)
+                if (discovered.isNotEmpty()) wsClient.publishTo(toRecipient, discovered, skipAlreadyInPool = true)
             }
         }
     }

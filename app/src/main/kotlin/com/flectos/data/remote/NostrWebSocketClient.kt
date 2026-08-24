@@ -649,9 +649,23 @@ class NostrWebSocketClient @Inject constructor(
      * Best-effort: nessun retry, nessuna eccezione propagata, mai bloccante per il
      * chiamante oltre il timeout dei singoli invii in parallelo.
      */
-    suspend fun publishTo(event: NostrEvent, relayUrls: Collection<String>) {
+    suspend fun publishTo(
+        event: NostrEvent,
+        relayUrls: Collection<String>,
+        /**
+         * Salta i relay già nel pool, perché una publish() precedente li ha già
+         * coperti tutti. Senza, i relay in comune fra noi e il destinatario — quasi
+         * sempre la maggioranza — ricevevano lo stesso gift wrap due volte e
+         * rispondevano "duplicate". Nessun danno (Nostr è idempotente per event.id),
+         * ma è l'evento intero rispedito a chi ce l'ha già, a ogni messaggio.
+         */
+        skipAlreadyInPool: Boolean = false,
+    ) {
         val msg = gson.toJson(listOf("EVENT", event))
-        val targets = relayUrls.filter { it.startsWith("wss://") }.toSet()
+        val targets = relayUrls
+            .filter { it.startsWith("wss://") }
+            .filterNot { skipAlreadyInPool && connections.containsKey(it) }
+            .toSet()
         if (targets.isEmpty()) return
         coroutineScope {
             targets.forEach { url ->
