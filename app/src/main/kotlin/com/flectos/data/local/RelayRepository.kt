@@ -38,10 +38,27 @@ class RelayRepository @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
     companion object {
+        // Allineata al sito (src/store/relayStore.ts). Due client Flectos devono
+        // pubblicare i gift wrap sullo stesso insieme di relay: prima l'app ne aveva
+        // uno che il sito considera dannoso e le mancavano i due che il sito ha in
+        // più — fra cui relay.0xchat.com, specializzato in DM NIP-17.
         val DEFAULT_RELAYS = listOf(
-            "wss://relay.damus.io",
             "wss://nos.lol",
             "wss://relay.primal.net",
+            "wss://relay.damus.io",
+            "wss://relay.snort.social",
+            "wss://relay.0xchat.com"
+        )
+
+        // Relay da ritirare anche a chi ha già una lista salvata: fonti di errori
+        // AUTH/timeout senza beneficio. Cambiare solo DEFAULT_RELAYS non basterebbe,
+        // perché vale unicamente per le nuove installazioni — chi ha l'app da prima
+        // resterebbe sul relay guasto per sempre. Filtrati a ogni lettura, come fa il
+        // sito in onRehydrateStorage: se l'utente lo riaggiunge a mano sparisce di
+        // nuovo, ed è voluto.
+        private val DEPRECATED_RELAYS = setOf(
+            "wss://nostr.wine",
+            "wss://nostr.bans",
             "wss://relay.nostr.band"
         )
         const val DEFAULT_UPLOAD_SERVER = "https://nostr.build/api/v2/upload/files"
@@ -112,7 +129,11 @@ class RelayRepository @Inject constructor(
     // o un backup corrotto potrebbero aver scritto URL non-wss nel datastore.
     val relays: Flow<List<String>> = context.dataStore.data
         .map { prefs ->
-            val stored = prefs[RELAY_KEY]?.filter { isValidRelayUrl(it) }?.toList()?.sorted()
+            val stored = prefs[RELAY_KEY]
+                ?.filter { isValidRelayUrl(it) && it !in DEPRECATED_RELAYS }
+                ?.toList()?.sorted()
+            // Il fallback copre anche il caso in cui il filtro svuoti la lista: senza,
+            // chi avesse SOLO relay deprecati resterebbe senza alcun relay.
             if (stored.isNullOrEmpty()) DEFAULT_RELAYS else stored
         }
 

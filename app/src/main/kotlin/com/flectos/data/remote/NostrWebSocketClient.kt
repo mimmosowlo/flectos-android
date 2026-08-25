@@ -106,6 +106,12 @@ enum class RelayStatus { CONNECTING, CONNECTED, ERROR }
  * i big-relay generici non hanno (verificato lato web: copertura kind:0
  * salita di ~30% dopo l'aggiunta). Per gli altri kind non risponde,
  * quindi nessun rumore aggiuntivo sulle sub di gift wrap.
+ *
+ * `relay.nostr.band` sta QUI ma non più in RelayRepository.DEFAULT_RELAYS, e la
+ * differenza è voluta: indicizza mezza rete, quindi come fonte di kind:0 rende;
+ * come relay DM dell'utente dava solo errori AUTH e timeout. Il sito lo ha tolto
+ * anche dai PROFILE_RELAYS perché falliva dal browser (WS error nativo nei log) —
+ * un limite del browser, non del relay, quindi su OkHttp lo teniamo.
  */
 private val DISCOVERY_RELAYS = listOf(
     "wss://relay.damus.io",
