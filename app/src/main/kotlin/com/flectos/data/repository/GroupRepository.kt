@@ -504,6 +504,23 @@ class GroupRepository @Inject constructor(
             // Rotazione chiave: genera nuova key e redistribuisci ai restanti
             val remaining = groupDao.getMembersForGroup(groupId).map { it.pubkey }
             rotateGroupKey(groupId, group.name, remaining, myPubkey)
+        } else {
+            // Tipo A: senza group key da ruotare, la rimozione vive solo nella lista
+            // membri — e finche' i RESTANTI non ricevono quella aggiornata continuano
+            // a wrappare ogni messaggio anche per l'espulso, che seguita a leggere il
+            // gruppo mentre l'admin lo crede fuori. Non e' un ritardo di sync: senza
+            // questa propagazione non succede mai.
+            //
+            // Destinatari presi DOPO groupDao.removeMember, quindi l'espulso non c'e'
+            // gia' piu'. Chi riceve applica la lista replace-style e smette di
+            // scrivergli (vedi handleGroupInviteReceived, ramo `existing`).
+            //
+            // Noi stessi INCLUSI, a differenza di addMember/updateGroupMetadata: un
+            // altro nostro dispositivo con la lista vecchia continuerebbe a scrivere
+            // all'espulso, rimettendo in piedi lo stesso guasto da un'altra parte.
+            // routeToRecipient ora lascia passare all'inbox i wrap per se' (6f5a810).
+            val recipients = groupDao.getMembersForGroup(groupId).map { it.pubkey }
+            notifyMembersJoined(groupId, group.name, recipients, myPubkey)
         }
     }
 
