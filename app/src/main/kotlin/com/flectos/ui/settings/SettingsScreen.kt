@@ -151,6 +151,7 @@ fun SettingsScreen(
     val inboxEnabled by viewModel.inboxEnabled.collectAsState()
     val inboxUrl by viewModel.inboxUrl.collectAsState()
     val inboxStatus by viewModel.inboxStatus.collectAsState()
+    val inboxCheckFailed by viewModel.inboxCheckFailed.collectAsState()
     val inboxRetentionDays by viewModel.inboxRetentionDays.collectAsState()
     var showInboxPlanModal by remember { mutableStateOf(false) }
     var showRelayLog by remember { mutableStateOf(false) }
@@ -545,21 +546,37 @@ fun SettingsScreen(
                             val planLine = when {
                                 entitled && inboxRetentionDays != null -> "Piano attivo · conserva ${inboxRetentionDays} giorni"
                                 entitled -> "Piano attivo"
+                                // "Non sono riuscito a chiedere" non è "non hai un
+                                // piano": dirlo com'è evita di far ricomprare a chi ha
+                                // gia' pagato.
+                                inboxCheckFailed -> "Impossibile verificare il piano — tocca per riprovare"
                                 else -> "Nessun piano attivo"
                             }
                             Text(
                                 planLine,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (entitled) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.onSurfaceVariant
+                                color = when {
+                                    entitled -> MaterialTheme.colorScheme.primary
+                                    inboxCheckFailed -> MaterialTheme.colorScheme.error
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.clickable(enabled = inboxCheckFailed) {
+                                    viewModel.refreshInboxPlan()
+                                }
                             )
                         }
                         Spacer(Modifier.width(12.dp))
                         Switch(
                             checked = inboxEnabled,
                             onCheckedChange = { want ->
-                                if (want && !entitled) showInboxPlanModal = true
-                                else viewModel.setInboxEnabled(want)
+                                when {
+                                    // Stato ignoto: NON si propone l'acquisto — chi ha
+                                    // gia' il piano si vedrebbe chiedere di ricomprarlo.
+                                    // Si riprova la verifica e si lascia decidere dopo.
+                                    want && !entitled && inboxCheckFailed -> viewModel.refreshInboxPlan()
+                                    want && !entitled -> showInboxPlanModal = true
+                                    else -> viewModel.setInboxEnabled(want)
+                                }
                             }
                         )
                     }

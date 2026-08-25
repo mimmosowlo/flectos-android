@@ -193,10 +193,26 @@ class SettingsViewModel @Inject constructor(
     private val _inboxRetentionDays = MutableStateFlow<Int?>(null)
     val inboxRetentionDays: StateFlow<Int?> = _inboxRetentionDays
 
+    /**
+     * True se l'ULTIMA verifica del piano non è riuscita (rete, server, firma).
+     *
+     * Distinto da "nessun piano": inghiottire l'errore e mostrare `null` faceva
+     * concludere all'app che l'utente non avesse un abbonamento — e il toggle gli
+     * apriva la modale d'ACQUISTO pur avendolo già pagato. È successo davvero,
+     * quando R8 rompeva la deserializzazione delle risposte entitlement.
+     */
+    private val _inboxCheckFailed = MutableStateFlow(false)
+    val inboxCheckFailed: StateFlow<Boolean> = _inboxCheckFailed
+
     /** Rilegge stato + (se attivo) la retention del tier dal catalogo. Best-effort. */
     fun refreshInboxPlan() {
         viewModelScope.launch {
-            val st = runCatching { entitlementRepository.status("inbox") }.getOrNull()
+            val result = runCatching { entitlementRepository.status("inbox") }
+            result.exceptionOrNull()?.let {
+                android.util.Log.w("SettingsVM", "verifica piano inbox fallita: ${it.message}")
+            }
+            _inboxCheckFailed.value = result.isFailure
+            val st = result.getOrNull()
             _inboxStatus.value = st
             val tier = st?.tier
             _inboxRetentionDays.value = if (st?.active == true && tier != null) {
