@@ -85,9 +85,15 @@ class GroupRepository @Inject constructor(
         event.tags.any { it.size >= 2 && it[0] == "p" && it[1].equals(myPubkey, ignoreCase = true) }
 
     private fun routeToRecipient(toRecipient: NostrEvent, recipientPubkeyHex: String) {
-        // Indirizzato a un ALTRO: la nostra inbox lo rifiuterebbe comunque, ma prima
-        // vedrebbe il pubkey del destinatario nel tag #p. Vedi publish(skipOwnInbox).
-        wsClient.publish(toRecipient, skipOwnInbox = true)
+        // skipOwnInbox DERIVATO dal destinatario, non assunto. Verso un ALTRO va
+        // escluso: la nostra inbox lo rifiuterebbe comunque, ma prima vedrebbe il suo
+        // pubkey nel tag #p. Verso NOI STESSI (payload di controllo diretti agli altri
+        // nostri dispositivi) l'inbox è invece la destinazione giusta — anzi l'unica
+        // con retention garantita. Col valore fisso a true un wrap per sé saltava
+        // proprio la via che doveva prendere. Vedi publish(skipOwnInbox).
+        val myPubkey = keyManager.getPublicKeyHex()
+        val forMe = myPubkey != null && recipientPubkeyHex.equals(myPubkey, ignoreCase = true)
+        wsClient.publish(toRecipient, skipOwnInbox = !forMe)
         val cachedRelays = dmRelayRepository.cachedRelaysOrEmpty(recipientPubkeyHex)
         if (cachedRelays.isNotEmpty()) {
             scope.launch { wsClient.publishTo(toRecipient, cachedRelays, skipAlreadyInPool = true) }
