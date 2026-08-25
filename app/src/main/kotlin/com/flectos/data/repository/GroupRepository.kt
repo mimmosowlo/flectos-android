@@ -154,27 +154,6 @@ class GroupRepository @Inject constructor(
         val cached = messageDao.findById(eventId)
         if (cached != null && cached.rumorId != null) return
 
-        // Gate membership Tipo A. Qui non c'è group key da possedere: il rumor arriva
-        // dentro un gift wrap indirizzato a NOI, quindi chiunque conosca il groupId
-        // (che viaggia nei link d'invito) potrebbe scriverci dentro. Un espulso non
-        // riceve più i wrap dagli altri, ma può ancora scrivere direttamente a noi.
-        // I payload di controllo (group_key, group_invite, join_request) non hanno il
-        // tag ["g"] e non passano di qui.
-        when (evaluateGroupSender(senderPubkey, groupDao.getMembersForGroup(groupId), keyManager.getPublicKeyHex())) {
-            SenderVerdict.DEFER -> {
-                bufferPendingGroupRumor(PendingGroupRumor(
-                    eventId, groupId, senderPubkey, content, createdAt, rumorId,
-                    replyToId, replyToContent, replyToIsOwn, isOwn, file, expiresAt
-                ))
-                return
-            }
-            SenderVerdict.REJECT -> {
-                Log.d(TAG, "rumor di gruppo da mittente non membro ignorato: ${senderPubkey.take(8)}")
-                return
-            }
-            SenderVerdict.ACCEPT -> {}
-        }
-
         // kind:15: l'URL del ciphertext è nel content, chiave/nonce/hash/MIME nei tag.
         messageDao.insert(MessageEntity(
             id = eventId,
@@ -259,19 +238,6 @@ class GroupRepository @Inject constructor(
             return
         }
 
-        // Gate membership Tipo B. Decifrare prova solo il POSSESSO di una group key:
-        // un espulso che l'ha conservata continuerebbe a scrivere nel gruppo. Va
-        // PRIMA degli envelope di controllo, altrimenti un non-membro potrebbe
-        // comunque piazzare reazioni o cancellare messaggi.
-        when (evaluateGroupSender(event.pubkey, groupDao.getMembersForGroup(groupId), pubHex)) {
-            SenderVerdict.DEFER -> { bufferPendingGroupEvent(groupId, event); return }
-            SenderVerdict.REJECT -> {
-                Log.d(TAG, "kind:1060 da mittente non membro ignorato: ${event.pubkey.take(8)}")
-                return
-            }
-            SenderVerdict.ACCEPT -> {}
-        }
-
         // Controllo Tipo B: reazioni/delete veicolati come kind:1060 con content =
         // envelope di controllo. Intercettati PRIMA di trattarli come messaggio.
         val ctrl = groupCrypto.parseGroupControl(content)
@@ -318,83 +284,6 @@ class GroupRepository @Inject constructor(
         if (!isOwn && appState.shouldNotify(groupId)) {
             groupDao.incrementUnread(groupId)
             notificationHelper.showMessageNotification(groupId, group.name)
-        }
-    }
-
-    /** DEFER = lista membri non ancora nota: bufferizza e rivaluta, non scartare. */
-    private enum class SenderVerdict { ACCEPT, REJECT, DEFER }
-
-    /**
-     * Il mittente è un membro CORRENTE del gruppo?
-     *
-     * Serve perché saper decifrare non prova l'appartenenza: nel Tipo B possedere la
-     * group key basta, e un espulso che se l'è tenuta scriverebbe nel gruppo per
-     * sempre. Nel Tipo A non serve nemmeno quello — un rumor con tag ["g"] arriva
-     * come DM diretto, quindi chiunque conosca il groupId (sta nei link d'invito)
-     * potrebbe iniettare messaggi in quella conversazione.
-     *
-     * Funzione pura: lo stato lo raccoglie il chiamante. Allineata a
-     * groupMembershipTrust.evaluateGroupSender del sito.
-     */
-    private fun evaluateGroupSender(
-        senderPubkey: String,
-        localMembers: List<GroupMemberEntity>,
-        myPubkey: String?
-    ): SenderVerdict = when {
-        // I propri eventi sempre accettati: la self-copy resta leggibile anche se
-        // per qualsiasi motivo non risultiamo nella lista locale.
-        myPubkey != null && senderPubkey.equals(myPubkey, ignoreCase = true) -> SenderVerdict.ACCEPT
-        // Lista mai caricata (i messaggi possono precedere il 39101 o il
-        // group_invite): NON scartare alla cieca, bufferizza e rivaluta dopo.
-        localMembers.isEmpty() -> SenderVerdict.DEFER
-        localMembers.any { it.pubkey.equals(senderPubkey, ignoreCase = true) } -> SenderVerdict.ACCEPT
-        else -> SenderVerdict.REJECT
-    }
-
-    /**
-     * Rumor Tipo A in attesa della lista membri. Separato da pendingGroupEvents
-     * perché quelli sono kind:1060 grezzi che si riprocessano con handleGroupEvent,
-     * mentre qui il gift wrap è già stato scartato: ribufferizzare l'evento
-     * originale significherebbe rifare unwrap e decifratura per nulla.
-     */
-    private data class PendingGroupRumor(
-        val eventId: String,
-        val groupId: String,
-        val senderPubkey: String,
-        val content: String,
-        val createdAt: Long,
-        val rumorId: String?,
-        val replyToId: String?,
-        val replyToContent: String?,
-        val replyToIsOwn: Boolean?,
-        val isOwn: Boolean,
-        val file: Nip17.FileMeta?,
-        val expiresAt: Long?
-    )
-
-    private val pendingGroupRumors = ConcurrentHashMap<String, MutableList<PendingGroupRumor>>()
-
-    private fun bufferPendingGroupRumor(r: PendingGroupRumor) {
-        val list = pendingGroupRumors.getOrPut(r.groupId) { Collections.synchronizedList(mutableListOf()) }
-        synchronized(list) {
-            if (list.none { it.eventId == r.eventId }) list.add(r)
-        }
-    }
-
-    /** Riprocessa i rumor Tipo A bufferizzati, ora che la lista membri è nota. */
-    private suspend fun flushPendingGroupRumors(groupId: String) {
-        val buffered = pendingGroupRumors.remove(groupId) ?: return
-        val snapshot = synchronized(buffered) { buffered.toList() }
-        if (snapshot.isEmpty()) return
-        Log.d(TAG, "Riprocesso ${snapshot.size} rumor Tipo A bufferizzati per $groupId")
-        snapshot.forEach {
-            handleGroupGiftWrapUnwrapped(
-                eventId = it.eventId, groupId = it.groupId, senderPubkey = it.senderPubkey,
-                content = it.content, createdAt = it.createdAt, rumorId = it.rumorId,
-                replyToId = it.replyToId, replyToContent = it.replyToContent,
-                replyToIsOwn = it.replyToIsOwn, isOwn = it.isOwn, file = it.file,
-                expiresAt = it.expiresAt
-            )
         }
     }
 
@@ -474,12 +363,6 @@ class GroupRepository @Inject constructor(
             }
             groupDao.removeAllMembers(groupId)
             groupDao.upsertMembers(members)
-
-            // La lista era la condizione mancante per i messaggi in DEFER: svuota i
-            // buffer qui, non a fine funzione — sotto ci sono `?: return` che
-            // salterebbero il flush e lascerebbero i messaggi in attesa per sempre.
-            flushPendingGroupEvents(groupId)
-            flushPendingGroupRumors(groupId)
 
             // Aggiorna myRole in GroupEntity
             val myPubkey = keyManager.getPublicKeyHex() ?: return
@@ -798,9 +681,6 @@ class GroupRepository @Inject constructor(
         }
         // Fix #3: ora che gruppo+key esistono, riprocessa i kind:1060 arrivati prima.
         flushPendingGroupEvents(groupId)
-        // Con il gruppo nasce anche la lista membri minima (admin + noi), quindi i
-        // rumor Tipo A fermi in DEFER possono essere rivalutati.
-        flushPendingGroupRumors(groupId)
         Log.d(TAG, "group_key ricevuta per $groupId (v$keyVersion)")
     }
 
@@ -866,12 +746,6 @@ class GroupRepository @Inject constructor(
                 Log.d(TAG, "group_invite: membership/metadata aggiornati per $groupId (${parsed.size} membri)")
             }
         }
-
-        // Il group_invite è, per i Tipo A, l'unica fonte della lista membri: appena
-        // arriva vanno rivalutati i messaggi rimasti in DEFER. Senza, un messaggio
-        // legittimo giunto prima dell'invito resterebbe invisibile.
-        flushPendingGroupEvents(groupId)
-        flushPendingGroupRumors(groupId)
     }
 
     /** Chiamato da MessageRepository quando arriva un DM con type="join_request". */
