@@ -154,6 +154,12 @@ class GroupRepository @Inject constructor(
         val cached = messageDao.findById(eventId)
         if (cached != null && cached.rumorId != null) return
 
+        // Eco del nostro stesso invio: la copia locale c'è già, salvata da
+        // saveOwnGroupMessage con id = rumorId. I gift wrap hanno un id per
+        // destinatario, quindi findById(eventId) sopra non la trova mai — senza questo
+        // controllo ogni messaggio inviato comparirebbe due volte.
+        if (rumorId != null && messageDao.getMessageByRumorId(rumorId) != null) return
+
         // Gate membership Tipo A. Qui non c'è group key da possedere: il rumor arriva
         // dentro un gift wrap indirizzato a NOI, quindi chiunque conosca il groupId
         // (che viaggia nei link d'invito) potrebbe scriverci dentro. Un espulso non
@@ -658,21 +664,71 @@ class GroupRepository @Inject constructor(
 
     // ── Invio messaggi ───────────────────────────────────────────────────────────
 
+    /**
+     * Salva la PROPRIA copia di un messaggio di gruppo Tipo A, prima di pubblicarlo.
+     *
+     * `id = rumorId` e non l'id di un gift wrap: i wrap hanno un id diverso per ogni
+     * destinatario, quindi nessuno di loro identifica il messaggio. Il rumorId sì, ed
+     * è anche ciò su cui handleGroupGiftWrapUnwrapped riconosce l'eco per scartarla.
+     */
+    private suspend fun saveOwnGroupMessage(
+        groupId: String,
+        myPubkey: String,
+        content: String,
+        /** Tipo A: il rumorId. Tipo B: l'id del kind:1060, che e' gia' noto qui. */
+        id: String,
+        /** null nel Tipo B: non c'e' rumor, l'evento e' firmato in chiaro. */
+        rumorId: String?,
+        replyToId: String?,
+        expiresAt: Long?,
+        file: Nip17.FileMeta? = null
+    ) {
+        val now = System.currentTimeMillis() / 1000
+        messageDao.insert(MessageEntity(
+            id = id,
+            conversationId = groupId,
+            groupId = groupId,
+            senderPubkey = myPubkey,
+            content = if (file != null) "" else content,
+            createdAt = now,
+            isOwn = true,
+            mediaUrl = if (file != null) content else null,
+            mediaType = file?.let { mediaTypeFromMime(it.fileType) },
+            mediaKey = file?.decryptionKey,
+            mediaNonce = file?.decryptionNonce,
+            mediaHash = file?.hash,
+            mediaMime = file?.fileType,
+            rumorId = rumorId,
+            replyToId = replyToId,
+            expiresAt = expiresAt
+        ))
+        groupDao.updateLastMessageAt(groupId, now)
+    }
+
     suspend fun sendGroupMessage(groupId: String, content: String, replyToId: String? = null, expiration: Long? = null) {
         val group = groupDao.getGroupById(groupId) ?: error("Gruppo non trovato")
         val myPubkey = keyManager.getPublicKeyHex() ?: error("Nessuna pubkey")
 
         if (group.groupType == "small") {
             val members = groupDao.getMembersForGroup(groupId).map { it.pubkey }
-            val wraps = nip17.createGroupGiftWrapsAny(content, groupId, members, myPubkey, replyToId, expiration = expiration)
+            val sent = nip17.createGroupGiftWrapsAny(content, groupId, members, myPubkey, replyToId, expiration = expiration)
+            // Copia locale PRIMA di pubblicare, come fa il sito. Senza, il messaggio
+            // esisteva solo quando l'eco tornava dai relay: fino ad allora era una
+            // bolla in memoria di Compose (GroupChatScreen.optimisticText) che spariva
+            // uscendo dalla schermata, e col tondino di attesa per tutto il giro.
+            // La chat 1:1 salvava gia' cosi'; solo i gruppi no.
+            saveOwnGroupMessage(groupId, myPubkey, content, sent.rumorId, sent.rumorId, replyToId, expiration)
             // Un wrap per membro: mandarli TUTTI alla propria inbox le rivelerebbe
             // l'elenco dei destinatari di ogni messaggio di gruppo — peggio del caso
             // 1:1. Ci va solo quello indirizzato a noi, che è anche l'unico che
             // accetterebbe.
-            wraps.forEach { wsClient.publish(it, skipOwnInbox = !isForMe(it, myPubkey)) }
+            sent.wraps.forEach { wsClient.publish(it, skipOwnInbox = !isForMe(it, myPubkey)) }
         } else {
             val key = groupDao.getCurrentGroupKey(groupId) ?: error("Nessuna group key")
             val event = groupCrypto.buildAndSignGroupEvent(content, groupId, key.keyHex, key.keyVersion, expiration)
+            // Stessa ragione del Tipo A. Qui l'id e' gia' noto (l'evento e' firmato in
+            // locale), quindi l'eco cade sul dedup findById di handleGroupEvent.
+            saveOwnGroupMessage(groupId, myPubkey, content, event.id, null, replyToId, expiration)
             wsClient.publish(event)
         }
     }
@@ -739,12 +795,14 @@ class GroupRepository @Inject constructor(
 
         if (group.groupType == "small") {
             val members = groupDao.getMembersForGroup(groupId).map { it.pubkey }
-            val wraps = nip17.createGroupGiftWrapsAny(url, groupId, members, myPubkey, file = file, expiration = expiration)
-            wraps.forEach { wsClient.publish(it, skipOwnInbox = !isForMe(it, myPubkey)) }
+            val sent = nip17.createGroupGiftWrapsAny(url, groupId, members, myPubkey, file = file, expiration = expiration)
+            saveOwnGroupMessage(groupId, myPubkey, url, sent.rumorId, sent.rumorId, null, expiration, file)
+            sent.wraps.forEach { wsClient.publish(it, skipOwnInbox = !isForMe(it, myPubkey)) }
         } else {
             val key = groupDao.getCurrentGroupKey(groupId) ?: error("Nessuna group key")
             val envelope = groupCrypto.encodeGroupFileContent(url, file)
             val event = groupCrypto.buildAndSignGroupEvent(envelope, groupId, key.keyHex, key.keyVersion, expiration)
+            saveOwnGroupMessage(groupId, myPubkey, url, event.id, null, null, expiration, file)
             wsClient.publish(event)
         }
     }

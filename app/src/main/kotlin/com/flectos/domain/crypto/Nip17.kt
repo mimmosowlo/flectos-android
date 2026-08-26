@@ -507,6 +507,15 @@ class Nip17 @Inject constructor(
     /**
      * Tipo A (≤10 membri): crea N gift wrap — uno per ogni membro incluso il mittente.
      */
+    /**
+     * Wrap di gruppo Tipo A + il rumorId che li accomuna.
+     *
+     * Il rumorId serve al chiamante per salvare SUBITO la propria copia in locale e
+     * poi riconoscere l'eco che torna dai relay: i gift wrap hanno un id diverso per
+     * ogni destinatario, il rumor no. È l'unico identificatore condiviso.
+     */
+    data class GroupWraps(val wraps: List<NostrEvent>, val rumorId: String)
+
     suspend fun createGroupGiftWrapsAny(
         content: String,
         groupId: String,
@@ -515,12 +524,12 @@ class Nip17 @Inject constructor(
         replyToId: String? = null,
         file: FileMeta? = null,
         expiration: Long? = null      // NIP-40: scadenza sui gift wrap esterni (effimeri Tipo A)
-    ): List<NostrEvent> {
+    ): GroupWraps {
         val timestamp = System.currentTimeMillis() / 1000
         val rumor = buildGroupRumor(content, groupId, memberPubkeys, senderPubkeyHex, timestamp, replyToId, file)
         val wrapTags: List<List<String>> =
             if (expiration != null && expiration > 0) listOf(listOf("expiration", expiration.toString())) else emptyList()
-        return when {
+        val wraps = when {
             keyManager.isAmberLogin() -> {
                 val rumorJson = serializeRumor(rumor)
                 memberPubkeys.map { pk ->
@@ -548,6 +557,7 @@ class Nip17 @Inject constructor(
                 }
             }
         }
+        return GroupWraps(wraps, rumor.id)
     }
 
     /**
