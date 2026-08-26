@@ -17,5 +17,10 @@ data class GroupEntity(
     val myRole: String,          // "admin" | "member"
     val createdAt: Long,
     val lastMessageAt: Long = 0,
-    val unreadCount: Int = 0
+    val unreadCount: Int = 0,
+    // L'admin ci ha rimossi dal gruppo (payload group_removed). Lo storico resta
+    // leggibile - sono anche messaggi nostri - ma l'invio e' bloccato. Senza questo
+    // flag il rimosso continuava a scrivere nel vuoto: il messaggio partiva e gli
+    // altri lo scartavano in silenzio, senza alcun errore visibile.
+    val removed: Boolean = false
 )

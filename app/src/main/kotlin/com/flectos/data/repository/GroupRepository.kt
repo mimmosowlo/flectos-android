@@ -645,6 +645,45 @@ class GroupRepository @Inject constructor(
             val recipients = groupDao.getMembersForGroup(groupId).map { it.pubkey }
             notifyMembersJoined(groupId, group.name, recipients, myPubkey)
         }
+
+        // Avvisa CHI e' stato rimosso. Senza, il suo client continua a mostrargli il
+        // gruppo: scrive, il messaggio parte, gli altri lo scartano in silenzio e lui
+        // non vede alcun errore. Vale per entrambi i tipi — nel Tipo B la rotazione
+        // della chiave lo taglia fuori ma non glielo dice.
+        notifyRemoved(groupId, pubkey, myPubkey)
+    }
+
+    /** Payload `group_removed` all'ex membro (gift wrap NIP-17, come group_invite). */
+    private suspend fun notifyRemoved(groupId: String, removedPubkey: String, myPubkey: String) {
+        val payload = gsonNulls.toJson(mapOf(
+            "type" to "group_removed",
+            "groupId" to groupId
+        ))
+        val pair = nip17.createGiftWrapsAny(payload, myPubkey, removedPubkey)
+        routeToRecipient(pair.toRecipient, removedPubkey)
+    }
+
+    /**
+     * Chiamato da MessageRepository quando arriva un DM con type="group_removed".
+     *
+     * Accettato SOLO da un admin del gruppo, con lo stesso controllo del group_invite:
+     * altrimenti chiunque potrebbe buttarti fuori da un gruppo mandandoti un messaggio.
+     * Il gruppo e lo storico restano; cambia solo `removed`, che blocca l'invio.
+     */
+    suspend fun handleGroupRemovedReceived(groupId: String, senderPubkey: String) {
+        val group = groupDao.getGroupById(groupId) ?: return
+        val isFromAdmin = groupDao.getMembersForGroup(groupId)
+            .any { it.pubkey.equals(senderPubkey, ignoreCase = true) && it.role == "admin" }
+        if (!isFromAdmin) {
+            Log.w(TAG, "group_removed da non-admin ${senderPubkey.take(8)} ignorato per $groupId")
+            return
+        }
+        if (group.removed) return
+        groupDao.setRemoved(groupId, true)
+        // La nostra pubkey esce anche dalla lista locale: cosi' non ci wrappiamo piu'
+        // messaggi da soli e il conteggio membri smette di contarci.
+        keyManager.getPublicKeyHex()?.let { groupDao.removeMember(groupId, it) }
+        Log.d(TAG, "Rimossi dal gruppo $groupId da ${senderPubkey.take(8)}")
     }
 
     suspend fun leaveGroup(groupId: String) {
@@ -708,6 +747,9 @@ class GroupRepository @Inject constructor(
     suspend fun sendGroupMessage(groupId: String, content: String, replyToId: String? = null, expiration: Long? = null) {
         val group = groupDao.getGroupById(groupId) ?: error("Gruppo non trovato")
         val myPubkey = keyManager.getPublicKeyHex() ?: error("Nessuna pubkey")
+        // Rimossi dal gruppo: l'invio e' bloccato. La UI disabilita gia' il campo,
+        // questo copre le altre vie (reazioni, media, chiamate diverse dalla schermata).
+        if (group.removed) error("Non fai piu' parte di questo gruppo")
 
         if (group.groupType == "small") {
             val members = groupDao.getMembersForGroup(groupId).map { it.pubkey }
@@ -792,6 +834,9 @@ class GroupRepository @Inject constructor(
     suspend fun sendGroupMediaMessage(groupId: String, url: String, file: Nip17.FileMeta, expiration: Long? = null) {
         val group = groupDao.getGroupById(groupId) ?: error("Gruppo non trovato")
         val myPubkey = keyManager.getPublicKeyHex() ?: error("Nessuna pubkey")
+        // Rimossi dal gruppo: l'invio e' bloccato. La UI disabilita gia' il campo,
+        // questo copre le altre vie (reazioni, media, chiamate diverse dalla schermata).
+        if (group.removed) error("Non fai piu' parte di questo gruppo")
 
         if (group.groupType == "small") {
             val members = groupDao.getMembersForGroup(groupId).map { it.pubkey }

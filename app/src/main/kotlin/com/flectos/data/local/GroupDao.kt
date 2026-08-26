@@ -66,6 +66,9 @@ interface GroupDao {
     @Query("UPDATE groups SET unreadCount = 0 WHERE groupId = :groupId")
     suspend fun clearUnread(groupId: String)
 
+    @Query("UPDATE groups SET removed = :removed WHERE groupId = :groupId")
+    suspend fun setRemoved(groupId: String, removed: Boolean)
+
     // --- Wipe totale (logout) ---
     // Il logout deve azzerare TUTTE le tabelle di gruppo: il DB SQLCipher non viene
     // cancellato al logout, quindi senza questo wipe groups/membri/chiavi della

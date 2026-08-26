@@ -94,6 +94,9 @@ fun GroupChatScreen(
 
     val memberCount = members.size
     val groupName = activeGroup?.name ?: "Gruppo"
+    // L'admin ci ha rimossi: storico leggibile, invio bloccato. Vedi
+    // GroupRepository.handleGroupRemovedReceived.
+    val removed = activeGroup?.removed == true
 
     val listState = rememberLazyListState()
     var inputText by remember { mutableStateOf("") }
@@ -251,6 +254,9 @@ fun GroupChatScreen(
             }
         },
         bottomBar = {
+            if (removed) {
+                RemovedFromGroupBar()
+            } else
             GroupMessageInputBar(
                 text = inputText,
                 onTextChange = { inputText = it },
@@ -842,3 +848,33 @@ private fun GroupMessageInputBar(
 
 private fun formatGroupMessageTime(epochSeconds: Long): String =
     SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(epochSeconds * 1000))
+
+/**
+ * Sostituisce la barra di scrittura quando siamo stati rimossi dal gruppo.
+ *
+ * Prende il posto dell'input invece di limitarsi a disabilitarlo: un campo grigio
+ * non spiega NIENTE, ed era proprio l'ambiguita' da togliere - prima il messaggio
+ * partiva, gli altri lo scartavano in silenzio e qui non compariva alcun errore.
+ */
+@Composable
+private fun RemovedFromGroupBar() {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text("\u26A0")
+            Text(
+                "Non fai piu\u2019 parte di questo gruppo. Puoi ancora leggere i messaggi.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}

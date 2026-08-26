@@ -427,6 +427,12 @@ class MessageRepository @Inject constructor(
                             )
                             return
                         }
+                        "group_removed" -> {
+                            groupRepository.get().handleGroupRemovedReceived(
+                                groupId, unwrapped.senderPubkey
+                            )
+                            return
+                        }
                     }
                 }
             } catch (_: Exception) { }
