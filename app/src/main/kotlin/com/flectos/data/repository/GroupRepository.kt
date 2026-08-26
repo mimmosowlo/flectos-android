@@ -723,6 +723,21 @@ class GroupRepository @Inject constructor(
         file: Nip17.FileMeta? = null
     ) {
         val now = System.currentTimeMillis() / 1000
+        // Anteprima del messaggio citato, risolta qui come fa MessageRepository in
+        // ricezione. Serve perche' ora l'eco viene scartata: senza, la PROPRIA
+        // risposta resterebbe senza il testo citato mentre agli altri arriva intero.
+        // Tipo A cita per rumorId, Tipo B per id del kind:1060: si prova l'uno e si
+        // ricade sull'altro.
+        var replyToContent: String? = null
+        var replyToIsOwn: Boolean? = null
+        if (replyToId != null) {
+            val cited = messageDao.getMessageByRumorId(replyToId) ?: messageDao.findById(replyToId)
+            if (cited != null) {
+                replyToContent = cited.content.ifBlank { cited.mediaUrl ?: "" }
+                    .take(100).takeIf { it.isNotEmpty() }
+                replyToIsOwn = cited.isOwn
+            }
+        }
         messageDao.insert(MessageEntity(
             id = id,
             conversationId = groupId,
@@ -739,6 +754,8 @@ class GroupRepository @Inject constructor(
             mediaMime = file?.fileType,
             rumorId = rumorId,
             replyToId = replyToId,
+            replyToContent = replyToContent,
+            replyToIsOwn = replyToIsOwn,
             expiresAt = expiresAt
         ))
         groupDao.updateLastMessageAt(groupId, now)

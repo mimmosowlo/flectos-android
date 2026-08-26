@@ -114,9 +114,16 @@ fun GroupChatScreen(
     var reactingTo by remember { mutableStateOf<MessageEntity?>(null) }
     var deleteDialogFor by remember { mutableStateOf<MessageEntity?>(null) }
 
-    // Chiave della reazione: Tipo A → rumorId; Tipo B → id del messaggio kind:1060.
+    // Identificatore di un messaggio SUL FILO, non in locale: Tipo A → rumorId,
+    // Tipo B → id del kind:1060. Usato da reazioni e risposte, che devono puntare a
+    // qualcosa che anche gli ALTRI membri sappiano risolvere.
+    //
+    // Nel Tipo A `MessageEntity.id` non va bene: e' l'id del gift wrap ricevuto da
+    // noi, e ogni destinatario ne ha uno diverso. Chi riceve risolve la citazione con
+    // getMessageByRumorId (MessageRepository), quindi un'ancora basata sull'id non
+    // combacia con niente e la risposta arriva senza il testo citato.
     val isSmallGroup = activeGroup?.groupType == "small"
-    fun reactionKey(m: MessageEntity): String? = if (isSmallGroup) m.rumorId else m.id
+    fun wireKey(m: MessageEntity): String? = if (isSmallGroup) m.rumorId else m.id
 
     // Timer messaggi effimeri di gruppo (NIP-40): locale per-gruppo.
     val ephemeralSeconds by groupViewModel.ephemeralSeconds.collectAsState()
@@ -173,7 +180,7 @@ fun GroupChatScreen(
                     },
                     actions = {
                         // Reazione: Tipo A se il messaggio ha rumorId, Tipo B sempre (target = id).
-                        if (selectedMessage?.let { reactionKey(it) } != null) {
+                        if (selectedMessage?.let { wireKey(it) } != null) {
                             IconButton(onClick = {
                                 reactingTo = selectedMessage
                                 selectedMessage = null
@@ -186,7 +193,7 @@ fun GroupChatScreen(
                         // Elimina: messaggio proprio → scelta per me / per tutti; altrimenti locale.
                         IconButton(onClick = {
                             val sel = selectedMessage!!
-                            val canDeleteForAll = sel.isOwn && reactionKey(sel) != null
+                            val canDeleteForAll = sel.isOwn && wireKey(sel) != null
                             if (canDeleteForAll) deleteDialogFor = sel
                             else groupViewModel.deleteMessage(sel.id)
                             selectedMessage = null
@@ -263,7 +270,7 @@ fun GroupChatScreen(
                 onSend = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     optimisticText = inputText
-                    groupViewModel.sendMessage(inputText, replyTo?.id)
+                    groupViewModel.sendMessage(inputText, replyTo?.let { wireKey(it) })
                     inputText = ""
                     replyTo = null
                 },
@@ -307,7 +314,7 @@ fun GroupChatScreen(
                             false -> memberNames[msg.senderPubkey] ?: NpubUtils.npubShort(msg.senderPubkey)
                             null -> null
                         }
-                        val msgReactions = reactionKey(msg)?.let { reactions[it] }
+                        val msgReactions = wireKey(msg)?.let { reactions[it] }
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalAlignment = if (msg.isOwn) Alignment.End else Alignment.Start
@@ -413,7 +420,7 @@ fun GroupChatScreen(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable {
-                                    reactionKey(target)?.let { groupViewModel.sendReaction(it, emoji) }
+                                    wireKey(target)?.let { groupViewModel.sendReaction(it, emoji) }
                                     reactingTo = null
                                 }
                                 .padding(8.dp)
