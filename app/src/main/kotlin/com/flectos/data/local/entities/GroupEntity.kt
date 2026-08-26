@@ -30,5 +30,12 @@ data class GroupEntity(
     // divergerebbero. fallbackToDestructiveMigration e' disattivato di proposito,
     // quindi una divergenza non cancella i dati: impedisce l'avvio.
     @ColumnInfo(defaultValue = "0")
-    val removed: Boolean = false
+    val removed: Boolean = false,
+    // La member list e' ancora quella minima di bootstrap ({invitante, noi}): il
+    // gruppo e' nato da un invito e la lista dichiarata dall'invitante NON e'
+    // fidata (fix F3). Si azzera al primo aggiornamento firmato dall'admin ormai
+    // noto. Finche' e' true un mittente fuori lista va messo IN ATTESA e non
+    // rifiutato: non sappiamo ancora chi siano i membri veri.
+    @ColumnInfo(defaultValue = "0")
+    val membersProvisional: Boolean = false
 )

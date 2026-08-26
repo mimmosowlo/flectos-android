@@ -166,7 +166,11 @@ class GroupRepository @Inject constructor(
         // riceve più i wrap dagli altri, ma può ancora scrivere direttamente a noi.
         // I payload di controllo (group_key, group_invite, join_request) non hanno il
         // tag ["g"] e non passano di qui.
-        when (evaluateGroupSender(senderPubkey, groupDao.getMembersForGroup(groupId), keyManager.getPublicKeyHex())) {
+        val grp = groupDao.getGroupById(groupId)
+        when (evaluateGroupSender(
+            senderPubkey, groupDao.getMembersForGroup(groupId), keyManager.getPublicKeyHex(),
+            grp?.membersProvisional == true
+        )) {
             SenderVerdict.DEFER -> {
                 bufferPendingGroupRumor(PendingGroupRumor(
                     eventId, groupId, senderPubkey, content, createdAt, rumorId,
@@ -269,7 +273,7 @@ class GroupRepository @Inject constructor(
         // un espulso che l'ha conservata continuerebbe a scrivere nel gruppo. Va
         // PRIMA degli envelope di controllo, altrimenti un non-membro potrebbe
         // comunque piazzare reazioni o cancellare messaggi.
-        when (evaluateGroupSender(event.pubkey, groupDao.getMembersForGroup(groupId), pubHex)) {
+        when (evaluateGroupSender(event.pubkey, groupDao.getMembersForGroup(groupId), pubHex, group.membersProvisional)) {
             SenderVerdict.DEFER -> { bufferPendingGroupEvent(groupId, event); return }
             SenderVerdict.REJECT -> {
                 Log.d(TAG, "kind:1060 da mittente non membro ignorato: ${event.pubkey.take(8)}")
@@ -345,7 +349,14 @@ class GroupRepository @Inject constructor(
     private fun evaluateGroupSender(
         senderPubkey: String,
         localMembers: List<GroupMemberEntity>,
-        myPubkey: String?
+        myPubkey: String?,
+        /**
+         * La lista locale e' ancora quella minima di bootstrap ({invitante, noi}),
+         * perche' il gruppo e' nato da un invito e l'admin non ha ancora confermato
+         * i membri veri (fix F3). In quello stato "non nella lista" non significa
+         * "non e' membro": significa "non lo so ancora".
+         */
+        membersProvisional: Boolean = false
     ): SenderVerdict = when {
         // I propri eventi sempre accettati: la self-copy resta leggibile anche se
         // per qualsiasi motivo non risultiamo nella lista locale.
@@ -354,6 +365,11 @@ class GroupRepository @Inject constructor(
         // group_invite): NON scartare alla cieca, bufferizza e rivaluta dopo.
         localMembers.isEmpty() -> SenderVerdict.DEFER
         localMembers.any { it.pubkey.equals(senderPubkey, ignoreCase = true) } -> SenderVerdict.ACCEPT
+        // Senza questo ramo F3 e il gate si sommavano in un guasto: la lista
+        // troncata faceva scartare i messaggi di TUTTI i membri veri tranne
+        // l'invitante, e niente li recuperava piu'. Ora restano in attesa e
+        // compaiono appena l'admin conferma la lista.
+        membersProvisional -> SenderVerdict.DEFER
         else -> SenderVerdict.REJECT
     }
 
@@ -480,6 +496,10 @@ class GroupRepository @Inject constructor(
             }
             groupDao.removeAllMembers(groupId)
             groupDao.upsertMembers(members)
+            // Lista confermata da un admin noto: il gate puo' smettere di mettere in
+            // attesa. PRIMA del flush, o i messaggi appena sbloccati verrebbero
+            // rivalutati col flag ancora attivo e ri-differiti.
+            groupDao.setMembersProvisional(groupId, false)
 
             // La lista era la condizione mancante per i messaggi in DEFER: svuota i
             // buffer qui, non a fine funzione — sotto ci sono `?: return` che
@@ -908,7 +928,11 @@ class GroupRepository @Inject constructor(
                 // Accesso reale dal payload (retrocompat: invito vecchio senza campo → "closed").
                 access = if (access == "open") "open" else "closed",
                 myRole = "member",
-                createdAt = now
+                createdAt = now,
+                // Conosciamo solo chi ci ha mandato la chiave e noi stessi: degli
+                // altri membri non sappiamo nulla finche' non arriva il kind:39101
+                // dell'admin. I loro messaggi vanno messi in attesa, non rifiutati.
+                membersProvisional = true
             ))
             groupDao.upsertMember(GroupMemberEntity(groupId, senderPubkey, "admin", now))
             keyManager.getPublicKeyHex()?.let { myPubkey ->
@@ -954,10 +978,27 @@ class GroupRepository @Inject constructor(
 
         val existing = groupDao.getGroupById(groupId)
         if (existing == null) {
-            val myRole = when {
-                isSelfInvite -> "admin"
-                else -> parsed?.firstOrNull { it.pubkey == myPubkey }?.role ?: "member"
+            // Fix F3 — la lista dichiarata in un invito a un gruppo NUOVO e'
+            // interamente controllata dall'invitante: potrebbe elencare persone mai
+            // coinvolte, e la vittima vedrebbe un gruppo popolato da sconosciuti
+            // autorevoli mentre scrive solo a lui. Si fidano SOLO due cose
+            // verificabili: chi ci ha invitato (il messaggio arriva firmato da lui)
+            // e noi stessi (altrimenti l'invito non ci sarebbe arrivato). I membri
+            // veri entrano con l'aggiornamento successivo dell'admin ormai noto.
+            //
+            // Eccezione self-invite: e' il nostro altro dispositivo, la lista
+            // dichiarata e' la nostra e si accetta intera.
+            val members = if (isSelfInvite) {
+                parsed ?: listOfNotNull(myPubkey?.let { GroupMemberEntity(groupId, it, "admin", now) })
+            } else {
+                listOfNotNull(
+                    GroupMemberEntity(groupId, senderPubkey, "admin", now),
+                    myPubkey?.let { GroupMemberEntity(groupId, it, "member", now) }
+                )
             }
+            // myRole dalla lista FIDATA, non da quella dichiarata: altrimenti un
+            // invitante potrebbe promuoverci admin a nostra insaputa.
+            val myRole = members.firstOrNull { it.pubkey == myPubkey }?.role ?: "member"
             groupDao.upsertGroup(GroupEntity(
                 groupId = groupId,
                 name = groupName ?: "Gruppo",
@@ -966,14 +1007,11 @@ class GroupRepository @Inject constructor(
                 // Accesso reale dal payload (retrocompat: invito vecchio senza campo → "closed").
                 access = if (access == "open") "open" else "closed",
                 myRole = myRole,
-                createdAt = now
+                createdAt = now,
+                membersProvisional = !isSelfInvite
             ))
-            val members = parsed ?: buildList {
-                if (!isSelfInvite) add(GroupMemberEntity(groupId, senderPubkey, "admin", now))
-                if (myPubkey != null) add(GroupMemberEntity(groupId, myPubkey, myRole, now))
-            }
             groupDao.upsertMembers(members)
-            Log.d(TAG, "group_invite: gruppo $groupId creato con ${members.size} membri (isSelfInvite=$isSelfInvite)")
+            Log.d(TAG, "group_invite: gruppo $groupId creato con ${members.size} membri fidati (isSelfInvite=$isSelfInvite)")
         } else if (parsed != null) {
             // Aggiornamento (addMember o rinomina/foto): applica lista + metadata
             // SOLO se il mittente è admin del gruppo (anti-spoofing).
@@ -982,7 +1020,9 @@ class GroupRepository @Inject constructor(
                 groupDao.removeAllMembers(groupId)
                 groupDao.upsertMembers(parsed)
                 val name = groupName?.takeIf { it.isNotBlank() } ?: existing.name
-                groupDao.upsertGroup(existing.copy(name = name, picture = picture))
+                // Lista confermata da un admin noto: da qui il gate puo' smettere di
+                // mettere in attesa e iniziare a rifiutare davvero chi non c'e'.
+                groupDao.upsertGroup(existing.copy(name = name, picture = picture, membersProvisional = false))
                 Log.d(TAG, "group_invite: membership/metadata aggiornati per $groupId (${parsed.size} membri)")
             }
         }
@@ -1167,7 +1207,9 @@ class GroupRepository @Inject constructor(
                     groupType = "large",
                     access = "open",
                     myRole = "member",
-                    createdAt = now
+                    createdAt = now,
+                    // Entrati da link: conosciamo solo noi stessi.
+                    membersProvisional = true
                 ))
                 groupDao.upsertMember(GroupMemberEntity(p.groupId, myPubkey, "member", now))
                 groupDao.upsertGroupKey(GroupKeyEntity(p.groupId, 1, p.key, now))

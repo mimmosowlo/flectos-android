@@ -26,7 +26,7 @@ import com.flectos.data.local.entities.ProfileEntity
         EphemeralTimerEntity::class,
         SavedContactEntity::class,
     ],
-    version = 13,
+    version = 14,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {

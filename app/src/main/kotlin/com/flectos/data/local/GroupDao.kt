@@ -69,6 +69,9 @@ interface GroupDao {
     @Query("UPDATE groups SET removed = :removed WHERE groupId = :groupId")
     suspend fun setRemoved(groupId: String, removed: Boolean)
 
+    @Query("UPDATE groups SET membersProvisional = :provisional WHERE groupId = :groupId")
+    suspend fun setMembersProvisional(groupId: String, provisional: Boolean)
+
     // --- Wipe totale (logout) ---
     // Il logout deve azzerare TUTTE le tabelle di gruppo: il DB SQLCipher non viene
     // cancellato al logout, quindi senza questo wipe groups/membri/chiavi della
