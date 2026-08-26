@@ -978,26 +978,22 @@ class GroupRepository @Inject constructor(
 
         val existing = groupDao.getGroupById(groupId)
         if (existing == null) {
-            // Fix F3 — la lista dichiarata in un invito a un gruppo NUOVO e'
-            // interamente controllata dall'invitante: potrebbe elencare persone mai
-            // coinvolte, e la vittima vedrebbe un gruppo popolato da sconosciuti
-            // autorevoli mentre scrive solo a lui. Si fidano SOLO due cose
-            // verificabili: chi ci ha invitato (il messaggio arriva firmato da lui)
-            // e noi stessi (altrimenti l'invito non ci sarebbe arrivato). I membri
-            // veri entrano con l'aggiornamento successivo dell'admin ormai noto.
+            // La lista dichiarata dall'invitante viene ACCETTATA. Il tentativo di
+            // non fidarsene (fix F3) e' stato rimosso il 2026-08-27 dopo la verifica
+            // su produzione: non proteggeva - il bootstrap rende l'invitante admin
+            // nella lista locale, e il ramo `existing` accetta qualsiasi lista da un
+            // admin, quindi bastava un SECONDO group_invite per far applicare quella
+            // fabbricata - e rompeva ogni gruppo nuovo, perche' il gate scartava i
+            // messaggi di tutti i membri veri tranne l'invitante.
             //
-            // Eccezione self-invite: e' il nostro altro dispositivo, la lista
-            // dichiarata e' la nostra e si accetta intera.
-            val members = if (isSelfInvite) {
-                parsed ?: listOfNotNull(myPubkey?.let { GroupMemberEntity(groupId, it, "admin", now) })
-            } else {
-                listOfNotNull(
-                    GroupMemberEntity(groupId, senderPubkey, "admin", now),
-                    myPubkey?.let { GroupMemberEntity(groupId, it, "member", now) }
-                )
+            // Il fallback resta per gli inviti VECCHI senza campo members: li' si
+            // conosce davvero solo {invitante, noi}, e il gruppo nasce provvisorio.
+            val members = parsed ?: buildList {
+                if (!isSelfInvite) add(GroupMemberEntity(groupId, senderPubkey, "admin", now))
+                if (myPubkey != null) {
+                    add(GroupMemberEntity(groupId, myPubkey, if (isSelfInvite) "admin" else "member", now))
+                }
             }
-            // myRole dalla lista FIDATA, non da quella dichiarata: altrimenti un
-            // invitante potrebbe promuoverci admin a nostra insaputa.
             val myRole = members.firstOrNull { it.pubkey == myPubkey }?.role ?: "member"
             groupDao.upsertGroup(GroupEntity(
                 groupId = groupId,
@@ -1008,7 +1004,9 @@ class GroupRepository @Inject constructor(
                 access = if (access == "open") "open" else "closed",
                 myRole = myRole,
                 createdAt = now,
-                membersProvisional = !isSelfInvite
+                // Provvisoria SOLO se la lista non e' arrivata: se c'e', e' completa
+                // e il gate puo' lavorare subito.
+                membersProvisional = parsed == null
             ))
             groupDao.upsertMembers(members)
             Log.d(TAG, "group_invite: gruppo $groupId creato con ${members.size} membri fidati (isSelfInvite=$isSelfInvite)")
