@@ -46,7 +46,6 @@ class RelayRepository @Inject constructor(
             "wss://nos.lol",
             "wss://relay.primal.net",
             "wss://relay.damus.io",
-            "wss://relay.snort.social",
             "wss://relay.0xchat.com"
         )
 
@@ -59,7 +58,11 @@ class RelayRepository @Inject constructor(
         private val DEPRECATED_RELAYS = setOf(
             "wss://nostr.wine",
             "wss://nostr.bans",
-            "wss://relay.nostr.band"
+            "wss://relay.nostr.band",
+            // 503 continuativo, verificato il 2026-08-27 con una richiesta diretta e
+            // da due sessioni di test indipendenti. Aggiunto ai default il giorno
+            // prima proprio per allinearsi al sito: era un relay guasto, propagato.
+            "wss://relay.snort.social"
         )
         const val DEFAULT_UPLOAD_SERVER = "https://nostr.build/api/v2/upload/files"
         // Server Blossom per i MEDIA CIFRATI E2E: i server NIP-96 rifiutano il
