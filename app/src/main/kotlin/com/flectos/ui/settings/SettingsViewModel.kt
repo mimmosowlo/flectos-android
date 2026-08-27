@@ -49,6 +49,7 @@ class SettingsViewModel @Inject constructor(
     private val wsClient: NostrWebSocketClient,
     private val keyManager: KeyManager,
     private val messageDao: MessageDao,
+    private val hiddenMessageDao: com.flectos.data.local.HiddenMessageDao,
     private val groupDao: GroupDao,
     private val contactDao: ContactDao,
     private val profileRepository: ProfileRepository,
@@ -376,6 +377,12 @@ class SettingsViewModel @Inject constructor(
                 profileRepository.clearAll()
                 groupDao.clearAll()
                 contactDao.clearAll()
+                // Tombstone della cancellazione locale: contengono id di eventi legati
+                // alla vecchia identita'. Il wipe dichiara di azzerare TUTTE le
+                // tabelle, e un'eccezione silenziosa a una garanzia di sicurezza e'
+                // peggio dell'effetto collaterale (al re-login qualche messaggio
+                // eliminato in locale puo' ricomparire dai relay).
+                hiddenMessageDao.clearAll()
                 // Media E2E decifrati in cache: sono plaintext su disco (il DB è
                 // cifrato da SQLCipher, questi file no) → non devono sopravvivere al
                 // logout. Parità col revokeAllDecryptedMedia del web.

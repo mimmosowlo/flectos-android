@@ -55,6 +55,7 @@ class GroupRepository @Inject constructor(
     private val leftGroups: LeftGroupsRepository,
     private val reactionRepository: ReactionRepository,
     private val deletedMessageDao: com.flectos.data.local.DeletedMessageDao,
+    private val hiddenMessageDao: com.flectos.data.local.HiddenMessageDao,
     private val dmRelayRepository: DmRelayRepository
 ) {
 
@@ -81,6 +82,24 @@ class GroupRepository @Inject constructor(
      * destinatario (cache o discovery in background) in più.
      */
     /** True se il gift wrap è indirizzato a NOI (tag #p con la nostra pubkey). */
+    /**
+     * Elimina SOLO per sé un messaggio di gruppo. Il tombstone va scritto prima: il
+     * gift wrap resta sui relay e senza di esso il messaggio tornava alla prima
+     * ri-consegna.
+     */
+    suspend fun deleteMessageLocally(messageId: String) {
+        keyManager.getPublicKeyHex()?.let {
+            hiddenMessageDao.upsert(com.flectos.data.local.entities.HiddenMessageEntity(messageId, it))
+        }
+        messageDao.deleteMessage(messageId)
+    }
+
+    /** True se QUESTA identità ha eliminato in locale il messaggio con questo id. */
+    private suspend fun isHiddenLocally(messageId: String): Boolean {
+        val me = keyManager.getPublicKeyHex() ?: return false
+        return hiddenMessageDao.isHidden(messageId, me)
+    }
+
     private fun isForMe(event: NostrEvent, myPubkey: String): Boolean =
         event.tags.any { it.size >= 2 && it[0] == "p" && it[1].equals(myPubkey, ignoreCase = true) }
 
@@ -159,6 +178,9 @@ class GroupRepository @Inject constructor(
         // destinatario, quindi findById(eventId) sopra non la trova mai — senza questo
         // controllo ogni messaggio inviato comparirebbe due volte.
         if (rumorId != null && messageDao.getMessageByRumorId(rumorId) != null) return
+
+        // Eliminato in locale: senza questa guardia tornerebbe alla ri-consegna.
+        if (isHiddenLocally(eventId)) return
 
         // Gate membership Tipo A. Qui non c'è group key da possedere: il rumor arriva
         // dentro un gift wrap indirizzato a NOI, quindi chiunque conosca il groupId
@@ -254,6 +276,8 @@ class GroupRepository @Inject constructor(
         val pubHex = keyManager.getPublicKeyHex() ?: return
         val cached = messageDao.findById(event.id)
         if (cached != null) return
+        // Eliminato in locale: senza questa guardia tornerebbe alla ri-consegna.
+        if (isHiddenLocally(event.id)) return
 
         // Prova tutte le versioni di chiave (più recente prima): dopo una rotazione
         // i messaggi vecchi sono cifrati con una versione precedente. Se l'evento

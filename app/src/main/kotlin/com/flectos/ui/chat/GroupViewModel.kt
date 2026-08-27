@@ -143,7 +143,7 @@ class GroupViewModel @Inject constructor(
 
     /** Elimina solo la copia locale del messaggio. */
     fun deleteMessage(messageId: String) {
-        viewModelScope.launch { messageDao.deleteMessage(messageId) }
+        viewModelScope.launch { groupRepository.deleteMessageLocally(messageId) }
     }
 
     // Messaggi effimeri di gruppo (NIP-40): timer LOCALE per-gruppo (0 = off). Ogni

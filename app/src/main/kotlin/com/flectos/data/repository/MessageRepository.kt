@@ -3,8 +3,10 @@ package com.flectos.data.repository
 import com.flectos.data.local.BlockedDao
 import com.flectos.data.local.ContactDao
 import com.flectos.data.local.DeletedMessageDao
+import com.flectos.data.local.HiddenMessageDao
 import com.flectos.data.local.MessageDao
 import com.flectos.data.local.entities.DeletedMessageEntity
+import com.flectos.data.local.entities.HiddenMessageEntity
 import com.flectos.data.local.ProfileDao
 import com.flectos.domain.DisplayNameResolver
 import com.flectos.data.local.entities.MessageEntity
@@ -33,6 +35,7 @@ class MessageRepository @Inject constructor(
     private val contactDao: ContactDao,
     private val blockedDao: BlockedDao,
     private val deletedMessageDao: DeletedMessageDao,
+    private val hiddenMessageDao: HiddenMessageDao,
     private val reactionRepository: ReactionRepository,
     private val ephemeralTimerRepository: EphemeralTimerRepository,
     private val muteSyncRepository: MuteSyncRepository,
@@ -125,8 +128,22 @@ class MessageRepository @Inject constructor(
     suspend fun deleteConversation(contactPubkey: String) =
         messageDao.deleteConversation(contactPubkey)
 
-    suspend fun deleteMessage(messageId: String) =
+    /**
+     * Elimina SOLO per sé. Il tombstone va scritto prima: il gift wrap resta sui
+     * relay e senza di esso il messaggio tornava alla prima ri-consegna.
+     */
+    suspend fun deleteMessage(messageId: String) {
+        keyManager.getPublicKeyHex()?.let {
+            hiddenMessageDao.upsert(HiddenMessageEntity(messageId, it))
+        }
         messageDao.deleteMessage(messageId)
+    }
+
+    /** True se QUESTA identità ha eliminato in locale il messaggio con questo id. */
+    suspend fun isHiddenLocally(messageId: String): Boolean {
+        val me = keyManager.getPublicKeyHex() ?: return false
+        return hiddenMessageDao.isHidden(messageId, me)
+    }
 
     /**
      * Invia una reazione (NIP-25 kind:7 wrappato) a un messaggio DM. content = emoji,
@@ -301,6 +318,10 @@ class MessageRepository @Inject constructor(
         // per recuperare rumorId e replyToId senza perdere i dati già presenti.
         val cached = messageDao.findById(event.id)
         if (cached != null && cached.rumorId != null) return
+        // Eliminato in locale su questa identità: il gift wrap resta sui relay e
+        // senza questa guardia tornerebbe alla prima ri-consegna. Vedi
+        // HiddenMessageEntity — è una scelta locale, non un kind:5.
+        if (isHiddenLocally(event.id)) return
         try {
             // unwrapGiftWrapAny sceglie Amber o chiave locale internamente (suspend).
             val unwrapped = nip17.unwrapGiftWrapAny(event)

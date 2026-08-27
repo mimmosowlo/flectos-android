@@ -6,6 +6,7 @@ import com.flectos.data.local.entities.BlockedUserEntity
 import com.flectos.data.local.entities.ContactEntity
 import com.flectos.data.local.entities.DeletedMessageEntity
 import com.flectos.data.local.entities.EphemeralTimerEntity
+import com.flectos.data.local.entities.HiddenMessageEntity
 import com.flectos.data.local.entities.SavedContactEntity
 import com.flectos.data.local.entities.GroupEntity
 import com.flectos.data.local.entities.GroupKeyEntity
@@ -25,8 +26,9 @@ import com.flectos.data.local.entities.ProfileEntity
         DeletedMessageEntity::class,
         EphemeralTimerEntity::class,
         SavedContactEntity::class,
+        HiddenMessageEntity::class,
     ],
-    version = 14,
+    version = 15,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -38,4 +40,5 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun deletedMessageDao(): DeletedMessageDao
     abstract fun ephemeralTimerDao(): EphemeralTimerDao
     abstract fun savedContactDao(): SavedContactDao
+    abstract fun hiddenMessageDao(): HiddenMessageDao
 }
