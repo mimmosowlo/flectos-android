@@ -133,8 +133,16 @@ class MessageRepository @Inject constructor(
      * relay e senza di esso il messaggio tornava alla prima ri-consegna.
      */
     suspend fun deleteMessage(messageId: String) {
-        keyManager.getPublicKeyHex()?.let {
-            hiddenMessageDao.upsert(HiddenMessageEntity(messageId, it))
+        val me = keyManager.getPublicKeyHex()
+        if (me != null) {
+            hiddenMessageDao.upsert(HiddenMessageEntity(messageId, me))
+            // Anche il rumorId: qui i due id oggi coincidono, ma l'invariante e'
+            // "nascondi tutti gli id sotto cui questo messaggio puo' essere
+            // risalvato", non "nascondi l'id che vedo". Nei gruppi la differenza
+            // c'e' eccome (vedi GroupRepository.deleteMessageLocally).
+            messageDao.findById(messageId)?.rumorId?.takeIf { it != messageId }?.let { r ->
+                hiddenMessageDao.upsert(HiddenMessageEntity(r, me))
+            }
         }
         messageDao.deleteMessage(messageId)
     }

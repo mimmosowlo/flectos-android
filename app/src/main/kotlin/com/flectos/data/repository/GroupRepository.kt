@@ -88,8 +88,17 @@ class GroupRepository @Inject constructor(
      * ri-consegna.
      */
     suspend fun deleteMessageLocally(messageId: String) {
-        keyManager.getPublicKeyHex()?.let {
-            hiddenMessageDao.upsert(com.flectos.data.local.entities.HiddenMessageEntity(messageId, it))
+        val me = keyManager.getPublicKeyHex()
+        if (me != null) {
+            hiddenMessageDao.upsert(com.flectos.data.local.entities.HiddenMessageEntity(messageId, me))
+            // Anche il rumorId, e serve davvero: i PROPRI messaggi di gruppo vengono
+            // salvati all'invio con id = rumorId, mentre l'eco che torna dai relay
+            // sarebbe salvata con l'id del gift wrap. Due id per lo stesso messaggio
+            // — nascondendone uno solo, il proprio messaggio riappariva mentre quello
+            // altrui (che ha un id solo) restava nascosto.
+            messageDao.findById(messageId)?.rumorId?.takeIf { it != messageId }?.let { r ->
+                hiddenMessageDao.upsert(com.flectos.data.local.entities.HiddenMessageEntity(r, me))
+            }
         }
         messageDao.deleteMessage(messageId)
     }
@@ -180,7 +189,10 @@ class GroupRepository @Inject constructor(
         if (rumorId != null && messageDao.getMessageByRumorId(rumorId) != null) return
 
         // Eliminato in locale: senza questa guardia tornerebbe alla ri-consegna.
+        // Si controllano ENTRAMBI gli id perche' il mittente salva con id = rumorId
+        // e l'eco arriverebbe con l'id del gift wrap.
         if (isHiddenLocally(eventId)) return
+        if (rumorId != null && isHiddenLocally(rumorId)) return
 
         // Gate membership Tipo A. Qui non c'è group key da possedere: il rumor arriva
         // dentro un gift wrap indirizzato a NOI, quindi chiunque conosca il groupId
@@ -1034,6 +1046,12 @@ class GroupRepository @Inject constructor(
             ))
             groupDao.upsertMembers(members)
             Log.d(TAG, "group_invite: gruppo $groupId creato con ${members.size} membri fidati (isSelfInvite=$isSelfInvite)")
+        } else if (existing.removed) {
+            // Siamo stati rimossi da questo gruppo: gli inviti VECCHI restano sui
+            // relay e vengono ri-consegnati. Applicarli rimetterebbe la lista membri
+            // com'era prima della rimozione, in contraddizione con l'avviso mostrato
+            // in chat. Stessa logica del tombstone leftGroups per chi esce da solo.
+            Log.d(TAG, "group_invite ignorato: rimossi da $groupId")
         } else if (parsed != null) {
             // Aggiornamento (addMember o rinomina/foto): applica lista + metadata
             // SOLO se il mittente è admin del gruppo (anti-spoofing).
