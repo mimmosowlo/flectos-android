@@ -48,15 +48,23 @@ class Nip05Verifier @Inject constructor() {
     /**
      * @return true  se il server conferma la mappatura name → pubkey;
      *         false se il server ha RISPOSTO e la mappatura non regge (formato
-     *               invalido, HTTP non-200, JSON malformato, name assente,
-     *               pubkey diversa) — cioè un esito definitivo;
-     *         null  se non è stato possibile verificare ORA (rete assente, DNS
-     *               giù, timeout). NON è un fallimento della verifica.
+     *               invalido, 4xx "definitivo" come 404/403/400/410, JSON
+     *               malformato, name assente, pubkey diversa) — un esito definitivo;
+     *         null  se non è stato possibile verificare ORA: 5xx, 429 (rate-limited),
+     *               rete assente, DNS giù, timeout, CORS. NON è un fallimento
+     *               della verifica.
      *
-     * La distinzione è il punto. Prima un errore di rete tornava `false` come un
-     * NIP-05 davvero falso, e il chiamante lo scriveva in cache per 24 ore: un
-     * contatto legittimo compariva come non verificato per un giorno intero dopo
-     * un singolo momento di rete assente. Su mobile è la norma, non un caso limite.
+     * La distinzione fra "esito definitivo" e "non verificabile ora" è il punto.
+     * Un singolo 503 o 429 (server momentaneamente sovraccarico) NON dice che il
+     * name non è di quella pubkey: scriverlo come `false` marcherebbe un contatto
+     * legittimo come "non verificato" per la durata del TTL negativo (1h) — finestra
+     * esattamente sbagliata per recuperare. Con `null` lo stato `nip05Verified`
+     * resta invariato e il prossimo verifyNip05IfNeeded lo ritenta.
+     *
+     * Su mobile il caso "rete assente un attimo" è la norma, non un'eccezione:
+     * tutti i path "non verificabile" vanno a null. I 4xx "classici" (404/403/400/410)
+     * restano `false` perché sono verdetti — il name non c'è, o la richiesta è
+     * malformata, e riprovare non cambierà la risposta.
      *
      * Non solleva mai eccezioni.
      */
@@ -73,7 +81,15 @@ class Nip05Verifier @Inject constructor() {
         try {
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    Log.d(TAG, "$nip05: HTTP ${response.code}")
+                    // Distingui "il server ha detto no" (false, definitivo) da
+                    // "il server è temporaneamente fuori uso" (null, da ritentare).
+                    // 429 = rate-limited; 5xx = errore server. Gli altri non-2xx
+                    // (404, 403, 400, 410) sono verdetti sul name.
+                    if (response.code == 429 || response.code >= 500) {
+                        Log.d(TAG, "$nip05: HTTP ${response.code} (non verificabile ora)")
+                        return@use null
+                    }
+                    Log.d(TAG, "$nip05: HTTP ${response.code} (esito negativo definitivo)")
                     return@use false
                 }
                 val body = response.body ?: return@use false
