@@ -38,6 +38,7 @@ import com.flectos.domain.crypto.BiometricKeyManager
 import com.flectos.domain.crypto.KeyManager
 import com.flectos.ui.navigation.FlectosNavHost
 import com.flectos.ui.theme.FlectosTheme
+import dagger.Lazy
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -61,7 +62,13 @@ class MainActivity : AppCompatActivity() {
     @Inject lateinit var biometricKeyManager: BiometricKeyManager
     @Inject lateinit var databaseHolder: DatabaseHolder
     @Inject lateinit var accountsRepository: com.flectos.data.repository.AccountsRepository
-    @Inject lateinit var backupAuto: com.flectos.data.backup.BackupAuto
+    // Lazy: creare BackupAuto tira dentro BackupRepository e i suoi 9 DAO, e ogni
+    // provider DAO fa DatabaseHolder.get(). All'iniezione (super.onCreate) il DB
+    // NON e' ancora aperto (viene aperto piu' giu', dopo la passphrase/sblocco
+    // biometrico) → holder.get() lancerebbe e l'app crasherebbe all'avvio. Con
+    // Lazy la creazione e' rimandata alla prima .get(), che facciamo solo a DB
+    // pronto (vedi onResume).
+    @Inject lateinit var backupAuto: Lazy<com.flectos.data.backup.BackupAuto>
 
     /**
      * Nome del DB dell'account attivo. Grandfather: se l'identità attiva non è
@@ -280,7 +287,13 @@ class MainActivity : AppCompatActivity() {
         // Auto-backup on app open (scelta utente, default ON): se l'ultimo backup
         // è più vecchio di 24h, ne lancia uno nuovo in background. Best-effort:
         // nessuna attesa per l'utente, l'errore è silente (vedi BackupAuto).
-        lifecycleScope.launch { backupAuto.onAppOpen() }
+        // Solo a DB pronto: backupAuto.get() crea BackupRepository → DAO →
+        // DatabaseHolder.get(), che lancia se il DB non e' ancora aperto (primo
+        // onResume prima dello sblocco). Un successivo onResume (post-sblocco) lo
+        // fa partire quando isReady() e' true.
+        if (databaseHolder.isReady()) {
+            lifecycleScope.launch { backupAuto.get().onAppOpen() }
+        }
     }
 
     override fun onStart() {
