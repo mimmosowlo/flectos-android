@@ -34,3 +34,20 @@ fun shouldApplyReplaceable(lastApplied: Long?, createdAt: Long): Boolean =
  */
 fun groupReplaceableKey(groupId: String, kind: Int): String =
     "${groupId}:${kind}"
+
+/**
+ * Chiave di sync per i replaceable SCOPED PER OWNER (kind:10000 mute,
+ * kind:30000 contatti, kind:30078 soprannomi, ecc.).
+ *
+ * A differenza di [groupReplaceableKey], qui l'owner è FONDAMENTALE nella
+ * chiave: il replaceable ha un solo autore valido (noi stessi) e si applica al
+ * nostro stato locale — uno stesso kind:10000 di un'identità B non c'entra con
+ * la nostra identità A sullo stesso device. Per gli addressable (kind:30000,
+ * kind:30078) il d-tag va aggiunto per disambiguare: stessa owner + stesso
+ * kind ma d-tag diversi sono state distinti.
+ *
+ * Per i kind non-addressable (10000) il d-tag è null e la chiave è a 2 soli
+ * componenti.
+ */
+fun npubReplaceableKey(ownerPubkey: String, kind: Int, dTag: String? = null): String =
+    if (dTag == null) "${ownerPubkey}:${kind}" else "${ownerPubkey}:${kind}:${dTag}"

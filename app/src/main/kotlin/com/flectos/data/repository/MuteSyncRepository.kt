@@ -40,6 +40,7 @@ class MuteSyncRepository @Inject constructor(
     private val blockedDao: BlockedDao,
     private val relayRepository: RelayRepository,
     private val gson: Gson,
+    private val replaceableSync: ReplaceableSyncStore,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -54,6 +55,14 @@ class MuteSyncRepository @Inject constructor(
         if (!relayRepository.syncBlocks.first()) return
         val myPub = keyManager.getPublicKeyHex() ?: return
         if (event.pubkey != myPub) return          // solo la PROPRIA mute list
+        // Anti-rollback (audit F4, parità web replaceableSyncStore): prima del
+        // decrypt NIP-44 (costoso) e prima dell'apply, gate sulla freschezza.
+        // kind:10000 NON è addressable → chiave senza d-tag.
+        val muteKey = replaceableSync.npubKey(myPub, 10000)
+        if (!replaceableSync.shouldApply(muteKey, event.createdAt)) {
+            Log.d(TAG, "10000 rollback ignorato (created_at=${event.createdAt})")
+            return
+        }
         if (event.content.isBlank()) return
         if (event.content.contains("?iv=")) return // NIP-04 legacy: ignora
         val plaintext = runCatching { nip17.nip44DecryptSelfAny(event.content) }.getOrNull() ?: return
@@ -64,6 +73,9 @@ class MuteSyncRepository @Inject constructor(
                 if (!blockedDao.isBlocked(t[1])) blockedDao.upsert(BlockedUserEntity(t[1], now))
             }
         }
+        // mark DOPO apply: una scrittura fallita non deve bloccare una ri-consegna
+        // (cfr. commento kimi_fix.md §2).
+        replaceableSync.markApplied(muteKey, event.createdAt)
     }
 
     /** Sottoscrive la propria mute list (pull). No-op se sync OFF. */

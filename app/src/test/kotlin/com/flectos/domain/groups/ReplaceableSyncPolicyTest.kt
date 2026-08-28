@@ -57,4 +57,54 @@ class ReplaceableSyncPolicyTest {
         // E adminA != adminB non entra nella chiave (assert implicito sopra).
         assertFalse(adminA == adminB)
     }
+
+    // ── npubReplaceableKey (kind:10000/30000/30078) ────────────────────────────────
+
+    @Test
+    fun `npubReplaceableKey without dTag has two components`() {
+        val pubkey = "a".repeat(64)
+        // Kind:10000 (mute list) NON è addressable: nessun d-tag.
+        assertEquals("${pubkey}:10000", npubReplaceableKey(pubkey, 10000))
+    }
+
+    @Test
+    fun `npubReplaceableKey with dTag has three components`() {
+        val pubkey = "a".repeat(64)
+        // Kind:30000 (addressable) e kind:30078 (addressable) richiedono il d-tag
+        // per disambiguare state distinti della stessa owner+kind.
+        assertEquals("${pubkey}:30000:flectos-contacts", npubReplaceableKey(pubkey, 30000, "flectos-contacts"))
+        assertEquals("${pubkey}:30078:flectos/nicknames", npubReplaceableKey(pubkey, 30078, "flectos/nicknames"))
+    }
+
+    @Test
+    fun `npubReplaceableKey differs across owners (multi-account isolation)`() {
+        val ownerA = "a".repeat(64)
+        val ownerB = "b".repeat(64)
+        val keyA = npubReplaceableKey(ownerA, 10000)
+        val keyB = npubReplaceableKey(ownerB, 10000)
+        // Lo stesso kind:10000 di due identità diverse sullo stesso device deve
+        // essere in due timeline distinte: senza owner nella chiave, un rollback
+        // di A "contaminerebbe" la mute list di B.
+        assertFalse(keyA == keyB)
+    }
+
+    @Test
+    fun `npubReplaceableKey differs across dTags for same owner and kind`() {
+        val pubkey = "a".repeat(64)
+        // Stesso kind:30000 di una stessa owner ma con d-tag diversi sono due
+        // state indipendenti (es. una rubrica e un altro set).
+        val contacts = npubReplaceableKey(pubkey, 30000, "flectos-contacts")
+        val other = npubReplaceableKey(pubkey, 30000, "other-set")
+        assertFalse(contacts == other)
+    }
+
+    @Test
+    fun `groupReplaceableKey and npubReplaceableKey produce different keyspaces`() {
+        // Sanity check: i due namespace non collidono (per costruzione sono
+        // separati da prefisso: groupId vs ownerPubkey hex).
+        val pubkey = "a".repeat(64)
+        val groupKey = groupReplaceableKey("group-1", 39101)
+        val npubKey = npubReplaceableKey(pubkey, 39101)
+        assertFalse(groupKey == npubKey)
+    }
 }

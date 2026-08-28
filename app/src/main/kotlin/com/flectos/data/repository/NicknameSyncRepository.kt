@@ -41,6 +41,7 @@ class NicknameSyncRepository @Inject constructor(
     private val contactDao: ContactDao,
     private val relayRepository: RelayRepository,
     private val gson: Gson,
+    private val replaceableSync: ReplaceableSyncStore,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -57,6 +58,13 @@ class NicknameSyncRepository @Inject constructor(
         if (event.pubkey != myPub) return
         val dTag = event.tags.firstOrNull { it.firstOrNull() == "d" }?.getOrNull(1)
         if (dTag != NICKNAMES_D) return
+        // Anti-rollback (audit F4, parità web replaceableSyncStore): gate sulla
+        // freschezza PRIMA del decrypt. kind:30078 è addressable → d-tag in chiave.
+        val nickKey = replaceableSync.npubKey(myPub, NICKNAMES_KIND, NICKNAMES_D)
+        if (!replaceableSync.shouldApply(nickKey, event.createdAt)) {
+            Log.d(TAG, "30078 rollback ignorato (created_at=${event.createdAt})")
+            return
+        }
         if (event.content.isBlank()) return
         if (event.content.contains("?iv=")) return // NIP-04 legacy: ignora
         val plaintext = runCatching { nip17.nip44DecryptSelfAny(event.content) }.getOrNull() ?: return
@@ -68,6 +76,8 @@ class NicknameSyncRepository @Inject constructor(
                 contactDao.upsert(ContactEntity(pubkey.lowercase(), name.trim()))
             }
         }
+        // mark DOPO apply (kimi_fix.md §2).
+        replaceableSync.markApplied(nickKey, event.createdAt)
     }
 
     fun subscribe() {

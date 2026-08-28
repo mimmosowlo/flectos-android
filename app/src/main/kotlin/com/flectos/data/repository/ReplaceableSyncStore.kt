@@ -96,6 +96,10 @@ class ReplaceableSyncStore @Inject constructor(
     /** Helper per la chiave di sync di un replaceable di gruppo. */
     fun groupKey(groupId: String, kind: Int): String = groupReplaceableKey(groupId, kind)
 
+    /** Helper per la chiave di sync di un replaceable scoped per owner. */
+    fun npubKey(ownerPubkey: String, kind: Int, dTag: String? = null): String =
+        com.flectos.domain.groups.npubReplaceableKey(ownerPubkey, kind, dTag)
+
     companion object {
         private const val PREFS_NAME = "flectos_replaceable_sync"
         private const val KEY = "applied"

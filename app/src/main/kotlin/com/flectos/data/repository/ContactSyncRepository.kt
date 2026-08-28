@@ -36,6 +36,7 @@ class ContactSyncRepository @Inject constructor(
     private val savedContactDao: SavedContactDao,
     private val relayRepository: RelayRepository,
     private val gson: Gson,
+    private val replaceableSync: ReplaceableSyncStore,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -52,6 +53,14 @@ class ContactSyncRepository @Inject constructor(
         if (event.pubkey != myPub) return
         val dTag = event.tags.firstOrNull { it.firstOrNull() == "d" }?.getOrNull(1)
         if (dTag != CONTACTS_D) return
+        // Anti-rollback (audit F4, parità web replaceableSyncStore): gate sulla
+        // freschezza PRIMA del decrypt NIP-44 (costoso). kind:30000 è addressable
+        // → il d-tag va nella chiave per disambiguare (potremmo avere più set).
+        val contactKey = replaceableSync.npubKey(myPub, 30000, CONTACTS_D)
+        if (!replaceableSync.shouldApply(contactKey, event.createdAt)) {
+            Log.d(TAG, "30000 rollback ignorato (created_at=${event.createdAt})")
+            return
+        }
         if (event.content.isBlank()) return
         if (event.content.contains("?iv=")) return // NIP-04 legacy: ignora
         val plaintext = runCatching { nip17.nip44DecryptSelfAny(event.content) }.getOrNull() ?: return
@@ -62,6 +71,8 @@ class ContactSyncRepository @Inject constructor(
                 if (!savedContactDao.isSaved(t[1])) savedContactDao.upsert(SavedContactEntity(t[1], now))
             }
         }
+        // mark DOPO apply (kimi_fix.md §2).
+        replaceableSync.markApplied(contactKey, event.createdAt)
     }
 
     fun subscribe() {
