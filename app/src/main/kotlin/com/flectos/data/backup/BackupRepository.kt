@@ -83,24 +83,28 @@ class BackupRepository @Inject constructor(
         val pub = keyManager.getPublicKeyHex() ?: error("Non autenticato.")
         val dbKey = driveRepository.dbKey() ?: error("Chiave di cifratura non disponibile.")
 
-        // 1. Dump di tutte le tabelle. Ogni lista è serializzata via Gson — Room entity
-        // → JSON. Snapshot è una mappa {table → array di entity}.
+        // 1. Dump di tutte le tabelle. Ogni riga viene serializzata come STRINGA
+        // JSON (non come Map<String, JsonElement>): JsonObject non ha un
+        // .toMap() compatibile con Iterable<Pair<K,V>>. Salvare la stringa
+        // è anche più semplice da ricontrollare (test umano, debug) e round-trip
+        // sicuro: serializzo ogni entity in JSON via toJson, sul restore
+        // faccio fromJson(rowJson, clazz).
         val snapshot = BackupSnapshot(
             pubkey = pub,
             dbVersion = DB_VERSION,
             createdAt = System.currentTimeMillis() / 1000,
             tables = mapOf(
-                "messages" to messageDao.getAll().map { gson.toJsonTree(it).asJsonObject.toMap() },
-                "contacts" to contactDao.getAll().map { gson.toJsonTree(it).asJsonObject.toMap() },
-                "profiles" to profileDao.getAll().map { gson.toJsonTree(it).asJsonObject.toMap() },
-                "groups" to groupDao.getAllGroupsForBackup().map { gson.toJsonTree(it).asJsonObject.toMap() },
-                "group_members" to groupDao.getAllMembersForBackup().map { gson.toJsonTree(it).asJsonObject.toMap() },
-                "group_keys" to groupDao.getAllKeysForBackup().map { gson.toJsonTree(it).asJsonObject.toMap() },
-                "blocked_users" to blockedDao.getAllForBackup().map { gson.toJsonTree(it).asJsonObject.toMap() },
-                "deleted_messages" to deletedMessageDao.getAll().map { gson.toJsonTree(it).asJsonObject.toMap() },
-                "ephemeral_timers" to ephemeralTimerDao.getAll().map { gson.toJsonTree(it).asJsonObject.toMap() },
-                "saved_contacts" to savedContactDao.getAllForBackup().map { gson.toJsonTree(it).asJsonObject.toMap() },
-                "hidden_messages" to hiddenMessageDao.getAll().map { gson.toJsonTree(it).asJsonObject.toMap() },
+                "messages" to messageDao.getAll().map { gson.toJson(it) },
+                "contacts" to contactDao.getAll().map { gson.toJson(it) },
+                "profiles" to profileDao.getAll().map { gson.toJson(it) },
+                "groups" to groupDao.getAllGroupsForBackup().map { gson.toJson(it) },
+                "group_members" to groupDao.getAllMembersForBackup().map { gson.toJson(it) },
+                "group_keys" to groupDao.getAllKeysForBackup().map { gson.toJson(it) },
+                "blocked_users" to blockedDao.getAllForBackup().map { gson.toJson(it) },
+                "deleted_messages" to deletedMessageDao.getAll().map { gson.toJson(it) },
+                "ephemeral_timers" to ephemeralTimerDao.getAll().map { gson.toJson(it) },
+                "saved_contacts" to savedContactDao.getAllForBackup().map { gson.toJson(it) },
+                "hidden_messages" to hiddenMessageDao.getAll().map { gson.toJson(it) },
             )
         )
         // Avvolgi il formato con versione: serve a distinguere versioni future
@@ -183,7 +187,7 @@ class BackupRepository @Inject constructor(
         val snapshotMap = (envelope["snapshot"] as? Map<String, Any?>)
             ?: throw Exception("Envelope senza 'snapshot'")
         @Suppress("UNCHECKED_CAST")
-        val tables = snapshotMap["tables"] as? Map<String, List<Map<String, Any?>>>
+        val tables = snapshotMap["tables"] as? Map<String, List<String>>
             ?: throw Exception("Snapshot senza 'tables'")
         val formatVersion = (envelope["formatVersion"] as? Number)?.toInt() ?: 1
         if (formatVersion > BackupSnapshot.FORMAT_VERSION) {
@@ -192,18 +196,18 @@ class BackupRepository @Inject constructor(
 
         // 4. Ricostruisci le entity dal backup FUORI dalla transazione: il parse
         // Gson non tocca il DB e una riga malformata non deve far fallire il
-        // merge (viene semplicemente saltata da rowToEntity).
-        val messages = tables["messages"]?.mapNotNull { rowToEntity(it, com.flectos.data.local.entities.MessageEntity::class.java) }
-        val contacts = tables["contacts"]?.mapNotNull { rowToEntity(it, com.flectos.data.local.entities.ContactEntity::class.java) }
-        val profiles = tables["profiles"]?.mapNotNull { rowToEntity(it, com.flectos.data.local.entities.ProfileEntity::class.java) }
-        val groups = tables["groups"]?.mapNotNull { rowToEntity(it, com.flectos.data.local.entities.GroupEntity::class.java) }
-        val members = tables["group_members"]?.mapNotNull { rowToEntity(it, com.flectos.data.local.entities.GroupMemberEntity::class.java) }
-        val keys = tables["group_keys"]?.mapNotNull { rowToEntity(it, com.flectos.data.local.entities.GroupKeyEntity::class.java) }
-        val blocked = tables["blocked_users"]?.mapNotNull { rowToEntity(it, com.flectos.data.local.entities.BlockedUserEntity::class.java) }
-        val deleted = tables["deleted_messages"]?.mapNotNull { rowToEntity(it, com.flectos.data.local.entities.DeletedMessageEntity::class.java) }
-        val timers = tables["ephemeral_timers"]?.mapNotNull { rowToEntity(it, com.flectos.data.local.entities.EphemeralTimerEntity::class.java) }
-        val saved = tables["saved_contacts"]?.mapNotNull { rowToEntity(it, com.flectos.data.local.entities.SavedContactEntity::class.java) }
-        val hidden = tables["hidden_messages"]?.mapNotNull { rowToEntity(it, com.flectos.data.local.entities.HiddenMessageEntity::class.java) }
+        // merge (le righe non parsabili vengono semplicemente saltate da rowJsonToEntity).
+        val messages = tables["messages"]?.mapNotNull { rowJsonToEntity(it, com.flectos.data.local.entities.MessageEntity::class.java) }
+        val contacts = tables["contacts"]?.mapNotNull { rowJsonToEntity(it, com.flectos.data.local.entities.ContactEntity::class.java) }
+        val profiles = tables["profiles"]?.mapNotNull { rowJsonToEntity(it, com.flectos.data.local.entities.ProfileEntity::class.java) }
+        val groups = tables["groups"]?.mapNotNull { rowJsonToEntity(it, com.flectos.data.local.entities.GroupEntity::class.java) }
+        val members = tables["group_members"]?.mapNotNull { rowJsonToEntity(it, com.flectos.data.local.entities.GroupMemberEntity::class.java) }
+        val keys = tables["group_keys"]?.mapNotNull { rowJsonToEntity(it, com.flectos.data.local.entities.GroupKeyEntity::class.java) }
+        val blocked = tables["blocked_users"]?.mapNotNull { rowJsonToEntity(it, com.flectos.data.local.entities.BlockedUserEntity::class.java) }
+        val deleted = tables["deleted_messages"]?.mapNotNull { rowJsonToEntity(it, com.flectos.data.local.entities.DeletedMessageEntity::class.java) }
+        val timers = tables["ephemeral_timers"]?.mapNotNull { rowJsonToEntity(it, com.flectos.data.local.entities.EphemeralTimerEntity::class.java) }
+        val saved = tables["saved_contacts"]?.mapNotNull { rowJsonToEntity(it, com.flectos.data.local.entities.SavedContactEntity::class.java) }
+        val hidden = tables["hidden_messages"]?.mapNotNull { rowJsonToEntity(it, com.flectos.data.local.entities.HiddenMessageEntity::class.java) }
 
         // 5. MERGE atomico: niente wipe. Tutti gli insert in UNA transazione, così
         // un'interruzione a metà fa rollback e il DB resta coerente. INSERT OR
@@ -251,10 +255,15 @@ class BackupRepository @Inject constructor(
         return d.joinToString("") { "%02x".format(it) }
     }
 
-    /** Converte una riga JSON (Map<String, Any?>) nella entity Room via Gson. */
-    private fun <T : Any> rowToEntity(row: Map<String, Any?>, clazz: Class<T>): T? = try {
+    /**
+     * Converte una riga JSON (stringa già serializzata) nella entity Room via Gson.
+     * Round-trip esplicito: deserializzo da JSON a entity; Gson usa il costruttore
+     * no-arg + setter (data class Room entity) o il costruttore con tutti gli
+     * argomenti, in base alla entity.
+     */
+    private fun <T : Any> rowJsonToEntity(rowJson: String, clazz: Class<T>): T? = try {
         @Suppress("UNCHECKED_CAST")
-        gson.fromJson(gson.toJson(row), clazz) as T
+        gson.fromJson(rowJson, clazz) as T
     } catch (e: Exception) {
         Log.w(TAG, "riga ${clazz.simpleName} non parsabile: ${e.message}")
         null

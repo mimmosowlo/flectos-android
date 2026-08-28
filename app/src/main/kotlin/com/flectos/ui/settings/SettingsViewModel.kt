@@ -12,7 +12,6 @@ import com.flectos.data.local.MessageDao
 import com.flectos.data.local.RelayRepository
 import com.flectos.data.backup.BackupPointerService
 import com.flectos.data.backup.BackupRepository
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import com.flectos.data.local.ThemePreference
 import com.flectos.data.local.ThemeRepository
@@ -400,6 +399,8 @@ class SettingsViewModel @Inject constructor(
 
     private val _autoBackupOn: StateFlow<Boolean> = relayRepository.autoBackupOn
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+    // Esposto pubblicamente per il binding `by collectAsState()` in Compose.
+    val autoBackupOn: StateFlow<Boolean> = _autoBackupOn
 
     fun setAutoBackupOn(enabled: Boolean) {
         viewModelScope.launch { relayRepository.setAutoBackupOn(enabled) }
