@@ -580,6 +580,13 @@ class GroupRepository @Inject constructor(
         groupType: String,    // "small" | "large"
         access: String        // "closed" | "open"
     ): GroupEntity {
+        // SECURITY: HTTPS-only sulla picture (vedi updateGroupMetadata per il razionale).
+        // Symmetrico col check sul kind:0 picture (ProfileRepository.handleKind0). Il
+        // picker Blossom produce HTTPS per costruzione, ma il campo è libero e va validato
+        // qui per chiunque chiami createGroup direttamente (es. test, integrazioni future).
+        require(picture == null || picture.startsWith("https://")) {
+            "L'immagine del gruppo deve usare https://"
+        }
         val myPubkey = keyManager.getPublicKeyHex() ?: error("Nessuna pubkey")
         val groupId = UUID.randomUUID().toString()
         val now = System.currentTimeMillis() / 1000
@@ -624,6 +631,16 @@ class GroupRepository @Inject constructor(
         val group = groupDao.getGroupById(groupId) ?: error("Gruppo non trovato")
         require(group.myRole == "admin") { "Solo gli admin possono modificare il gruppo" }
         val newName = name.trim().ifBlank { group.name }
+
+        // SECURITY: HTTPS-only sulla picture (difesa in profondità sopra NetworkSecurityConfig,
+        // simmetrico con ProfileRepository.handleKind0). Accettare uno schema `http://` o
+        // arbitrario (`javascript:`, `data:`…) darebbe un vettore di XSS/mixed-content —
+        // l'immagine è renderizzata in Surface/Image e l'eventuale redirect di `http://`
+        // può essere intercettato da un attaccante sulla stessa rete. I Blob Blossom
+        // (NIP-96) sono HTTPS per costruzione; il campo URL è libero in UI e va validato qui.
+        require(picture == null || picture.startsWith("https://")) {
+            "L'immagine del gruppo deve usare https://"
+        }
 
         groupDao.upsertGroup(group.copy(name = newName, picture = picture))
 
@@ -956,10 +973,13 @@ class GroupRepository @Inject constructor(
         val now = System.currentTimeMillis() / 1000
         groupDao.upsertGroupKey(GroupKeyEntity(groupId, keyVersion, keyHex, now))
         if (groupDao.getGroupById(groupId) == null) {
+            // SECURITY: HTTPS-only sulla picture anche qui (vedi handleGroupInviteReceived
+            // per il razionale: un admin malevolo potrebbe iniettare un URL http://).
+            val safePicture = picture?.takeIf { it.startsWith("https://") }
             groupDao.upsertGroup(GroupEntity(
                 groupId = groupId,
                 name = groupName ?: "Gruppo",
-                picture = picture,
+                picture = safePicture,
                 groupType = "large",
                 // Accesso reale dal payload (retrocompat: invito vecchio senza campo → "closed").
                 access = if (access == "open") "open" else "closed",
@@ -995,6 +1015,13 @@ class GroupRepository @Inject constructor(
     ) {
         val now = System.currentTimeMillis() / 1000
         val myPubkey = keyManager.getPublicKeyHex()
+        // SECURITY: HTTPS-only sulla picture anche quando arriva da un group_invite
+        // (gift wrap NIP-17). Il gift wrap è firmato dall'admin del gruppo, ma
+        // accettare un URL http:// memorizzato nel DB e poi renderizzato in
+        // AsyncImage aprirebbe un vettore di mixed-content e intercettazione
+        // sulla stessa rete. Coerente con createGroup/updateGroupMetadata. Se il
+        // valore è non-HTTPS (o nullo), lo scartiamo e teniamo quello locale.
+        val safePicture = picture?.takeIf { it.startsWith("https://") }
         // Come group_key: ignora il replay dell'invito se l'utente è uscito dal gruppo.
         if (myPubkey != null && leftGroups.isLeft(myPubkey, groupId)) {
             Log.d(TAG, "group_invite ignorato: $groupId nel tombstone (uscito)")
@@ -1031,10 +1058,11 @@ class GroupRepository @Inject constructor(
                 }
             }
             val myRole = members.firstOrNull { it.pubkey == myPubkey }?.role ?: "member"
+            // SECURITY: usa safePicture (HTTPS-only) al posto di picture grezzo.
             groupDao.upsertGroup(GroupEntity(
                 groupId = groupId,
                 name = groupName ?: "Gruppo",
-                picture = picture,
+                picture = safePicture,
                 groupType = "small",
                 // Accesso reale dal payload (retrocompat: invito vecchio senza campo → "closed").
                 access = if (access == "open") "open" else "closed",
@@ -1062,7 +1090,8 @@ class GroupRepository @Inject constructor(
                 val name = groupName?.takeIf { it.isNotBlank() } ?: existing.name
                 // Lista confermata da un admin noto: da qui il gate puo' smettere di
                 // mettere in attesa e iniziare a rifiutare davvero chi non c'e'.
-                groupDao.upsertGroup(existing.copy(name = name, picture = picture, membersProvisional = false))
+                // SECURITY: safePicture (HTTPS-only) al posto di picture grezzo.
+                groupDao.upsertGroup(existing.copy(name = name, picture = safePicture, membersProvisional = false))
                 Log.d(TAG, "group_invite: membership/metadata aggiornati per $groupId (${parsed.size} membri)")
             }
         }
