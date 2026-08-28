@@ -6,6 +6,7 @@ import android.graphics.Color as AColor
 import android.graphics.pdf.PdfRenderer
 import android.media.MediaPlayer
 import android.os.ParcelFileDescriptor
+import com.flectos.util.SafeMime
 import android.widget.MediaController
 import android.widget.VideoView
 import androidx.compose.foundation.Image
@@ -224,7 +225,11 @@ private fun openExternally(context: android.content.Context, data: PreviewData) 
     runCatching {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", data.file)
         val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, data.mime)
+            // SECURITY: il MIME salvato su disco deriva da un tag dichiarato dal
+            // proprietario del blob (chi ha uploadato). Non è fidato: passa
+            // attraverso SafeMime prima di finire in un Intent esterno. Vedi
+            // SafeMime per il razionale (stored XSS via image/svg+xml / text/html).
+            setDataAndType(uri, SafeMime.sanitize(data.mime))
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(Intent.createChooser(intent, "Apri con"))

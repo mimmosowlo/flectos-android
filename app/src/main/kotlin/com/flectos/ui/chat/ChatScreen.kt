@@ -86,6 +86,7 @@ import com.flectos.ui.conversations.NicknameDialog
 import com.flectos.ui.conversations.ProfileAvatar
 import com.flectos.ui.profile.ProfileDialog
 import com.flectos.domain.crypto.NpubUtils
+import com.flectos.util.SafeMime
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.*
@@ -1602,7 +1603,13 @@ internal fun DecryptedMediaContent(
                                         context, "${context.packageName}.fileprovider", java.io.File(path)
                                     )
                                     val intent = Intent(Intent.ACTION_VIEW).apply {
-                                        setDataAndType(uri, message.mediaMime ?: "*/*")
+                                        // SECURITY: `message.mediaMime` viene dal tag `file-type`
+                                        // del rumor kind:15 (unsigned dentro il gift wrap
+                                        // NIP-59 — input dell'attaccante). SafeMime.sanitize
+                                        // riduce tutto ciò che è "attivo" (svg/html/xml/js…)
+                                        // a `application/octet-stream`, inerte. Vedi SafeMime
+                                        // per il razionale e gli insiemi consentiti.
+                                        setDataAndType(uri, SafeMime.sanitize(message.mediaMime))
                                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                     }
                                     context.startActivity(Intent.createChooser(intent, "Apri con"))
