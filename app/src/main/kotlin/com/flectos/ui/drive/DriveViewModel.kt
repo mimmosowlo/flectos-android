@@ -123,6 +123,22 @@ class DriveViewModel @Inject constructor(
                     }
                     manifest = purged; currentFolder = "/"; publishReady()
                 }
+                // Drive mai esistito: equivalente a Ok con manifest vuoto,
+                // parte direttamente in Ready. È il path al primo utilizzo.
+                is ManifestLoad.Absent -> {
+                    manifest = com.flectos.domain.drive.emptyManifest()
+                    currentFolder = "/"; publishReady()
+                }
+                // Anti-clobber (L4): se il puntatore è presente ma il relay non
+                // l'ha ancora decifrato (o la propagazione è in corso), non
+                // partiamo da vuoto — rischiamo di sovrascrivere il puntatore
+                // reale al primo salvataggio. Errore esplicito, l'utente riprova.
+                ManifestLoad.Unreadable -> _state.value = DriveUiState.Error(
+                    "Puntatore del Drive presente ma non decifrabile. Riprova più tardi."
+                )
+                ManifestLoad.Offline -> _state.value = DriveUiState.Error(
+                    "Relay non raggiungibili. Riprova quando sei online."
+                )
                 is ManifestLoad.Error -> _state.value = DriveUiState.Error(r.message)
             }
         }

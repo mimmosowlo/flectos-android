@@ -44,6 +44,22 @@ class StorageCleanupViewModel @Inject constructor(
         viewModelScope.launch {
             when (val m = driveRepository.loadManifest()) {
                 is ManifestLoad.Error -> _state.value = StorageCleanupState.Error(m.message)
+                // Stato Unreadable/Offline: senza sapere cosa è referenced non è
+                // sicuro elencare orfani (potremmo suggerire l'eliminazione di
+                // file in uso). Trattiamo come errore temporaneo, l'utente riprova.
+                ManifestLoad.Unreadable -> _state.value = StorageCleanupState.Error(
+                    "Puntatore del Drive presente ma non decifrabile. Riprova più tardi."
+                )
+                ManifestLoad.Offline -> _state.value = StorageCleanupState.Error(
+                    "Relay non raggiungibili. Riprova quando sei online."
+                )
+                // Absent = Drive mai esistito → equivalente a Ok con sha=null
+                // (referenced vuoto, TUTTI i blob appaiono come orfani). È il
+                // path normale al primo avvio / primo Drive, prima sicuro.
+                is ManifestLoad.Absent -> {
+                    val blobs = runCatching { blossomStorage.list() }.getOrDefault(emptyList())
+                    _state.value = StorageCleanupState.Ready(blobs, blobs.sumOf { it.size })
+                }
                 is ManifestLoad.Ok -> {
                     val referenced = buildSet {
                         m.sha?.let { add(it) }

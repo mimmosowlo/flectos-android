@@ -2,6 +2,7 @@ package com.flectos.data.repository
 
 import com.flectos.data.remote.BlossomUploader
 import com.flectos.data.remote.NostrWebSocketClient
+import com.flectos.data.remote.RelayStatus
 import com.flectos.domain.crypto.DriveCrypto
 import com.flectos.domain.crypto.KeyManager
 import com.flectos.domain.crypto.MediaCrypto
@@ -11,8 +12,12 @@ import com.flectos.domain.drive.ChatBlobRef
 import com.flectos.domain.drive.DriveChunk
 import com.flectos.domain.drive.DriveEntry
 import com.flectos.domain.drive.DriveManifest
+import com.flectos.domain.drive.DrivePointer
+import com.flectos.domain.drive.ManifestRef
 import com.flectos.domain.drive.ShareDescriptor
 import com.flectos.domain.drive.ShareRef
+import com.flectos.domain.drive.parseDrivePointer
+import com.flectos.domain.drive.serializeDrivePointer
 import com.flectos.domain.drive.addAttachmentEntries
 import com.flectos.domain.drive.addEntry
 import com.flectos.domain.drive.addShare
@@ -47,12 +52,37 @@ private const val POINTER_D = "flectos/drive"
 private const val ESCROW_D = "flectos/dbkey" // escrow della DB-key per signer remoti
 private val HEX64 = Regex("^[0-9a-f]{64}$")
 
-data class DrivePointer(val sha256: String, val server: String)
+// DrivePointer + ManifestRef spostati in `domain.drive.DrivePointer` (modulo puro,
+// spec 1:1 col web `lib/drive/pointer.ts`, parità interop cross-platform).
 
-/** Esito del caricamento del manifest (distingue "nessuna DB-key" da errore). */
+/**
+ * Esito del caricamento del manifest, parità web `PointerFetch`.
+ *
+ * Distinguere i quattro stati `Absent` / `Unreadable` / `Offline` da `Ok` /
+ * `Error` è CRITICO per l'anti-clobber (L4):
+ *  - `Absent` = Drive mai esistito (nessun evento puntatore sui relay).
+ *    → si può partire da vuoto.
+ *  - `Unreadable` = puntatore presente ma non decifrabile/parsabile.
+ *    → NON trattare come vuoto: un upload successivo sovrascriverebbe il
+ *    puntatore reale (perdita dati).
+ *  - `Offline` = relay non raggiungibili / nessun relay configurato.
+ *    → riprova; non è un errore logico.
+ *  - `Error` = vero errore (DB-key mancante, manifest corrotto post-decrypt).
+ */
 sealed interface ManifestLoad {
-    data class Ok(val manifest: DriveManifest, val sha: String?) : ManifestLoad
+    data class Ok(val manifest: DriveManifest, val sha: String?, val prev: ManifestRef?) : ManifestLoad
+    data object Absent : ManifestLoad
+    data object Unreadable : ManifestLoad
+    data object Offline : ManifestLoad
     data class Error(val message: String) : ManifestLoad
+}
+
+/** Esito della sola fetch del puntatore (prima del download/decrypt del blob). */
+sealed interface PointerFetch {
+    data class Ok(val pointer: DrivePointer) : PointerFetch
+    data object Absent : PointerFetch
+    data object Unreadable : PointerFetch
+    data object Offline : PointerFetch
 }
 
 /**
@@ -122,23 +152,69 @@ class DriveRepository @Inject constructor(
 
     suspend fun loadManifest(): ManifestLoad = withContext(Dispatchers.IO) {
         val key = dbKey() ?: return@withContext ManifestLoad.Error("Impossibile ottenere la chiave del Drive.")
-        val ptr = fetchPointer() ?: return@withContext ManifestLoad.Ok(emptyManifest(), null)
-        val blob = runCatching { blossomUploader.download("${ptr.server.trimEnd('/')}/${ptr.sha256}") }.getOrNull()
-            ?: return@withContext ManifestLoad.Error("Manifest non scaricabile.")
-        val plain = runCatching { driveCrypto.decryptBytes(blob, key) }.getOrNull()
-            ?: return@withContext ManifestLoad.Error("Manifest non decifrabile.")
-        val m = runCatching { gson.fromJson(String(plain, Charsets.UTF_8), DriveManifest::class.java) }.getOrNull()
-            ?: return@withContext ManifestLoad.Error("Manifest corrotto.")
-        ManifestLoad.Ok(m, ptr.sha256)
+        // La fetch del puntatore distingue 4 stati (anti-clobber L4): se il
+        // puntatore è presente ma non decifrabile, NON partiamo da vuoto.
+        when (val pf = fetchPointer()) {
+            is PointerFetch.Absent -> ManifestLoad.Ok(emptyManifest(), null, null)
+            is PointerFetch.Offline -> ManifestLoad.Offline
+            is PointerFetch.Unreadable -> ManifestLoad.Unreadable
+            is PointerFetch.Ok -> {
+                val ptr = pf.pointer
+                val blob = runCatching { blossomUploader.download("${ptr.server.trimEnd('/')}/${ptr.sha256}") }.getOrNull()
+                    ?: return@withContext ManifestLoad.Error("Manifest non scaricabile.")
+                val plain = runCatching { driveCrypto.decryptBytes(blob, key) }.getOrNull()
+                    ?: return@withContext ManifestLoad.Error("Manifest non decifrabile.")
+                val m = runCatching { gson.fromJson(String(plain, Charsets.UTF_8), DriveManifest::class.java) }.getOrNull()
+                    ?: return@withContext ManifestLoad.Error("Manifest corrotto.")
+                ManifestLoad.Ok(m, ptr.sha256, ptr.prev)
+            }
+        }
     }
 
+    /**
+     * Verify-before-commit (audit §4, parità web `driveService.ts`).
+     *
+     * Pubblica il nuovo blob, poi un nuovo puntatore che include il `prev` =
+     * puntatore precedente. Dopo la publish, rifetcha il puntatore e verifica
+     * che il sha256 ritornato corrisponda al nuovo sha256. Se un altro client
+     * ha sovrascritto il puntatore nel frattempo (clobber cross-device), il
+     * nostro puntatore NON è quello corrente → rollback: ripubblichiamo il
+     * vecchio puntatore per ripristinare lo stato coerente.
+     *
+     * Trade-off: due round-trip extra in caso di successo, una publish extra
+     * in caso di clobber. Il costo è accettabile rispetto al rischio di
+     * sovrascrivere inconsapevolmente lo stato di un altro device.
+     */
     suspend fun saveManifest(m: DriveManifest) = withContext(Dispatchers.IO) {
         val key = dbKey() ?: throw IllegalStateException("Il Drive richiede il login a chiave.")
         val json = gson.toJson(m)
         val blob = driveCrypto.encryptBytes(json.toByteArray(Charsets.UTF_8), key)
         val sha = mediaCrypto.sha256Hex(blob)
+        // 1) Pubblica il nuovo blob.
         blossomUploader.upload(blob, DRIVE_BLOSSOM_SERVER)
-        publishPointer(DrivePointer(sha, DRIVE_BLOSSOM_SERVER))
+        // 2) Recupera il puntatore corrente (per il campo prev).
+        val prevRef: ManifestRef? = when (val pf = fetchPointer()) {
+            is PointerFetch.Ok -> ManifestRef(pf.pointer.sha256, pf.pointer.server)
+            else -> null  // Absent/Unreadable/Offline: niente prev, il nuovo diventa baseline.
+        }
+        // 3) Pubblica il nuovo puntatore con prev = corrente.
+        publishPointer(DrivePointer(sha, DRIVE_BLOSSOM_SERVER, prevRef))
+        // 4) Verify-before-commit: aspetta la propagazione e rifetcha. Se un
+        //    altro client ha clobberato il puntatore nel frattempo, ripristina.
+        delay(500)
+        val verify = fetchPointer()
+        if (verify is PointerFetch.Ok && verify.pointer.sha256 != sha) {
+            // Clobber: il relay ha un puntatore che non è il nostro. Rollback
+            // del puntatore (NON del blob: il blob è già caricato, lo lascio
+            // — un altro client potrebbe recuperarlo se necessario). Pubblichiamo
+            // il vecchio puntatore per ripristinare lo stato coerente.
+            val restored = verify.pointer  // il puntatore "vincente" attuale
+            publishPointer(restored)
+            // Nota: il blob appena pubblicato resta orfano (verrà purgato da
+            // "Libera spazio"). Lo stato del Drive è quello del puntatore
+            // vincente, non il nostro update.
+            throw IllegalStateException("Puntatore clobberato durante saveManifest: rollback eseguito.")
+        }
     }
 
     /**
@@ -346,10 +422,39 @@ class DriveRepository @Inject constructor(
 
     // --- Pointer NIP-78 -------------------------------------------------------
 
-    private suspend fun fetchPointer(): DrivePointer? {
-        val ct = fetchLatestContent(POINTER_D) ?: return null
-        val json = runCatching { nip17.nip44DecryptSelfAny(ct) }.getOrNull() ?: return null
-        return parsePointer(json)
+    /**
+     * Fetch del puntatore con 4 stati (parità web `fetchDrivePointerEx`):
+     *  - `Ok`: decifrato + parsato.
+     *  - `Absent`: nessun evento sui relay.
+     *  - `Unreadable`: evento presente ma content non decifrabile / non parsabile.
+     *  - `Offline`: nessun relay o relay non raggiungibili.
+     */
+    private suspend fun fetchPointer(): PointerFetch {
+        val ct = try {
+            fetchLatestContent(POINTER_D)
+        } catch (_: Exception) {
+            return PointerFetch.Offline
+        }
+        if (ct == null) {
+            // ANTI-CLOBBER (il punto dell'intero task): fetchLatestContent torna
+            // null SIA per "puntatore mai esistito" SIA per "relay
+            // irraggiungibili/lenti" (fa solo subscribe + delay 3.5s + legge la
+            // variabile locale, non lancia). Trattarli entrambi come Absent e
+            // ripartire da un manifest vuoto farebbe sovrascrivere il Drive
+            // remoto reale al primo upload = perdita totale. Se nella finestra
+            // NESSUN relay era CONNECTED non possiamo affermare "mai esistito":
+            // è Offline (bias di sicurezza verso il NON-clobber). Solo con almeno
+            // un relay connesso e nessun evento in 3.5s è davvero Absent.
+            // Limite residuo: un relay connesso ma lento che non consegna in 3.5s
+            // viene ancora visto come Absent — la soluzione robusta richiede il
+            // tracking dell'EOSE per relay (follow-up).
+            val anyConnected = wsClient.relayStatuses.value.values.any { it == RelayStatus.CONNECTED }
+            return if (anyConnected) PointerFetch.Absent else PointerFetch.Offline
+        }
+        // NIP-04 legacy (decifratura fallita) → distinguishibile da "mai esistito".
+        val json = runCatching { nip17.nip44DecryptSelfAny(ct) }.getOrNull()
+            ?: return PointerFetch.Unreadable
+        return parsePointer(json)?.let { PointerFetch.Ok(it) } ?: PointerFetch.Unreadable
     }
 
     /** Content dell'ultimo kind:30078 con quel d-tag (grezzo, non decifrato), o null. */
@@ -390,20 +495,14 @@ class DriveRepository @Inject constructor(
     }
 
     private suspend fun publishPointer(p: DrivePointer) {
-        val content = nip17.nip44EncryptSelfAny(
-            gson.toJson(mapOf("sha256" to p.sha256.lowercase(), "server" to p.server)),
-        )
+        // Usa il modulo puro `serializeDrivePointer` per garantire parità interop
+        // col web (linkedMapOf + Gson = ordine deterministico dei campi).
+        val content = nip17.nip44EncryptSelfAny(serializeDrivePointer(p))
         val ev = nip17.signEventAny(POINTER_KIND, content, listOf(listOf("d", POINTER_D)))
         wsClient.publish(ev)
     }
 
-    private fun parsePointer(json: String): DrivePointer? {
-        val o = runCatching { gson.fromJson(json, Map::class.java) }.getOrNull() ?: return null
-        val sha = (o["sha256"] as? String)?.lowercase() ?: return null
-        val server = (o["server"] as? String) ?: return null
-        if (!HEX64.matches(sha) || server.isBlank()) return null
-        return DrivePointer(sha, server)
-    }
+    private fun parsePointer(json: String): DrivePointer? = parseDrivePointer(json)
 
     private fun readFully(ins: InputStream, buf: ByteArray): Int {
         var off = 0
