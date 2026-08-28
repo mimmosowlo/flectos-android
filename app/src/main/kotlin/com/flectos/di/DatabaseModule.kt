@@ -15,6 +15,7 @@ import com.flectos.data.local.SavedContactDao
 import com.flectos.data.local.DatabaseHolder
 import com.flectos.data.local.GroupDao
 import com.flectos.data.local.MessageDao
+import com.flectos.data.local.PendingGroupInviteDao
 import com.flectos.data.local.ProfileDao
 import dagger.Module
 import dagger.Provides
@@ -213,6 +214,25 @@ private val MIGRATION_14_15 = object : Migration(14, 15) {
     }
 }
 
+// Pending group invites: inviti di gruppo arrivati via group_key da mittente
+// non-self su gruppo sconosciuto. In attesa di consenso utente (Accept/Decline)
+// per evitare creazione automatica da parte di un attacker che conosce un
+// groupId pubblico. Chiave composta (groupId, senderPubkey): due admin distinti
+// per lo stesso groupId sono due inviti distinti (futuro multi-admin).
+private val MIGRATION_15_16 = object : Migration(15, 16) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS pending_group_invites " +
+            "(groupId TEXT NOT NULL, senderPubkey TEXT NOT NULL, " +
+            "groupName TEXT, picture TEXT, keyHex TEXT NOT NULL, " +
+            "keyVersion INTEGER NOT NULL, access TEXT, receivedAt INTEGER NOT NULL, " +
+            "PRIMARY KEY(groupId, senderPubkey))"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_pending_group_invites_receivedAt " +
+            "ON pending_group_invites (receivedAt)")
+    }
+}
+
 @Module
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
@@ -270,7 +290,7 @@ object DatabaseModule {
         val factory = SupportFactory(passphrase, null, true)
         val db = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
             .openHelperFactory(factory)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16)
             // SECURITY: NON usare fallbackToDestructiveMigration — cancellerebbe
             // silenziosamente tutti i messaggi in caso di migrazione mancante.
             .build()
@@ -312,4 +332,7 @@ object DatabaseModule {
 
     @Provides
     fun provideHiddenMessageDao(holder: DatabaseHolder): HiddenMessageDao = holder.get().hiddenMessageDao()
+
+    @Provides
+    fun providePendingGroupInviteDao(holder: DatabaseHolder): PendingGroupInviteDao = holder.get().pendingGroupInviteDao()
 }

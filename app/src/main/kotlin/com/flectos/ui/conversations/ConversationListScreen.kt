@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import coil3.compose.AsyncImage
 import com.flectos.data.local.entities.GroupEntity
+import com.flectos.data.local.entities.PendingGroupInviteEntity
 import com.flectos.data.local.entities.ProfileEntity
 import com.flectos.data.remote.RelayStatus
 import com.flectos.domain.DisplayNameResolver
@@ -73,6 +74,7 @@ fun ConversationListScreen(
     val profiles by viewModel.profiles.collectAsState()
     val messageSearchResults by viewModel.messageSearchResults.collectAsState()
     val groups by groupViewModel.groups.collectAsState()
+    val pendingInvites by viewModel.pendingGroupInvites.collectAsState()
     val showExternalAvatars by viewModel.showExternalAvatars.collectAsState()
     val showConversationPreview by viewModel.showConversationPreview.collectAsState()
     var showNewChatDialog by remember { mutableStateOf(false) }
@@ -191,7 +193,7 @@ fun ConversationListScreen(
         },
         contentWindowInsets = WindowInsets(0, 0, 0, 0)
     ) { padding ->
-        val hasResults = filteredConversations.isNotEmpty() || messageSearchResults.isNotEmpty() || (groups.isNotEmpty() && !searchActive)
+        val hasResults = filteredConversations.isNotEmpty() || messageSearchResults.isNotEmpty() || (groups.isNotEmpty() && !searchActive) || (pendingInvites.isNotEmpty() && !searchActive)
         if (!hasResults) {
             Box(Modifier.fillMaxSize().padding(padding), Alignment.Center) {
                 Column(
@@ -233,6 +235,38 @@ fun ConversationListScreen(
             }
         } else {
             LazyColumn(Modifier.fillMaxSize().padding(padding)) {
+                // Inviti di gruppo in attesa di consenso (Accept/Decline). Sezione
+                // sempre in cima quando non si cerca, parità web. Nascosta durante
+                // la ricerca per non confondere con i risultati.
+                if (pendingInvites.isNotEmpty() && !searchActive) {
+                    item(key = "invites_header") {
+                        Text(
+                            "Inviti ai gruppi",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        )
+                    }
+                    items(pendingInvites, key = { "invite_${it.groupId}_${it.senderPubkey}" }) { invite ->
+                        PendingInviteItem(
+                            invite = invite,
+                            inviterName = DisplayNameResolver.resolve(
+                                nicknames[invite.senderPubkey],
+                                profiles[invite.senderPubkey],
+                                invite.senderPubkey,
+                            ),
+                            inviterPicture = profiles[invite.senderPubkey]?.picture,
+                            showExternalAvatars = showExternalAvatars,
+                            onAccept = { viewModel.acceptPendingInvite(invite.groupId, invite.senderPubkey) },
+                            onDecline = { viewModel.declinePendingInvite(invite.groupId, invite.senderPubkey) },
+                        )
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
+                            thickness = 0.5.dp, modifier = Modifier.padding(start = 72.dp)
+                        )
+                    }
+                }
                 if (searchActive && messageSearchResults.isNotEmpty()) {
                     item(key = "msg_header") {
                         Text(
@@ -965,4 +999,110 @@ private fun formatTimestamp(epochSeconds: Long): String {
         diff < 86400 -> "${diff / 3600}h"
         else -> SimpleDateFormat("d MMM", Locale.ITALIAN).format(Date(epochSeconds * 1000))
     }
+}
+
+// ─── PendingInviteItem ────────────────────────────────────────────────────────
+
+/**
+ * Card con un invito di gruppo in attesa di consenso. TOFU visibile: dichiara
+ * esplicitamente "Accettando, X sarà l'admin nella tua vista del gruppo" (parità
+ * web, commit `8c6c7ae`) — l'invitante viene elevato ad admin nella member list
+ * locale all'accept, quindi l'utente deve saperlo prima di cliccare.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PendingInviteItem(
+    invite: PendingGroupInviteEntity,
+    inviterName: String,
+    inviterPicture: String?,
+    showExternalAvatars: Boolean,
+    onAccept: () -> Unit,
+    onDecline: () -> Unit,
+) {
+    var confirming by remember { mutableStateOf(false) }
+    val groupName = invite.groupName ?: "Gruppo"
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // Avatar del gruppo (prima lettera) — coerente con GroupConversationItem.
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(MaterialTheme.colorScheme.primary),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    groupName.take(1).uppercase(),
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    groupName,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "Invito da $inviterName",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        if (confirming) {
+            // TOFU visibile: dichiara chi diventa admin se accetti. Senza, l'utente
+            // potrebbe accettare un invito di un NON-admin (vedi scenario residuo
+            // "membro non-admin crafta invito" in kimi_fix.md) e scoprirlo solo
+            // quando gli update del vero admin non si applicano.
+            Text(
+                "Accettando, $inviterName sarà l'admin nella tua vista del gruppo.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                TextButton(onClick = { confirming = false }) {
+                    Text("Annulla")
+                }
+                Spacer(Modifier.width(8.dp))
+                TextButton(onClick = { confirming = false; onDecline() }) {
+                    Text("Rifiuta", color = MaterialTheme.colorScheme.error)
+                }
+                Spacer(Modifier.width(8.dp))
+                Button(onClick = { onAccept() }) {
+                    Text("Accetta")
+                }
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                TextButton(onClick = { onDecline() }) {
+                    Text("Rifiuta", color = MaterialTheme.colorScheme.error)
+                }
+                Spacer(Modifier.width(8.dp))
+                Button(onClick = { confirming = true }) {
+                    Text("Accetta")
+                }
+            }
+        }
+    }
+
+    // Riferimento silenzioso a inviterPicture/showExternalAvatars per future
+    // estensioni UI (mostrare avatar dell'invitante). Soppressi per ora: il gate
+    // avatars è già presente ma il layout attuale è name-based.
+    @Suppress("UNUSED_EXPRESSION") inviterPicture
+    @Suppress("UNUSED_EXPRESSION") showExternalAvatars
 }

@@ -7,6 +7,7 @@ import com.flectos.data.local.entities.ContactEntity
 import com.flectos.data.local.entities.DeletedMessageEntity
 import com.flectos.data.local.entities.EphemeralTimerEntity
 import com.flectos.data.local.entities.HiddenMessageEntity
+import com.flectos.data.local.entities.PendingGroupInviteEntity
 import com.flectos.data.local.entities.SavedContactEntity
 import com.flectos.data.local.entities.GroupEntity
 import com.flectos.data.local.entities.GroupKeyEntity
@@ -27,8 +28,9 @@ import com.flectos.data.local.entities.ProfileEntity
         EphemeralTimerEntity::class,
         SavedContactEntity::class,
         HiddenMessageEntity::class,
+        PendingGroupInviteEntity::class,
     ],
-    version = 15,
+    version = 16,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -41,4 +43,5 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun ephemeralTimerDao(): EphemeralTimerDao
     abstract fun savedContactDao(): SavedContactDao
     abstract fun hiddenMessageDao(): HiddenMessageDao
+    abstract fun pendingGroupInviteDao(): PendingGroupInviteDao
 }

@@ -135,4 +135,9 @@ dependencies {
 
     implementation(libs.biometric)
     implementation(libs.appcompat)
+
+    // Test harness JVM-only (no instrumented). Per i moduli puri (logica di trust,
+    // anti-rollback) — l'integrazione con Room/Hilt/Compose richiede Robolectric,
+    // non aggiunto qui per non allargare lo scope del task membership-trust.
+    testImplementation("junit:junit:4.13.2")
 }

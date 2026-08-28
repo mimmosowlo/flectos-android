@@ -1,0 +1,36 @@
+package com.flectos.domain.groups
+
+/**
+ * Decisione pura, spec 1:1 con il web (`replaceableSyncStore.shouldApplyReplaceable`).
+ *
+ * Un relay malevolo (o semplicemente disallineato) può ri-servire una VECCHIA versione
+ * firmata di un evento replaceable/addressable — kind:39100/39101 di gruppo, mute
+ * list NIP-51 kind:10000, rubrica kind:30000, nickname kind:30078 — e un client che
+ * la ri-applica torna a uno stato superato (es. un membro rimosso che "rientra"
+ * nella lista, un blocco annullato che ricompare). Regola: una versione si adotta
+ * solo se il suo `created_at` è STRETTAMENTE maggiore dell'ultimo applicato per
+ * quella chiave.
+ *
+ * Limite noto (cfr. kimi_fix.md sezione "Limiti"): la protezione vale solo DOPO un
+ * primo fetch onesto. Un device fresco (o storage perso) parte con applied={} e la
+ * PRIMA versione ricevuta diventa la baseline — un relay malevolo che serve una
+ * versione vecchia al primo sync vince se nessun relay onesto del set consegna la
+ * più nuova nella stessa sessione. Il fetch multi-relay e l'adozione delle versioni
+ * più nuove appena arrivano mitigano, non eliminano.
+ */
+
+/** Decidi se applicare un evento replaceable data l'ultimo [createdAt] adottato. */
+fun shouldApplyReplaceable(lastApplied: Long?, createdAt: Long): Boolean =
+    lastApplied == null || createdAt > lastApplied
+
+/**
+ * Chiave di sync per i replaceable DI GRUPPO (kind:39100/39101): timeline UNICA
+ * per gruppo, SENZA componente autore. Vedi il commento in cima al file per il
+ * perché (anti-rollback cross-admin: con chiavi per-autore, un vecchio 39101 di
+ * un admin B ri-servito da un relay DOPO una rimozione più recente di un admin A
+ * verrebbe applicato replace-style e la annullerebbe). La LWW cross-admin per
+ * created_at è la semantica NIP-01: l'update "soppresso" è genuinamente
+ * superato e lo stato converge al prossimo update.
+ */
+fun groupReplaceableKey(groupId: String, kind: Int): String =
+    "${groupId}:${kind}"

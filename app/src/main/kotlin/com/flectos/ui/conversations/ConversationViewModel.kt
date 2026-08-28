@@ -5,12 +5,14 @@ import androidx.lifecycle.viewModelScope
 import com.flectos.data.local.MessageDao
 import com.flectos.data.local.ReadStatusRepository
 import com.flectos.data.local.RelayRepository
+import com.flectos.data.local.entities.PendingGroupInviteEntity
 import com.flectos.data.local.entities.ProfileEntity
 import com.flectos.data.remote.NostrWebSocketClient
 import com.flectos.data.remote.RelayStatus
 import com.flectos.data.repository.ContactRepository
 import com.flectos.data.repository.GroupRepository
 import com.flectos.data.repository.MessageRepository
+import com.flectos.data.repository.PendingGroupInviteRepository
 import com.flectos.data.repository.ProfileRepository
 import com.flectos.domain.DisplayNameResolver
 import com.flectos.domain.crypto.KeyManager
@@ -49,6 +51,7 @@ class ConversationViewModel @Inject constructor(
     private val readStatusRepository: ReadStatusRepository,
     private val inboxRepository: com.flectos.data.repository.InboxRepository,
     private val entitlementRepository: com.flectos.data.repository.EntitlementRepository,
+    private val pendingInvitesRepo: PendingGroupInviteRepository,
 ) : ViewModel() {
 
     private val _conversations = MutableStateFlow<List<ConversationItem>>(emptyList())
@@ -91,6 +94,24 @@ class ConversationViewModel @Inject constructor(
 
     val nicknames: StateFlow<Map<String, String>> = contactRepository.getAllNicknames()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    /**
+     * Inviti di gruppo in attesa di consenso (Accept/Decline). Esposti in cima alla
+     * ConversationListScreen, parità web (`declinedGroupInvitesStore`). Si svuota
+     * automaticamente alla decisione: l'utente accetta (group + flush) o rifiuta
+     * (tombstone declinedGroupInvitesStore, replay ignorato).
+     */
+    val pendingGroupInvites: StateFlow<List<PendingGroupInviteEntity>> =
+        pendingInvitesRepo.observeAll()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun acceptPendingInvite(groupId: String, senderPubkey: String) {
+        viewModelScope.launch { groupRepository.acceptPendingInvite(groupId, senderPubkey) }
+    }
+
+    fun declinePendingInvite(groupId: String, senderPubkey: String) {
+        viewModelScope.launch { groupRepository.declinePendingInvite(groupId, senderPubkey) }
+    }
 
     val publicKey: String? get() = keyManager.getPublicKeyHex()
 

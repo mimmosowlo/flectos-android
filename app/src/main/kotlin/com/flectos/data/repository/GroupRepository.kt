@@ -8,6 +8,7 @@ import com.flectos.data.local.entities.GroupEntity
 import com.flectos.data.local.entities.GroupKeyEntity
 import com.flectos.data.local.entities.GroupMemberEntity
 import com.flectos.data.local.entities.MessageEntity
+import com.flectos.data.local.entities.PendingGroupInviteEntity
 import com.flectos.data.notifications.AppStateTracker
 import com.flectos.data.notifications.NotificationHelper
 import com.flectos.data.remote.NostrWebSocketClient
@@ -16,6 +17,10 @@ import com.flectos.domain.crypto.Bech32
 import com.flectos.domain.crypto.GroupCryptoService
 import com.flectos.domain.crypto.KeyManager
 import com.flectos.domain.crypto.Nip17
+import com.flectos.domain.groups.evaluateIncomingGroupKey
+import com.flectos.domain.groups.GroupKeyLocalState
+import com.flectos.domain.groups.GroupKeyRejectReason
+import com.flectos.domain.groups.GroupKeyVerdict
 import com.flectos.domain.model.NostrEvent
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
@@ -56,7 +61,10 @@ class GroupRepository @Inject constructor(
     private val reactionRepository: ReactionRepository,
     private val deletedMessageDao: com.flectos.data.local.DeletedMessageDao,
     private val hiddenMessageDao: com.flectos.data.local.HiddenMessageDao,
-    private val dmRelayRepository: DmRelayRepository
+    private val dmRelayRepository: DmRelayRepository,
+    private val pendingInvites: PendingGroupInviteRepository,
+    private val declinedInvites: DeclinedGroupInvitesStore,
+    private val replaceableSync: ReplaceableSyncStore,
 ) {
 
     /** Risolve npub1…/hex/NIP-05 (nome@dominio) in pubkey hex lowercase, o null. */
@@ -432,10 +440,40 @@ class GroupRepository @Inject constructor(
 
     private val pendingGroupRumors = ConcurrentHashMap<String, MutableList<PendingGroupRumor>>()
 
+    /**
+     * Buffer DoS-protection (audit #16): senza cap un attaccante può usare infiniti
+     * groupId per riempire la memoria con kind:1060 o rumor Tipo A destinati a
+     * gruppi che non esistono (la group key non arriva mai → i messaggi restano
+     * qui indefinitamente in attesa di un flush che non arriverà mai). Allineato al
+     * web (commit `7834564`): cap per-gruppo 200 (eviction FIFO del più vecchio)
+     * + cap totale 2000 (scarta il nuovo).
+     *
+     * Entrambi i buffer (rumor Tipo A + kind:1060) condividono lo stesso cap TOTALE
+     * tramite [pendingTotalSize]: un attaccante che switchasse tra i due per
+     * raddoppiare lo spazio a sua disposizione troverebbe comunque il limite.
+     */
+    private val pendingTotalSize = java.util.concurrent.atomic.AtomicInteger(0)
+    private val pendingMaxPerGroup = 200
+    private val pendingMaxTotal = 2000
+
     private fun bufferPendingGroupRumor(r: PendingGroupRumor) {
         val list = pendingGroupRumors.getOrPut(r.groupId) { Collections.synchronizedList(mutableListOf()) }
         synchronized(list) {
-            if (list.none { it.eventId == r.eventId }) list.add(r)
+            // Dedup prima del cap: l'evento potrebbe essere già qui da un retry
+            // dei relay, e non vogliamo che il duplicato conteggi due volte.
+            if (list.any { it.eventId == r.eventId }) return@synchronized
+            // Cap totale prima di aggiungere: un attaccante non può superare 2000
+            // eventi tra TUTTI i gruppi, anche cambiando groupId.
+            if (pendingTotalSize.get() >= pendingMaxTotal) {
+                Log.w(TAG, "Pending rumor scartato (cap totale $pendingMaxTotal raggiunto): ${r.eventId.take(8)}")
+                return@synchronized
+            }
+            // Cap per-gruppo: eviction FIFO del più vecchio. Il pattern della
+            // chat è "arrivi in ordine" → i più vecchi sono anche i meno utili
+            // da rivalutare.
+            while (list.size >= pendingMaxPerGroup) list.removeAt(0)
+            list.add(r)
+            pendingTotalSize.incrementAndGet()
         }
     }
 
@@ -443,6 +481,7 @@ class GroupRepository @Inject constructor(
     private suspend fun flushPendingGroupRumors(groupId: String) {
         val buffered = pendingGroupRumors.remove(groupId) ?: return
         val snapshot = synchronized(buffered) { buffered.toList() }
+        pendingTotalSize.addAndGet(-snapshot.size)
         if (snapshot.isEmpty()) return
         Log.d(TAG, "Riprocesso ${snapshot.size} rumor Tipo A bufferizzati per $groupId")
         snapshot.forEach {
@@ -459,7 +498,14 @@ class GroupRepository @Inject constructor(
     private fun bufferPendingGroupEvent(groupId: String, event: NostrEvent) {
         val list = pendingGroupEvents.getOrPut(groupId) { Collections.synchronizedList(mutableListOf()) }
         synchronized(list) {
-            if (list.none { it.id == event.id }) list.add(event)
+            if (list.any { it.id == event.id }) return@synchronized
+            if (pendingTotalSize.get() >= pendingMaxTotal) {
+                Log.w(TAG, "Pending kind:1060 scartato (cap totale $pendingMaxTotal raggiunto): ${event.id.take(8)}")
+                return@synchronized
+            }
+            while (list.size >= pendingMaxPerGroup) list.removeAt(0)
+            list.add(event)
+            pendingTotalSize.incrementAndGet()
         }
     }
 
@@ -467,6 +513,7 @@ class GroupRepository @Inject constructor(
     private suspend fun flushPendingGroupEvents(groupId: String) {
         val buffered = pendingGroupEvents.remove(groupId) ?: return
         val snapshot = synchronized(buffered) { buffered.toList() }
+        pendingTotalSize.addAndGet(-snapshot.size)
         if (snapshot.isEmpty()) return
         Log.d(TAG, "Riprocesso ${snapshot.size} kind:1060 bufferizzati per $groupId")
         snapshot.forEach { handleGroupEvent(it) }
@@ -486,6 +533,15 @@ class GroupRepository @Inject constructor(
             // Applica i metadata SOLO se il publisher è admin del gruppo
             // (anti-spoofing: un membro qualsiasi non può riscrivere nome/foto).
             if (groupDao.getMembersForGroup(groupId).none { it.pubkey == event.pubkey && it.role == "admin" }) return
+            // Anti-rollback: un relay malevolo può ri-servire una vecchia versione
+            // firmata del metadata (audit F4, parità web replaceableSyncStore).
+            // Chiave UNICA per gruppo, senza autore: la LWW cross-admin è la
+            // semantica NIP-01 — lo stato finale dipende solo dal created_at massimo.
+            val metaKey = replaceableSync.groupKey(groupId, 39100)
+            if (!replaceableSync.shouldApply(metaKey, event.createdAt)) {
+                Log.d(TAG, "39100 rollback ignorato per $groupId (created_at=${event.createdAt})")
+                return
+            }
             // picture presente (anche null) = valore autorevole dall'admin (null = rimossa);
             // chiave assente (client vecchio) = invariata.
             val newPicture = if (meta.containsKey("picture")) meta["picture"] as? String else group.picture
@@ -495,6 +551,9 @@ class GroupRepository @Inject constructor(
                     picture = newPicture
                 )
             )
+            // mark DOPO apply: una scrittura fallita non deve bloccare la
+            // ri-valutazione di una ri-consegna (cfr. commento kimi_fix.md §2).
+            replaceableSync.markApplied(metaKey, event.createdAt)
         } catch (e: Exception) {
             Log.e(TAG, "Metadata gruppo ${groupId} non decifrabile: ${e.message}")
         }
@@ -519,6 +578,15 @@ class GroupRepository @Inject constructor(
             // Applica la lista SOLO se il publisher è admin del gruppo (anti-spoofing).
             if (groupDao.getMembersForGroup(groupId).none { it.pubkey == event.pubkey && it.role == "admin" }) {
                 Log.w(TAG, "39101 da non-admin ${event.pubkey.take(8)} ignorato per $groupId")
+                return
+            }
+
+            // Anti-rollback: una vecchia versione firmata della member list, ri-servita
+            // da un relay, annullerebbe una rimozione (audit F4). Chiave UNICA per
+            // gruppo, senza autore — vedi replaceableSyncStore.kimi_fix.md.
+            val listKey = replaceableSync.groupKey(groupId, 39101)
+            if (!replaceableSync.shouldApply(listKey, event.createdAt)) {
+                Log.d(TAG, "39101 rollback ignorato per $groupId (created_at=${event.createdAt})")
                 return
             }
 
@@ -550,6 +618,9 @@ class GroupRepository @Inject constructor(
                 groupDao.upsertGroup(g.copy(myRole = myRole))
             }
             Log.d(TAG, "Lista membri aggiornata per $groupId (keyVersion=$keyVersion)")
+            // mark DOPO apply riuscito: una scrittura fallita non deve bloccare
+            // una ri-consegna (cfr. commento kimi_fix.md §2).
+            replaceableSync.markApplied(listKey, event.createdAt)
         } catch (e: Exception) {
             Log.e(TAG, "Lista membri ${groupId} non decifrabile: ${e.message}")
         }
@@ -952,7 +1023,23 @@ class GroupRepository @Inject constructor(
 
     // ── Gestione payload di controllo (group_key / group_invite / join_request) ──
 
-    /** Chiamato da MessageRepository quando arriva un DM con type="group_key". */
+    /**
+     * Chiamato da MessageRepository quando arriva un DM con type="group_key".
+     *
+     * Security gate (parità web `fix/group-key-injection`, 27 lug 2026):
+     * prima di persistere la chiave si delega a [evaluateIncomingGroupKey]
+     * (modulo puro in `domain.groups.GroupKeyTrust`). Senza questo gate un
+     * estraneo potrebbe iniettare una keyVersion altissima con una chiave
+     * propria: da quel momento la vittima cifra i messaggi in uscita con la
+     * chiave dell'attaccante (MITM persistente, anche dopo reload). Variante:
+     * sovrascrittura di una versione esistente → storico illeggibile.
+     *
+     * Esiti:
+     *  - Accept: salva chiave, crea il gruppo se non esiste, flush dei buffer.
+     *  - Reject(reason): log + drop. Non salva niente.
+     *  - PendingInvite: gruppo sconosciuto da non-self → tabella
+     *    `pending_group_invites` per consenso utente (Accept/Decline).
+     */
     suspend fun handleGroupKeyReceived(
         groupId: String,
         groupName: String?,
@@ -962,14 +1049,73 @@ class GroupRepository @Inject constructor(
         senderPubkey: String,
         access: String? = null
     ) {
+        val me = keyManager.getPublicKeyHex()
         // Se l'utente è uscito da questo gruppo, ignora il replay della chiave dai
         // relay (i gift wrap kind:1059 non scadono subito): senza questa guardia il
         // gruppo riappare al re-sync. Si azzera solo con un re-join esplicito via link.
-        val me = keyManager.getPublicKeyHex()
         if (me != null && leftGroups.isLeft(me, groupId)) {
             Log.d(TAG, "group_key ignorata: $groupId nel tombstone (uscito)")
             return
         }
+        // L'utente ha rifiutato in precedenza: il replay dell'invito va ignorato
+        // anche se il sender nel frattempo cambia (chiunque può forgiare un
+        // gift wrap da un groupId noto — anche un admin "legittimo" se la chiave
+        // è trapelata). Si azzera solo con un re-join esplicito via link.
+        if (me != null && declinedInvites.isDeclined(me, groupId)) {
+            Log.d(TAG, "group_key ignorata: $groupId nel tombstone (invito rifiutato)")
+            return
+        }
+
+        val localState = GroupKeyLocalState(
+            groupExists = groupDao.getGroupById(groupId) != null,
+            senderIsAdmin = groupDao.getMembersForGroup(groupId)
+                .any { it.pubkey.equals(senderPubkey, ignoreCase = true) && it.role == "admin" },
+            knownKeyVersions = groupDao.getAllGroupKeys(groupId).map { it.keyVersion },
+            myPubkey = me,
+        )
+
+        when (val verdict = evaluateIncomingGroupKey(
+            payload = com.flectos.domain.groups.IncomingGroupKeyPayload(groupId, keyHex, keyVersion),
+            senderPubkey = senderPubkey,
+            localState = localState,
+        )) {
+            GroupKeyVerdict.Accept -> applyGroupKey(groupId, groupName, picture, keyHex, keyVersion, senderPubkey, access)
+            is GroupKeyVerdict.Reject -> {
+                Log.w(TAG, "group_key rifiutata per $groupId (v$keyVersion): ${verdict.reason}")
+            }
+            GroupKeyVerdict.PendingInvite -> {
+                Log.d(TAG, "group_key pending-invite per $groupId da ${senderPubkey.take(8)}")
+                pendingInvites.upsert(PendingGroupInviteEntity(
+                    groupId = groupId,
+                    senderPubkey = senderPubkey,
+                    groupName = groupName,
+                    picture = picture?.takeIf { it.startsWith("https://") },
+                    keyHex = keyHex,
+                    keyVersion = keyVersion,
+                    access = access,
+                    receivedAt = System.currentTimeMillis() / 1000,
+                ))
+            }
+        }
+    }
+
+    /**
+     * Salva la group key e crea il gruppo se non esiste. Usato sia dal flusso
+     * diretto (handleGroupKeyReceived con verdict Accept) sia dalla conferma
+     * utente di un invito pendente (acceptPendingInvite).
+     *
+     * Estratto per non duplicare la logica di "salva + crea + flush" tra i due
+     * percorsi: la differenza tra loro è solo il trust gate a monte.
+     */
+    private suspend fun applyGroupKey(
+        groupId: String,
+        groupName: String?,
+        picture: String?,
+        keyHex: String,
+        keyVersion: Int,
+        senderPubkey: String,
+        access: String?,
+    ) {
         val now = System.currentTimeMillis() / 1000
         groupDao.upsertGroupKey(GroupKeyEntity(groupId, keyVersion, keyHex, now))
         if (groupDao.getGroupById(groupId) == null) {
@@ -1001,7 +1147,36 @@ class GroupRepository @Inject constructor(
         // Con il gruppo nasce anche la lista membri minima (admin + noi), quindi i
         // rumor Tipo A fermi in DEFER possono essere rivalutati.
         flushPendingGroupRumors(groupId)
-        Log.d(TAG, "group_key ricevuta per $groupId (v$keyVersion)")
+        Log.d(TAG, "group_key applicata per $groupId (v$keyVersion)")
+    }
+
+    /** Accetta un invito pendente (chiamato dalla UI dopo il consenso utente). */
+    suspend fun acceptPendingInvite(groupId: String, senderPubkey: String): Boolean {
+        val me = keyManager.getPublicKeyHex() ?: return false
+        val pending = pendingInvites.get(groupId, senderPubkey) ?: return false
+        // L'utente ha confermato: libera il tombstone declined, rimuovi il pending,
+        // applica la chiave. Nessun re-check del modulo: la conferma esplicita è
+        // il consenso che sostituisce il trust gate.
+        declinedInvites.clearDeclined(me, groupId)
+        pendingInvites.delete(groupId, senderPubkey)
+        applyGroupKey(
+            groupId = pending.groupId,
+            groupName = pending.groupName,
+            picture = pending.picture,
+            keyHex = pending.keyHex,
+            keyVersion = pending.keyVersion,
+            senderPubkey = pending.senderPubkey,
+            access = pending.access,
+        )
+        return true
+    }
+
+    /** Rifiuta un invito pendente (chiamato dalla UI). Persistente: replay ignorato. */
+    suspend fun declinePendingInvite(groupId: String, senderPubkey: String) {
+        val me = keyManager.getPublicKeyHex() ?: return
+        pendingInvites.delete(groupId, senderPubkey)
+        declinedInvites.markDeclined(me, groupId)
+        Log.d(TAG, "Invito rifiutato: $groupId da ${senderPubkey.take(8)}")
     }
 
     /** Chiamato da MessageRepository quando arriva un DM con type="group_invite" (Tipo A). */
