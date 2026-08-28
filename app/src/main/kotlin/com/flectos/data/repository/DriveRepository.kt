@@ -317,21 +317,33 @@ class DriveRepository @Inject constructor(
         }
         // 3) Pubblica il nuovo puntatore con prev = corrente.
         publishPointer(DrivePointer(sha, DRIVE_BLOSSOM_SERVER, prevRef))
-        // 4) Verify-before-commit: aspetta la propagazione e rifetcha. Se un
-        //    altro client ha clobberato il puntatore nel frattempo, ripristina.
+        // 4) Verify-before-commit: aspetta la propagazione e rifetcha. Deve
+        //    CONFERMARE che il puntatore corrente sia IL NOSTRO sha — non basta
+        //    "nessun altro sha" (anti-clobber), perche' publishPointer e'
+        //    fire-and-forget e sotto un signer esterno (Amber/NIP-46) la firma +
+        //    publish possono NON atterrare senza lanciare: in quel caso il
+        //    manifest in memoria mostra il file ma il puntatore reale non punta a
+        //    lui, e alla riapertura il file "sparisce". Meglio un errore visibile
+        //    (l'utente riprova) di una perdita silenziosa.
         delay(500)
-        val verify = fetchPointer()
-        if (verify is PointerFetch.Ok && verify.pointer.sha256 != sha) {
-            // Clobber: il relay ha un puntatore che non è il nostro. Rollback
-            // del puntatore (NON del blob: il blob è già caricato, lo lascio
-            // — un altro client potrebbe recuperarlo se necessario). Pubblichiamo
-            // il vecchio puntatore per ripristinare lo stato coerente.
-            val restored = verify.pointer  // il puntatore "vincente" attuale
-            publishPointer(restored)
-            // Nota: il blob appena pubblicato resta orfano (verrà purgato da
-            // "Libera spazio"). Lo stato del Drive è quello del puntatore
-            // vincente, non il nostro update.
-            throw IllegalStateException("Puntatore clobberato durante saveManifest: rollback eseguito.")
+        when (val verify = fetchPointer()) {
+            is PointerFetch.Ok -> {
+                if (verify.pointer.sha256 != sha) {
+                    // Clobber: un ALTRO client ha scritto un puntatore diverso.
+                    // Ripristiniamo il suo (vincente) e segnaliamo. Il blob
+                    // appena caricato resta orfano (lo purga "Libera spazio").
+                    publishPointer(verify.pointer)
+                    throw IllegalStateException("Puntatore clobberato durante saveManifest: rollback eseguito.")
+                }
+                // verify.pointer.sha256 == sha → publish confermato, salvataggio OK.
+            }
+            else -> {
+                // Absent/Unreadable/Offline: il NOSTRO publish non risulta il
+                // puntatore corrente. Non e' atterrato (relay non connesso, OK non
+                // ricevuto, evento droppato) o non e' ancora propagato. Non
+                // dichiariamo un successo che perderebbe il file in silenzio.
+                throw IllegalStateException("Salvataggio del Drive non confermato: il puntatore non e' propagato ai relay. Riprova quando la connessione e' stabile.")
+            }
         }
     }
 
