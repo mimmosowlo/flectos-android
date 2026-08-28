@@ -192,8 +192,19 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     var initialScrollDone by remember { mutableStateOf(false) }
 
     // Primo scroll: al messaggio target dalla ricerca, o al primo non letto, o all'ultimo.
+    // Settle 300ms prima di atterrare: in sessione nuova i messaggi arrivano a
+    // blocchi dal DB locale + relay, e il primo run atterra su history parziale
+    // con una boundary calcolata solo sui primi N messaggi. Se nel frattempo
+    // arriva un altro blocco, il LaunchedEffect viene cancelato e il delay
+    // ricomincia: l'utente atterra SOLO quando la history si è stabilizzata per
+    // 300ms (parità concettuale col web: anche lì la prima landing aspetta che
+    // `loading === false` prima di partire, e i messaggi successivi non
+    // ri-ancorano perché `landedRef` blocca le run dopo la prima).
     LaunchedEffect(chatItems.size, firstUnreadTs) {
         if (initialScrollDone || chatItems.isEmpty() || firstUnreadTs == null) return@LaunchedEffect
+        delay(300)
+        if (initialScrollDone) return@LaunchedEffect
+
         val targetId = viewModel.scrollToMessageId
         val targetIdx = when {
             targetId != null -> chatItems.indexOfFirst {
