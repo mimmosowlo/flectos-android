@@ -112,13 +112,19 @@ enum class RelayStatus { CONNECTING, CONNECTED, ERROR }
  * come relay DM dell'utente dava solo errori AUTH e timeout. Il sito lo ha tolto
  * anche dai PROFILE_RELAYS perché falliva dal browser (WS error nativo nei log) —
  * un limite del browser, non del relay, quindi su OkHttp lo teniamo.
+ *
+ * `nostr.mom` aggiunto per parità col web (fix profili 2026-08): aggregatore
+ * kind:0 con operatore indipendente da damus/primal, così l'outage di un
+ * operatore non abbatte più slot insieme. Quando purplepag.es è giù (come il
+ * 2026-08-27) resta comunque una fonte kind:0 eterogenea.
  */
 private val DISCOVERY_RELAYS = listOf(
     "wss://relay.damus.io",
     "wss://nos.lol",
     "wss://relay.nostr.band",
     "wss://relay.primal.net",
-    "wss://purplepag.es"
+    "wss://purplepag.es",
+    "wss://nostr.mom"
 )
 
 class NostrRelayConnection(
