@@ -358,7 +358,17 @@ class NostrRelayConnection(
                     }
                     onLog("CLOSED sub=${array[1].asString} motivo='${reason.take(80)}'")
                 }
-                "EOSE"   -> Log.d(TAG, "[$url] EOSE subId=${array[1].asString}")
+                "EOSE"   -> {
+                    Log.d(TAG, "[$url] EOSE subId=${array[1].asString}")
+                    // Emesso sul flow SubEvent per consentire al chiamante di
+                    // sapere QUANDO il relay ha finito di mandare gli storici
+                    // (NIP-01). Permette di distinguere "drive mai esistito"
+                    // (EOSE arrivato + 0 eventi) da "relay lento/down"
+                    // (EOSE non arrivato nel timeout). Vedi DriveRepository
+                    // .fetchLatestContent — chiude il limite residuo del
+                    // reviewer f215b81 ("relay connesso ma lento >3.5s").
+                    _subEvents.tryEmit(SubEvent.Eose(array[1].asString))
+                }
                 "OK"     -> handleOk(array[1].asString, array[2].asBoolean,
                                if (array.size() > 3) array[3].asString else "")
             }
@@ -533,6 +543,22 @@ class NostrWebSocketClient @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _events = MutableSharedFlow<NostrEvent>(extraBufferCapacity = 128)
     val events: SharedFlow<NostrEvent> = _events
+
+    /**
+     * Eventi di subscription (NIP-01): eventi veri e propri + EOSE.
+     *
+     * Separato da [events] (che emette solo [NostrEvent]) perché EOSE non è un
+     * evento ma un segnale di "il relay ha finito di mandare gli storici per
+     * questa subscription". Il chiamante che vuole EOSE-aware fetch si abbona
+     * a `subEvents` e completa quando vede `Eose` per il proprio subId (o
+     * timeout). Permette di distinguere "mai esistito" da "relay lento/down".
+     */
+    sealed interface SubEvent {
+        data class Event(val event: NostrEvent) : SubEvent
+        data class Eose(val subId: String) : SubEvent
+    }
+    private val _subEvents = MutableSharedFlow<SubEvent>(extraBufferCapacity = 256)
+    val subEvents: SharedFlow<SubEvent> = _subEvents.asSharedFlow()
 
     // ConcurrentHashMap: updateRelays/subscribe/publish sono chiamati da thread diversi
     // (UI thread, IO dispatcher) e devono vedere sempre lo stato più aggiornato.

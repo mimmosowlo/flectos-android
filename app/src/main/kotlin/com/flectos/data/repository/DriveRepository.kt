@@ -135,14 +135,31 @@ class DriveRepository @Inject constructor(
         keyManager.getDriveDbKeyHex(pub)?.let { if (HEX64.matches(it)) return hexToBytes(it) }
         // 2) escrow sui relay: decifrabile solo dal nostro signer. Se il web l'ha già
         //    creato, otteniamo la STESSA chiave → stesso Drive.
-        fetchLatestContent(ESCROW_D)?.let { ct ->
-            val hex = runCatching { nip17.nip44DecryptSelfAny(ct) }.getOrNull()?.trim()?.lowercase()
-            if (hex != null && HEX64.matches(hex)) {
-                keyManager.setDriveDbKeyHex(pub, hex)
-                return hexToBytes(hex)
+        when (val fr = fetchLatestContent(ESCROW_D)) {
+            is FetchResult.Ok -> {
+                val hex = runCatching { nip17.nip44DecryptSelfAny(fr.content) }.getOrNull()?.trim()?.lowercase()
+                if (hex != null && HEX64.matches(hex)) {
+                    keyManager.setDriveDbKeyHex(pub, hex)
+                    return hexToBytes(hex)
+                }
+            }
+            FetchResult.EoseReached -> {
+                // Il relay ha confermato (EOSE) senza escrow: nessuna copia
+                // esiste → si puo' generare una chiave nuova (path 3 sotto).
+            }
+            FetchResult.Timeout -> {
+                // NON confermato: EOSE non arrivato (relay lenti/offline).
+                // Generare QUI una chiave nuova e pubblicare un escrow
+                // sovrascriverebbe un escrow reale non ancora fetchato — 30078
+                // e' replaceable, la versione nuova (created_at maggiore) vince e
+                // OMBREGGIA la chiave vera: il Drive esistente diventerebbe
+                // inaccessibile per sempre. Abortiamo: dbKey() torna null,
+                // loadManifest da' Error, l'utente riprova quando e' online.
+                return null
             }
         }
-        // 3) nessuna copia: nuova chiave casuale, cifrata verso sé e pubblicata.
+        // 3) nessuna copia CONFERMATA (Ok con hex non valido, o EoseReached senza
+        //    escrow): nuova chiave casuale, cifrata verso sé e pubblicata.
         val hex = randomHex32()
         val ct = runCatching { nip17.nip44EncryptSelfAny(hex) }.getOrNull() ?: return null
         publishEscrow(ct)
@@ -179,12 +196,21 @@ class DriveRepository @Inject constructor(
         // 2) escrow sui relay: serve la privkey corrente per decifrare
         //    (NIP-44 self-encrypt). Se la sessione corrente non ce l'ha
         //    (es. passkey senza PRF), la NIP-44 fallisce e lo skippiamo.
+        // Nota: EOSE-aware (commit f215b81 + questo task) — accettiamo
+        // anche EoseReached come "ho chiesto, niente è arrivato" (recovery
+        // userà la prima candidata, blob at-rest locale).
         runCatching {
-            fetchLatestContent(ESCROW_D)?.let { ct ->
-                val hex = runCatching { nip17.nip44DecryptSelfAny(ct) }
-                    .getOrNull()?.trim()?.lowercase()
-                if (hex != null && HEX64.matches(hex)) {
-                    runCatching { out.add(hexToBytes(hex)) }
+            when (val fr = fetchLatestContent(ESCROW_D)) {
+                is FetchResult.Ok -> {
+                    val hex = runCatching { nip17.nip44DecryptSelfAny(fr.content) }
+                        .getOrNull()?.trim()?.lowercase()
+                    if (hex != null && HEX64.matches(hex)) {
+                        runCatching { out.add(hexToBytes(hex)) }
+                    }
+                }
+                FetchResult.EoseReached, FetchResult.Timeout -> {
+                    // Nessun escrow o relay lenti: il blob at-rest locale
+                    // (path 1) è l'unica candidata. Skip.
                 }
             }
         }
@@ -521,49 +547,100 @@ class DriveRepository @Inject constructor(
      *    partire da vuoto, vedi commit f215b81 review).
      */
     private suspend fun fetchPointer(): PointerFetch {
-        val ct = try {
+        // 3 esiti da fetchLatestContent: Ok / EoseReached (mai esistito) / Timeout.
+        // L'EOSE tracking (commit f215b81 + questo task) chiude il limite
+        // residuo del reviewer: "relay connesso ma lento (>3.5s)" ora è Timeout,
+        // non Absent. Bias Offline su Timeout: non possiamo affermare "mai
+        // esistito" se il relay non ha confermato di aver finito.
+        val fetchRes = try {
             fetchLatestContent(POINTER_D)
         } catch (_: Exception) {
             return PointerFetch.Offline
         }
-        if (ct == null) {
-            // ANTI-CLOBBER (commit f215b81 review): fetchLatestContent torna null
-            // sia per "puntatore mai esistito" sia per "relay irraggiungibili".
-            // Trattarli entrambi come Absent e ripartire da un manifest vuoto
-            // farebbe sovrascrivere il Drive remoto reale al primo upload =
-            // perdita totale. Se nella finestra NESSUN relay era CONNECTED non
-            // possiamo affermare "mai esistito": è Offline (bias di sicurezza
-            // verso il NON-clobber). Solo con almeno un relay connesso e
-            // nessun evento in 3.5s è davvero Absent. Limite residuo: relay
-            // connesso ma lento che non consegna in 3.5s viene ancora visto
-            // come Absent — la soluzione robusta richiede tracking EOSE
-            // per relay (follow-up).
-            val anyConnected = wsClient.relayStatuses.value.values.any { it == RelayStatus.CONNECTED }
-            return if (anyConnected) PointerFetch.Absent else PointerFetch.Offline
+        when (fetchRes) {
+            is FetchResult.Ok -> {
+                val ct = fetchRes.content
+                // NIP-04 legacy (decifratura fallita) → distinguishibile da "mai esistito".
+                val json = runCatching { nip17.nip44DecryptSelfAny(ct) }.getOrNull()
+                    ?: return PointerFetch.Unreadable
+                return parsePointer(json)?.let { PointerFetch.Ok(it) } ?: PointerFetch.Unreadable
+            }
+            FetchResult.EoseReached -> {
+                // EOSE arrivato ma 0 eventi: drive davvero mai esistito. Solo
+                // se almeno un relay era connesso (bias anti-clobber f215b81:
+                // un relay era raggiungibile, ha detto "finito", e non ha
+                // trovato niente → Affermativo. Se invece NESSUN relay era
+                // connesso, l'EOSE non può essere affidabile → Offline.
+                val anyConnected = wsClient.relayStatuses.value.values.any { it == RelayStatus.CONNECTED }
+                return if (anyConnected) PointerFetch.Absent else PointerFetch.Offline
+            }
+            FetchResult.Timeout -> {
+                // EOSE non arrivato: relay lenti o down. Mai partire da vuoto
+                // in dubbio (perdita dati). Bias Offline.
+                return PointerFetch.Offline
+            }
         }
-        // NIP-04 legacy (decifratura fallita) → distinguishibile da "mai esistito".
-        val json = runCatching { nip17.nip44DecryptSelfAny(ct) }.getOrNull()
-            ?: return PointerFetch.Unreadable
-        return parsePointer(json)?.let { PointerFetch.Ok(it) } ?: PointerFetch.Unreadable
     }
 
     /** Content dell'ultimo kind:30078 con quel d-tag (grezzo, non decifrato), o null. */
-    private suspend fun fetchLatestContent(dTag: String): String? {
-        val myPub = keyManager.getPublicKeyHex() ?: return null
+    private suspend fun fetchLatestContent(dTag: String): FetchResult {
+        val myPub = keyManager.getPublicKeyHex() ?: return FetchResult.Timeout
         val subId = "drive-${dTag.hashCode()}-${myPub.take(8)}"
         var best: NostrEvent? = null
-        val job = wsClient.events
+        val eventsJob = wsClient.events
             .filter { it.kind == POINTER_KIND && it.pubkey == myPub && it.tags.any { t -> t.getOrNull(0) == "d" && t.getOrNull(1) == dTag } }
             .onEach { e -> if (best == null || e.createdAt > best!!.createdAt) best = e }
+            .launchIn(scope)
+        val eoseJob = wsClient.subEvents
+            .filter { it is NostrWebSocketClient.SubEvent.Eose && it.subId == subId }
+            .onEach { /* completato da withTimeoutOrNull.first() */ }
             .launchIn(scope)
         wsClient.subscribe(
             subId,
             mapOf("kinds" to listOf(POINTER_KIND), "authors" to listOf(myPub), "#d" to listOf(dTag), "limit" to 1),
         )
-        delay(3500)
+        // Anti-clobber + limite residuo del reviewer f215b81: invece di un delay
+        // fisso di 3500ms (che considera "relay lento" uguale a "mai esistito"),
+        // aspettiamo l'EOSE reale del relay. Se arriva → sappiamo che "ha finito"
+        // (NIP-01). Se non arriva in 3500ms → Timeout (bias Offline: non possiamo
+        // affermare che il puntatore non esiste, potrebbe essere in arrivo).
+        val gotEose = withTimeoutOrNull(FETCH_TIMEOUT_MS) {
+            wsClient.subEvents.first {
+                it is NostrWebSocketClient.SubEvent.Eose && it.subId == subId
+            }
+            true
+        } ?: false
         wsClient.unsubscribe(subId)
-        job.cancel()
-        return best?.content
+        eventsJob.cancel()
+        eoseJob.cancel()
+        return when {
+            best != null -> FetchResult.Ok(best!!.content)
+            gotEose -> FetchResult.EoseReached  // EOSE OK ma 0 eventi = "mai esistito"
+            else -> FetchResult.Timeout        // EOSE non arrivato = relay lenti/down
+        }
+    }
+
+    /** Esito della sola fetch del puntatore (prima del download/decrypt del blob). */
+    sealed interface PointerFetch {
+        data class Ok(val pointer: DrivePointer) : PointerFetch
+        data object Absent : PointerFetch
+        data object Unreadable : PointerFetch
+        data object Offline : PointerFetch
+    }
+
+    /** Esito della fetch di un content cifrato (NIP-01 kind:30078). 3 stati. */
+    sealed interface FetchResult {
+        /** Trovato almeno un evento con il content. */
+        data class Ok(val content: String) : FetchResult
+        /** EOSE arrivato dal relay ma nessun evento → "mai esistito". */
+        data object EoseReached : FetchResult
+        /** EOSE non arrivato nel timeout → relay lenti/down. Bias Offline. */
+        data object Timeout : FetchResult
+    }
+
+    companion object {
+        /** Timeout per la attesa EOSE (copre relay ragionevoli, anche quelli lenti). */
+        private const val FETCH_TIMEOUT_MS = 3500L
     }
 
     private suspend fun publishEscrow(ciphertext: String) {
