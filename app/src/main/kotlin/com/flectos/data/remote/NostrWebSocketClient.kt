@@ -22,6 +22,12 @@ private const val TAG = "NostrWS"
 private const val NORMAL_CLOSURE = 1000
 private const val MAX_RETRY_DELAY_MS = 32_000L
 private const val INITIAL_RETRY_MS = 1_000L
+// Timeout del fetch NIP-65 per il kind:0: breve di proposito. Il path primario
+// resta la sub persistente sui DISCOVERY_RELAYS; questo è solo per profili su
+// relay "personali" del target che NON sono nel pool. Oltre i 4s il relay è
+// lento/irraggiungibile e riprovare non aiuta — il TTL 6h del profileStore
+// gestirà il prossimo tentativo.
+private const val NIP65_FETCH_TIMEOUT_MS = 4_000L
 
 // Riconnessione a due fasce. La prima è rapida (1,2,4…32s) e copre il caso comune:
 // rete che balla, relay che si riavvia, passaggio wifi/mobile. Dopo FAST_ATTEMPTS
@@ -816,5 +822,91 @@ class NostrWebSocketClient @Inject constructor(
             onEventSeen = { eventId -> deliveryTrace.recordSeen(eventId, url) }
         )
         connections[url] = conn; conn.connect()
+    }
+
+    /**
+     * Subscribe EPHEMERAL per kind:0 su relay SPECIFICI. Best-effort, one-shot:
+     * usato dal path NIP-65 (relayDiscovery ON) per recuperare il kind:0 di un
+     * contatto da un relay che NON è nel pool permanente. Parità con la
+     * `fetchProfile` del web quando è accesa la discovery.
+     *
+     * Apre una WS per ogni URL, manda REQ, raccoglie EVENTs fino a EOSE o timeout
+     * (`NIP65_FETCH_TIMEOUT_MS`), chiude. Gli EVENTs vengono emessi sul
+     * `_events` SharedFlow come qualsiasi altro evento, quindi ProfileRepository
+     * li gestisce con la stessa logica di handleKind0.
+     *
+     * Niente retry: la copertura primaria resta DISCOVERY_RELAYS (kind:0 aggregator
+     * come purplepag.es/damus); questo è solo per profili pubblicati SOLO su
+     * relay "personali" del target.
+     */
+    suspend fun fetchProfileEphemeral(urls: Collection<String>, pubkey: String) {
+        val target = pubkey.lowercase()
+        val filter = mapOf(
+            "kinds" to listOf(0),
+            "authors" to listOf(target),
+            "limit" to 5
+        )
+        val subId = "nip65-prof-${target.take(8)}-${System.currentTimeMillis()}"
+        val msg = gson.toJson(listOf("REQ", subId, filter))
+        val cleaned = urls.filter { it.startsWith("wss://") }.distinct()
+        if (cleaned.isEmpty()) return
+        coroutineScope {
+            cleaned.forEach { url ->
+                launch { fetchProfileEphemeralOne(url, subId, msg) }
+            }
+        }
+    }
+
+    private suspend fun fetchProfileEphemeralOne(url: String, subId: String, reqMsg: String) {
+        try {
+            val eoseOrTimeout = CompletableDeferred<Unit>()
+            val request = Request.Builder().url(url).build()
+            val ws = okHttpClient.newWebSocket(request, object : WebSocketListener() {
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    webSocket.send(reqMsg)
+                }
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    try {
+                        val array = JsonParser.parseString(text).asJsonArray
+                        when (array[0].asString) {
+                            "EVENT" -> {
+                                // Emesso come un evento normale: ProfileRepository lo
+                                // processerà via handleKind0. Bypassa il SeenIdSet
+                                // (no `_isDuplicateLiveLive` qui) — è uno stream fresco.
+                                val event = gson.fromJson(array[2], NostrEvent::class.java)
+                                if (!_events.tryEmit(event)) {
+                                    Log.w(TAG, "[$url] ephemeral fetch overflow")
+                                }
+                            }
+                            "EOSE" -> {
+                                if (array[1].asString == subId) eoseOrTimeout.complete(Unit)
+                            }
+                            "CLOSED" -> eoseOrTimeout.complete(Unit)
+                            "NOTICE" -> {} // ignora
+                            else -> {}
+                        }
+                    } catch (e: Exception) {
+                        Log.w(TAG, "[$url] ephemeral fetch parse: ${e.message}")
+                    }
+                }
+                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    Log.d(TAG, "[$url] ephemeral fetch fallita: ${t.message}")
+                    eoseOrTimeout.complete(Unit)
+                }
+                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                    eoseOrTimeout.complete(Unit)
+                }
+            })
+            try {
+                withTimeout(NIP65_FETCH_TIMEOUT_MS) { eoseOrTimeout.await() }
+            } catch (e: TimeoutCancellationException) {
+                Log.d(TAG, "[$url] ephemeral fetch timeout")
+            } finally {
+                ws.close(NORMAL_CLOSURE, "Profile fetch completato")
+            }
+        } catch (e: Exception) {
+            // Un relay malevolo/irraggiungibile non deve far fallire gli altri.
+            Log.d(TAG, "[$url] ephemeral fetch errore: ${e.message}")
+        }
     }
 }

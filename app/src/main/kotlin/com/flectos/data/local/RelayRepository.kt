@@ -83,6 +83,12 @@ class RelayRepository @Inject constructor(
         private val UPLOAD_SERVER_KEY = stringPreferencesKey("nip96_upload_server")
         private val BLOSSOM_SERVER_KEY = stringPreferencesKey("blossom_server")
         private val SHOW_EXTERNAL_AVATARS_KEY = booleanPreferencesKey("show_external_avatars")
+        // Parità col web (settingsStore.ts): di default TRUE — il preview
+        // nell'elenco chat è il comportamento normale; chi vuole più privacy
+        // (es. chat che si condividono in pubblico) lo disattiva.
+        private val SHOW_CONVERSATION_PREVIEW_KEY = booleanPreferencesKey("show_conversation_preview")
+        private val RELAY_DISCOVERY_KEY = booleanPreferencesKey("relay_discovery")
+        private val AUTO_BACKUP_ON_KEY = booleanPreferencesKey("auto_backup_on")
         private val SYNC_BLOCKS_KEY = booleanPreferencesKey("sync_blocks")
         private val SYNC_CONTACTS_KEY = booleanPreferencesKey("sync_contacts")
         private val SYNC_NICKNAMES_KEY = booleanPreferencesKey("sync_nicknames")
@@ -189,6 +195,38 @@ class RelayRepository @Inject constructor(
 
     suspend fun setShowExternalAvatars(enabled: Boolean) {
         context.dataStore.edit { prefs -> prefs[SHOW_EXTERNAL_AVATARS_KEY] = enabled }
+    }
+
+    // Parità col web (settingsStore.showConversationPreview, default true): mostra
+    // l'anteprima dell'ultimo messaggio sotto il nome nella lista chat. Disattivato,
+    // la lista mostra solo l'orario (e i non letti) — utile se la chat è visibile
+    // a qualcuno alle spalle dell'utente.
+    val showConversationPreview: Flow<Boolean> = context.dataStore.data
+        .map { prefs -> prefs[SHOW_CONVERSATION_PREVIEW_KEY] ?: true }
+
+    suspend fun setShowConversationPreview(enabled: Boolean) {
+        context.dataStore.edit { prefs -> prefs[SHOW_CONVERSATION_PREVIEW_KEY] = enabled }
+    }
+
+    // Discovery relay per il fetch profili/relay-list (NIP-65, opt-in, default OFF).
+    // Stessa scelta di privacy del web: ON = fan-out sui relay ANNUNCIATI dal target
+    // (kind:10002). Migliora la copertura ma un target malevolo può includere nel
+    // proprio NIP-65 un relay che controlla e ricavare il nostro IP quando apriamo
+    // la sua chat (zero-click). Su Android accende il path NIP-65 in ProfileRepository.
+    val relayDiscovery: Flow<Boolean> = context.dataStore.data
+        .map { prefs -> prefs[RELAY_DISCOVERY_KEY] ?: false }
+
+    suspend fun setRelayDiscovery(enabled: Boolean) {
+        context.dataStore.edit { prefs -> prefs[RELAY_DISCOVERY_KEY] = enabled }
+    }
+
+    // Auto-backup on app open (scelta utente, default ON). Usato da BackupAuto
+    // per decidere se lanciare il backup automatico dopo un onResume.
+    val autoBackupOn: Flow<Boolean> = context.dataStore.data
+        .map { prefs -> prefs[AUTO_BACKUP_ON_KEY] ?: true }
+
+    suspend fun setAutoBackupOn(enabled: Boolean) {
+        context.dataStore.edit { prefs -> prefs[AUTO_BACKUP_ON_KEY] = enabled }
     }
 
     // Sync cifrato della block list via NIP-51 kind:10000 (opt-in, default OFF).

@@ -84,6 +84,11 @@ class ConversationViewModel @Inject constructor(
     val showExternalAvatars: StateFlow<Boolean> = relayRepository.showExternalAvatars
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
+    // Parità col web: di default TRUE (RelayRepository). Esposto come StateFlow
+    // per la Compose che lo consuma in ConversationListScreen.
+    val showConversationPreview: StateFlow<Boolean> = relayRepository.showConversationPreview
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
     val nicknames: StateFlow<Map<String, String>> = contactRepository.getAllNicknames()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 

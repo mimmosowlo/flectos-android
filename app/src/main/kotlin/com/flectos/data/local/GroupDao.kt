@@ -78,6 +78,30 @@ interface GroupDao {
     // vecchia identità sopravvivono e comparirebbero nella sidebar della nuova. I
     // dati si ricostruiscono dai relay al re-login (gift wrap kind:1059/1060).
 
+    // --- Backup: dump e restore wholesale ---
+
+    @Query("SELECT * FROM groups")
+    suspend fun getAllGroupsForBackup(): List<GroupEntity>
+
+    @Query("SELECT * FROM group_members")
+    suspend fun getAllMembersForBackup(): List<GroupMemberEntity>
+
+    @Query("SELECT * FROM group_keys")
+    suspend fun getAllKeysForBackup(): List<GroupKeyEntity>
+
+    // Restore = MERGE, il locale vince: IGNORE (non REPLACE). Sovrascrivere una
+    // chiave di gruppo locale valida con una piu' vecchia dello snapshot potrebbe
+    // impedire la decifratura del gruppo. Stessa scelta per gruppi/membri: uno
+    // stato locale piu' recente non va declassato da un backup vecchio.
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertGroupsBackup(rows: List<GroupEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertMembersBackup(rows: List<GroupMemberEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertKeysBackup(rows: List<GroupKeyEntity>)
+
     @Query("DELETE FROM groups")
     suspend fun clearAllGroups()
 

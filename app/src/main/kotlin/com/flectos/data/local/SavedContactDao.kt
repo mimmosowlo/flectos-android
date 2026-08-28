@@ -19,4 +19,14 @@ interface SavedContactDao {
 
     @Query("DELETE FROM saved_contacts WHERE pubkey = :pubkey")
     suspend fun delete(pubkey: String)
+
+    // Backup: dump/restore wholesale.
+    @Query("SELECT * FROM saved_contacts")
+    suspend fun getAllForBackup(): List<SavedContactEntity>
+
+    @Upsert
+    suspend fun upsertAll(rows: List<SavedContactEntity>)
+
+    @Query("DELETE FROM saved_contacts")
+    suspend fun clearAll()
 }

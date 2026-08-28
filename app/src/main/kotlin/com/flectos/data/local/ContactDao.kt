@@ -16,8 +16,16 @@ interface ContactDao {
     @Query("SELECT * FROM contacts")
     fun getAllContacts(): Flow<List<ContactEntity>>
 
+    // Backup: variante suspend (non Flow).
+    @Query("SELECT * FROM contacts")
+    suspend fun getAll(): List<ContactEntity>
+
     @Upsert
     suspend fun upsert(contact: ContactEntity)
+
+    // Bulk insert per il restore del backup.
+    @Upsert
+    suspend fun upsertAll(rows: List<ContactEntity>)
 
     @Query("DELETE FROM contacts WHERE pubkey = :pubkey")
     suspend fun delete(pubkey: String)

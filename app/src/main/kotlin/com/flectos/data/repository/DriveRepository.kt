@@ -86,8 +86,12 @@ class DriveRepository @Inject constructor(
      *  - login a chiave (nsec): HKDF deterministica (identica al web).
      *  - signer esterno (Amber/NIP-46): dall'escrow (locale → relay → nuova+pubblica),
      *    come il web. Cachata in memoria e persistita (hex) hardware-backed.
+     *
+     * Pubblica perché anche il backup (`BackupRepository`) usa la stessa DB-key
+     * per cifrare lo snapshot: Drive e backup condividono la cifratura, così
+     * un restore può essere eseguito sullo stesso device senza prompt biometrico.
      */
-    private suspend fun dbKey(): ByteArray? {
+    suspend fun dbKey(): ByteArray? {
         val pub = keyManager.getPublicKeyHex() ?: return null
         cachedKey?.let { if (cachedFor == pub) return it }
         val key = keyManager.getPrivateKeyHex()?.let { driveCrypto.deriveDbKey(it) }

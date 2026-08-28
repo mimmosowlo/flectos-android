@@ -61,6 +61,7 @@ class MainActivity : AppCompatActivity() {
     @Inject lateinit var biometricKeyManager: BiometricKeyManager
     @Inject lateinit var databaseHolder: DatabaseHolder
     @Inject lateinit var accountsRepository: com.flectos.data.repository.AccountsRepository
+    @Inject lateinit var backupAuto: com.flectos.data.backup.BackupAuto
 
     /**
      * Nome del DB dell'account attivo. Grandfather: se l'identità attiva non è
@@ -276,6 +277,10 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         appState.isForeground = true
+        // Auto-backup on app open (scelta utente, default ON): se l'ultimo backup
+        // è più vecchio di 24h, ne lancia uno nuovo in background. Best-effort:
+        // nessuna attesa per l'utente, l'errore è silente (vedi BackupAuto).
+        lifecycleScope.launch { backupAuto.onAppOpen() }
     }
 
     override fun onStart() {

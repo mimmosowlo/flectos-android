@@ -10,6 +10,11 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE conversationId = :pubkey ORDER BY createdAt ASC")
     fun getMessagesForConversation(pubkey: String): Flow<List<MessageEntity>>
 
+    // Backup: snapshot dell'intera tabella messaggi. Solo suspend (non Flow)
+    // perché il backup è un'operazione one-shot guidata da BackupRepository.
+    @Query("SELECT * FROM messages ORDER BY createdAt ASC")
+    suspend fun getAll(): List<MessageEntity>
+
     @Query("""
         SELECT * FROM messages
         WHERE groupId IS NULL
@@ -86,4 +91,11 @@ interface MessageDao {
     /** Cancella TUTTI i messaggi. Usato dal logout per non lasciare storia sul disco. */
     @Query("DELETE FROM messages")
     suspend fun clearAll()
+
+    // Bulk insert per il restore del backup. INSERT OR IGNORE: righe già
+    // presenti (perché il wipe+restore wholesale parte da un DB vuoto) non
+    // vanno sovrascritte, ma se una migrazione futura partisse da uno stato
+    // non vuoto, ignorare i conflitti è comunque la cosa giusta.
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAllBackup(rows: List<MessageEntity>)
 }

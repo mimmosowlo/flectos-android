@@ -16,4 +16,11 @@ interface HiddenMessageDao {
 
     @Query("DELETE FROM hidden_messages")
     suspend fun clearAll()
+
+    // Backup: dump/restore wholesale.
+    @Query("SELECT * FROM hidden_messages")
+    suspend fun getAll(): List<HiddenMessageEntity>
+
+    @Upsert
+    suspend fun upsertAll(rows: List<HiddenMessageEntity>)
 }

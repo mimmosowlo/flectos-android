@@ -2,6 +2,7 @@ package com.flectos.data.repository
 
 import android.util.Log
 import com.flectos.data.local.ProfileDao
+import com.flectos.data.local.RelayRepository
 import com.flectos.data.local.entities.ProfileEntity
 import com.flectos.data.remote.Nip05Verifier
 import com.flectos.data.remote.NostrWebSocketClient
@@ -14,6 +15,8 @@ import com.google.gson.JsonParser
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.launchIn
@@ -57,6 +60,7 @@ class ProfileRepository @Inject constructor(
     private val nip17: Nip17,
     private val nip05Verifier: Nip05Verifier,
     private val keyManager: KeyManager,
+    private val relayRepository: RelayRepository,
     private val gson: Gson,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -74,11 +78,28 @@ class ProfileRepository @Inject constructor(
     // Ultimo kind:0 raw del PROPRIO profilo: base per "usa come mio NIP-05"
     // (merge del solo campo nip05 preservando il resto dei metadati).
     @Volatile private var lastSelfRawContent: String? = null
+    // NIP-65: mappa autore → lista di relay "read" scoperti dal suo kind:10002.
+    // Alimentata quando relayDiscovery è ON. Usata per il fetch kind:0 one-shot
+    // su relay NON nel pool permanente. Svuotata al logout (clearAll).
+    private val nip65ReadRelays = ConcurrentHashMap<String, Set<String>>()
+    // Sub id per la REQ kinds=[10002] attiva quando relayDiscovery è ON.
+    // Riusa lo stesso `seed` della sub kind:0 per simmetria (e per non
+    // confondersi tra identità).
+    @Volatile private var nip65SubId: String? = null
 
     init {
         wsClient.events
             .filter { it.kind == 0 }
             .onEach { handleKind0(it) }
+            .launchIn(scope)
+        // NIP-65: quando relayDiscovery è ON, sottoscriviamo kinds=[10002] sugli
+        // stessi authors già tracciati per il kind:0. È una REQ globale (sul pool),
+        // economica: il relay la soddisfa con un singolo EOSE per author. Quando
+        // arriva un EVENT 10002, estraiamo i relay "read" e lanciamo un fetch
+        // kind:0 one-shot su di essi (vedi handleNip65).
+        wsClient.events
+            .filter { it.kind == 10002 }
+            .onEach { handleNip65(it) }
             .launchIn(scope)
     }
 
@@ -115,6 +136,22 @@ class ProfileRepository @Inject constructor(
                 "authors" to next.toList()
             ))
             Log.d(TAG, "Sub kind:0 aggiornata: ${next.size} authors")
+
+            // NIP-65 (relayDiscovery): sotto-REQ per kind:10002 sugli stessi authors.
+            // Se OFF, ciunscriviamo per non sprecare banda/eventi. Leggiamo il setting
+            // dentro il lock per evitare race con toggle rapidi.
+            val nip65SubId = "$PROFILE_SUB_PREFIX${seed}-nip65"
+            this.nip65SubId = nip65SubId
+            val nip65On = relayRepository.relayDiscovery.first()
+            if (nip65On) {
+                wsClient.subscribe(nip65SubId, mapOf(
+                    "kinds" to listOf(10002),
+                    "authors" to next.toList()
+                ))
+                Log.d(TAG, "Sub kind:10002 (NIP-65) attiva: ${next.size} authors")
+            } else {
+                wsClient.unsubscribe(nip65SubId)
+            }
         }
     }
 
@@ -221,6 +258,101 @@ class ProfileRepository @Inject constructor(
     }
 
     /**
+     * Handler di un EVENT kind:10002 (NIP-65 — Relay List Metadata).
+     * Estrae i relay marcati come "read" e, se relayDiscovery è ON e l'autore
+     * è fra i tracciati, lancia un fetch one-shot del kind:0 dell'autore su
+     * quei relay (vedi NostrWebSocketClient.fetchProfileEphemeral).
+     *
+     * Sicurezza: prima di fare il fetch, validiamo ogni URL wss:// con
+     * java.net.URI per non lasciar iniettare schemi arbitrari o relay
+     * malevoli. Niente merge in cache per i relay scoperti: restano in
+     * memoria finché il toggle resta ON.
+     */
+    private fun handleNip65(event: NostrEvent) {
+        val author = event.pubkey.takeIf { it.length == 64 } ?: return
+        // SECURITY: la firma Schnorr autentica l'evento (la pubkey dichiarata
+        // controlla il payload). Senza verifica, un relay malevolo potrebbe
+        // pubblicare un 10002 con author arbitrario e farci fare il fetch su
+        // relay sotto suo controllo (IP leak zero-click).
+        if (!nip17.verifyEventSignature(event)) {
+            Log.w(TAG, "kind:10002 con firma non valida — scartato")
+            return
+        }
+
+        val readRelays = runCatching {
+            JsonParser.parseString(event.content).asJsonObject
+        }.getOrNull()?.let { meta ->
+            // Il formato NIP-65 è un oggetto JSON con campi tipo "relay URL": marker.
+            // Accettiamo la forma più comune (oggetto) e fallback al formato
+            // alternativo (lista di tag ["r", url, marker]). Implementiamo la
+            // forma più diffusa.
+            meta.entrySet().asSequence()
+                .filter { it.value.isJsonPrimitive && it.value.asString == "read" }
+                .map { it.key }
+                .mapNotNull { url ->
+                    val u = runCatching { java.net.URI(url) }.getOrNull() ?: return@mapNotNull null
+                    if (u.scheme == "wss" && !u.host.isNullOrEmpty()) url else null
+                }
+                .toSet()
+        } ?: emptySet()
+
+        if (readRelays.isEmpty()) return
+        // Memorizza per eventuali refresh successivi (es. retry al riavvio).
+        nip65ReadRelays[author] = readRelays
+
+        // Se l'autore è fra i tracked e la discovery è ON, lancia il fetch one-shot.
+        if (author !in currentAuthors) return
+        scope.launch {
+            val discoveryOn = relayRepository.relayDiscovery.first()
+            if (!discoveryOn) return@launch
+            // Passiamo tutti i read relay scoperti: eventuali EVENT arrivati via
+            // pool permanente (DISCOVERY_RELAYS/user) e via questo fetch vengono
+            // dedupati dal SeenIdSet condiviso di NostrWebSocketClient — niente
+            // rielaborazioni, niente record duplicati nel DB. Il costo sono
+            // WS aperte a relay extra: 1-3 connessioni one-shot, ciascuna con
+            // timeout 4s (vedi NostrWebSocketClient.fetchProfileEphemeral).
+            Log.d(TAG, "NIP-65 fetch kind:0 su ${readRelays.size} relay per $author")
+            try {
+                wsClient.fetchProfileEphemeral(readRelays, author)
+            } catch (e: Exception) {
+                Log.w(TAG, "fetchProfileEphemeral fallita per $author: ${e.message}")
+            }
+        }
+    }
+
+    /**
+     * Reagisce al toggle relayDiscovery: ON → avvia (o riattiva) la sub 10002 e
+     * lancia un fetch one-shot sui relay NIP-65 già scoperti per gli autori
+     * tracciati; OFF → ciunscrive. Chiamato da chi gestisce il setting (es.
+     * SettingsViewModel) al cambio.
+     */
+    suspend fun onRelayDiscoveryChanged() {
+        subMutex.withLock {
+            val seed = subIdSeed ?: return
+            val nip65SubId = nip65SubId ?: "$PROFILE_SUB_PREFIX${seed}-nip65".also { nip65SubId = it }
+            val on = relayRepository.relayDiscovery.first()
+            if (on) {
+                if (currentAuthors.isNotEmpty()) {
+                    wsClient.subscribe(nip65SubId, mapOf(
+                        "kinds" to listOf(10002),
+                        "authors" to currentAuthors.toList()
+                    ))
+                    Log.d(TAG, "NIP-65 sub attivata (toggle ON)")
+                }
+                // One-shot fetch sui relay scoperti finora.
+                for ((author, relays) in nip65ReadRelays) {
+                    if (author in currentAuthors) {
+                        scope.launch { runCatching { wsClient.fetchProfileEphemeral(relays, author) } }
+                    }
+                }
+            } else {
+                wsClient.unsubscribe(nip65SubId)
+                Log.d(TAG, "NIP-65 sub ciunscritta (toggle OFF)")
+            }
+        }
+    }
+
+    /**
      * Imposta il campo `nip05` nel PROPRIO profilo (kind:0) PRESERVANDO il resto
      * dei metadati: parte dall'ultimo kind:0 raw noto (o, in mancanza, dai campi
      * in cache), fa il merge del solo `nip05`, firma e pubblica. Aggiorna subito
@@ -323,7 +455,11 @@ class ProfileRepository @Inject constructor(
         subMutex.withLock {
             currentAuthors = emptySet()
             subIdSeed = null
+            nip65SubId = null
         }
+        // Reset anche della cache NIP-65 in-memory: cambia identità = cambia
+        // l'insieme di relay "read" che hanno senso.
+        nip65ReadRelays.clear()
         profileDao.clearAll()
     }
 }

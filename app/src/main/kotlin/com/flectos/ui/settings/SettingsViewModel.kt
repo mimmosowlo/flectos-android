@@ -10,6 +10,10 @@ import com.flectos.data.local.ContactDao
 import com.flectos.data.local.GroupDao
 import com.flectos.data.local.MessageDao
 import com.flectos.data.local.RelayRepository
+import com.flectos.data.backup.BackupPointerService
+import com.flectos.data.backup.BackupRepository
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import com.flectos.data.local.ThemePreference
 import com.flectos.data.local.ThemeRepository
 import com.flectos.data.remote.NostrWebSocketClient
@@ -64,6 +68,7 @@ class SettingsViewModel @Inject constructor(
     private val nicknameSyncRepository: com.flectos.data.repository.NicknameSyncRepository,
     private val inboxRepository: com.flectos.data.repository.InboxRepository,
     private val entitlementRepository: com.flectos.data.repository.EntitlementRepository,
+    private val backupRepository: BackupRepository,
 ) : ViewModel() {
 
     // ── Multi-account ──────────────────────────────────────────────────────────
@@ -354,6 +359,93 @@ class SettingsViewModel @Inject constructor(
 
     fun setShowExternalAvatars(enabled: Boolean) {
         viewModelScope.launch { relayRepository.setShowExternalAvatars(enabled) }
+    }
+
+    // Parità col web: di default TRUE (vedi RelayRepository).
+    val showConversationPreview: StateFlow<Boolean> = relayRepository.showConversationPreview
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
+    fun setShowConversationPreview(enabled: Boolean) {
+        viewModelScope.launch { relayRepository.setShowConversationPreview(enabled) }
+    }
+
+    // Discovery NIP-65 per profili/relay-list: default OFF per privacy (vedi RelayRepository).
+    val relayDiscovery: StateFlow<Boolean> = relayRepository.relayDiscovery
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    fun setRelayDiscovery(enabled: Boolean) {
+        viewModelScope.launch {
+            relayRepository.setRelayDiscovery(enabled)
+            // Notifica ProfileRepository: al toggle ON avvia la sub kind:10002 e
+            // lancia un fetch one-shot sui relay NIP-65 già scoperti; al toggle
+            // OFF ciunscrrive. Senza questo hook, il toggle resterebbe solo in
+            // DataStore e la sub vivrebbe della sola setTrackedContacts.
+            profileRepository.onRelayDiscoveryChanged()
+        }
+    }
+
+    // ── Backup/restore ─────────────────────────────────────────────────────────
+
+    // Stato esposto alla UI; null = non ancora letto / errore di lettura.
+    private val _lastBackup = MutableStateFlow<com.flectos.data.backup.BackupPointerService.Pointer?>(null)
+    val lastBackup: StateFlow<com.flectos.data.backup.BackupPointerService.Pointer?> = _lastBackup.asStateFlow()
+
+    // Stato di un'operazione in corso (true durante doBackup / doRestore).
+    private val _backupBusy = MutableStateFlow(false)
+    val backupBusy: StateFlow<Boolean> = _backupBusy.asStateFlow()
+
+    // Messaggio di errore dell'ultima operazione (mostrato nella UI).
+    private val _backupError = MutableStateFlow<String?>(null)
+    val backupError: StateFlow<String?> = _backupError.asStateFlow()
+
+    private val _autoBackupOn: StateFlow<Boolean> = relayRepository.autoBackupOn
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
+    fun setAutoBackupOn(enabled: Boolean) {
+        viewModelScope.launch { relayRepository.setAutoBackupOn(enabled) }
+    }
+
+    fun refreshLastBackup() {
+        viewModelScope.launch {
+            try {
+                _lastBackup.value = backupRepository.lastBackupInfo()
+                _backupError.value = null
+            } catch (e: Exception) {
+                _backupError.value = "Lettura ultimo backup: ${e.message}"
+            }
+        }
+    }
+
+    fun doBackup() {
+        if (_backupBusy.value) return
+        viewModelScope.launch {
+            _backupBusy.value = true
+            _backupError.value = null
+            try {
+                backupRepository.doBackup()
+                _lastBackup.value = backupRepository.lastBackupInfo()
+            } catch (e: Exception) {
+                _backupError.value = "Backup: ${e.message}"
+            } finally {
+                _backupBusy.value = false
+            }
+        }
+    }
+
+    fun doRestore() {
+        if (_backupBusy.value) return
+        viewModelScope.launch {
+            _backupBusy.value = true
+            _backupError.value = null
+            try {
+                backupRepository.doRestore()
+                _backupError.value = "Restore completato. Riavvia l'app per ricaricare i dati."
+            } catch (e: Exception) {
+                _backupError.value = "Restore: ${e.message}"
+            } finally {
+                _backupBusy.value = false
+            }
+        }
     }
 
     /**

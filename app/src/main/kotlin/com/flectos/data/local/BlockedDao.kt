@@ -19,4 +19,14 @@ interface BlockedDao {
 
     @Query("DELETE FROM blocked_users WHERE pubkey = :pubkey")
     suspend fun delete(pubkey: String)
+
+    // Backup: varianti suspend + bulk.
+    @Query("SELECT * FROM blocked_users")
+    suspend fun getAllForBackup(): List<BlockedUserEntity>
+
+    @Upsert
+    suspend fun upsertAll(rows: List<BlockedUserEntity>)
+
+    @Query("DELETE FROM blocked_users")
+    suspend fun clearAll()
 }

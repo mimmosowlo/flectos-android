@@ -19,6 +19,13 @@ interface ProfileDao {
     @Upsert
     suspend fun upsert(profile: ProfileEntity)
 
+    // Backup: dump e bulk restore.
+    @Query("SELECT * FROM profiles")
+    suspend fun getAll(): List<ProfileEntity>
+
+    @Upsert
+    suspend fun upsertAll(rows: List<ProfileEntity>)
+
     /**
      * Verifica NIP-05 indipendente dal fetch del kind:0: aggiorna solo i campi
      * di verifica, preservando il resto del profilo già in cache.

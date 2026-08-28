@@ -74,6 +74,7 @@ fun ConversationListScreen(
     val messageSearchResults by viewModel.messageSearchResults.collectAsState()
     val groups by groupViewModel.groups.collectAsState()
     val showExternalAvatars by viewModel.showExternalAvatars.collectAsState()
+    val showConversationPreview by viewModel.showConversationPreview.collectAsState()
     var showNewChatDialog by remember { mutableStateOf(false) }
     var showNicknameDialogFor by remember { mutableStateOf<String?>(null) }
     var showLeaveGroupConfirmFor by remember { mutableStateOf<GroupEntity?>(null) }
@@ -318,6 +319,7 @@ fun ConversationListScreen(
                             displayName = displayName,
                             profile = profile,
                             showExternalAvatars = showExternalAvatars,
+                            showConversationPreview = showConversationPreview,
                             onClick = { onOpenChat(conv.contactPubkey, null) },
                             onLongClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -654,6 +656,7 @@ private fun ConversationItem(
     displayName: String,
     profile: ProfileEntity?,
     showExternalAvatars: Boolean,
+    showConversationPreview: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -687,8 +690,14 @@ private fun ConversationItem(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                // showConversationPreview = FALSE → niente anteprima, solo un placeholder
+                // per mantenere l'allineamento col badge dei non letti.
                 Text(
-                    text = if (item.isOwn) "Tu: ${item.lastMessage}" else item.lastMessage,
+                    text = when {
+                        !showConversationPreview -> ""
+                        item.isOwn -> "Tu: ${item.lastMessage}"
+                        else -> item.lastMessage
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,

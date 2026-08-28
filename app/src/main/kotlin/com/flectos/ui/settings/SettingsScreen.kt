@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
@@ -144,6 +145,8 @@ fun SettingsScreen(
     val themePreference by viewModel.themePreference.collectAsState()
     val biometricEnabled by viewModel.biometricEnabled.collectAsState()
     val showExternalAvatars by viewModel.showExternalAvatars.collectAsState()
+    val showConversationPreview by viewModel.showConversationPreview.collectAsState()
+    val relayDiscovery by viewModel.relayDiscovery.collectAsState()
     val syncBlocks by viewModel.syncBlocks.collectAsState()
     val syncContacts by viewModel.syncContacts.collectAsState()
     val syncNicknames by viewModel.syncNicknames.collectAsState()
@@ -623,6 +626,80 @@ fun SettingsScreen(
                     }
                 }
             }
+            // ── Sezione Backup (snapshot cifrato del DB locale) ─────
+            item {
+                Spacer(Modifier.height(8.dp))
+                SettingsSectionHeader("Backup", Icons.Default.CloudUpload)
+            }
+            item {
+                val lastBackup by viewModel.lastBackup.collectAsState()
+                val backupBusy by viewModel.backupBusy.collectAsState()
+                val backupError by viewModel.backupError.collectAsState()
+                val autoBackupOn by viewModel.autoBackupOn.collectAsState()
+                // Refresh al primo render.
+                LaunchedEffect(Unit) { viewModel.refreshLastBackup() }
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        if (lastBackup != null) {
+                            val ago = java.util.concurrent.TimeUnit.SECONDS.toMinutes(
+                                (System.currentTimeMillis() / 1000) - lastBackup!!.createdAt
+                            )
+                            "Ultimo backup: $ago min fa (sha ${lastBackup!!.sha256.take(8)}…)"
+                        } else "Nessun backup ancora",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    if (backupError != null) {
+                        Text(
+                            backupError!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            enabled = !backupBusy,
+                            onClick = { viewModel.doBackup() }
+                        ) { Text(if (backupBusy) "…" else "Fai backup adesso") }
+                        OutlinedButton(
+                            enabled = !backupBusy && lastBackup != null,
+                            onClick = { viewModel.doRestore() }
+                        ) { Text("Ripristina") }
+                    }
+                    Text(
+                        "Backup = dump cifrato (AES-GCM con la tua DB-key) del DB locale " +
+                            "su Blossom. Ripristino = wholesale replace. " +
+                            "Cross-device per login a chiave; same-device per signer remoti.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                "Backup automatico all'apertura",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                "Se l'ultimo backup ha più di 24 ore, ne lancia uno nuovo in background",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = autoBackupOn,
+                            onCheckedChange = { viewModel.setAutoBackupOn(it) }
+                        )
+                    }
+                }
+            }
             item {
                 Column {
                     val usage = storageUsage
@@ -838,6 +915,58 @@ fun SettingsScreen(
                             Switch(
                                 checked = showExternalAvatars,
                                 onCheckedChange = { viewModel.setShowExternalAvatars(it) }
+                            )
+                        }
+                        // Parità col web: preview dell'ultimo messaggio sotto il nome nella
+                        // lista chat. Di default ON; chi vuole più privacy lo disattiva
+                        // (es. chat visibile a qualcuno alle spalle).
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(
+                                    "Mostra anteprima messaggi nella lista",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    "Disattivato, la lista mostra solo l'orario",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = showConversationPreview,
+                                onCheckedChange = { viewModel.setShowConversationPreview(it) }
+                            )
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        // Parità col web (settingsStore.relayDiscovery, default OFF): fan-out
+                        // NIP-65 sui relay dichiarati dal target per recuperare kind:0/10002/10050.
+                        // ON = migliore copertura ma un target malevolo può inserire nel suo
+                        // NIP-65 un relay che controlla e ricavare il nostro IP zero-click.
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(
+                                    "Discovery profili via NIP-65",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    "Scarica i profili anche dai relay dichiarati dal contatto (rischio IP leak)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = relayDiscovery,
+                                onCheckedChange = { viewModel.setRelayDiscovery(it) }
                             )
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

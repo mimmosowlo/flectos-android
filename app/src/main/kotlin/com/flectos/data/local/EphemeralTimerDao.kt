@@ -16,4 +16,14 @@ interface EphemeralTimerDao {
 
     @Upsert
     suspend fun upsert(entity: EphemeralTimerEntity)
+
+    // Backup: dump/restore wholesale.
+    @Query("SELECT * FROM ephemeral_timers")
+    suspend fun getAll(): List<EphemeralTimerEntity>
+
+    @Upsert
+    suspend fun upsertAll(rows: List<EphemeralTimerEntity>)
+
+    @Query("DELETE FROM ephemeral_timers")
+    suspend fun clearAll()
 }
