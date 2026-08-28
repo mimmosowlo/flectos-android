@@ -150,20 +150,110 @@ class DriveRepository @Inject constructor(
         return hexToBytes(hex)
     }
 
+    /**
+     * DB-key candidate per il recovery (parità web `recovery.ts:candidateDbKeys`).
+     * READ-ONLY: NON tocca lo store cifrato, NON pubblica escrow. Serve solo a
+     * `recoverManifest` per tentare la decifratura del blob manifest con
+     * chiavi passate (blob at-rest locale + escrow sui relay).
+     *
+     * Perché serve: un cambio di metodo di login (es. passkey → bunker NIP-46,
+     * o viceversa) può aver prodotto una DB-key diversa da quella corrente.
+     * Se la DB-key corrente non decifra il manifest ma una precedente sì,
+     * il recovery è l'unico modo di non perdere lo stato (altrimenti il
+     * Drive è inaccessibile finché l'utente non ricorda di aver avuto
+     * un altro metodo di login).
+     *
+     * NOTA: il blob at-rest locale è cifrato con la Keystore AES-GCM
+     * dell'identità corrente (chiave legata al device, non alla privkey
+     * Nostr). Dopo un logout + re-login della stessa identità è ancora
+     * disponibile; dopo un cambio device no (e va recuperato dall'escrow).
+     */
+    private suspend fun candidateDbKeys(pubkey: String): List<ByteArray> {
+        val out = mutableListOf<ByteArray>()
+        // 1) blob at-rest locale (più veloce, niente round-trip).
+        keyManager.getDriveDbKeyHex(pubkey)?.let { hex ->
+            if (HEX64.matches(hex)) {
+                runCatching { out.add(hexToBytes(hex)) }
+            }
+        }
+        // 2) escrow sui relay: serve la privkey corrente per decifrare
+        //    (NIP-44 self-encrypt). Se la sessione corrente non ce l'ha
+        //    (es. passkey senza PRF), la NIP-44 fallisce e lo skippiamo.
+        runCatching {
+            fetchLatestContent(ESCROW_D)?.let { ct ->
+                val hex = runCatching { nip17.nip44DecryptSelfAny(ct) }
+                    .getOrNull()?.trim()?.lowercase()
+                if (hex != null && HEX64.matches(hex)) {
+                    runCatching { out.add(hexToBytes(hex)) }
+                }
+            }
+        }
+        return out
+    }
+
+    /**
+     * Tenta di decifrare il manifest corrente con DB-key passate (blob at-rest
+     * locale + escrow sui relay). Parità web `recovery.ts:recoverManifest`.
+     *
+     * Caso d'uso: cambio di metodo di login che ha cambiato la DB-key corrente,
+     * e il puntatore Drive (kind:30078 d=flectos/drive) si decifra ma il
+     * blob del manifest no → `loadManifest` ritorna `ManifestLoad.Unreadable`.
+     * In quel caso il chiamante può invocare `recoverManifest(pubkey)` e, se
+     * trova una chiave candidata funzionante, ottenere il manifest.
+     *
+     * Ritorna il manifest decifrato, o null se nessuna candidata funziona.
+     * Side-effect: riuso della DB-key buona → viene cachata in locale per il
+     * prossimo `dbKey()`. NON pubblica un nuovo escrow (l'utente potrebbe non
+     * volerlo; lo fa solo `resolveRemoteDbKey` su un nuovo account).
+     */
+    suspend fun recoverManifest(pubkey: String): DriveManifest? {
+        val ptr = when (val pf = fetchPointer()) {
+            is PointerFetch.Ok -> pf.pointer
+            else -> return null  // Absent/Unreadable/Offline: niente da recuperare
+        }
+        val blob = runCatching {
+            blossomUploader.download("${ptr.server.trimEnd('/')}/${ptr.sha256}")
+        }.getOrNull() ?: return null
+        for (key in candidateDbKeys(pubkey)) {
+            val plain = runCatching { driveCrypto.decryptBytes(blob, key) }.getOrNull() ?: continue
+            val m = runCatching {
+                gson.fromJson(String(plain, Charsets.UTF_8), DriveManifest::class.java)
+            }.getOrNull() ?: continue
+            // Trovata: cacha la DB-key per i prossimi loadManifest (no publish,
+            // perché potrebbe non essere quella "ufficiale" del nuovo login).
+            val hex = key.joinToString("") { "%02x".format(it) }
+            keyManager.setDriveDbKeyHex(pubkey, hex)
+            return m
+        }
+        return null
+    }
+
     suspend fun loadManifest(): ManifestLoad = withContext(Dispatchers.IO) {
         val key = dbKey() ?: return@withContext ManifestLoad.Error("Impossibile ottenere la chiave del Drive.")
+        val pub = keyManager.getPublicKeyHex() ?: return@withContext ManifestLoad.Error("Nessuna pubkey attiva.")
         // La fetch del puntatore distingue 4 stati (anti-clobber L4): se il
         // puntatore è presente ma non decifrabile, NON partiamo da vuoto.
         when (val pf = fetchPointer()) {
             is PointerFetch.Absent -> ManifestLoad.Ok(emptyManifest(), null, null)
             is PointerFetch.Offline -> ManifestLoad.Offline
+            // Puntatore presente ma non decifrabile: NON possiamo sapere lo
+            // sha del manifest → niente recovery possibile. L'utente vede
+            // errore esplicito (NON Drive vuoto, anti-clobber).
             is PointerFetch.Unreadable -> ManifestLoad.Unreadable
             is PointerFetch.Ok -> {
                 val ptr = pf.pointer
                 val blob = runCatching { blossomUploader.download("${ptr.server.trimEnd('/')}/${ptr.sha256}") }.getOrNull()
                     ?: return@withContext ManifestLoad.Error("Manifest non scaricabile.")
                 val plain = runCatching { driveCrypto.decryptBytes(blob, key) }.getOrNull()
-                    ?: return@withContext ManifestLoad.Error("Manifest non decifrabile.")
+                    ?: run {
+                        // Decrypt fallito con la DB-key corrente. Probabile cambio
+                        // di metodo di login: prova le DB-key passate (blob at-rest
+                        // locale + escrow sui relay). Se trovata, cacha e ritorna.
+                        val recovered = recoverManifest(pub)
+                            ?: return@withContext ManifestLoad.Error("Manifest non decifrabile.")
+                        // Recupero OK: recuperiamo sha/prev dal puntatore (già Ok).
+                        return@withContext ManifestLoad.Ok(recovered, ptr.sha256, ptr.prev)
+                    }
                 val m = runCatching { gson.fromJson(String(plain, Charsets.UTF_8), DriveManifest::class.java) }.getOrNull()
                     ?: return@withContext ManifestLoad.Error("Manifest corrotto.")
                 ManifestLoad.Ok(m, ptr.sha256, ptr.prev)
@@ -425,9 +515,10 @@ class DriveRepository @Inject constructor(
     /**
      * Fetch del puntatore con 4 stati (parità web `fetchDrivePointerEx`):
      *  - `Ok`: decifrato + parsato.
-     *  - `Absent`: nessun evento sui relay.
+     *  - `Absent`: almeno un relay connesso ma nessun evento in finestra.
      *  - `Unreadable`: evento presente ma content non decifrabile / non parsabile.
-     *  - `Offline`: nessun relay o relay non raggiungibili.
+     *  - `Offline`: nessun relay era CONNECTED (bias sicuro offline → mai
+     *    partire da vuoto, vedi commit f215b81 review).
      */
     private suspend fun fetchPointer(): PointerFetch {
         val ct = try {
@@ -436,18 +527,17 @@ class DriveRepository @Inject constructor(
             return PointerFetch.Offline
         }
         if (ct == null) {
-            // ANTI-CLOBBER (il punto dell'intero task): fetchLatestContent torna
-            // null SIA per "puntatore mai esistito" SIA per "relay
-            // irraggiungibili/lenti" (fa solo subscribe + delay 3.5s + legge la
-            // variabile locale, non lancia). Trattarli entrambi come Absent e
-            // ripartire da un manifest vuoto farebbe sovrascrivere il Drive
-            // remoto reale al primo upload = perdita totale. Se nella finestra
-            // NESSUN relay era CONNECTED non possiamo affermare "mai esistito":
-            // è Offline (bias di sicurezza verso il NON-clobber). Solo con almeno
-            // un relay connesso e nessun evento in 3.5s è davvero Absent.
-            // Limite residuo: un relay connesso ma lento che non consegna in 3.5s
-            // viene ancora visto come Absent — la soluzione robusta richiede il
-            // tracking dell'EOSE per relay (follow-up).
+            // ANTI-CLOBBER (commit f215b81 review): fetchLatestContent torna null
+            // sia per "puntatore mai esistito" sia per "relay irraggiungibili".
+            // Trattarli entrambi come Absent e ripartire da un manifest vuoto
+            // farebbe sovrascrivere il Drive remoto reale al primo upload =
+            // perdita totale. Se nella finestra NESSUN relay era CONNECTED non
+            // possiamo affermare "mai esistito": è Offline (bias di sicurezza
+            // verso il NON-clobber). Solo con almeno un relay connesso e
+            // nessun evento in 3.5s è davvero Absent. Limite residuo: relay
+            // connesso ma lento che non consegna in 3.5s viene ancora visto
+            // come Absent — la soluzione robusta richiede tracking EOSE
+            // per relay (follow-up).
             val anyConnected = wsClient.relayStatuses.value.values.any { it == RelayStatus.CONNECTED }
             return if (anyConnected) PointerFetch.Absent else PointerFetch.Offline
         }
