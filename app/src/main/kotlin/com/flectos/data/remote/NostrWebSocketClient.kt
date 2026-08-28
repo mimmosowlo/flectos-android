@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import okhttp3.*
@@ -151,7 +152,11 @@ class NostrRelayConnection(
     /** Esito di una pubblicazione su QUESTO relay: (eventId, ok, motivo). */
     private val onPublishOutcome: (String, Boolean, String?) -> Unit = { _, _, _ -> },
     /** Evento ARRIVATO da QUESTO relay. */
-    private val onEventSeen: (String) -> Unit = {}
+    private val onEventSeen: (String) -> Unit = {},
+    /** EOSE ricevuto per un subId (NIP-01): il relay ha finito gli storici.
+     *  Callback verso NostrWebSocketClient, che possiede il flow SubEvent
+     *  (la classe interna non lo vede). */
+    private val onEose: (subId: String) -> Unit = {}
 ) {
     private var ws: WebSocket? = null
     /** Fallimenti consecutivi dall'ultima connessione riuscita. Guida il backoff. */
@@ -367,7 +372,7 @@ class NostrRelayConnection(
                     // (EOSE non arrivato nel timeout). Vedi DriveRepository
                     // .fetchLatestContent — chiude il limite residuo del
                     // reviewer f215b81 ("relay connesso ma lento >3.5s").
-                    _subEvents.tryEmit(SubEvent.Eose(array[1].asString))
+                    onEose(array[1].asString)
                 }
                 "OK"     -> handleOk(array[1].asString, array[2].asBoolean,
                                if (array.size() > 3) array[3].asString else "")
@@ -845,7 +850,8 @@ class NostrWebSocketClient @Inject constructor(
             onPublishOutcome = { eventId, ok, reason ->
                 deliveryTrace.recordOutcome(eventId, url, ok, reason)
             },
-            onEventSeen = { eventId -> deliveryTrace.recordSeen(eventId, url) }
+            onEventSeen = { eventId -> deliveryTrace.recordSeen(eventId, url) },
+            onEose = { subId -> _subEvents.tryEmit(SubEvent.Eose(subId)) }
         )
         connections[url] = conn; conn.connect()
     }
