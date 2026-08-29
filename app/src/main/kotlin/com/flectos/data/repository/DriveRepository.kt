@@ -584,10 +584,20 @@ class DriveRepository @Inject constructor(
                 val ct = fetchRes.content
                 // NIP-04 legacy (decifratura fallita) → distinguishibile da "mai esistito".
                 val json = runCatching { nip17.nip44DecryptSelfAny(ct) }.getOrNull()
-                    ?: return PointerFetch.Unreadable
-                return parsePointer(json)?.let { PointerFetch.Ok(it) } ?: PointerFetch.Unreadable
+                if (json == null) {
+                    wsClient.logRelay("DRIVE", "fetchPointer: EVENTO trovato ma DECRYPT fallito (ctLen=${ct.length})")
+                    return PointerFetch.Unreadable
+                }
+                val parsed = parsePointer(json)
+                if (parsed == null) {
+                    wsClient.logRelay("DRIVE", "fetchPointer: decrypt ok ma PARSE fallito json=${json.take(80)}")
+                    return PointerFetch.Unreadable
+                }
+                wsClient.logRelay("DRIVE", "fetchPointer: OK sha=${parsed.sha256.take(12)}")
+                return PointerFetch.Ok(parsed)
             }
             FetchResult.EoseReached -> {
+                wsClient.logRelay("DRIVE", "fetchPointer: EoseReached (0 eventi) → Absent/Offline")
                 // EOSE arrivato ma 0 eventi: drive davvero mai esistito. Solo
                 // se almeno un relay era connesso (bias anti-clobber f215b81:
                 // un relay era raggiungibile, ha detto "finito", e non ha
@@ -599,6 +609,7 @@ class DriveRepository @Inject constructor(
             FetchResult.Timeout -> {
                 // EOSE non arrivato: relay lenti o down. Mai partire da vuoto
                 // in dubbio (perdita dati). Bias Offline.
+                wsClient.logRelay("DRIVE", "fetchPointer: Timeout (nessun EOSE in finestra) → Offline")
                 return PointerFetch.Offline
             }
         }
