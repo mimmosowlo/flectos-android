@@ -261,7 +261,10 @@ class DriveRepository @Inject constructor(
         val pub = keyManager.getPublicKeyHex() ?: return@withContext ManifestLoad.Error("Nessuna pubkey attiva.")
         // La fetch del puntatore distingue 4 stati (anti-clobber L4): se il
         // puntatore è presente ma non decifrabile, NON partiamo da vuoto.
-        when (val pf = fetchPointer()) {
+        val pf = fetchPointer()
+        wsClient.logRelay("DRIVE", "load: pointer=${pf.javaClass.simpleName}" +
+            (if (pf is PointerFetch.Ok) " sha=${pf.pointer.sha256.take(12)}" else ""))
+        when (pf) {
             is PointerFetch.Absent -> ManifestLoad.Ok(emptyManifest(), null, null)
             is PointerFetch.Offline -> ManifestLoad.Offline
             // Puntatore presente ma non decifrabile: NON possiamo sapere lo
@@ -284,6 +287,7 @@ class DriveRepository @Inject constructor(
                     }
                 val m = runCatching { gson.fromJson(String(plain, Charsets.UTF_8), DriveManifest::class.java) }.getOrNull()
                     ?: return@withContext ManifestLoad.Error("Manifest corrotto.")
+                wsClient.logRelay("DRIVE", "load: manifest OK ptr=${ptr.sha256.take(12)} jsonLen=${plain.size}")
                 ManifestLoad.Ok(m, ptr.sha256, ptr.prev)
             }
         }
@@ -316,6 +320,7 @@ class DriveRepository @Inject constructor(
             else -> null  // Absent/Unreadable/Offline: niente prev, il nuovo diventa baseline.
         }
         // 3) Pubblica il nuovo puntatore con prev = corrente.
+        wsClient.logRelay("DRIVE", "save: sha=${sha.take(12)} jsonLen=${json.length} prev=${prevRef?.sha256?.take(12) ?: "-"}")
         publishPointer(DrivePointer(sha, DRIVE_BLOSSOM_SERVER, prevRef))
         // 4) Verify-before-commit: aspetta la propagazione e rifetcha. Deve
         //    CONFERMARE che il puntatore corrente sia IL NOSTRO sha — non basta
@@ -326,7 +331,10 @@ class DriveRepository @Inject constructor(
         //    lui, e alla riapertura il file "sparisce". Meglio un errore visibile
         //    (l'utente riprova) di una perdita silenziosa.
         delay(500)
-        when (val verify = fetchPointer()) {
+        val verify = fetchPointer()
+        wsClient.logRelay("DRIVE", "save verify: ${verify.javaClass.simpleName}" +
+            (if (verify is PointerFetch.Ok) " sha=${verify.pointer.sha256.take(12)} match=${verify.pointer.sha256 == sha}" else ""))
+        when (verify) {
             is PointerFetch.Ok -> {
                 if (verify.pointer.sha256 != sha) {
                     // Clobber: un ALTRO client ha scritto un puntatore diverso.
