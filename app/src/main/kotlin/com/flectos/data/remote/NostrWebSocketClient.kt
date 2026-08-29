@@ -140,6 +140,12 @@ class NostrRelayConnection(
     private val scope: CoroutineScope,
     private val gson: Gson,
     private val onEvent: (NostrEvent) -> Unit,
+    /** Evento ARRIVATO, PRIMA del dedup di sessione (seenIds) e del rate limit.
+     *  Serve alle fetch one-shot di eventi replaceable/addressable (puntatore
+     *  Drive kind:30078, escrow dbkey): un replaceable È fatto per essere
+     *  riletto, quindi non deve essere filtrato dal dedup che invece protegge
+     *  solo la ricezione dei gift-wrap. Vedi NostrWebSocketClient.rawEvents. */
+    private val onRawEvent: (NostrEvent) -> Unit = {},
     private val onAuthChallenge: suspend (challenge: String, relayUrl: String) -> NostrEvent?,
     private val getActiveSubscriptions: () -> Map<String, Map<String, Any>>,
     private val onStatusChange: (url: String, status: RelayStatus) -> Unit,
@@ -333,6 +339,11 @@ class NostrRelayConnection(
             when (array[0].asString) {
                 "EVENT"  -> {
                     val event = gson.fromJson(array[2], NostrEvent::class.java)
+                    // PRIMA di dedup e rate limit: stream grezzo per le fetch one-shot
+                    // di replaceable/addressable (puntatore Drive, escrow dbkey) che
+                    // devono rileggere l'evento anche se già visto in sessione. Non
+                    // tocca la ricezione messaggi (onEvent resta post-dedup).
+                    onRawEvent(event)
                     // PRIMA del filtro duplicati: e' proprio il secondo arrivo dello
                     // stesso evento a rivelare un relay in piu' che l'ha consegnato.
                     onEventSeen(event.id)
@@ -548,6 +559,23 @@ class NostrWebSocketClient @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _events = MutableSharedFlow<NostrEvent>(extraBufferCapacity = 128)
     val events: SharedFlow<NostrEvent> = _events
+
+    /**
+     * Stream GREZZO: tutti gli eventi in arrivo PRIMA del dedup di sessione
+     * (seenIds) e del rate limit. È il pendant di [events] per le fetch one-shot
+     * di eventi REPLACEABLE/ADDRESSABLE (puntatore Drive kind:30078 d=flectos/drive,
+     * escrow dbkey d=flectos/dbkey): un replaceable è fatto per essere RILETTO su
+     * richiesta, quindi la fetch one-shot deve vederlo anche se il suo id è già in
+     * seenIds (parità col web, che legge il puntatore con un pool fresco fuori dal
+     * dedup persistente). La ricezione MESSAGGI (gift-wrap) resta invece su [events],
+     * dedupata cross-relay come prima (SEC-13): questo flow non la tocca.
+     *
+     * Il consumatore (DriveRepository.fetchLatestContent) filtra per kind+author+
+     * d-tag, quindi i gift-wrap qui presenti non lo disturbano. replay=0: nessun
+     * accumulo per subscriber futuri, stessa impronta di [events].
+     */
+    private val _rawEvents = MutableSharedFlow<NostrEvent>(extraBufferCapacity = 128)
+    val rawEvents: SharedFlow<NostrEvent> = _rawEvents
 
     /**
      * Eventi di subscription (NIP-01): eventi veri e propri + EOSE.
@@ -834,6 +862,11 @@ class NostrWebSocketClient @Inject constructor(
                     Log.w(TAG, "[$url] SharedFlow overflow: evento droppato (kind=${event.kind} id=${event.id.take(8)})")
                 }
             },
+            // Pre-dedup: alimenta rawEvents per le fetch one-shot dei replaceable.
+            // Overflow non loggato: è un flusso di servizio, chi lo consuma filtra
+            // per kind/d-tag; perdere un frame qui non è un dato perso (il relay lo
+            // ri-serve alla REQ successiva), a differenza dei gift-wrap su events.
+            onRawEvent = { event -> _rawEvents.tryEmit(event) },
             onAuthChallenge = { challenge, relayUrl ->
                 authHandler?.invoke(challenge, relayUrl)
             },

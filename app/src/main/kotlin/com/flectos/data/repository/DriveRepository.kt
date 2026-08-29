@@ -620,7 +620,15 @@ class DriveRepository @Inject constructor(
         val myPub = keyManager.getPublicKeyHex() ?: return FetchResult.Timeout
         val subId = "drive-${dTag.hashCode()}-${myPub.take(8)}"
         var best: NostrEvent? = null
-        val eventsJob = wsClient.events
+        // FIX dedup: leggiamo da `rawEvents` (pre-dedup), NON da `events`. Il
+        // puntatore Drive e l'escrow dbkey sono kind:30078 ADDRESSABLE/replaceable:
+        // l'evento corrente è SEMPRE lo stesso event.id finché non si riscrive, e va
+        // RILETTO a ogni apertura. Se passasse dal dedup di sessione (seenIds), la
+        // prima lettura lo registrerebbe e ogni lettura successiva sarebbe scartata
+        // PRIMA di arrivare qui → 0 eventi → Absent → Drive vuoto. Il dedup resta
+        // attivo solo per la ricezione gift-wrap (wsClient.events), che è il suo
+        // scopo. Parità col web, che legge il puntatore con un pool fresco.
+        val eventsJob = wsClient.rawEvents
             .filter { it.kind == POINTER_KIND && it.pubkey == myPub && it.tags.any { t -> t.getOrNull(0) == "d" && t.getOrNull(1) == dTag } }
             .onEach { e -> if (best == null || e.createdAt > best!!.createdAt) best = e }
             .launchIn(scope)
