@@ -1235,10 +1235,12 @@ private fun MessageInputBar(
             ) {
                 Text("📍")
             }
-            val maxLen = 2000
             OutlinedTextField(
                 value = text,
-                onValueChange = { if (it.length <= maxLen) onTextChange(it) },
+                // Nessun cap di lunghezza (parità col web): un paste lungo non va
+                // scartato. Il limite reale è NIP-44 (65535 byte) lato invio, non
+                // qui sull'input.
+                onValueChange = { onTextChange(it) },
                 placeholder = { Text("Scrivi un messaggio…") },
                 modifier = Modifier.weight(1f).focusRequester(focusRequester), enabled = typingEnabled,
                 maxLines = 5, shape = RoundedCornerShape(24.dp),
@@ -1251,13 +1253,6 @@ private fun MessageInputBar(
                     unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
                     disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
                 ),
-                supportingText = if (text.length > maxLen - 200) {
-                    { Text("${text.length}/$maxLen",
-                        color = if (text.length >= maxLen)
-                            MaterialTheme.colorScheme.error
-                        else
-                            MaterialTheme.colorScheme.outline) }
-                } else null
             )
             Spacer(Modifier.width(4.dp))
             VoiceRecorderButton(
