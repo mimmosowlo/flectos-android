@@ -36,7 +36,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.withContext
@@ -44,6 +43,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -619,7 +620,6 @@ class DriveRepository @Inject constructor(
     private suspend fun fetchLatestContent(dTag: String): FetchResult {
         val myPub = keyManager.getPublicKeyHex() ?: return FetchResult.Timeout
         val subId = "drive-${dTag.hashCode()}-${myPub.take(8)}"
-        var best: NostrEvent? = null
         // FIX dedup: leggiamo da `rawEvents` (pre-dedup), NON da `events`. Il
         // puntatore Drive e l'escrow dbkey sono kind:30078 ADDRESSABLE/replaceable:
         // l'evento corrente è SEMPRE lo stesso event.id finché non si riscrive, e va
@@ -628,36 +628,48 @@ class DriveRepository @Inject constructor(
         // PRIMA di arrivare qui → 0 eventi → Absent → Drive vuoto. Il dedup resta
         // attivo solo per la ricezione gift-wrap (wsClient.events), che è il suo
         // scopo. Parità col web, che legge il puntatore con un pool fresco.
+        // AtomicReference/AtomicInteger: scritti dai collector (coroutine su IO) e
+        // letti dal loop di attesa sotto → serve thread-safety.
+        val best = AtomicReference<NostrEvent?>(null)
+        val eoseCount = AtomicInteger(0)
         val eventsJob = wsClient.rawEvents
             .filter { it.kind == POINTER_KIND && it.pubkey == myPub && it.tags.any { t -> t.getOrNull(0) == "d" && t.getOrNull(1) == dTag } }
-            .onEach { e -> if (best == null || e.createdAt > best!!.createdAt) best = e }
+            .onEach { e -> best.updateAndGet { cur -> if (cur == null || e.createdAt > cur.createdAt) e else cur } }
             .launchIn(scope)
         val eoseJob = wsClient.subEvents
             .filter { it is NostrWebSocketClient.SubEvent.Eose && it.subId == subId }
-            .onEach { /* completato da withTimeoutOrNull.first() */ }
+            .onEach { eoseCount.incrementAndGet() }
             .launchIn(scope)
         wsClient.subscribe(
             subId,
             mapOf("kinds" to listOf(POINTER_KIND), "authors" to listOf(myPub), "#d" to listOf(dTag), "limit" to 1),
         )
-        // Anti-clobber + limite residuo del reviewer f215b81: invece di un delay
-        // fisso di 3500ms (che considera "relay lento" uguale a "mai esistito"),
-        // aspettiamo l'EOSE reale del relay. Se arriva → sappiamo che "ha finito"
-        // (NIP-01). Se non arriva in 3500ms → Timeout (bias Offline: non possiamo
-        // affermare che il puntatore non esiste, potrebbe essere in arrivo).
-        val gotEose = withTimeoutOrNull(FETCH_TIMEOUT_MS) {
-            wsClient.subEvents.first {
-                it is NostrWebSocketClient.SubEvent.Eose && it.subId == subId
-            }
-            true
-        } ?: false
+        // EOSE-QUORUM (anti falso-Absent): NON concludere "mai esistito" al PRIMO
+        // EOSE. Un relay veloce SENZA il puntatore puo' fare EOSE prima che uno piu'
+        // lento CON il puntatore lo serva → falso Absent → Drive vuoto per un attimo
+        // all'apertura a freddo. Aspettiamo: il puntatore (Ok subito), OPPURE che
+        // almeno `quorum` relay abbiano finito (EOSE), OPPURE il timeout. Con un
+        // solo relay connesso il quorum e' 1 (nessuna race possibile). L'EOSE reale
+        // (non un delay fisso) distingue "mai esistito" da "relay lento" (bias
+        // Offline su Timeout, vedi f215b81).
+        val quorum = minOf(
+            EOSE_QUORUM,
+            wsClient.relayStatuses.value.count { it.value == RelayStatus.CONNECTED }.coerceAtLeast(1)
+        )
+        withTimeoutOrNull(FETCH_TIMEOUT_MS) {
+            while (best.get() == null && eoseCount.get() < quorum) delay(40)
+        }
         wsClient.unsubscribe(subId)
         eventsJob.cancel()
         eoseJob.cancel()
+        val found = best.get()
         return when {
-            best != null -> FetchResult.Ok(best!!.content)
-            gotEose -> FetchResult.EoseReached  // EOSE OK ma 0 eventi = "mai esistito"
-            else -> FetchResult.Timeout        // EOSE non arrivato = relay lenti/down
+            found != null -> FetchResult.Ok(found.content)
+            // Almeno un relay ha detto "finito" e ai piu' lenti abbiamo dato il
+            // quorum/il timeout: consideriamolo "mai esistito".
+            eoseCount.get() >= 1 -> FetchResult.EoseReached
+            // Nessun EOSE affatto: relay lenti/giu' → Timeout (bias Offline).
+            else -> FetchResult.Timeout
         }
     }
 
@@ -682,6 +694,9 @@ class DriveRepository @Inject constructor(
     companion object {
         /** Timeout per la attesa EOSE (copre relay ragionevoli, anche quelli lenti). */
         private const val FETCH_TIMEOUT_MS = 3500L
+        /** Quorum di relay che devono aver fatto EOSE prima di concludere "Absent"
+         *  (anti falso-Absent da race sul primo EOSE). Clampato ai relay connessi. */
+        private const val EOSE_QUORUM = 2
     }
 
     private suspend fun publishEscrow(ciphertext: String) {
