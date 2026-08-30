@@ -25,7 +25,16 @@ class Nip44 @Inject constructor() {
         private const val VERSION: Byte = 2
         private const val SALT = "nip44-v2"
         private const val MIN_PLAINTEXT_SIZE = 1
-        private const val MAX_PLAINTEXT_SIZE = 65535
+        // NIP-44 v2: il max teorico e' 4294967295 (u32) grazie al prefisso esteso
+        // a 6 byte. Cappiamo l'INVIO a 1 MiB (anti-DoS/memoria, ben oltre i limiti
+        // pratici dei relay). La RICEZIONE non usa questo cap: e' gia' bounded
+        // dalla dimensione dell'evento ricevuto.
+        private const val MAX_PLAINTEXT_SIZE = 1_048_576
+        // Soglia del prefisso ESTESO a 6 byte ([0x00,0x00][u32 big-endian]): per
+        // plaintext >= 65536 la spec NIP-44 v2 usa 6 byte invece dei 2 (u16). Un
+        // u16 di valore 0 e' altrimenti invalido (plaintext >= 1 byte) → segnala
+        // il formato esteso.
+        private const val EXTENDED_PREFIX_THRESHOLD = 65536
     }
 
     fun encrypt(plaintext: String, senderPrivkeyHex: String, recipientPubkeyHex: String): String {
@@ -184,21 +193,50 @@ class Nip44 @Inject constructor() {
         return mac.doFinal(data)
     }
 
-    private fun pad(plaintext: String): ByteArray {
+    // internal (non private): esposto ai test JVM di padding (Nip44PaddingTest).
+    internal fun pad(plaintext: String): ByteArray {
         val bytes = plaintext.toByteArray(Charsets.UTF_8)
         val len = bytes.size
         require(len in MIN_PLAINTEXT_SIZE..MAX_PLAINTEXT_SIZE) { "Plaintext fuori range" }
         val paddedLen = calcPaddedLen(len)
-        val result = ByteBuffer.allocate(2 + paddedLen)
-        result.putShort(len.toShort())
-        result.put(bytes)
-        return result.array()
+        // Il buffer e' allocato a (prefisso + paddedLen): scriviamo solo (prefisso
+        // + len) byte, la coda resta a zero (ByteBuffer.allocate azzera) = padding.
+        return if (len >= EXTENDED_PREFIX_THRESHOLD) {
+            // Prefisso ESTESO 6 byte: [0x00,0x00][u32 big-endian].
+            ByteBuffer.allocate(6 + paddedLen)
+                .putShort(0)
+                .putInt(len)
+                .put(bytes)
+                .array()
+        } else {
+            // Prefisso u16 2 byte.
+            ByteBuffer.allocate(2 + paddedLen)
+                .putShort(len.toShort())
+                .put(bytes)
+                .array()
+        }
     }
 
-    /** Variante per il path di decrypt: errori unificati come "decryption failed". */
-    private fun unpadOrThrow(padded: ByteArray): String {
+    /** Variante per il path di decrypt: errori unificati come "decryption failed".
+     *  internal: esposto ai test JVM di padding. */
+    internal fun unpadOrThrow(padded: ByteArray): String {
         if (padded.size < 2) throw IllegalArgumentException("decryption failed")
-        val len = ((padded[0].toInt() and 0xFF) shl 8) or (padded[1].toInt() and 0xFF)
+        val first2 = ((padded[0].toInt() and 0xFF) shl 8) or (padded[1].toInt() and 0xFF)
+        if (first2 == 0) {
+            // Prefisso ESTESO: [0x00,0x00][u32]. u32 letto come Long (puo' superare
+            // 2^31). Il bound (len + 6 > padded.size) previene overflow su toInt e
+            // limita l'allocazione alla dimensione del buffer (gia' in memoria).
+            if (padded.size < 6) throw IllegalArgumentException("decryption failed")
+            val len = ((padded[2].toLong() and 0xFF) shl 24) or
+                      ((padded[3].toLong() and 0xFF) shl 16) or
+                      ((padded[4].toLong() and 0xFF) shl 8) or
+                      (padded[5].toLong() and 0xFF)
+            if (len < EXTENDED_PREFIX_THRESHOLD || len + 6 > padded.size) {
+                throw IllegalArgumentException("decryption failed")
+            }
+            return String(padded, 6, len.toInt(), Charsets.UTF_8)
+        }
+        val len = first2
         if (len <= 0 || len + 2 > padded.size) throw IllegalArgumentException("decryption failed")
         return String(padded, 2, len, Charsets.UTF_8)
     }
