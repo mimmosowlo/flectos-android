@@ -115,14 +115,15 @@ class DriveRepository @Inject constructor(
     @Volatile private var cachedFor: String? = null
 
     /**
-     * DB-key del Drive:
+     * DB-key LEGACY (pre-convergenza), mantenuta per il backup (`BackupRepository`):
      *  - login a chiave (nsec): HKDF deterministica (identica al web).
-     *  - signer esterno (Amber/NIP-46): dall'escrow (locale → relay → nuova+pubblica),
+     *  - signer esterno (Amber/NIP-46): dall'escrow (locale → relay → seed sicuro),
      *    come il web. Cachata in memoria e persistita (hex) hardware-backed.
      *
-     * Pubblica perché anche il backup (`BackupRepository`) usa la stessa DB-key
-     * per cifrare lo snapshot: Drive e backup condividono la cifratura, così
-     * un restore può essere eseguito sullo stesso device senza prompt biometrico.
+     * Il DRIVE usa invece [driveDbKey] (chiave canonica escrow-first, identica
+     * per tutti i metodi di login — vedi blocco "Convergenza" più sotto). Il
+     * seed di resolveRemoteDbKey è drive-aware (seedEscrow): non genera mai un
+     * escrow random se esiste già un Drive con chiave non conoscibile.
      */
     suspend fun dbKey(): ByteArray? {
         val pub = keyManager.getPublicKeyHex() ?: return null
@@ -162,12 +163,140 @@ class DriveRepository @Inject constructor(
             }
         }
         // 3) nessuna copia CONFERMATA (Ok con hex non valido, o EoseReached senza
-        //    escrow): nuova chiave casuale, cifrata verso sé e pubblicata.
-        val hex = randomHex32()
+        //    escrow): seeding SICURO (drive-aware). Non più generazione cieca
+        //    random: se un Drive esiste già (es. scritto in HKDF da un login
+        //    locale) generare un escrow random ne ombreggerebbe la chiave,
+        //    rendendolo illeggibile. seedEscrow(pub, null) = path remoto: random
+        //    solo se il Drive non esiste, altrimenti abort (ritorna null).
+        return seedEscrow(pub, null)
+    }
+
+    // ── Convergenza della DB-key del Drive (parità web `driveDbKey.ts`) ────────
+    // La DB-key del Drive è UNA per identità, usata da OGNI metodo di login in
+    // lettura e scrittura: la chiave in ESCROW (kind:30078 d=flectos/dbkey).
+    // Prima della convergenza: login locali → HKDF, login remoti → escrow random;
+    // i due Drive erano illeggibili l'uno per l'altro e la scrittura sovrascriveva
+    // il puntatore (replaceable) → il Drive "spariva" cambiando metodo di login.
+    // Regola (IDENTICA al web, deve restare allineata):
+    //  1. escrow presente → adotta quella chiave (ogni login la decifra NIP-44 self);
+    //  2. escrow ASSENTE (EOSE provato):
+    //     - login locale → seed col valore HKDF (preserva il Drive HKDF esistente
+    //       senza re-encrypt: l'escrow ora contiene la chiave giusta);
+    //     - login remoto → seed random SOLO se nessun Drive esiste (se esiste, la
+    //       sua chiave è inconoscibile per il remoto: generare la ombreggerebbe);
+    //  3. escrow IRRAGGIUNGIBILE (Timeout): MAI pubblicare (stesso invariante di
+    //     resolveRemoteDbKey: un escrow nuovo ombreggia quello reale non visto),
+    //     fallback in sola lettura alla copia locale/HKDF, SENZA cacharlo;
+    //  4. conflitto (escrow presente ma manifest corrente non decifrabile con
+    //     essa): il puntatore corrente è autorevole; prova le candidate sul blob
+    //     corrente, adotta la vincente e ripubblica l'escrow col suo valore.
+
+    // Cache separata da cachedKey/cachedFor (che resta per dbKey()/backup): in
+    // caso di conflitto la chiave convergita può differire da quella legacy.
+    @Volatile private var driveKeyCache: ByteArray? = null
+    @Volatile private var driveKeyFor: String? = null
+
+    /** DB-key CANONICA del Drive (escrow-first, tutti i metodi di login).
+     *  Parità web `driveDbKey.ts:resolveDriveDbKey`. */
+    suspend fun driveDbKey(): ByteArray? {
+        val pub = keyManager.getPublicKeyHex() ?: return null
+        driveKeyCache?.let { if (driveKeyFor == pub) return it }
+        // NB: il caching lo fanno le SOLE branche canoniche di resolveConvergedDbKey
+        // (escrow-Ok / seed / convergenza), NON qui: il fallback in sola lettura su
+        // Timeout (relay irraggiungibili) NON va cachato, altrimenti un primo
+        // accesso offline fisserebbe la HKDF per tutta la sessione e le scritture
+        // ombreggerebbero un eventuale Drive-escrow. Appena la rete torna, la
+        // prossima operazione rifa' la convergenza vera.
+        return resolveConvergedDbKey(pub)
+    }
+
+    private fun cacheDriveKey(pub: String, key: ByteArray) {
+        driveKeyCache = key
+        driveKeyFor = pub
+    }
+
+    private suspend fun resolveConvergedDbKey(pub: String): ByteArray? {
+        val priv = keyManager.getPrivateKeyHex() // null per Amber/NIP-46
+        return when (val esc = fetchLatestContent(ESCROW_D)) {
+            is FetchResult.Ok -> {
+                val hex = runCatching { nip17.nip44DecryptSelfAny(esc.content) }
+                    .getOrNull()?.trim()?.lowercase()
+                if (hex != null && HEX64.matches(hex)) {
+                    keyManager.setDriveDbKeyHex(pub, hex)
+                    val bytes = hexToBytes(hex)
+                    cacheDriveKey(pub, bytes)
+                    bytes
+                } else {
+                    // Escrow presente ma illeggibile o non allineato al manifest
+                    // corrente: il puntatore è autorevole (regola 4).
+                    convergeFromCurrentPointer(pub)
+                }
+            }
+            FetchResult.EoseReached -> seedEscrow(pub, priv)
+            FetchResult.Timeout -> {
+                // Irraggiungibile: MAI pubblicare. Fallback in sola lettura:
+                // copia locale, poi HKDF per i login locali. NON cachato in
+                // driveKeyCache: appena la rete torna la prossima operazione
+                // deve rifare la convergenza vera.
+                keyManager.getDriveDbKeyHex(pub)?.takeIf { HEX64.matches(it) }?.let { hexToBytes(it) }
+                    ?: priv?.let { driveCrypto.deriveDbKey(it) }
+            }
+        }
+    }
+
+    /** Seed dell'escrow su assenza PROVATA (EOSE dai relay). Ritorna la chiave
+     *  adottata, o null se non è sicuro generare (regola 2, caso remoto). */
+    private suspend fun seedEscrow(pub: String, priv: String?): ByteArray? {
+        val hex: String
+        if (priv != null) {
+            // Login locale: HKDF. Preserva l'eventuale Drive HKDF esistente senza
+            // re-encrypt; se il Drive non esiste è comunque la scelta giusta
+            // (deterministica, auto-recuperabile anche perdendo l'escrow).
+            val hkdf = driveCrypto.deriveDbKey(priv)
+            hex = hkdf.joinToString("") { "%02x".format(it) }
+        } else {
+            // Login remoto: random SOLO se il Drive non esiste affatto. Se il
+            // puntatore esiste (Ok/Unreadable) o lo stato è incerto (Offline),
+            // la chiave corrente è inconoscibile per questo login → generare la
+            // ombreggerebbe. Abort, come resolveRemoteDbKey su Timeout.
+            when (fetchPointer()) {
+                PointerFetch.Absent -> Unit
+                else -> return null
+            }
+            hex = randomHex32()
+        }
         val ct = runCatching { nip17.nip44EncryptSelfAny(hex) }.getOrNull() ?: return null
         publishEscrow(ct)
         keyManager.setDriveDbKeyHex(pub, hex)
-        return hexToBytes(hex)
+        val bytes = hexToBytes(hex)
+        cacheDriveKey(pub, bytes)
+        return bytes
+    }
+
+    /** Regola 4 (conflitto): il puntatore corrente è autorevole. Scarica il blob
+     *  corrente, prova le chiavi candidate, adotta la vincente e ripubblica
+     *  l'escrow col suo valore (idempotente, best-effort). */
+    private suspend fun convergeFromCurrentPointer(pub: String): ByteArray? {
+        val ptr = when (val pf = fetchPointer()) {
+            is PointerFetch.Ok -> pf.pointer
+            else -> return null
+        }
+        val blob = runCatching {
+            blossomUploader.download("${ptr.server.trimEnd('/')}/${ptr.sha256}")
+        }.getOrNull() ?: return null
+        for (key in candidateDbKeys(pub)) {
+            val deciphers = runCatching {
+                val plain = driveCrypto.decryptBytes(blob, key)
+                gson.fromJson(String(plain, Charsets.UTF_8), DriveManifest::class.java) != null
+            }.getOrDefault(false)
+            if (!deciphers) continue
+            val hex = key.joinToString("") { "%02x".format(it) }
+            runCatching { publishEscrow(nip17.nip44EncryptSelfAny(hex)) }
+            keyManager.setDriveDbKeyHex(pub, hex)
+            cacheDriveKey(pub, key)
+            return key
+        }
+        return null
     }
 
     /**
@@ -195,6 +324,12 @@ class DriveRepository @Inject constructor(
             if (HEX64.matches(hex)) {
                 runCatching { out.add(hexToBytes(hex)) }
             }
+        }
+        // 1b) HKDF (solo login locali, privkey disponibile): un Drive scritto
+        //     PRIMA della convergenza da un login locale è cifrato con questa
+        //     chiave. Serve alla regola 4 (conflitto escrow↔HKDF) e al recovery.
+        keyManager.getPrivateKeyHex()?.let { priv ->
+            runCatching { out.add(driveCrypto.deriveDbKey(priv)) }
         }
         // 2) escrow sui relay: serve la privkey corrente per decifrare
         //    (NIP-44 self-encrypt). Se la sessione corrente non ce l'ha
@@ -231,9 +366,10 @@ class DriveRepository @Inject constructor(
      * trova una chiave candidata funzionante, ottenere il manifest.
      *
      * Ritorna il manifest decifrato, o null se nessuna candidata funziona.
-     * Side-effect: riuso della DB-key buona → viene cachata in locale per il
-     * prossimo `dbKey()`. NON pubblica un nuovo escrow (l'utente potrebbe non
-     * volerlo; lo fa solo `resolveRemoteDbKey` su un nuovo account).
+     * Side-effect (convergenza, regola 4): la chiave vincente viene adottata —
+     * cachata in locale, resa chiave attiva del Drive e RIPUBBLICATA come escrow,
+     * così ogni metodo di login converge sulla stessa chiave. La ripubblicazione
+     * è idempotente se l'escrow coincide già con la vincente.
      */
     suspend fun recoverManifest(pubkey: String): DriveManifest? {
         val ptr = when (val pf = fetchPointer()) {
@@ -248,17 +384,21 @@ class DriveRepository @Inject constructor(
             val m = runCatching {
                 gson.fromJson(String(plain, Charsets.UTF_8), DriveManifest::class.java)
             }.getOrNull() ?: continue
-            // Trovata: cacha la DB-key per i prossimi loadManifest (no publish,
-            // perché potrebbe non essere quella "ufficiale" del nuovo login).
+            // Trovata: adotta la chiave e convergi l'escrow sul suo valore.
             val hex = key.joinToString("") { "%02x".format(it) }
             keyManager.setDriveDbKeyHex(pubkey, hex)
+            runCatching { publishEscrow(nip17.nip44EncryptSelfAny(hex)) }
+            driveKeyCache = key
+            driveKeyFor = pubkey
             return m
         }
         return null
     }
 
     suspend fun loadManifest(): ManifestLoad = withContext(Dispatchers.IO) {
-        val key = dbKey() ?: return@withContext ManifestLoad.Error("Impossibile ottenere la chiave del Drive.")
+        // DB-key CANONICA (escrow-first, tutti i login) — non la dbKey() legacy
+        // che diverge tra metodi di login (vedi resolveConvergedDbKey).
+        val key = driveDbKey() ?: return@withContext ManifestLoad.Error("Impossibile ottenere la chiave del Drive.")
         val pub = keyManager.getPublicKeyHex() ?: return@withContext ManifestLoad.Error("Nessuna pubkey attiva.")
         // La fetch del puntatore distingue 4 stati (anti-clobber L4): se il
         // puntatore è presente ma non decifrabile, NON partiamo da vuoto.
@@ -305,7 +445,9 @@ class DriveRepository @Inject constructor(
      * sovrascrivere inconsapevolmente lo stato di un altro device.
      */
     suspend fun saveManifest(m: DriveManifest) = withContext(Dispatchers.IO) {
-        val key = dbKey() ?: throw IllegalStateException("Il Drive richiede il login a chiave.")
+        // Scrive SEMPRE con la chiave canonica (escrow): è l'unica che ogni metodo
+        // di login può risolvere → il manifest resta leggibile cross-login/device.
+        val key = driveDbKey() ?: throw IllegalStateException("Il Drive richiede il login a chiave.")
         val json = gson.toJson(m)
         val blob = driveCrypto.encryptBytes(json.toByteArray(Charsets.UTF_8), key)
         val sha = mediaCrypto.sha256Hex(blob)
@@ -361,7 +503,7 @@ class DriveRepository @Inject constructor(
         current: DriveManifest,
         onProgress: (done: Int, total: Int) -> Unit,
     ): DriveManifest = withContext(Dispatchers.IO) {
-        dbKey() ?: throw IllegalStateException("Il Drive richiede il login a chiave.")
+        driveDbKey() ?: throw IllegalStateException("Il Drive richiede il login a chiave.")
         val fileKey = driveCrypto.generateFileKey()
         val total = maxOf(1, ((fileSize + CHUNK_SIZE - 1) / CHUNK_SIZE).toInt())
         val chunks = ArrayList<DriveChunk>(total)
