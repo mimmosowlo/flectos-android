@@ -81,7 +81,12 @@ class BackupPointerService @Inject constructor(
         val myPub = keyManager.getPublicKeyHex() ?: return null
         val subId = "backup-ptr-${myPub.take(8)}"
         var best: NostrEvent? = null
-        val job = wsClient.events
+        // rawEvents (pre-dedup), NON events: il puntatore di backup e' un
+        // kind:30078 addressable/replaceable riletto a ogni check. Dal flow
+        // dedupato (SeenIdSet) la prima lettura ne registra l'id e ogni rilettura
+        // in sessione verrebbe scartata → backup "non visibile" dopo la creazione
+        // e non rilevato cross-device. Stesso fix del puntatore Drive.
+        val job = wsClient.rawEvents
             .filter { it.kind == POINTER_KIND && it.pubkey == myPub &&
                      it.tags.any { t -> t.getOrNull(0) == "d" && t.getOrNull(1) == POINTER_D } }
             .onEach { e -> if (best == null || e.createdAt > best!!.createdAt) best = e }
