@@ -16,6 +16,13 @@
 -keep class com.flectos.domain.model.** { <fields>; }
 -keep class com.flectos.data.local.entities.** { <fields>; }
 
+# Backup: BackupSnapshot e' serializzata con Gson nel restore del formato v1
+# legacy. Senza questa regola R8 ne rinomina i campi (pubkey/dbVersion/
+# createdAt/tables) e il restore falliva con "Snapshot senza 'tables'" SOLO
+# nelle build minificate (il formato canonico v2 costruisce JsonObject espliciti
+# e non dipende dalla riflessione, ma il percorso legacy resta).
+-keep class com.flectos.data.backup.** { *; }
+
 # Modelli Gson che vivono FUORI dai due package qui sopra. Senza queste regole R8
 # ne rinomina i campi — che Gson cerca per nome — e può fondere o rendere astratte
 # le classi. In release l'app falliva così, aprendo il piano inbox:

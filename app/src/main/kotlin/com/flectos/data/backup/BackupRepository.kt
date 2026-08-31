@@ -13,10 +13,23 @@ import com.flectos.data.local.MessageDao
 import com.flectos.data.local.ProfileDao
 import com.flectos.data.local.RelayRepository
 import com.flectos.data.local.SavedContactDao
+import com.flectos.data.local.entities.BlockedUserEntity
+import com.flectos.data.local.entities.ContactEntity
+import com.flectos.data.local.entities.DeletedMessageEntity
+import com.flectos.data.local.entities.EphemeralTimerEntity
+import com.flectos.data.local.entities.GroupEntity
+import com.flectos.data.local.entities.GroupKeyEntity
+import com.flectos.data.local.entities.GroupMemberEntity
+import com.flectos.data.local.entities.HiddenMessageEntity
+import com.flectos.data.local.entities.MessageEntity
+import com.flectos.data.local.entities.ProfileEntity
+import com.flectos.data.local.entities.SavedContactEntity
 import com.flectos.data.remote.BlossomUploader
 import com.flectos.data.repository.DriveRepository
 import com.flectos.domain.crypto.KeyManager
 import com.google.gson.Gson
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -28,32 +41,30 @@ import javax.inject.Singleton
 private const val TAG = "Backup"
 
 /**
- * Orchestrazione del backup/restore. Parità con il web (`lib/backup/backupService.ts`):
+ * Orchestrazione del backup/restore, INTEROPERABILE col web (formato canonico
+ * v2, `lib/backup/canonical.ts` — regola IDENTICA sulle due piattaforme):
  *
- * 1. doBackup: dump di tutte le tabelle Room → JSON → cifrato AES-GCM con la
- *    DB-key dell'identità (via `DriveRepository.dbKey()`, riusata dal Drive) →
- *    upload su Blossom (stesso server dei media E2E) → puntatore NIP-78
- *    `kind:30078 d="flectos/backup"` cifrato NIP-44 verso sé.
+ * 1. doBackup: dump di tutte le tabelle Room → snapshot CANONICO v2 (righe
+ *    oggetto, nomi tabella canonici snake_case, campi camelCase) → cifrato
+ *    AES-GCM con la CHIAVE CANONICA del Drive (`driveDbKey()`, escrow-first:
+ *    identica per tutti i login e identica al web) → upload Blossom → puntatore
+ *    NIP-78 kind:30078 d="flectos/backup" cifrato NIP-44 verso sé. Fallback
+ *    alla dbKey legacy solo se la canonica non è ottenibile ora (offline).
  *
- * 2. doRestore: legge il puntatore → scarica il blob → decifra → MERGE nel DB
- *    locale dentro una singola transazione atomica. Decisione titolare: MERGE,
- *    il locale vince. Non si cancella NULLA: i dati piu' recenti del backup
- *    (messaggi nuovi, un gruppo a cui ci si e' uniti dopo, una chiave di gruppo
- *    ricevuta dopo) restano. Su conflitto di chiave primaria: messaggi e tabelle
- *    di gruppo tengono il valore locale (INSERT OR IGNORE) — sovrascrivere una
- *    chiave di gruppo valida con una vecchia romperebbe la decifratura. Le
- *    tabelle di metadati (contatti, profili, bloccati, timer, ecc.) usano upsert:
- *    al piu' un refresh del metadato, mai una perdita, ed e' comunque
- *    recuperabile dai relay. Tutto in withTransaction: un restore interrotto
- *    (processo killato, insert che fallisce) fa rollback, non lascia il DB a
- *    meta'.
+ * 2. doRestore: puntatore → blob → verifica SHA-256 → decifratura MULTI-KEY
+ *    (canonica prima, legacy dopo: recovery dei backup pre-convergenza) →
+ *    riconoscimento formato:
+ *      - v2 canonico (prodotto da web O Android): MERGE nel DB locale;
+ *      - v1 legacy Android (envelope {formatVersion, snapshot}): MERGE come
+ *        prima, inclusi i blob con campi obfuscati da R8 (rescue);
+ *      - v1 legacy del web: RIFIUTO PULITO (formato incompatibile);
+ *      - versione più nuova: RIFIUTO PULITO ("aggiorna l'app").
+ *    Il merge resta MERGE atomico (withTransaction + INSERT OR IGNORE su
+ *    messaggi/gruppi/chiavi, upsert sui metadati): mai un wipe.
+ *    Se il blob v2 si è decifrato con una chiave legacy e la canonica è
+ *    disponibile, RI-PUBBLICA il blob cifrato con la canonica (convergenza).
  *
  * 3. lastBackupInfo: legge il puntatore per mostrare "Ultimo backup: 3 ore fa".
- *
- * Limite cross-device: la DB-key è deterministica per login a chiave (HKDF
- * dalla nsec — stesse chiavi = stesso backup). Per login Amber/NIP-46 la
- * DB-key è generata e conservata locale → restore cross-device impossibile,
- * come sul web e come per il Drive.
  */
 @Singleton
 class BackupRepository @Inject constructor(
@@ -78,53 +89,55 @@ class BackupRepository @Inject constructor(
 ) {
     data class BackupResult(val sha256: String, val size: Long, val formatVersion: Int)
 
-    /** Esegue un backup completo. Lancia se non autenticato, chiave assente, upload KO. */
+    /** Esegue un backup completo in formato canonico v2. Lancia se non
+     *  autenticato, chiave assente, upload KO. */
     suspend fun doBackup(): BackupResult = withContext(Dispatchers.IO) {
         val pub = keyManager.getPublicKeyHex() ?: error("Non autenticato.")
-        val dbKey = driveRepository.dbKey() ?: error("Chiave di cifratura non disponibile.")
+        // Chiave CANONICA del Drive (escrow-first, parità web resolveDriveDbKey):
+        // è la stessa chiave sul web e su Android per la stessa identità, per
+        // qualunque metodo di login → i blob sono decifrabili cross-platform.
+        // Fallback legacy (offline/convergenza non riuscita): il restore prova
+        // comunque entrambe le chiavi, quindi nessun backup diventa illeggibile.
+        val dbKey = driveRepository.driveDbKey() ?: driveRepository.dbKey()
+            ?: error("Chiave di cifratura non disponibile.")
 
-        // 1. Dump di tutte le tabelle. Ogni riga viene serializzata come STRINGA
-        // JSON (non come Map<String, JsonElement>): JsonObject non ha un
-        // .toMap() compatibile con Iterable<Pair<K,V>>. Salvare la stringa
-        // è anche più semplice da ricontrollare (test umano, debug) e round-trip
-        // sicuro: serializzo ogni entity in JSON via toJson, sul restore
-        // faccio fromJson(rowJson, clazz).
-        val snapshot = BackupSnapshot(
-            pubkey = pub,
-            dbVersion = DB_VERSION,
-            createdAt = System.currentTimeMillis() / 1000,
-            tables = mapOf(
-                "messages" to messageDao.getAll().map { gson.toJson(it) },
-                "contacts" to contactDao.getAll().map { gson.toJson(it) },
-                "profiles" to profileDao.getAll().map { gson.toJson(it) },
-                "groups" to groupDao.getAllGroupsForBackup().map { gson.toJson(it) },
-                "group_members" to groupDao.getAllMembersForBackup().map { gson.toJson(it) },
-                "group_keys" to groupDao.getAllKeysForBackup().map { gson.toJson(it) },
-                "blocked_users" to blockedDao.getAllForBackup().map { gson.toJson(it) },
-                "deleted_messages" to deletedMessageDao.getAll().map { gson.toJson(it) },
-                "ephemeral_timers" to ephemeralTimerDao.getAll().map { gson.toJson(it) },
-                "saved_contacts" to savedContactDao.getAllForBackup().map { gson.toJson(it) },
-                "hidden_messages" to hiddenMessageDao.getAll().map { gson.toJson(it) },
-            )
-        )
-        // Avvolgi il formato con versione: serve a distinguere versioni future
-        // (es. aggiunta di una nuova tabella) da quelle attuali.
-        val envelope = mapOf(
-            "formatVersion" to BackupSnapshot.FORMAT_VERSION,
-            "snapshot" to snapshot
-        )
-        val json = gson.toJson(envelope)
+        // Snapshot canonico v2: JsonObject espliciti, nessuna serializzazione
+        // riflessa dell'envelope (le entity Room — già kept in proguard — sono
+        // serializzate da Gson coi loro nomi campo, che SONO i nomi canonici).
+        val createdAt = System.currentTimeMillis() / 1000
+        val tables = JsonObject()
+        tables.add("messages", gson.toJsonTree(messageDao.getAll()))
+        tables.add("contacts", gson.toJsonTree(contactDao.getAll()))
+        tables.add("profiles", gson.toJsonTree(profileDao.getAll()))
+        tables.add("groups", gson.toJsonTree(groupDao.getAllGroupsForBackup()))
+        tables.add("group_members", gson.toJsonTree(groupDao.getAllMembersForBackup()))
+        tables.add("group_keys", gson.toJsonTree(groupDao.getAllKeysForBackup()))
+        tables.add("blocked_users", gson.toJsonTree(blockedDao.getAllForBackup()))
+        tables.add("deleted_messages", gson.toJsonTree(deletedMessageDao.getAll()))
+        tables.add("ephemeral_timers", gson.toJsonTree(ephemeralTimerDao.getAll()))
+        tables.add("saved_contacts", gson.toJsonTree(savedContactDao.getAllForBackup()))
+        tables.add("hidden_messages", gson.toJsonTree(hiddenMessageDao.getAll()))
 
-        // 2. Cifra.
+        val root = JsonObject()
+        root.addProperty("format", BackupSnapshot.CANONICAL_FORMAT)
+        root.addProperty("formatVersion", BackupSnapshot.CANONICAL_FORMAT_VERSION)
+        root.addProperty("pubkey", pub.lowercase())
+        root.addProperty("createdAt", createdAt)
+        root.addProperty("platform", "android")
+        root.addProperty("dbVersion", DB_VERSION)
+        root.add("tables", tables)
+        val json = root.toString()
+
+        // Cifra (AES-GCM IV||ct, stesso schema byte-per-byte del web).
         val cipherBytes = backupCrypto.encrypt(json, dbKey)
         val size = cipherBytes.size.toLong()
 
-        // 3. Puntatore precedente (per il cleanup dopo upload OK).
+        // Puntatore precedente (per il cleanup dopo upload OK).
         val prev = backupPointer.fetchLatest()
 
-        // 4. Upload Blossom (stesso server dei media).
+        // Upload Blossom (stesso server dei media).
         val server = relayRepository.blossomServer.first()
-        val blobUrl = try {
+        try {
             blossomUploader.upload(cipherBytes, server)
         } catch (e: Exception) {
             throw Exception("Upload Blossom fallito: ${e.message}", e)
@@ -132,86 +145,157 @@ class BackupRepository @Inject constructor(
         // Lo SHA-256 del blob (BUD-02: indirizzato per SHA-256).
         val sha256 = blobSha256Hex(cipherBytes)
 
-        // 5. Puntatore NIP-78 cifrato.
+        // Puntatore NIP-78 cifrato.
         backupPointer.publish(
             BackupPointerService.Pointer(
                 sha256 = sha256,
                 server = server,
                 size = size,
-                createdAt = snapshot.createdAt,
+                createdAt = createdAt,
                 dbVersion = DB_VERSION,
-                formatVersion = BackupSnapshot.FORMAT_VERSION
+                formatVersion = BackupSnapshot.CANONICAL_FORMAT_VERSION
             )
         )
 
-        // 6. Cleanup del blob vecchio se esiste ed è diverso. Best-effort.
+        // Cleanup del blob vecchio se esiste ed è diverso. Best-effort: il blob
+        // vecchio si cancella SOLO dopo che il nuovo puntatore è pubblicato.
         if (prev != null && prev.sha256 != sha256) {
             try { backupPointer.deleteBlob(prev.server, prev.sha256) }
             catch (e: Exception) { Log.d(TAG, "cleanup blob vecchio: ${e.message}") }
         }
-        Log.i(TAG, "Backup OK: sha=${sha256.take(12)}… size=$size")
+        Log.i(TAG, "Backup canonico v2 OK: sha=${sha256.take(12)}… size=$size")
 
-        BackupResult(sha256, size, BackupSnapshot.FORMAT_VERSION)
+        BackupResult(sha256, size, BackupSnapshot.CANONICAL_FORMAT_VERSION)
     }
 
     /**
      * Ripristina dal puntatore più recente. MERGE (locale vince) in un'unica
      * transazione atomica: non cancella nulla, aggiunge cio' che manca e non
-     * declassa i dati locali piu' recenti. Vedi la doc di classe per la
-     * semantica per-tabella. Idempotente: rilanciarlo non duplica nulla.
+     * declassa i dati locali piu' recenti. Idempotente: rilanciarlo non duplica
+     * nulla. Gli errori sono sempre MESSAGGI CHIARI (versione più nuova, altra
+     * identità, chiave errata…), mai un wipe né un crash criptico.
      */
     suspend fun doRestore(): BackupPointerService.Pointer = withContext(Dispatchers.IO) {
         val pub = keyManager.getPublicKeyHex() ?: error("Non autenticato.")
-        val dbKey = driveRepository.dbKey() ?: error("Chiave di cifratura non disponibile.")
+
+        // Candidate key: PRIMA la canonica (quella dei backup interop), POI la
+        // legacy (backup pre-convergenza). Dedup per contenuto.
+        val canonicalKey = driveRepository.driveDbKey()
+        val legacyKey = driveRepository.dbKey()
+        val candidates = mutableListOf<Pair<ByteArray, Boolean>>() // chiave → èCanonica
+        canonicalKey?.let { candidates.add(it to true) }
+        legacyKey?.let { l -> if (candidates.none { it.first.contentEquals(l) }) candidates.add(l to false) }
+        if (candidates.isEmpty()) error("Chiave di cifratura non disponibile.")
 
         val ptr = backupPointer.fetchLatest() ?: error("Nessun backup trovato.")
-        if (ptr.server.isBlank() || !ptr.sha256.matches(Regex("^[0-9a-fA-F]{64}$"))) {
+        if (ptr.server.isBlank() || !ptr.sha256.matches(HEX64)) {
             error("Puntatore backup malformato")
         }
+        // Rifiuto pulito in anticipo: il puntatore dichiara un formato più nuovo.
+        if (ptr.formatVersion > BackupSnapshot.CANONICAL_FORMAT_VERSION) {
+            error("Formato backup più recente di quello supportato (${ptr.formatVersion} > ${BackupSnapshot.CANONICAL_FORMAT_VERSION}): aggiorna l'app")
+        }
 
-        // 1. Download blob.
+        // 1. Download blob + verifica integrità contro l'hash del puntatore.
         val cipherBytes = downloadBlob(ptr.server, ptr.sha256)
+        val sha = blobSha256Hex(cipherBytes)
+        if (!sha.equals(ptr.sha256, ignoreCase = true)) {
+            error("Blob non corrispondente al puntatore (SHA-256 diverso)")
+        }
 
-        // 2. Decifra.
-        val plain = try {
-            backupCrypto.decrypt(cipherBytes, dbKey)
+        // 2. Decifratura multi-key: la prima chiave che decifra vince.
+        var plainJson: String? = null
+        var wonCanonical = false
+        for ((key, isCanonical) in candidates) {
+            val plain = runCatching { backupCrypto.decrypt(cipherBytes, key) }.getOrNull() ?: continue
+            plainJson = String(plain, Charsets.UTF_8)
+            wonCanonical = isCanonical
+            break
+        }
+        val json = plainJson
+            ?: throw Exception("Decifratura fallita (chiave errata? backup corrotto?)")
+
+        // 3. Riconoscimento formato + validazione + merge.
+        val root = try {
+            JsonParser.parseString(json).asJsonObject
         } catch (e: Exception) {
-            throw Exception("Decifratura fallita (chiave errata? backup corrotto?)", e)
+            throw Exception("Snapshot JSON non valido")
         }
-        val json = String(plain, Charsets.UTF_8)
-
-        // 3. Parse envelope.
-        val envelope = gson.fromJson(json, Map::class.java) as? Map<*, *>
-            ?: throw Exception("Snapshot JSON non valido")
-        @Suppress("UNCHECKED_CAST")
-        val snapshotMap = (envelope["snapshot"] as? Map<String, Any?>)
-            ?: throw Exception("Envelope senza 'snapshot'")
-        @Suppress("UNCHECKED_CAST")
-        val tables = snapshotMap["tables"] as? Map<String, List<String>>
-            ?: throw Exception("Snapshot senza 'tables'")
-        val formatVersion = (envelope["formatVersion"] as? Number)?.toInt() ?: 1
-        if (formatVersion > BackupSnapshot.FORMAT_VERSION) {
-            throw Exception("Formato backup più recente di quello supportato ($formatVersion > ${BackupSnapshot.FORMAT_VERSION})")
+        when {
+            root.get("format")?.let { !it.isJsonNull && it.asString == BackupSnapshot.CANONICAL_FORMAT } == true
+                && root.has("formatVersion") -> {
+                val fv = runCatching { root.get("formatVersion").asInt }.getOrDefault(Int.MAX_VALUE)
+                if (fv > BackupSnapshot.CANONICAL_FORMAT_VERSION) {
+                    throw Exception("Formato backup più recente di quello supportato ($fv > ${BackupSnapshot.CANONICAL_FORMAT_VERSION}): aggiorna l'app")
+                }
+                val owner = root.get("pubkey")?.takeIf { !it.isJsonNull }?.asString?.lowercase()
+                if (owner == null || owner != pub.lowercase()) {
+                    throw Exception("Il backup appartiene a un'altra identità: ripristino rifiutato")
+                }
+                val tables = root.get("tables")?.takeIf { it.isJsonObject }?.asJsonObject
+                    ?: throw Exception("Snapshot senza 'tables'")
+                mergeCanonicalTables(tables)
+                // 4. Convergenza: decifrato con chiave legacy ma canonica
+                //    disponibile → ripubblica il blob cifrato con la canonica.
+                if (!wonCanonical && canonicalKey != null) {
+                    runCatching {
+                        rekeyCanonical(json, canonicalKey, ptr, root.get("dbVersion")?.takeIf { !it.isJsonNull }?.asInt ?: ptr.dbVersion)
+                    }.onFailure { Log.w(TAG, "re-key canonico fallito (best-effort): ${it.message}") }
+                }
+                Log.i(TAG, "Restore canonico v2 (merge) OK, chiave canonica=$wonCanonical")
+            }
+            root.has("snapshot") -> restoreLegacyAndroid(root)
+            root.has("v") && root.has("tables") ->
+                throw Exception("Backup v1 creato dal web: aggiorna il web e crea un nuovo backup, poi riprova")
+            else -> throw Exception("Formato backup non riconosciuto")
         }
+        ptr
+    }
 
-        // 4. Ricostruisci le entity dal backup FUORI dalla transazione: il parse
-        // Gson non tocca il DB e una riga malformata non deve far fallire il
-        // merge (le righe non parsabili vengono semplicemente saltate da rowJsonToEntity).
-        val messages = tables["messages"]?.mapNotNull { rowJsonToEntity(it, com.flectos.data.local.entities.MessageEntity::class.java) }
-        val contacts = tables["contacts"]?.mapNotNull { rowJsonToEntity(it, com.flectos.data.local.entities.ContactEntity::class.java) }
-        val profiles = tables["profiles"]?.mapNotNull { rowJsonToEntity(it, com.flectos.data.local.entities.ProfileEntity::class.java) }
-        val groups = tables["groups"]?.mapNotNull { rowJsonToEntity(it, com.flectos.data.local.entities.GroupEntity::class.java) }
-        val members = tables["group_members"]?.mapNotNull { rowJsonToEntity(it, com.flectos.data.local.entities.GroupMemberEntity::class.java) }
-        val keys = tables["group_keys"]?.mapNotNull { rowJsonToEntity(it, com.flectos.data.local.entities.GroupKeyEntity::class.java) }
-        val blocked = tables["blocked_users"]?.mapNotNull { rowJsonToEntity(it, com.flectos.data.local.entities.BlockedUserEntity::class.java) }
-        val deleted = tables["deleted_messages"]?.mapNotNull { rowJsonToEntity(it, com.flectos.data.local.entities.DeletedMessageEntity::class.java) }
-        val timers = tables["ephemeral_timers"]?.mapNotNull { rowJsonToEntity(it, com.flectos.data.local.entities.EphemeralTimerEntity::class.java) }
-        val saved = tables["saved_contacts"]?.mapNotNull { rowJsonToEntity(it, com.flectos.data.local.entities.SavedContactEntity::class.java) }
-        val hidden = tables["hidden_messages"]?.mapNotNull { rowJsonToEntity(it, com.flectos.data.local.entities.HiddenMessageEntity::class.java) }
+    /** Info sull'ultimo backup (per la UI), o null. */
+    suspend fun lastBackupInfo(): BackupPointerService.Pointer? = backupPointer.fetchLatest()
 
-        // 5. MERGE atomico: niente wipe. Tutti gli insert in UNA transazione, così
-        // un'interruzione a metà fa rollback e il DB resta coerente. INSERT OR
-        // IGNORE (messaggi/gruppi/chiavi) e upsert (metadati) — vedi doc in testa.
+    // --- formato canonico v2 ---------------------------------------------------
+
+    /**
+     * Campi obbligatori per tabella (chiavi primarie + NOT NULL critici): una
+     * riga che li omette viene scartata SINGOLARMENTE, il restore prosegue.
+     * Parità web: validazione in canonical.ts / database.ts.
+     */
+    private val requiredFields = mapOf(
+        "messages" to listOf("id", "conversationId", "senderPubkey", "content", "createdAt", "isOwn"),
+        "contacts" to listOf("pubkey", "nickname"),
+        "profiles" to listOf("pubkey"),
+        "groups" to listOf("groupId", "name", "groupType", "access", "myRole", "createdAt"),
+        "group_members" to listOf("groupId", "pubkey", "role", "addedAt"),
+        "group_keys" to listOf("groupId", "keyVersion", "keyHex"),
+        "blocked_users" to listOf("pubkey"),
+        "deleted_messages" to listOf("rumorId", "deleterPubkey"),
+        "ephemeral_timers" to listOf("peerPubkey", "seconds", "updatedAt"),
+        "saved_contacts" to listOf("pubkey"),
+        "hidden_messages" to listOf("messageId", "ownerPubkey"),
+    )
+
+    /**
+     * MERGE atomico delle tabelle canoniche. STESSA semantica del restore v1:
+     * INSERT OR IGNORE su messaggi/gruppi/membri/chiavi (il locale vince: mai
+     * una chiave di gruppo vecchia che sostituisce la nuova), upsert sui
+     * metadati. Righe = oggetti JSON → entity Room via Gson (i campi extra del
+     * canonico, es. keyVersion sui gruppi, sono ignorati da Gson).
+     */
+    private suspend fun mergeCanonicalTables(tables: JsonObject) {
+        val messages = rowsAsEntities(tables, "messages", MessageEntity::class.java)
+        val contacts = rowsAsEntities(tables, "contacts", ContactEntity::class.java)
+        val profiles = rowsAsEntities(tables, "profiles", ProfileEntity::class.java)
+        val groups = rowsAsEntities(tables, "groups", GroupEntity::class.java)
+        val members = rowsAsEntities(tables, "group_members", GroupMemberEntity::class.java)
+        val keys = rowsAsEntities(tables, "group_keys", GroupKeyEntity::class.java)
+        val blocked = rowsAsEntities(tables, "blocked_users", BlockedUserEntity::class.java)
+        val deleted = rowsAsEntities(tables, "deleted_messages", DeletedMessageEntity::class.java)
+        val timers = rowsAsEntities(tables, "ephemeral_timers", EphemeralTimerEntity::class.java)
+        val saved = rowsAsEntities(tables, "saved_contacts", SavedContactEntity::class.java)
+        val hidden = rowsAsEntities(tables, "hidden_messages", HiddenMessageEntity::class.java)
+
         databaseHolder.get().withTransaction {
             messages?.let { messageDao.insertAllBackup(it) }
             contacts?.let { contactDao.upsertAll(it) }
@@ -225,12 +309,138 @@ class BackupRepository @Inject constructor(
             saved?.let { savedContactDao.upsertAll(it) }
             hidden?.let { hiddenMessageDao.upsertAll(it) }
         }
-        Log.i(TAG, "Restore (merge) OK: ${tables.values.sumOf { it.size }} righe lette, formatVersion=$formatVersion")
-        ptr
+        val rows = listOfNotNull(messages, contacts, profiles, groups, members, keys, blocked, deleted, timers, saved, hidden).sumOf { it.size }
+        Log.i(TAG, "Merge canonico: $rows righe")
     }
 
-    /** Info sull'ultimo backup (per la UI), o null. */
-    suspend fun lastBackupInfo(): BackupPointerService.Pointer? = backupPointer.fetchLatest()
+    /** Righe di una tabella canonica → entity; null se la tabella è assente
+     *  (un produttore può omettere le tabelle di metadati). Righe malformate o
+     *  senza campi obbligatori: scartate con warning, il restore prosegue. */
+    private fun <T : Any> rowsAsEntities(tables: JsonObject, name: String, clazz: Class<T>): List<T>? {
+        val arr = tables.get(name)?.takeIf { it.isJsonArray }?.asJsonArray ?: return null
+        val required = requiredFields[name] ?: emptyList()
+        return arr.mapNotNull { el ->
+            if (!el.isJsonObject) {
+                Log.w(TAG, "riga $name non oggetto: scartata")
+                return@mapNotNull null
+            }
+            val o = el.asJsonObject
+            val missing = required.firstOrNull { !o.has(it) || o.get(it).isJsonNull }
+            if (missing != null) {
+                Log.w(TAG, "riga $name senza campo obbligatorio '$missing': scartata")
+                return@mapNotNull null
+            }
+            try {
+                gson.fromJson(o, clazz)
+            } catch (e: Exception) {
+                Log.w(TAG, "riga $name non parsabile: ${e.message}")
+                null
+            }
+        }
+    }
+
+    /** Re-key di convergenza: stesso snapshot, cifrato con la chiave canonica.
+     *  Il blob vecchio si cancella SOLO dopo il nuovo puntatore. */
+    private suspend fun rekeyCanonical(json: String, canonicalKey: ByteArray, ptr: BackupPointerService.Pointer, dbVersion: Int) {
+        val cipher = backupCrypto.encrypt(json, canonicalKey)
+        val sha256 = blobSha256Hex(cipher)
+        if (sha256.equals(ptr.sha256, ignoreCase = true)) return
+        val server = ptr.server
+        blossomUploader.upload(cipher, server)
+        backupPointer.publish(
+            BackupPointerService.Pointer(
+                sha256 = sha256,
+                server = server,
+                size = cipher.size.toLong(),
+                createdAt = ptr.createdAt,
+                dbVersion = dbVersion,
+                formatVersion = BackupSnapshot.CANONICAL_FORMAT_VERSION
+            )
+        )
+        runCatching { backupPointer.deleteBlob(ptr.server, ptr.sha256) }
+        Log.i(TAG, "re-key canonico OK: sha=${sha256.take(12)}…")
+    }
+
+    // --- formato v1 legacy (backup pre-canonicali, stessa piattaforma) ---------
+
+    /**
+     * Restore di un backup v1 ANDROID (envelope {formatVersion, snapshot}). I
+     * backup v1 delle build release avevano i campi di BackupSnapshot rinominati
+     * da R8 (mancava la keep rule): il rescue riconosce le tabelle anche sotto
+     * nomi obfuscati. Le righe v1 sono STRINGHE JSON di entity Room.
+     */
+    private suspend fun restoreLegacyAndroid(root: JsonObject) {
+        val fv = runCatching { root.get("formatVersion")?.takeIf { !it.isJsonNull }?.asInt }
+            .getOrNull() ?: BackupSnapshot.LEGACY_FORMAT_VERSION
+        if (fv > BackupSnapshot.LEGACY_FORMAT_VERSION) {
+            throw Exception("Formato backup più recente di quello supportato ($fv > ${BackupSnapshot.LEGACY_FORMAT_VERSION}): aggiorna l'app")
+        }
+        val snapshot = root.get("snapshot")?.takeIf { it.isJsonObject }?.asJsonObject
+            ?: throw Exception("Envelope senza 'snapshot'")
+        val tables = legacyTablesFrom(snapshot)
+            ?: throw Exception("Snapshot senza 'tables'")
+
+        val messages = tables["messages"]?.mapNotNull { rowJsonToEntity(it, MessageEntity::class.java) }
+        val contacts = tables["contacts"]?.mapNotNull { rowJsonToEntity(it, ContactEntity::class.java) }
+        val profiles = tables["profiles"]?.mapNotNull { rowJsonToEntity(it, ProfileEntity::class.java) }
+        val groups = tables["groups"]?.mapNotNull { rowJsonToEntity(it, GroupEntity::class.java) }
+        val members = tables["group_members"]?.mapNotNull { rowJsonToEntity(it, GroupMemberEntity::class.java) }
+        val keys = tables["group_keys"]?.mapNotNull { rowJsonToEntity(it, GroupKeyEntity::class.java) }
+        val blocked = tables["blocked_users"]?.mapNotNull { rowJsonToEntity(it, BlockedUserEntity::class.java) }
+        val deleted = tables["deleted_messages"]?.mapNotNull { rowJsonToEntity(it, DeletedMessageEntity::class.java) }
+        val timers = tables["ephemeral_timers"]?.mapNotNull { rowJsonToEntity(it, EphemeralTimerEntity::class.java) }
+        val saved = tables["saved_contacts"]?.mapNotNull { rowJsonToEntity(it, SavedContactEntity::class.java) }
+        val hidden = tables["hidden_messages"]?.mapNotNull { rowJsonToEntity(it, HiddenMessageEntity::class.java) }
+
+        databaseHolder.get().withTransaction {
+            messages?.let { messageDao.insertAllBackup(it) }
+            contacts?.let { contactDao.upsertAll(it) }
+            profiles?.let { profileDao.upsertAll(it) }
+            groups?.let { groupDao.insertGroupsBackup(it) }
+            members?.let { groupDao.insertMembersBackup(it) }
+            keys?.let { groupDao.insertKeysBackup(it) }
+            blocked?.let { blockedDao.upsertAll(it) }
+            deleted?.let { deletedMessageDao.upsertAll(it) }
+            timers?.let { ephemeralTimerDao.upsertAll(it) }
+            saved?.let { savedContactDao.upsertAll(it) }
+            hidden?.let { hiddenMessageDao.upsertAll(it) }
+        }
+        val rows = listOfNotNull(messages, contacts, profiles, groups, members, keys, blocked, deleted, timers, saved, hidden).sumOf { it.size }
+        Log.i(TAG, "Restore v1 legacy (merge) OK: $rows righe")
+    }
+
+    /**
+     * Estrae le tabelle v1 dallo snapshot. Se il campo "tables" non esiste
+     * (build release con BackupSnapshot obfuscato da R8) cerca l'UNICA voce
+     * dello snapshot che sia un oggetto di array di stringhe — le tabelle sono
+     * riconoscibili strutturalmente (pubkey/dbVersion/createdAt sono primitive).
+     */
+    private fun legacyTablesFrom(snapshot: JsonObject): Map<String, List<String>>? {
+        snapshot.get("tables")?.takeIf { it.isJsonObject }?.let { return it.asRowMap() }
+        val candidates = snapshot.entrySet().filter { (_, v) ->
+            v.isJsonObject && v.asJsonObject.entrySet().isNotEmpty() && v.asJsonObject.entrySet().all { (_, vv) ->
+                vv.isJsonArray && vv.asJsonArray.all { it.isJsonPrimitive && it.asJsonPrimitive.isString }
+            }
+        }
+        if (candidates.size == 1) {
+            Log.w(TAG, "rescue envelope v1 obfuscato (R8): tabelle riconosciute strutturalmente")
+            return candidates[0].value.asJsonObject.asRowMap()
+        }
+        return null
+    }
+
+    /** Oggetto di array di stringhe → mappa righe; null se malformato. */
+    private fun JsonObject.asRowMap(): Map<String, List<String>>? = runCatching {
+        entrySet().associate { (k, v) -> k to v.asJsonArray.map { it.asString } }
+    }.getOrNull()
+
+    /** Riga v1 (stringa JSON) → entity via Gson; null se non parsabile. */
+    private fun <T : Any> rowJsonToEntity(rowJson: String, clazz: Class<T>): T? = try {
+        gson.fromJson(rowJson, clazz)
+    } catch (e: Exception) {
+        Log.w(TAG, "riga ${clazz.simpleName} non parsabile: ${e.message}")
+        null
+    }
 
     // --- helpers --------------------------------------------------------------
 
@@ -248,29 +458,16 @@ class BackupRepository @Inject constructor(
         }
     }
 
-    /** SHA-256 hex del blob (BUD-02). Riusa MediaCrypto per non aggiungere dipendenze. */
+    /** SHA-256 hex del blob (BUD-02). */
     private fun blobSha256Hex(bytes: ByteArray): String {
         val md = java.security.MessageDigest.getInstance("SHA-256")
         val d = md.digest(bytes)
         return d.joinToString("") { "%02x".format(it) }
     }
 
-    /**
-     * Converte una riga JSON (stringa già serializzata) nella entity Room via Gson.
-     * Round-trip esplicito: deserializzo da JSON a entity; Gson usa il costruttore
-     * no-arg + setter (data class Room entity) o il costruttore con tutti gli
-     * argomenti, in base alla entity.
-     */
-    private fun <T : Any> rowJsonToEntity(rowJson: String, clazz: Class<T>): T? = try {
-        @Suppress("UNCHECKED_CAST")
-        gson.fromJson(rowJson, clazz) as T
-    } catch (e: Exception) {
-        Log.w(TAG, "riga ${clazz.simpleName} non parsabile: ${e.message}")
-        null
-    }
-
     companion object {
         // Versione schema Room corrente. Da tenere in sync con AppDatabase.
         const val DB_VERSION = 15
+        private val HEX64 = Regex("^[0-9a-fA-F]{64}$")
     }
 }
