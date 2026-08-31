@@ -727,12 +727,16 @@ class DriveRepository @Inject constructor(
                 // un relay era raggiungibile, ha detto "finito", e non ha
                 // trovato niente → Affermativo. Se invece NESSUN relay era
                 // connesso, l'EOSE non può essere affidabile → Offline.
-                val anyConnected = wsClient.relayStatuses.value.values.any { it == RelayStatus.CONNECTED }
-                return if (anyConnected) PointerFetch.Absent else PointerFetch.Offline
+                val connectedCount = wsClient.relayStatuses.value.count { it.value == RelayStatus.CONNECTED }
+                // DIAGNOSTICO TEMPORANEO (diario in-app, leggibile senza adb):
+                wsClient.logRelay("DRIVE", "fetchPointer: EoseReached connectedCount=$connectedCount → ${if (connectedCount > 0) "Absent" else "Offline"}")
+                return if (connectedCount > 0) PointerFetch.Absent else PointerFetch.Offline
             }
             FetchResult.Timeout -> {
                 // EOSE non arrivato: relay lenti o down. Mai partire da vuoto
                 // in dubbio (perdita dati). Bias Offline.
+                val connectedCount = wsClient.relayStatuses.value.count { it.value == RelayStatus.CONNECTED }
+                wsClient.logRelay("DRIVE", "fetchPointer: Timeout connectedCount=$connectedCount → Offline")
                 return PointerFetch.Offline
             }
         }
