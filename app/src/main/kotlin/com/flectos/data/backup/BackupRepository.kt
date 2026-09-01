@@ -416,7 +416,7 @@ class BackupRepository @Inject constructor(
      * riconoscibili strutturalmente (pubkey/dbVersion/createdAt sono primitive).
      */
     private fun legacyTablesFrom(snapshot: JsonObject): Map<String, List<String>>? {
-        snapshot.get("tables")?.takeIf { it.isJsonObject }?.let { return it.asRowMap() }
+        snapshot.get("tables")?.takeIf { it.isJsonObject }?.let { return it.asJsonObject.asRowMap() }
         val candidates = snapshot.entrySet().filter { (_, v) ->
             v.isJsonObject && v.asJsonObject.entrySet().isNotEmpty() && v.asJsonObject.entrySet().all { (_, vv) ->
                 vv.isJsonArray && vv.asJsonArray.all { it.isJsonPrimitive && it.asJsonPrimitive.isString }
