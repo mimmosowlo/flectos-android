@@ -2,6 +2,7 @@ package com.flectos.data.backup
 
 import android.util.Log
 import com.flectos.data.remote.NostrWebSocketClient
+import com.flectos.data.remote.RelayStatus
 import com.flectos.domain.crypto.KeyManager
 import com.flectos.domain.crypto.Nip17
 import com.flectos.domain.model.NostrEvent
@@ -13,6 +14,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -47,6 +51,7 @@ class BackupPointerService @Inject constructor(
         // Stesso budget del Drive: 3.5s sono sufficienti per un singolo
         // relay utente. I DISCOVERY_RELAYS non hanno i nostri kind:30078.
         private const val FETCH_WAIT_MS = 3_500L
+        private const val EOSE_QUORUM = 2
         private val HEX64 = Regex("^[0-9a-f]{64}$", RegexOption.IGNORE_CASE)
     }
 
@@ -76,20 +81,19 @@ class BackupPointerService @Inject constructor(
         Log.d(TAG, "Puntatore backup pubblicato: sha=${p.sha256.take(12)}… dbVersion=${p.dbVersion}")
     }
 
-    /** Legge l'ultimo puntatore di backup dell'utente corrente, o null. */
     suspend fun fetchLatest(): Pointer? {
         val myPub = keyManager.getPublicKeyHex() ?: return null
         val subId = "backup-ptr-${myPub.take(8)}"
-        var best: NostrEvent? = null
-        // rawEvents (pre-dedup), NON events: il puntatore di backup e' un
-        // kind:30078 addressable/replaceable riletto a ogni check. Dal flow
-        // dedupato (SeenIdSet) la prima lettura ne registra l'id e ogni rilettura
-        // in sessione verrebbe scartata → backup "non visibile" dopo la creazione
-        // e non rilevato cross-device. Stesso fix del puntatore Drive.
-        val job = wsClient.rawEvents
+        val best = AtomicReference<NostrEvent?>(null)
+        val eoseCount = AtomicInteger(0)
+        val eventsJob = wsClient.rawEvents
             .filter { it.kind == POINTER_KIND && it.pubkey == myPub &&
                      it.tags.any { t -> t.getOrNull(0) == "d" && t.getOrNull(1) == POINTER_D } }
-            .onEach { e -> if (best == null || e.createdAt > best!!.createdAt) best = e }
+            .onEach { e -> best.updateAndGet { cur -> if (cur == null || e.createdAt > cur.createdAt) e else cur } }
+            .launchIn(scope)
+        val eoseJob = wsClient.subEvents
+            .filter { it is NostrWebSocketClient.SubEvent.Eose && it.subId == subId }
+            .onEach { eoseCount.incrementAndGet() }
             .launchIn(scope)
         wsClient.subscribe(subId, mapOf(
             "kinds" to listOf(POINTER_KIND),
@@ -97,10 +101,17 @@ class BackupPointerService @Inject constructor(
             "#d" to listOf(POINTER_D),
             "limit" to 1
         ))
-        delay(FETCH_WAIT_MS)
+        val quorum = minOf(
+            EOSE_QUORUM,
+            wsClient.relayStatuses.value.count { it.value == RelayStatus.CONNECTED }.coerceAtLeast(1)
+        )
+        withTimeoutOrNull(FETCH_WAIT_MS) {
+            while (best.get() == null && eoseCount.get() < quorum) delay(40)
+        }
         wsClient.unsubscribe(subId)
-        job.cancel()
-        val ev = best ?: return null
+        eventsJob.cancel()
+        eoseJob.cancel()
+        val ev = best.get() ?: return null
         val json = runCatching { nip17.nip44DecryptSelfAny(ev.content) }.getOrNull() ?: return null
         return parse(json)
     }
