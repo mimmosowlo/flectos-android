@@ -644,10 +644,14 @@ fun SettingsScreen(
                 ) {
                     Text(
                         if (lastBackup != null) {
-                            val ago = java.util.concurrent.TimeUnit.SECONDS.toMinutes(
-                                (System.currentTimeMillis() / 1000) - lastBackup!!.createdAt
-                            )
-                            "Ultimo backup: $ago min fa (sha ${lastBackup!!.sha256.take(8)}…)"
+                            val agoSec = (System.currentTimeMillis() / 1000) - lastBackup!!.createdAt
+                            val timeStr = if (agoSec < 600) {
+                                "${java.util.concurrent.TimeUnit.SECONDS.toMinutes(agoSec)} min fa"
+                            } else {
+                                java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", java.util.Locale.getDefault())
+                                    .format(java.util.Date(lastBackup!!.createdAt * 1000))
+                            }
+                            "Ultimo backup: $timeStr (sha ${lastBackup!!.sha256.take(8)}…)"
                         } else "Nessun backup ancora",
                         style = MaterialTheme.typography.bodyMedium
                     )
