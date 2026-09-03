@@ -1,0 +1,701 @@
+package com.flectos.domain.calls
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import org.webrtc.AudioSource
+import org.webrtc.AudioTrack
+import org.webrtc.IceCandidate
+import org.webrtc.MediaConstraints
+import org.webrtc.MediaStreamTrack
+import org.webrtc.PeerConnection
+import org.webrtc.RtpTransceiver
+import org.webrtc.SdpObserver
+import org.webrtc.SessionDescription
+import org.webrtc.VideoTrack
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+/**
+ * Macchina a stati di una chiamata NIP-AC 1:1 e ponte verso WebRTC.
+ * Gemello di `src/lib/calls/callSession.ts` sul web.
+ *
+ * Quattro invarianti che il resto del codice non deve poter violare:
+ *
+ * 1. NESSUNA PeerConnection e NESSUN accesso al microfono prima che l'utente
+ *    accetti. Un ICE candidate contiene IP e porta, e NIP-AC non prevede
+ *    offuscazione: raccogliendo candidate al primo squillo, chiunque conosca
+ *    una pubkey potrebbe geolocalizzarne il proprietario chiamando e
+ *    riagganciando subito. Chi chiama il proprio indirizzo lo espone per forza
+ *    (deve pur mandare l'offer); chi riceve no.
+ * 2. I candidate ricevuti si accumulano in DUE buffer distinti, come impone la
+ *    spec: uno globale per gli eventi arrivati quando la PeerConnection non
+ *    esiste ancora — che è il caso normale mentre si squilla — e uno per
+ *    sessione, fino a `setRemoteDescription`.
+ * 3. Le offer simultanee si risolvono col confronto di pubkey: vince la più
+ *    ALTA, chi perde fa rollback. Su Android è possibile alla lettera perché
+ *    `SessionDescription.Type.ROLLBACK` esiste nella libreria.
+ * 4. Il relay lo mette CHI CHIAMA. Chi risponde parte senza TURN, a meno che
+ *    non abbia chiesto di nascondere il proprio indirizzo; se poi ICE fallisce,
+ *    lo aggiunge e rinegozia.
+ */
+class CallSession private constructor(
+    val callId: String,
+    val peerPubkey: String,
+    val direction: Direction,
+    var callType: NipAC.CallType,
+    private val deps: Deps,
+    private val events: Events,
+    private val scope: CoroutineScope,
+) {
+
+    enum class Direction { IN, OUT }
+
+    enum class State { IDLE, OFFERING, INCOMING, CONNECTING, CONNECTED, ENDED }
+
+    enum class EndReason {
+        HANGUP_LOCAL, HANGUP_REMOTE, REJECTED_LOCAL, REJECTED_REMOTE,
+        TIMEOUT, FAILED, GLARE_LOST,
+    }
+
+    data class EndInfo(
+        /** Portato qui perché una sessione può concludersi PRIMA di essere
+         *  registrata da chi la crea: chi salva lo storico non può contare di
+         *  averne il riferimento. */
+        val callId: String,
+        val reason: EndReason,
+        val durationSec: Long,
+        val relayUsed: Boolean,
+        val answered: Boolean,
+    )
+
+    interface Events {
+        fun onStateChange(state: State) {}
+        fun onLocalVideo(track: VideoTrack) {}
+        fun onRemoteTrack(track: MediaStreamTrack) {}
+        /** Se il media passerà DAVVERO dal relay. Non coincide con la preferenza
+         *  dell'utente: senza un TURN disponibile la chiamata parte diretta, e
+         *  l'indicatore in UI deve dire il vero. */
+        fun onRelayDecided(relayed: Boolean) {}
+        fun onEnded(info: EndInfo) {}
+        fun onError(message: String) {}
+    }
+
+    class Deps(
+        val selfPubkey: String,
+        val webrtc: WebRtcFactory,
+        /** Pubblica il wrap 21059 verso il peer. */
+        val publishSignal: suspend (template: NipAC.Template, peerPubkey: String) -> Unit,
+        /** Configurazione ICE corrente (STUN e, se disponibile, TURN). */
+        val resolveIce: suspend () -> IceConfig,
+        /** L'utente ha chiesto di nascondere il proprio indirizzo a questo peer. */
+        val forceRelay: () -> Boolean,
+        val nowMs: () -> Long = { System.currentTimeMillis() },
+    )
+
+    data class IceConfig(
+        val iceServers: List<PeerConnection.IceServer>,
+        val hasRelay: Boolean,
+    )
+
+    // ── Stato ────────────────────────────────────────────────────────────────
+
+    // I callback di WebRTC arrivano sul suo thread di segnalazione, non sul
+    // nostro: questi tre campi si leggono da lì e si scrivono dalle coroutine.
+    @Volatile private var state: State = State.IDLE
+    @Volatile private var pc: PeerConnection? = null
+    private var audioSource: AudioSource? = null
+    private var audioTrack: AudioTrack? = null
+    private var video: WebRtcFactory.VideoBundle? = null
+
+    /** SDP dell'offer entrante, in attesa dell'accept. */
+    private var pendingOffer: String? = null
+
+    /** Candidate arrivati dopo la PeerConnection ma prima di setRemoteDescription. */
+    private val sessionCandidates = mutableListOf<IceCandidate>()
+    /** Candidate locali prodotti prima che offer o answer siano partite. */
+    private val outgoingQueue = mutableListOf<NipAC.IceCandidate>()
+    /** Letto dal thread di segnalazione WebRTC, scritto dalla coroutine di invio. */
+    @Volatile private var localDescriptionSent = false
+
+    private val polite: Boolean = losesGlare(deps.selfPubkey, peerPubkey)
+    private var makingOffer = false
+
+    private var ringJob: Job? = null
+    private var disconnectJob: Job? = null
+    private var connectedAtMs = 0L
+    private var relayForced = false
+    private var relayInConfig = false
+    private var iceRestartTried = false
+    @Volatile private var ended = false
+
+    fun currentState(): State = state
+    fun isPolite(): Boolean = polite
+
+    // ── Creazione ────────────────────────────────────────────────────────────
+
+    companion object {
+        /** La spec suggerisce 60s, su entrambi i lati. */
+        const val RING_TIMEOUT_MS = 60_000L
+        /** Una disconnessione ICE spesso rientra da sola: cambio rete, Wi-Fi→dati. */
+        const val ICE_DISCONNECT_GRACE_MS = 10_000L
+
+        private const val GLOBAL_BUFFER_MAX_PER_CALL = 64
+        private const val GLOBAL_BUFFER_TTL_MS = 90_000L
+
+        private data class Buffered(val candidates: MutableList<IceCandidate>, var updatedAt: Long)
+
+        private val globalBuffer = mutableMapOf<String, Buffered>()
+
+        private fun key(sender: String, callId: String) = "$sender:$callId"
+
+        /**
+         * Accumula un candidate per una chiamata che non ha ancora una
+         * PeerConnection. Tetto e scadenza non sono cosmetici: chiunque conosca
+         * la nostra pubkey può spedirci 25052 senza che esista alcuna chiamata,
+         * e un buffer illimitato sarebbe un modo gratuito di far crescere la
+         * memoria del processo.
+         */
+        @Synchronized
+        fun bufferCandidateGlobally(signal: NipAC.CallSignal, nowMs: Long = System.currentTimeMillis()) {
+            val c = signal.candidate ?: return
+            globalBuffer.entries.removeAll { nowMs - it.value.updatedAt > GLOBAL_BUFFER_TTL_MS }
+            val entry = globalBuffer.getOrPut(key(signal.senderPubkey, signal.callId)) {
+                Buffered(mutableListOf(), nowMs)
+            }
+            if (entry.candidates.size < GLOBAL_BUFFER_MAX_PER_CALL) entry.candidates += c.toWebRtc()
+            entry.updatedAt = nowMs
+        }
+
+        @Synchronized
+        fun takeGlobalCandidates(sender: String, callId: String): List<IceCandidate> =
+            globalBuffer.remove(key(sender, callId))?.candidates.orEmpty()
+
+        /** Solo per i test: azzera lo stato di processo. */
+        @Synchronized
+        fun resetGlobalBuffer() = globalBuffer.clear()
+
+        /**
+         * Vero se, a offer incrociate, tocca a NOI cedere. Spec: vince la pubkey
+         * più alta, chi ha la più bassa fa rollback e accetta l'offer dell'altro.
+         *
+         * Pura e pubblica: la decisione serve anche al livello sopra, dove due
+         * chiamate con call-id diversi verso lo stesso peer non hanno ancora una
+         * PeerConnection su cui fare rollback.
+         */
+        fun losesGlare(selfPubkey: String, peerPubkey: String): Boolean = selfPubkey < peerPubkey
+
+        /** Avvia una chiamata in uscita: crea la PeerConnection, pubblica il 25050, squilla. */
+        suspend fun startOutgoing(
+            deps: Deps,
+            events: Events,
+            scope: CoroutineScope,
+            peerPubkey: String,
+            callType: NipAC.CallType,
+        ): CallSession {
+            val s = CallSession(NipAC.newCallId(), peerPubkey, Direction.OUT, callType, deps, events, scope)
+            s.openMedia()
+            val pc = s.pc ?: error("PeerConnection non creata")
+            val offer = pc.createOfferAwait(MediaConstraints())
+            pc.setLocalDescriptionAwait(offer)
+            s.setState(State.OFFERING)
+            s.send(NipAC.buildOffer(s.callId, peerPubkey, pc.localDescription?.description ?: offer.description, callType))
+            s.flushOutgoingCandidates()
+            s.armRingTimeout()
+            return s
+        }
+
+        /**
+         * Registra un offer entrante e mette la sessione in stato INCOMING.
+         *
+         * Non tocca media né rete: finché l'utente non accetta, al chiamante non
+         * trapela nulla — né che siamo online né dove siamo.
+         */
+        fun fromIncomingOffer(
+            deps: Deps,
+            events: Events,
+            scope: CoroutineScope,
+            signal: NipAC.CallSignal,
+        ): CallSession {
+            require(signal.kind == NipAC.KIND_OFFER && signal.sdp != null) {
+                "fromIncomingOffer richiede un 25050 con SDP"
+            }
+            val s = CallSession(
+                signal.callId, signal.senderPubkey, Direction.IN,
+                signal.callType ?: NipAC.CallType.VOICE, deps, events, scope,
+            )
+            s.pendingOffer = signal.sdp
+            s.setState(State.INCOMING)
+            s.armRingTimeout()
+            return s
+        }
+    }
+
+    // ── Comandi ──────────────────────────────────────────────────────────────
+
+    /** Accetta: da qui in poi il nostro indirizzo diventa visibile al peer. */
+    suspend fun accept() {
+        if (state != State.INCOMING) return
+        val offer = pendingOffer ?: return
+        clearRingTimeout()
+        try {
+            openMedia()
+            val pc = pc ?: error("PeerConnection non creata")
+            pc.setRemoteDescriptionAwait(SessionDescription(SessionDescription.Type.OFFER, offer))
+            pendingOffer = null
+            drainRemoteCandidates()
+            val answer = pc.createAnswerAwait(MediaConstraints())
+            pc.setLocalDescriptionAwait(answer)
+            setState(State.CONNECTING)
+            send(NipAC.buildAnswer(callId, peerPubkey, pc.localDescription?.description ?: answer.description))
+            flushOutgoingCandidates()
+        } catch (e: Exception) {
+            fail("Impossibile accettare la chiamata: ${e.message}")
+        }
+    }
+
+    /**
+     * Rifiuta esplicitamente. Il 25054 dice al chiamante che siamo online: è la
+     * conseguenza voluta di un'azione dell'utente. Chi non vuole rivelarlo
+     * lascia scadere lo squillo, o spegne le chiamate — e in quel caso l'offer
+     * non arriva nemmeno a creare una sessione.
+     */
+    suspend fun reject() {
+        if (state != State.INCOMING) return
+        send(NipAC.buildReject(callId, peerPubkey))
+        end(EndReason.REJECTED_LOCAL)
+    }
+
+    suspend fun hangup() {
+        if (ended) return
+        send(NipAC.buildHangup(callId, peerPubkey))
+        end(EndReason.HANGUP_LOCAL)
+    }
+
+    fun setMicMuted(muted: Boolean) {
+        audioTrack?.setEnabled(!muted)
+    }
+
+    fun setCameraEnabled(enabled: Boolean) {
+        video?.track?.setEnabled(enabled)
+    }
+
+    // ── Segnali entranti ─────────────────────────────────────────────────────
+
+    /** Instrada un segnale già validato. Ignora in silenzio quelli di altre chiamate. */
+    suspend fun handleSignal(signal: NipAC.CallSignal) {
+        if (ended) return
+        if (signal.callId != callId || signal.senderPubkey != peerPubkey) return
+
+        when (signal.kind) {
+            NipAC.KIND_ANSWER -> onRemoteAnswer(signal)
+            NipAC.KIND_CANDIDATE -> onRemoteCandidate(signal)
+            NipAC.KIND_RENEGOTIATE -> onRemoteRenegotiate(signal)
+            NipAC.KIND_HANGUP -> end(EndReason.HANGUP_REMOTE)
+            NipAC.KIND_REJECT -> end(EndReason.REJECTED_REMOTE)
+            // Un secondo 25050 sullo stesso call-id non è previsto: la
+            // rinegoziazione ha un kind suo.
+            else -> Unit
+        }
+    }
+
+    private suspend fun onRemoteAnswer(signal: NipAC.CallSignal) {
+        val pc = pc ?: return
+        val sdp = signal.sdp ?: return
+        // Un answer che arriva quando non stiamo aspettando nulla (doppio invio,
+        // o consegnato da due relay dopo il dedup) romperebbe lo stato.
+        if (pc.signalingState() != PeerConnection.SignalingState.HAVE_LOCAL_OFFER) return
+        try {
+            pc.setRemoteDescriptionAwait(SessionDescription(SessionDescription.Type.ANSWER, sdp))
+            drainRemoteCandidates()
+            if (state == State.OFFERING) setState(State.CONNECTING)
+            clearRingTimeout()
+        } catch (e: Exception) {
+            fail("SDP di risposta non accettata: ${e.message}")
+        }
+    }
+
+    private fun onRemoteCandidate(signal: NipAC.CallSignal) {
+        val c = signal.candidate?.toWebRtc() ?: return
+        val pc = pc
+        // Prima di setRemoteDescription addIceCandidate fallisce: si accumula.
+        if (pc == null || pc.remoteDescription == null) {
+            sessionCandidates += c
+            return
+        }
+        // Un candidate malformato o scaduto non è motivo per abbattere la
+        // chiamata: ICE prosegue con gli altri.
+        runCatching { pc.addIceCandidate(c) }
+    }
+
+    private suspend fun onRemoteRenegotiate(signal: NipAC.CallSignal) {
+        val pc = pc ?: return
+        val sdp = signal.sdp ?: return
+        val collision = makingOffer || pc.signalingState() != PeerConnection.SignalingState.STABLE
+
+        // Pubkey più alta: la nostra offer ha la precedenza, la loro si ignora.
+        if (collision && !polite) return
+
+        try {
+            if (collision) {
+                pc.setLocalDescriptionAwait(SessionDescription(SessionDescription.Type.ROLLBACK, ""))
+            }
+            pc.setRemoteDescriptionAwait(SessionDescription(SessionDescription.Type.OFFER, sdp))
+            drainRemoteCandidates()
+            val answer = pc.createAnswerAwait(MediaConstraints())
+            pc.setLocalDescriptionAwait(answer)
+            // La spec è esplicita: alla rinegoziazione si risponde con un 25051,
+            // stesso call-id. Non con un altro 25055.
+            send(NipAC.buildAnswer(callId, peerPubkey, pc.localDescription?.description ?: answer.description))
+        } catch (e: Exception) {
+            fail("Rinegoziazione fallita: ${e.message}")
+        }
+    }
+
+    // ── WebRTC ───────────────────────────────────────────────────────────────
+
+    private suspend fun openMedia() {
+        val risolta = deps.resolveIce()
+        // "Nascondi il mio indirizzo" si può applicare solo se un TURN esiste
+        // davvero: con iceTransportsType RELAY e nessun server, ICE non genera
+        // alcun candidate e la chiamata non parte. Meglio una chiamata diretta
+        // di una che non squilla — e la UI lo dice.
+        relayForced = deps.forceRelay() && risolta.hasRelay
+        events.onRelayDecided(relayForced)
+
+        // Il relay lo mette chi chiama. Quando entrambi i peer ne offrono uno è
+        // ICE a scegliere quale finisce nel percorso, e il consumo diventa
+        // imprevedibile; con un solo relay in gioco è attribuibile a chi ha
+        // iniziato. La connettività non ci rimette: un solo TURN nella coppia
+        // basta anche col NAT simmetrico dall'altra parte, perché le permission
+        // TURN sono per indirizzo IP e la porta è ignorata (RFC 5766).
+        val serveRelay = direction == Direction.OUT || relayForced
+        val servers = if (serveRelay) risolta.iceServers else risolta.iceServers.filterNot { it.isTurn() }
+        relayInConfig = servers.any { it.isTurn() }
+
+        val config = PeerConnection.RTCConfiguration(servers).apply {
+            iceTransportsType =
+                if (relayForced) PeerConnection.IceTransportsType.RELAY
+                else PeerConnection.IceTransportsType.ALL
+            sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+        }
+
+        val connection = deps.webrtc.createPeerConnection(config, observer)
+            ?: error("PeerConnection non creata")
+        pc = connection
+
+        val (aSource, aTrack) = deps.webrtc.createAudioTrack()
+        audioSource = aSource
+        audioTrack = aTrack
+        connection.addTrack(aTrack, listOf(WebRtcFactory.STREAM_ID))
+
+        if (callType == NipAC.CallType.VIDEO) {
+            val capturer = deps.webrtc.createVideoCapturer()
+            if (capturer == null) {
+                // Nessuna fotocamera utilizzabile: si degrada a chiamata vocale
+                // invece di far fallire tutto.
+                callType = NipAC.CallType.VOICE
+            } else {
+                val bundle = deps.webrtc.createVideoTrack(capturer)
+                video = bundle
+                connection.addTrack(bundle.track, listOf(WebRtcFactory.STREAM_ID))
+                events.onLocalVideo(bundle.track)
+            }
+        }
+    }
+
+    private val observer = object : PeerConnection.Observer {
+        override fun onIceCandidate(candidate: IceCandidate) {
+            val nipac = NipAC.IceCandidate(
+                candidate = candidate.sdp,
+                sdpMid = candidate.sdpMid,
+                sdpMLineIndex = candidate.sdpMLineIndex,
+            )
+            if (!localDescriptionSent) {
+                synchronized(outgoingQueue) { outgoingQueue += nipac }
+                return
+            }
+            scope.launch { send(NipAC.buildCandidate(callId, peerPubkey, nipac)) }
+        }
+
+        override fun onTrack(transceiver: RtpTransceiver) {
+            transceiver.receiver?.track()?.let { events.onRemoteTrack(it) }
+        }
+
+        override fun onIceConnectionChange(newState: PeerConnection.IceConnectionState) {
+            onIceState(newState)
+        }
+
+        override fun onRenegotiationNeeded() {
+            // Scatta anche subito dopo `addTrack`, PRIMA che la offer iniziale
+            // sia partita: assecondarlo lì manderebbe un 25055 al posto — o
+            // peggio in mezzo — del 25050. La rinegoziazione serve ai cambi a
+            // chiamata già stabilita (fotocamera accesa, rete cambiata).
+            if (state != State.CONNECTED) return
+            scope.launch { renegotiate() }
+        }
+
+        // Non usati, ma l'interfaccia li richiede.
+        override fun onSignalingChange(state: PeerConnection.SignalingState) {}
+        override fun onIceConnectionReceivingChange(receiving: Boolean) {}
+        override fun onIceGatheringChange(state: PeerConnection.IceGatheringState) {}
+        override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>) {}
+        override fun onAddStream(stream: org.webrtc.MediaStream) {}
+        override fun onRemoveStream(stream: org.webrtc.MediaStream) {}
+        override fun onDataChannel(channel: org.webrtc.DataChannel) {}
+    }
+
+    private fun onIceState(st: PeerConnection.IceConnectionState) {
+        when (st) {
+            PeerConnection.IceConnectionState.CONNECTED,
+            PeerConnection.IceConnectionState.COMPLETED -> {
+                clearDisconnectTimer()
+                if (state != State.CONNECTED) {
+                    connectedAtMs = deps.nowMs()
+                    setState(State.CONNECTED)
+                }
+            }
+            PeerConnection.IceConnectionState.DISCONNECTED -> {
+                // Spesso rientra da sola: si concede una finestra prima di
+                // dichiarare il guasto.
+                if (disconnectJob == null) {
+                    disconnectJob = scope.launch {
+                        delay(ICE_DISCONNECT_GRACE_MS)
+                        fail("Connessione persa")
+                    }
+                }
+            }
+            PeerConnection.IceConnectionState.FAILED -> {
+                clearDisconnectTimer()
+                if (!iceRestartTried) {
+                    iceRestartTried = true
+                    // Se siamo partiti senza TURN — il caso normale di chi
+                    // risponde — ritentare la stessa strada non serve: prima si
+                    // aggiunge il relay.
+                    scope.launch { if (relayInConfig) renegotiate(iceRestart = true) else addRelayAndRestart() }
+                } else {
+                    fail("Connessione non stabilita")
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    /**
+     * Recupero per chi era partito senza TURN: rimette i server relay nella
+     * configurazione e rinegozia. È la rete di sicurezza che permette di NON
+     * allocare un relay per default senza perdere chiamate.
+     */
+    private suspend fun addRelayAndRestart() {
+        val connection = pc ?: return
+        try {
+            val ice = deps.resolveIce()
+            if (ice.hasRelay) {
+                connection.setConfiguration(
+                    PeerConnection.RTCConfiguration(ice.iceServers).apply {
+                        iceTransportsType = PeerConnection.IceTransportsType.ALL
+                        sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+                    }
+                )
+                relayInConfig = true
+            }
+            // Anche senza TURN il restart si fa: la rete può essere cambiata
+            // sotto i piedi (Wi-Fi→dati) e i candidate nuovi possono bastare.
+            renegotiate(iceRestart = true)
+        } catch (e: Exception) {
+            fail("Recupero della connessione fallito: ${e.message}")
+        }
+    }
+
+    private suspend fun renegotiate(iceRestart: Boolean = false) {
+        val connection = pc ?: return
+        if (ended || makingOffer) return
+        try {
+            makingOffer = true
+            if (iceRestart) connection.restartIce()
+            val offer = connection.createOfferAwait(MediaConstraints())
+            // Fra createOffer e setLocalDescription lo stato può essere cambiato
+            // (un rollback concorrente): senza questo controllo si lancerebbe.
+            if (connection.signalingState() != PeerConnection.SignalingState.STABLE) return
+            connection.setLocalDescriptionAwait(offer)
+            send(NipAC.buildRenegotiate(callId, peerPubkey, connection.localDescription?.description ?: offer.description))
+        } catch (e: Exception) {
+            events.onError("Rinegoziazione non riuscita: ${e.message}")
+        } finally {
+            makingOffer = false
+        }
+    }
+
+    // ── Invio ────────────────────────────────────────────────────────────────
+
+    private suspend fun send(template: NipAC.Template) {
+        try {
+            deps.publishSignal(template, peerPubkey)
+            if (template.kind == NipAC.KIND_OFFER ||
+                template.kind == NipAC.KIND_ANSWER ||
+                template.kind == NipAC.KIND_RENEGOTIATE
+            ) {
+                localDescriptionSent = true
+            }
+        } catch (e: Exception) {
+            // Un candidate perso è tollerabile: ICE ne manda molti. Una offer o
+            // una answer persa no — la chiamata resterebbe a squillare a vuoto.
+            if (template.kind == NipAC.KIND_CANDIDATE) return
+            fail("Segnale non recapitato: ${e.message}")
+        }
+    }
+
+    private suspend fun flushOutgoingCandidates() {
+        val coda = synchronized(outgoingQueue) {
+            val copia = outgoingQueue.toList()
+            outgoingQueue.clear()
+            copia
+        }
+        coda.forEach { send(NipAC.buildCandidate(callId, peerPubkey, it)) }
+    }
+
+    /** Applica i candidate dei due buffer, ora che remoteDescription esiste. */
+    private fun drainRemoteCandidates() {
+        val connection = pc ?: return
+        if (connection.remoteDescription == null) return
+        val pending = takeGlobalCandidates(peerPubkey, callId) + sessionCandidates
+        sessionCandidates.clear()
+        pending.forEach { runCatching { connection.addIceCandidate(it) } }
+    }
+
+    // ── Stato e chiusura ─────────────────────────────────────────────────────
+
+    private fun setState(next: State) {
+        if (state == next) return
+        state = next
+        events.onStateChange(next)
+    }
+
+    private fun armRingTimeout() {
+        clearRingTimeout()
+        ringJob = scope.launch {
+            delay(RING_TIMEOUT_MS)
+            // Scaduto lo squillo lato CHIAMATO non si manda nulla: un hangup
+            // direbbe al chiamante che eravamo raggiungibili ma non abbiamo
+            // risposto. Il chiamante ha il proprio timeout dello stesso valore e
+            // conclude da solo.
+            if (direction == Direction.OUT) send(NipAC.buildHangup(callId, peerPubkey))
+            end(EndReason.TIMEOUT)
+        }
+    }
+
+    private fun clearRingTimeout() {
+        ringJob?.cancel()
+        ringJob = null
+    }
+
+    private fun clearDisconnectTimer() {
+        disconnectJob?.cancel()
+        disconnectJob = null
+    }
+
+    private fun fail(message: String) {
+        events.onError(message)
+        end(EndReason.FAILED)
+    }
+
+    /** Chiude la sessione. Idempotente: hangup locale e remoto possono incrociarsi. */
+    fun end(reason: EndReason) {
+        if (ended) return
+        ended = true
+        clearRingTimeout()
+        clearDisconnectTimer()
+
+        val answered = connectedAtMs > 0L
+        val durata = if (answered) (deps.nowMs() - connectedAtMs) / 1000 else 0L
+
+        video?.release()
+        video = null
+        runCatching { audioTrack?.dispose() }
+        runCatching { audioSource?.dispose() }
+        audioTrack = null
+        audioSource = null
+
+        // I candidate ancora in coda per questa chiamata non servono più.
+        takeGlobalCandidates(peerPubkey, callId)
+        sessionCandidates.clear()
+        runCatching { pc?.close() }
+        runCatching { pc?.dispose() }
+        pc = null
+
+        setState(State.ENDED)
+        events.onEnded(EndInfo(callId, reason, durata, relayForced, answered))
+    }
+}
+
+// ── Adattatori e attese ────────────────────────────────────────────────────
+
+private fun PeerConnection.IceServer.isTurn(): Boolean =
+    urls.any { it.startsWith("turn:", true) || it.startsWith("turns:", true) }
+
+private fun NipAC.IceCandidate.toWebRtc(): IceCandidate =
+    IceCandidate(sdpMid ?: "", sdpMLineIndex ?: 0, candidate)
+
+/**
+ * L'API WebRTC è a callback: `SdpObserver` con quattro metodi, di cui due
+ * pertinenti a ogni chiamata. Queste attese la riportano a funzioni sospese, e
+ * il resto della classe si legge come il gemello TypeScript invece che come una
+ * catena di callback annidati.
+ */
+private suspend fun PeerConnection.createOfferAwait(c: MediaConstraints): SessionDescription =
+    suspendCancellableCoroutine { cont ->
+        createOffer(object : SdpObserver {
+            override fun onCreateSuccess(sdp: SessionDescription) {
+                if (cont.isActive) cont.resume(sdp)
+            }
+            override fun onCreateFailure(error: String?) {
+                if (cont.isActive) cont.resumeWithException(IllegalStateException("createOffer: $error"))
+            }
+            override fun onSetSuccess() {}
+            override fun onSetFailure(error: String?) {}
+        }, c)
+    }
+
+private suspend fun PeerConnection.createAnswerAwait(c: MediaConstraints): SessionDescription =
+    suspendCancellableCoroutine { cont ->
+        createAnswer(object : SdpObserver {
+            override fun onCreateSuccess(sdp: SessionDescription) {
+                if (cont.isActive) cont.resume(sdp)
+            }
+            override fun onCreateFailure(error: String?) {
+                if (cont.isActive) cont.resumeWithException(IllegalStateException("createAnswer: $error"))
+            }
+            override fun onSetSuccess() {}
+            override fun onSetFailure(error: String?) {}
+        }, c)
+    }
+
+private suspend fun PeerConnection.setLocalDescriptionAwait(sdp: SessionDescription): Unit =
+    suspendCancellableCoroutine { cont ->
+        setLocalDescription(object : SdpObserver {
+            override fun onSetSuccess() {
+                if (cont.isActive) cont.resume(Unit)
+            }
+            override fun onSetFailure(error: String?) {
+                if (cont.isActive) cont.resumeWithException(IllegalStateException("setLocalDescription: $error"))
+            }
+            override fun onCreateSuccess(sdp: SessionDescription?) {}
+            override fun onCreateFailure(error: String?) {}
+        }, sdp)
+    }
+
+private suspend fun PeerConnection.setRemoteDescriptionAwait(sdp: SessionDescription): Unit =
+    suspendCancellableCoroutine { cont ->
+        setRemoteDescription(object : SdpObserver {
+            override fun onSetSuccess() {
+                if (cont.isActive) cont.resume(Unit)
+            }
+            override fun onSetFailure(error: String?) {
+                if (cont.isActive) cont.resumeWithException(IllegalStateException("setRemoteDescription: $error"))
+            }
+            override fun onCreateSuccess(sdp: SessionDescription?) {}
+            override fun onCreateFailure(error: String?) {}
+        }, sdp)
+    }
