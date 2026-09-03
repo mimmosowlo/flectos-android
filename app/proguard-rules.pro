@@ -68,3 +68,23 @@
 # Biometric (androidx.biometric): FragmentActivity cast e callback interni
 -keep class androidx.biometric.** { *; }
 -dontwarn androidx.biometric.**
+
+# WebRTC (io.github.webrtc-sdk:android) — libreria NATIVA con callback JNI.
+#
+# Il C++ risolve queste classi e questi metodi PER NOME a runtime: R8 non li
+# vede referenziati da nessuna parte del codice Kotlin e li rinomina o li
+# elimina. Il guasto non compare in debug — dove la minificazione e' spenta — ma
+# solo nell'APK di release, sotto forma di crash o di chiamata che non si
+# aggancia mai. Stessa classe di trappola gia' incontrata con i modelli Gson.
+#
+# Da tenere finche' la libreria e' in uso: aggiungerla e' gratis, toglierla per
+# sbaglio si paga in produzione.
+-keep class org.webrtc.** { *; }
+-keepclassmembers class org.webrtc.** { *; }
+-dontwarn org.webrtc.**
+
+# Le classi con metodi chiamati dal nativo sono annotate: la regola sopra le
+# copre gia' tutte, questa e' la rete di sicurezza se un domani si restringesse.
+-keepclasseswithmembernames class * {
+    @org.webrtc.CalledByNative <methods>;
+}

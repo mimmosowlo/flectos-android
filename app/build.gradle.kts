@@ -144,6 +144,8 @@ dependencies {
     implementation(libs.coil.network.okhttp)
     implementation(libs.security.crypto)
     implementation(libs.gson)
+    // Chiamate voce/video (NIP-AC): libwebrtc precompilata.
+    implementation(libs.webrtc)
     implementation(libs.datastore.preferences)
     // SECURITY (C-1): database SQLite cifrato at rest. La passphrase è derivata
     // da una chiave random in EncryptedSharedPreferences (Android Keystore).
