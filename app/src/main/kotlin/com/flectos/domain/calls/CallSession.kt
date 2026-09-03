@@ -149,7 +149,10 @@ class CallSession private constructor(
         // finché il peer non ha segnalato la fine dei candidate, quindi un
         // segnale perso per strada lascerebbe la chiamata appesa a "connessione"
         // senza nessuna scadenza.
-        const val CONNECT_RECOVERY_MS = 15_000L
+        // 8s: una coppia che si aggancia in diretta ci mette 1-3s, quindi a 8 il
+        // percorso diretto è quasi certamente morto e aspettare oltre è solo
+        // schermo nero.
+        const val CONNECT_RECOVERY_MS = 8_000L
         /** Dopo il tentativo col relay, quanto ancora prima di arrendersi. */
         const val CONNECT_GIVEUP_MS = 25_000L
 
