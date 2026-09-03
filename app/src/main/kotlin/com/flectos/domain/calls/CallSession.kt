@@ -125,10 +125,11 @@ class CallSession private constructor(
 
     private var ringJob: Job? = null
     private var disconnectJob: Job? = null
+    private var connectJob: Job? = null
     private var connectedAtMs = 0L
     private var relayForced = false
     private var relayInConfig = false
-    private var iceRestartTried = false
+    @Volatile private var iceRestartTried = false
     @Volatile private var ended = false
 
     fun currentState(): State = state
@@ -141,6 +142,19 @@ class CallSession private constructor(
         const val RING_TIMEOUT_MS = 60_000L
         /** Una disconnessione ICE spesso rientra da sola: cambio rete, Wi-Fi→dati. */
         const val ICE_DISCONNECT_GRACE_MS = 10_000L
+
+        // Da CONNECTING, quanto si aspetta prima di concludere che il percorso
+        // diretto non arriverà e di passare al relay. NON ci si può affidare al
+        // solo stato FAILED di ICE: per spec un transport resta in checking
+        // finché il peer non ha segnalato la fine dei candidate, quindi un
+        // segnale perso per strada lascerebbe la chiamata appesa a "connessione"
+        // senza nessuna scadenza.
+        const val CONNECT_RECOVERY_MS = 15_000L
+        /** Dopo il tentativo col relay, quanto ancora prima di arrendersi. */
+        const val CONNECT_GIVEUP_MS = 25_000L
+
+        /** Fine della raccolta ICE, nella forma prevista dalla spec. */
+        private val END_OF_CANDIDATES = NipAC.IceCandidate(candidate = "", sdpMid = null, sdpMLineIndex = null)
 
         private const val GLOBAL_BUFFER_MAX_PER_CALL = 64
         private const val GLOBAL_BUFFER_TTL_MS = 90_000L
@@ -440,7 +454,20 @@ class CallSession private constructor(
         // Non usati, ma l'interfaccia li richiede.
         override fun onSignalingChange(state: PeerConnection.SignalingState) {}
         override fun onIceConnectionReceivingChange(receiving: Boolean) {}
-        override fun onIceGatheringChange(state: PeerConnection.IceGatheringState) {}
+        override fun onIceGatheringChange(state: PeerConnection.IceGatheringState) {
+            // "Ho finito di raccogliere" va SPEDITO. Per spec l'ICE agent del peer
+            // non dichiara FAILED finché non lo riceve: resta in checking. Tutto il
+            // recupero col relay è appeso a quello stato, quindi senza questo
+            // segnale una chiamata senza percorso diretto resta "connessione…" per
+            // sempre. Su Android non arriva come candidate nullo (onIceCandidate
+            // non è mai chiamato con null) ma solo di qui.
+            if (state != PeerConnection.IceGatheringState.COMPLETE) return
+            if (!localDescriptionSent) {
+                synchronized(outgoingQueue) { outgoingQueue += END_OF_CANDIDATES }
+                return
+            }
+            scope.launch { send(NipAC.buildCandidate(callId, peerPubkey, END_OF_CANDIDATES)) }
+        }
         override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>) {}
         override fun onAddStream(stream: org.webrtc.MediaStream) {}
         override fun onRemoveStream(stream: org.webrtc.MediaStream) {}
@@ -469,18 +496,26 @@ class CallSession private constructor(
             }
             PeerConnection.IceConnectionState.FAILED -> {
                 clearDisconnectTimer()
-                if (!iceRestartTried) {
-                    iceRestartTried = true
-                    // Se siamo partiti senza TURN — il caso normale di chi
-                    // risponde — ritentare la stessa strada non serve: prima si
-                    // aggiunge il relay.
-                    scope.launch { if (relayInConfig) renegotiate(iceRestart = true) else addRelayAndRestart() }
-                } else {
-                    fail("Connessione non stabilita")
-                }
+                if (!iceRestartTried) attemptRecovery() else fail("Connessione non stabilita")
             }
             else -> Unit
         }
+    }
+
+    /**
+     * Un solo tentativo di recupero, da qualunque parte arrivi la constatazione
+     * che il percorso non c'è: lo stato FAILED di ICE, o la scadenza del watchdog
+     * quando quello stato non arriva mai.
+     *
+     * Se siamo partiti senza TURN — il caso normale di chi risponde — ritentare
+     * la stessa strada non serve: prima si aggiunge il relay.
+     */
+    private fun attemptRecovery() {
+        if (iceRestartTried) return
+        iceRestartTried = true
+        // Il restart richiede tempo suo: si riapre la finestra prima di arrendersi.
+        if (state == State.CONNECTING) armConnectTimeout(CONNECT_GIVEUP_MS)
+        scope.launch { if (relayInConfig) renegotiate(iceRestart = true) else addRelayAndRestart() }
     }
 
     /**
@@ -570,7 +605,26 @@ class CallSession private constructor(
     private fun setState(next: State) {
         if (state == next) return
         state = next
+        // CONNECTING è l'unico stato che nessun evento è garantito di far uscire:
+        // ci si entra e ci si può restare per sempre. Gli si dà una scadenza qui,
+        // così vale per ogni percorso che ci porta.
+        if (next == State.CONNECTING) armConnectTimeout() else clearConnectTimeout()
         events.onStateChange(next)
+    }
+
+    private fun armConnectTimeout(ms: Long = CONNECT_RECOVERY_MS) {
+        clearConnectTimeout()
+        connectJob = scope.launch {
+            delay(ms)
+            if (state != State.CONNECTING) return@launch
+            // attemptRecovery riapre da sé la finestra: qui non si riarma nulla.
+            if (!iceRestartTried) attemptRecovery() else fail("Connessione non stabilita")
+        }
+    }
+
+    private fun clearConnectTimeout() {
+        connectJob?.cancel()
+        connectJob = null
     }
 
     private fun armRingTimeout() {
@@ -607,6 +661,7 @@ class CallSession private constructor(
         ended = true
         clearRingTimeout()
         clearDisconnectTimer()
+        clearConnectTimeout()
 
         val answered = connectedAtMs > 0L
         val durata = if (answered) (deps.nowMs() - connectedAtMs) / 1000 else 0L
