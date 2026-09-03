@@ -742,6 +742,42 @@ class Nip17 @Inject constructor(
         return withId.copy(sig = signEvent(withId, ephemeral.privateKeyHex!!))
     }
 
+    // ── Accessori per il modulo (usati da domain/calls) ───────────────────────
+    //
+    // Le chiamate NIP-AC costruiscono un wrap DIVERSO (kind:21059, senza seal) ma
+    // sulle stesse primitive NIP-01: id canonico, firma Schnorr, chiave effimera.
+    // Riesporli invece di duplicarli evita di avere due implementazioni della
+    // stessa crittografia che possono divergere.
+
+    /** Id canonico NIP-01 dell'evento (serializzazione senza HTML-escaping). */
+    internal fun eventIdOf(event: NostrEvent): String = computeEventId(event)
+
+    /** Firma Schnorr BIP340 di `event.id` con la chiave data. */
+    internal fun signWith(event: NostrEvent, privkeyHex: String): String = signEvent(event, privkeyHex)
+
+    /** Coppia di chiavi monouso per il layer esterno di un wrap. */
+    internal fun newEphemeralKeypair(): KeyPair = generateEphemeralKeypair()
+
+    /**
+     * Verifica COMPLETA: id ricalcolato + firma.
+     *
+     * Diversa da [verifyEventSignature], che sulla scia del fix SEC-1 si ferma
+     * alla firma sull'id dichiarato — corretto per i seal NIP-59, dove il
+     * contenuto è protetto dall'AEAD della conversation key del mittente.
+     * In NIP-AC il seal non c'è: l'evento firmato sta in chiaro dentro un wrap
+     * che chiunque può costruire con una chiave effimera propria. Accettando un
+     * id non ricalcolato, si potrebbe prendere un evento firmato da qualcuno,
+     * sostituirne content e tag tenendo id e sig, e farlo passare per autentico.
+     *
+     * Il prezzo è che il mittente deve serializzare in forma canonica: è la
+     * ragione del fix S58 (disableHtmlEscaping), che qui diventa obbligatorio e
+     * non solo consigliato — un SDP ha un '=' su ogni riga.
+     */
+    internal fun verifyEventFully(event: NostrEvent): Boolean {
+        if (!verifyEventSignature(event)) return false
+        return event.id.equals(computeEventId(event), ignoreCase = true)
+    }
+
     private fun signEvent(event: NostrEvent, privkeyHex: String): String {
         val privBytes = hexToBytes(privkeyHex)
         val msgBytes  = hexToBytes(event.id)
