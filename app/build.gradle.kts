@@ -26,7 +26,27 @@ android {
         versionName = (project.findProperty("versionName") as String?) ?: "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            // Solo 64 bit. `armeabi-v7a` è stato tolto in vista delle chiamate
+            // (NIP-AC), che portano dentro libwebrtc: una libreria nativa da
+            // diversi MB PER ARCHITETTURA.
+            //
+            // Il punto non è il download. Con minSdk 26 e AGP moderno le
+            // librerie native non vengono estratte all'installazione: restano
+            // dentro l'APK, che il sistema conserva intero. In un APK universale
+            // la copia `armeabi-v7a` occuperebbe quindi spazio per sempre anche
+            // sui telefoni a 64 bit, senza essere mai eseguita.
+            //
+            // Chi resta fuori: solo device a 32 bit puri, cioè hardware
+            // economico anteriore al 2016. Con minSdk 26 (Android 8.0, fine
+            // 2017) la sovrapposizione con i device supportati è minima — il
+            // 64 bit era già lo standard.
+            //
+            // L'alternativa erano gli split per ABI: dimezzano il peso ma
+            // impongono un versionCode diverso per architettura, più artefatti
+            // per release, la riconfigurazione di Obtainium per chi ha già
+            // l'app, e un "che APK hai installato?" in più a ogni segnalazione.
+            // Restano disponibili se un domani il peso tornerà a essere un tema.
+            abiFilters += listOf("arm64-v8a")
         }
     }
 
