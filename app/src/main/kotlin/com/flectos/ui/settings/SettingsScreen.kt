@@ -61,6 +61,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.flectos.domain.settings.PrivacyPosture
 
 private fun showSettingsBiometricPrompt(
     context: Context,
@@ -147,6 +148,20 @@ fun SettingsScreen(
     val showExternalAvatars by viewModel.showExternalAvatars.collectAsState()
     val showConversationPreview by viewModel.showConversationPreview.collectAsState()
     val relayDiscovery by viewModel.relayDiscovery.collectAsState()
+    // Serve alla postura: un server di upload di terzi carica i media pubblici
+    // in chiaro fuori dalla nostra infrastruttura. `blossomServer` dà l'host
+    // "proprio" con cui confrontarlo, senza doverlo cablare qui.
+    val uploadServerTop by viewModel.uploadServer.collectAsState()
+    val blossomServerTop by viewModel.blossomServer.collectAsState()
+    val esposizioni = PrivacyPosture.list(
+        PrivacyPosture.Input(
+            showExternalAvatars = showExternalAvatars,
+            showConversationPreview = showConversationPreview,
+            relayDiscovery = relayDiscovery,
+            uploadServer = uploadServerTop,
+            ownHost = PrivacyPosture.hostOf(blossomServerTop).orEmpty(),
+        )
+    )
     val syncBlocks by viewModel.syncBlocks.collectAsState()
     val syncContacts by viewModel.syncContacts.collectAsState()
     val syncNicknames by viewModel.syncNicknames.collectAsState()
@@ -214,6 +229,13 @@ fun SettingsScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+
+            // Risponde a «sono esposto?» senza far leggere tutti i controlli.
+            // Primo elemento della lista: è la sintesi di tutto quello che segue.
+            item {
+                Spacer(Modifier.height(8.dp))
+                PostureBanner(esposizioni)
+            }
 
             // ── Sezione Identità ────────────────────────────────────
             item {
@@ -899,80 +921,44 @@ fun SettingsScreen(
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                                Text(
-                                    "Mostra avatar dei profili",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                Text(
-                                    "Disabilitato per default: le immagini remote possono rivelare il tuo IP al server che le ospita",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Switch(
-                                checked = showExternalAvatars,
-                                onCheckedChange = { viewModel.setShowExternalAvatars(it) }
-                            )
-                        }
+                        SettingToggleRow(
+                            title = "Mostra avatar dei profili",
+                            description = if (showExternalAvatars)
+                                "Il server che ospita l'immagine vede il tuo indirizzo di rete."
+                            else
+                                "Nessun server esterno viene contattato per le immagini.",
+                            checked = showExternalAvatars,
+                            onCheckedChange = { viewModel.setShowExternalAvatars(it) },
+                            exposes = showExternalAvatars,
+                        )
                         // Parità col web: preview dell'ultimo messaggio sotto il nome nella
                         // lista chat. Di default ON; chi vuole più privacy lo disattiva
                         // (es. chat visibile a qualcuno alle spalle).
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                                Text(
-                                    "Mostra anteprima messaggi nella lista",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                Text(
-                                    "Disattivato, la lista mostra solo l'orario",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Switch(
-                                checked = showConversationPreview,
-                                onCheckedChange = { viewModel.setShowConversationPreview(it) }
-                            )
-                        }
+                        SettingToggleRow(
+                            title = "Anteprima dei messaggi in elenco",
+                            description = if (showConversationPreview)
+                                "Chi guarda lo schermo legge l'ultimo messaggio senza aprire la chat."
+                            else
+                                "La lista mostra solo l'orario.",
+                            checked = showConversationPreview,
+                            onCheckedChange = { viewModel.setShowConversationPreview(it) },
+                            exposes = showConversationPreview,
+                        )
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         // Parità col web (settingsStore.relayDiscovery, default OFF): fan-out
                         // NIP-65 sui relay dichiarati dal target per recuperare kind:0/10002/10050.
                         // ON = migliore copertura ma un target malevolo può inserire nel suo
                         // NIP-65 un relay che controlla e ricavare il nostro IP zero-click.
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                                Text(
-                                    "Discovery profili via NIP-65",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                Text(
-                                    "Scarica i profili anche dai relay dichiarati dal contatto (rischio IP leak)",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Switch(
-                                checked = relayDiscovery,
-                                onCheckedChange = { viewModel.setRelayDiscovery(it) }
-                            )
-                        }
+                        SettingToggleRow(
+                            title = "Cerca profili sui relay altrui",
+                            description = if (relayDiscovery)
+                                "Flectos contatta anche i relay annunciati dagli altri utenti."
+                            else
+                                "Flectos usa solo i relay che conosci già.",
+                            checked = relayDiscovery,
+                            onCheckedChange = { viewModel.setRelayDiscovery(it) },
+                            exposes = relayDiscovery,
+                        )
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
