@@ -58,6 +58,13 @@ class CallSession private constructor(
     enum class EndReason {
         HANGUP_LOCAL, HANGUP_REMOTE, REJECTED_LOCAL, REJECTED_REMOTE,
         TIMEOUT, FAILED, GLARE_LOST,
+
+        /**
+         * Un nostro altro dispositivo ha già risposto o rifiutato: qui non è
+         * successo niente da raccontare. Non è una persa, e non va nello storico —
+         * la chiamata la registra il device che l'ha presa.
+         */
+        HANDLED_ELSEWHERE,
     }
 
     data class EndInfo(
@@ -90,8 +97,14 @@ class CallSession private constructor(
         val publishSignal: suspend (template: NipAC.Template, peerPubkey: String) -> Unit,
         /** Configurazione ICE corrente (STUN e, se disponibile, TURN). */
         val resolveIce: suspend () -> IceConfig,
-        /** L'utente ha chiesto di nascondere il proprio indirizzo a questo peer. */
-        val forceRelay: () -> Boolean,
+        /**
+         * L'utente ha chiesto di nascondere il proprio indirizzo a questo peer.
+         *
+         * Sospesa: la risposta dipende dalle impostazioni (DataStore) e dal fatto
+         * che il peer sia in rubrica (Room), e nessuna delle due è leggibile in
+         * modo sincrono. Viene interrogata una volta sola, in openMedia.
+         */
+        val forceRelay: suspend () -> Boolean,
         val nowMs: () -> Long = { System.currentTimeMillis() },
     )
 

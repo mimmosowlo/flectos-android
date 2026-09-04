@@ -1,0 +1,402 @@
+package com.flectos.domain.calls
+
+import android.util.Log
+import com.flectos.data.local.BlockedDao
+import com.flectos.data.local.CallSettingsRepository
+import com.flectos.data.local.CallsAllowFrom
+import com.flectos.data.local.SavedContactDao
+import com.flectos.data.repository.CallSignalingRepository
+import com.flectos.data.repository.IceServersRepository
+import com.flectos.domain.crypto.KeyManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.webrtc.MediaStreamTrack
+import org.webrtc.VideoTrack
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Stato della chiamata in corso e instradamento dei segnali NIP-AC.
+ * Gemello di `src/store/callStore.ts` sul web.
+ *
+ * Divisione dei ruoli:
+ *   CallSignalingRepository → decifra e valida i 21059, consegna CallSignal
+ *   CallManager             → filtra, decide se aprire una sessione, la instrada
+ *   CallSession             → macchina a stati e WebRTC
+ *
+ * Nessuno stato persistito: una chiamata non sopravvive alla morte del processo,
+ * e salvare con chi si sta parlando sarebbe un metadato in chiaro per nulla.
+ */
+@Singleton
+class CallManager @Inject constructor(
+    private val signaling: CallSignalingRepository,
+    private val iceServers: IceServersRepository,
+    private val settingsRepository: CallSettingsRepository,
+    private val webrtc: WebRtcFactory,
+    private val keyManager: KeyManager,
+    // Lazy: ogni provider di DAO chiama DatabaseHolder.get(), che LANCIA finché
+    // il database non è stato aperto. Con l'iniezione diretta l'eccezione
+    // partirebbe alla costruzione di questo singleton — cioè prima dello sblocco.
+    private val blockedDao: dagger.Lazy<BlockedDao>,
+    private val savedContactDao: dagger.Lazy<SavedContactDao>,
+) {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    // Un solo comando per volta: accept, hangup e l'arrivo di un segnale possono
+    // incrociarsi su thread diversi, e la sessione non è progettata per essere
+    // manipolata in parallelo.
+    private val mutex = Mutex()
+
+    data class UiState(
+        val status: CallSession.State = CallSession.State.IDLE,
+        val peerPubkey: String? = null,
+        val direction: CallSession.Direction? = null,
+        val callType: NipAC.CallType? = null,
+        val micMuted: Boolean = false,
+        val cameraOff: Boolean = false,
+        /** Il media passa (o è forzato a passare) dal TURN. */
+        val relayActive: Boolean = false,
+        val error: String? = null,
+    )
+
+    private val _state = MutableStateFlow(UiState())
+    val state: StateFlow<UiState> = _state.asStateFlow()
+
+    // Le tracce video sono oggetti nativi, non dati: tenerle dentro UiState
+    // renderebbe inaffidabile il confronto di uguaglianza che guida la
+    // ricomposizione. Stanno in flussi separati.
+    private val _localVideo = MutableStateFlow<VideoTrack?>(null)
+    val localVideo: StateFlow<VideoTrack?> = _localVideo.asStateFlow()
+
+    private val _remoteTrack = MutableStateFlow<MediaStreamTrack?>(null)
+    val remoteTrack: StateFlow<MediaStreamTrack?> = _remoteTrack.asStateFlow()
+
+    /** Eventi una-tantum: squillo da avviare, chiamata conclusa. Li consuma il
+     *  livello che possiede suoneria e notifiche. */
+    private val _events = MutableSharedFlow<Event>(extraBufferCapacity = 16)
+    val events: SharedFlow<Event> = _events
+
+    sealed interface Event {
+        data class Ringing(val peerPubkey: String, val video: Boolean) : Event
+        data class Ended(val info: CallSession.EndInfo, val peerPubkey: String, val direction: CallSession.Direction) : Event
+    }
+
+    private var session: CallSession? = null
+
+    /**
+     * Call-id per cui SIAMO NOI ad aver annunciato "risposto qui".
+     *
+     * L'annuncio torna indietro dai relay anche a chi l'ha spedito, e in quel
+     * momento la nostra sessione è ancora INCOMING (l'annuncio parte prima di
+     * aprire il microfono, di proposito): senza questo, il device che risponde
+     * chiuderebbe da solo la chiamata che sta accettando.
+     */
+    private var announcedByUs: String? = null
+
+    init {
+        signaling.signals
+            .onEach { handleSignal(it) }
+            .launchIn(scope)
+    }
+
+    // ── Comandi ──────────────────────────────────────────────────────────────
+
+    suspend fun startCall(peerPubkey: String, requestedType: NipAC.CallType) = mutex.withLock {
+        if (session != null) return@withLock
+        // Senza identità non c'è pubkey con cui firmare né con cui risolvere il
+        // glare: meglio non partire che partire a metà.
+        if (keyManager.getPublicKeyHex() == null) return@withLock
+        val settings = settingsRepository.current()
+        if (!settings.callsEnabled) return@withLock
+        // Il pulsante video non compare se le videochiamate sono spente, ma il
+        // gate sta anche qui: è lo stato delle impostazioni a decidere se la
+        // fotocamera può essere richiesta, non la UI.
+        val callType =
+            if (requestedType == NipAC.CallType.VIDEO && settings.videoCallsEnabled) NipAC.CallType.VIDEO
+            else NipAC.CallType.VOICE
+        try {
+            val s = CallSession.startOutgoing(
+                deps(peerPubkey), events(peerPubkey, CallSession.Direction.OUT, callType), scope,
+                peerPubkey, callType,
+            )
+            session = s
+            _state.value = UiState(
+                status = s.currentState(),
+                peerPubkey = peerPubkey,
+                direction = CallSession.Direction.OUT,
+                callType = callType,
+            )
+        } catch (e: Exception) {
+            // Il caso di gran lunga più frequente è il permesso microfono o
+            // fotocamera negato: va detto, non ingoiato.
+            session = null
+            _state.value = UiState(error = "Impossibile avviare la chiamata: ${e.message}")
+        }
+    }
+
+    suspend fun accept() = mutex.withLock {
+        val s = session ?: return@withLock
+        // Prima si zittiscono gli altri device, poi si apre il microfono: al
+        // contrario, il tempo del permesso sarebbe tutto tempo in cui il telefono
+        // dell'altro dispositivo continua a suonare.
+        announce(s.callId)
+        s.accept()
+    }
+
+    suspend fun reject() = mutex.withLock {
+        val s = session ?: return@withLock
+        announce(s.callId)
+        s.reject()
+    }
+
+    suspend fun hangup() = mutex.withLock {
+        session?.hangup()
+    }
+
+    fun toggleMic() {
+        val muted = !_state.value.micMuted
+        session?.setMicMuted(muted)
+        _state.value = _state.value.copy(micMuted = muted)
+    }
+
+    fun toggleCamera() {
+        val off = !_state.value.cameraOff
+        session?.setCameraEnabled(!off)
+        _state.value = _state.value.copy(cameraOff = off)
+    }
+
+    fun dismissError() {
+        _state.value = _state.value.copy(error = null)
+    }
+
+    /** Logout, cambio identità, spegnimento: chiude tutto senza lasciare tracce. */
+    fun teardown() {
+        session?.end(CallSession.EndReason.HANGUP_LOCAL)
+        session = null
+        announcedByUs = null
+        iceServers.clearCache()
+        _state.value = UiState()
+        _localVideo.value = null
+        _remoteTrack.value = null
+    }
+
+    // ── Segnali in ingresso ──────────────────────────────────────────────────
+
+    private suspend fun handleSignal(signal: NipAC.CallSignal) = mutex.withLock {
+        val self = keyManager.getPublicKeyHex() ?: return@withLock
+        val settings = settingsRepository.current()
+
+        // Chiamate spente: si ignora e basta. NON si manda un rifiuto — un 25054
+        // confermerebbe al mittente che siamo online, che è proprio
+        // l'informazione che spegnere le chiamate deve negare.
+        if (!settings.callsEnabled) return@withLock
+
+        // Segnale firmato da NOI: è l'avviso "ho risposto da un altro
+        // dispositivo". Va prima dei filtri su chi può chiamarci, perché nella
+        // nostra rubrica non ci siamo — "solo contatti" lo scarterebbe.
+        if (signal.senderPubkey == self) {
+            handleOwnDeviceSignal(signal)
+            return@withLock
+        }
+
+        // Se il database non è ancora aperto la lettura lancia: in dubbio si
+        // ignora il segnale. Non poter verificare un blocco non è una buona
+        // ragione per far squillare il telefono.
+        if (runCatching { blockedDao.get().isBlocked(signal.senderPubkey) }.getOrDefault(true)) return@withLock
+
+        // Solo dalla rubrica: si ignora in silenzio, come per le chiamate spente.
+        // Un rifiuto direbbe a uno sconosciuto che siamo online, che è esattamente
+        // l'informazione che questo filtro esiste per negare.
+        if (settings.allowFrom == CallsAllowFrom.CONTACTS && !inRubrica(signal.senderPubkey)) return@withLock
+
+        val current = session
+
+        // Segnale della chiamata in corso: instradamento diretto.
+        if (current != null && signal.callId == current.callId && signal.senderPubkey == current.peerPubkey) {
+            current.handleSignal(signal)
+            return@withLock
+        }
+
+        if (signal.kind == NipAC.KIND_OFFER) {
+            handleForeignOffer(signal, current, self, settings.videoCallsEnabled)
+            return@withLock
+        }
+
+        // Candidate di una chiamata che non ha ancora una PeerConnection: è il
+        // caso NORMALE mentre squilla, non un'anomalia. Si accumulano nel buffer
+        // globale e verranno applicati all'accept.
+        if (signal.kind == NipAC.KIND_CANDIDATE) CallSession.bufferCandidateGlobally(signal)
+        // Ogni altro kind fuori contesto (hangup di una chiamata già chiusa,
+        // answer duplicato) non ha destinatario: si scarta.
+    }
+
+    /**
+     * Segnale che arriva da un nostro altro dispositivo. Può fare UNA cosa sola:
+     * far smettere di squillare una chiamata che sta squillando qui.
+     *
+     * Deliberatamente stretto. Un evento firmato dalla nostra chiave non può
+     * essere fabbricato da estranei, ma può tornare indietro dai relay, essere
+     * ritrasmesso da due relay diversi, o riferirsi a una chiamata già conclusa:
+     * limitare l'effetto alla sola chiusura di uno squillo in corso rende innocuo
+     * ognuno di quei casi.
+     */
+    private fun handleOwnDeviceSignal(signal: NipAC.CallSignal) {
+        if (signal.callId == announcedByUs) return
+        if (signal.kind != NipAC.KIND_HANGUP && signal.kind != NipAC.KIND_REJECT) return
+        val s = session ?: return
+        if (s.callId != signal.callId || s.currentState() != CallSession.State.INCOMING) return
+        s.end(CallSession.EndReason.HANDLED_ELSEWHERE)
+    }
+
+    /** Offer che non appartiene alla sessione corrente: nuova chiamata, occupato, o glare. */
+    private suspend fun handleForeignOffer(
+        signal: NipAC.CallSignal,
+        current: CallSession?,
+        self: String,
+        videoEnabled: Boolean,
+    ) {
+        if (current == null) {
+            // Videochiamata in arrivo con il video spento in Impostazioni: si
+            // risponde come chiamata vocale invece di rifiutare. Rifiutare
+            // punirebbe chi chiama per una preferenza nostra; così la chiamata si
+            // fa e la fotocamera non viene mai richiesta.
+            val callType =
+                if (signal.callType == NipAC.CallType.VIDEO && videoEnabled) NipAC.CallType.VIDEO
+                else NipAC.CallType.VOICE
+            val s = CallSession.fromIncomingOffer(
+                deps(signal.senderPubkey),
+                events(signal.senderPubkey, CallSession.Direction.IN, callType),
+                scope,
+                signal,
+            )
+            session = s
+            _state.value = UiState(
+                status = s.currentState(),
+                peerPubkey = signal.senderPubkey,
+                direction = CallSession.Direction.IN,
+                callType = callType,
+            )
+            _events.tryEmit(Event.Ringing(signal.senderPubkey, callType == NipAC.CallType.VIDEO))
+            return
+        }
+
+        // Offer incrociate con lo STESSO peer mentre stavamo chiamando lui: è il
+        // glare. Vince la pubkey più alta. Perdendo, la nostra chiamata si chiude
+        // e si accetta la sua come entrante; vincendo, la sua si rifiuta e la
+        // nostra prosegue — sarà lui a fare lo stesso ragionamento al contrario.
+        val stessoPeer = signal.senderPubkey == current.peerPubkey
+        val stavamoChiamando = current.currentState() == CallSession.State.OFFERING
+        if (stessoPeer && stavamoChiamando && CallSession.losesGlare(self, signal.senderPubkey)) {
+            current.end(CallSession.EndReason.GLARE_LOST)
+            session = null
+            handleForeignOffer(signal, null, self, videoEnabled)
+            return
+        }
+
+        // Occupato con un'altra chiamata: rifiuto esplicito. Qui il 25054 è
+        // corretto — l'utente ha già una chiamata in corso, quindi il fatto di
+        // essere online non è un'informazione che stiamo proteggendo.
+        rejectWithoutSession(signal.senderPubkey, signal.callId)
+    }
+
+    // ── Collegamenti alla sessione ───────────────────────────────────────────
+
+    private fun deps(peerPubkey: String) = CallSession.Deps(
+        selfPubkey = keyManager.getPublicKeyHex().orEmpty(),
+        webrtc = webrtc,
+        publishSignal = { template, peer -> signaling.publishSignal(template, peer) },
+        resolveIce = {
+            val c = iceServers.resolve()
+            CallSession.IceConfig(iceServers = c.iceServers, hasRelay = c.hasRelay)
+        },
+        forceRelay = {
+            val s = settingsRepository.current()
+            // Verso chi non è in rubrica il relay si attiva da solo: è l'unico
+            // modo di proteggere chi non sa che chiamare qualcuno gli rivela
+            // l'indirizzo di rete, e che non potrebbe rimediare dopo.
+            s.forceRelay || (s.relayStrangers && !inRubrica(peerPubkey))
+        },
+    )
+
+    private fun events(peerPubkey: String, direction: CallSession.Direction, callType: NipAC.CallType) =
+        object : CallSession.Events {
+            override fun onStateChange(state: CallSession.State) {
+                _state.value = _state.value.copy(status = state)
+            }
+
+            override fun onLocalVideo(track: VideoTrack) {
+                _localVideo.value = track
+            }
+
+            override fun onRemoteTrack(track: MediaStreamTrack) {
+                _remoteTrack.value = track
+            }
+
+            // La decisione vera arriva dalla sessione, che sa anche se un TURN
+            // esiste davvero. Dedurla dalle impostazioni direbbe "indirizzo non
+            // rivelato" a un utente senza relay disponibile: una promessa falsa.
+            override fun onRelayDecided(relayed: Boolean) {
+                _state.value = _state.value.copy(relayActive = relayed)
+            }
+
+            override fun onError(message: String) {
+                _state.value = _state.value.copy(error = message)
+            }
+
+            override fun onEnded(info: CallSession.EndInfo) {
+                session = null
+                _localVideo.value = null
+                _remoteTrack.value = null
+                if (info.reason == CallSession.EndReason.HANDLED_ELSEWHERE) {
+                    // Ha risposto un altro nostro dispositivo: qui non è successo
+                    // niente da raccontare, e nessuna chiamata persa da segnare.
+                    _state.value = UiState()
+                    return
+                }
+                _state.value = UiState()
+                _events.tryEmit(Event.Ended(info, peerPubkey, direction))
+                // TODO storico: manca la tabella Room gemella della `calls` in
+                // Dexie. Tabella LOCALE, fuori dal backup, come sul web.
+            }
+        }
+
+    // ── Utilità ──────────────────────────────────────────────────────────────
+
+    private suspend fun inRubrica(pubkey: String): Boolean =
+        runCatching { savedContactDao.get().isSaved(pubkey) }.getOrDefault(false)
+
+    /** Manda un 25054 "secco" a chi ci chiama mentre siamo già occupati. */
+    private fun rejectWithoutSession(peerPubkey: String, callId: String) {
+        scope.launch {
+            runCatching { signaling.publishSignal(NipAC.buildReject(callId, peerPubkey), peerPubkey) }
+                // Il chiamante andrà comunque in timeout: non vale un errore in UI.
+                .onFailure { Log.d(TAG, "reject non recapitato: ${it.message}") }
+        }
+    }
+
+    private fun announce(callId: String) {
+        val self = keyManager.getPublicKeyHex() ?: return
+        announcedByUs = callId
+        scope.launch {
+            runCatching { signaling.announceHandledElsewhere(callId, self) }
+                // Nessuno lo aspetta: senza, gli altri device chiudono al timeout.
+                .onFailure { Log.d(TAG, "annuncio non recapitato: ${it.message}") }
+        }
+    }
+
+    private companion object {
+        const val TAG = "CallManager"
+    }
+}
