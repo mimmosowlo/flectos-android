@@ -5,16 +5,28 @@ import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import com.flectos.data.calls.CallCoordinator
 import dagger.hilt.android.HiltAndroidApp
+import javax.inject.Inject
 
 @HiltAndroidApp
 class FlectosApp : Application(), SingletonImageLoader.Factory {
+
+    /**
+     * Suoneria, notifiche e servizio delle chiamate. Iniettato qui e non in un
+     * ViewModel perché una chiamata deve squillare anche con l'app chiusa: è
+     * anche ciò che fa esistere CallManager fin dall'avvio del processo, e
+     * quindi la sottoscrizione ai segnali NIP-AC.
+     */
+    @Inject lateinit var callCoordinator: CallCoordinator
 
     override fun onCreate() {
         // PRIMA di super.onCreate(): l'inizializzazione di Hilt può essa stessa
         // crashare, e in quel caso vogliamo comunque lo stack trace.
         CrashLog.install(this)
         super.onCreate()
+        // Dopo super: l'iniezione dei campi avviene lì dentro.
+        callCoordinator.start()
     }
 
     /**

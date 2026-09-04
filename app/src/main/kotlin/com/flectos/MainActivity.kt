@@ -61,6 +61,7 @@ class MainActivity : AppCompatActivity() {
     @Inject lateinit var biometricRepository: BiometricRepository
     @Inject lateinit var biometricKeyManager: BiometricKeyManager
     @Inject lateinit var databaseHolder: DatabaseHolder
+    @Inject lateinit var callManager: com.flectos.domain.calls.CallManager
     @Inject lateinit var accountsRepository: com.flectos.data.repository.AccountsRepository
     // Lazy: creare BackupAuto tira dentro BackupRepository e i suoi 9 DAO, e ogni
     // provider DAO fa DatabaseHolder.get(). All'iniezione (super.onCreate) il DB
@@ -254,6 +255,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         handleNotificationIntent(intent)
+        handleCallAccept(intent)
 
         setContent {
             val themePreference by themeRepository.getTheme()
@@ -279,6 +281,22 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleNotificationIntent(intent)
+        handleCallAccept(intent)
+    }
+
+    /**
+     * "Rispondi" premuto sulla notifica di chiamata.
+     *
+     * Passa dall'Activity e non direttamente dal servizio per un motivo di
+     * sistema, non di stile: dall'API 34 un foreground service di tipo microphone
+     * non si puo' avviare dal background, e accettare significa aprire il
+     * microfono. Portando prima l'app in primo piano l'avvio diventa legittimo,
+     * e all'utente costa lo stesso singolo tocco.
+     */
+    private fun handleCallAccept(intent: Intent?) {
+        if (intent?.getBooleanExtra(CallNotifier.EXTRA_ACCEPT_CALL, false) != true) return
+        intent.removeExtra(CallNotifier.EXTRA_ACCEPT_CALL)
+        lifecycleScope.launch { callManager.accept() }
     }
 
     override fun onResume() {

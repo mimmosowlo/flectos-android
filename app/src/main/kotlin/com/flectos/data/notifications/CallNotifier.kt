@@ -1,0 +1,174 @@
+package com.flectos.data.notifications
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import com.flectos.MainActivity
+import com.flectos.R
+import com.flectos.data.calls.CallActionReceiver
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlin.math.absoluteValue
+
+/**
+ * Notifiche delle chiamate.
+ *
+ * Separate da NotificationHelper perché rispondono a regole diverse: un canale
+ * di chiamata deve poter accendere lo schermo e comparire sopra la lock screen,
+ * cosa che per i messaggi è esclusa di proposito.
+ *
+ * Il canale è SILENZIOSO. Non è una dimenticanza: la suoneria la suona
+ * CallRinger, perché un suono di sistema legato al canale non si può fermare
+ * nell'istante in cui l'altro riaggancia — e una chiamata che continua a
+ * squillare dopo essere finita è peggio di una che non squilla.
+ */
+@Singleton
+class CallNotifier @Inject constructor(
+    @ApplicationContext private val context: Context,
+) {
+
+    private val manager = context.getSystemService(NotificationManager::class.java)
+
+    fun ensureChannel() {
+        val canale = NotificationChannel(
+            CHANNEL_CALLS,
+            "Chiamate",
+            NotificationManager.IMPORTANCE_HIGH,
+        ).apply {
+            description = "Chiamate voce e video in arrivo e in corso"
+            setShowBadge(false)
+            // Suono e vibrazione li gestisce CallRinger: qui devono tacere, o si
+            // sovrapporrebbero due suonerie.
+            setSound(null, null)
+            enableVibration(false)
+            // A differenza dei messaggi, il nome di chi chiama compare sulla
+            // lock screen: senza, una chiamata in arrivo sarebbe indistinguibile
+            // da qualunque altra notifica e non si saprebbe se vale la pena
+            // sbloccare. È un dato in meno protetto e una scelta consapevole —
+            // il CONTENUTO resta comunque fuori, qui non c'è nulla da mostrare
+            // oltre a un nome.
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        }
+        manager.createNotificationChannel(canale)
+    }
+
+    /**
+     * Chiamata in arrivo, con intento a schermo intero.
+     *
+     * Il full-screen intent è ciò che porta in primo piano la schermata di
+     * chiamata a telefono bloccato. Se il permesso manca (Android 14 lo concede
+     * solo alle app di chiamata e sveglia) il sistema degrada da solo a notifica
+     * heads-up: si vede comunque, semplicemente non si apre da sola.
+     */
+    fun showIncoming(peerName: String, video: Boolean) {
+        val n = NotificationCompat.Builder(context, CHANNEL_CALLS)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(if (video) "Videochiamata in arrivo" else "Chiamata in arrivo")
+            .setContentText(peerName)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setFullScreenIntent(apriApp(), true)
+            .setContentIntent(apriApp())
+            .addAction(0, "Rifiuta", azione(CallActionReceiver.ACTION_REJECT))
+            // "Rispondi" apre l'app invece di parlare direttamente al servizio.
+            // Non è un giro inutile: dall'API 34 un foreground service di tipo
+            // microphone non si può avviare dal background, e accettare significa
+            // aprire il microfono. Portando prima l'app in primo piano l'avvio
+            // diventa legittimo, e all'utente costa lo stesso singolo tocco.
+            .addAction(0, "Rispondi", accettaApp())
+            .build()
+        notifica(INCOMING_ID, n)
+    }
+
+    /** Notifica persistente della chiamata in corso, richiesta dal foreground service. */
+    fun buildOngoing(peerName: String, video: Boolean): Notification =
+        NotificationCompat.Builder(context, CHANNEL_CALLS)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(if (video) "Videochiamata in corso" else "Chiamata in corso")
+            .setContentText(peerName)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setOngoing(true)
+            .setUsesChronometer(true)
+            .setContentIntent(apriApp())
+            .addAction(0, "Chiudi", azione(CallActionReceiver.ACTION_HANGUP))
+            .build()
+
+    fun cancelIncoming() {
+        NotificationManagerCompat.from(context).cancel(INCOMING_ID)
+    }
+
+    /**
+     * Chiamata persa. È l'unico esito su cui l'utente potrebbe voler agire, e
+     * senza notifica non ne saprebbe mai nulla: una chiamata effimera non lascia
+     * traccia sui relay.
+     */
+    fun showMissed(peerName: String, peerPubkey: String) {
+        val n = NotificationCompat.Builder(context, CHANNEL_CALLS)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Chiamata persa")
+            .setContentText(peerName)
+            .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
+            .setAutoCancel(true)
+            .setContentIntent(apriApp(peerPubkey))
+            .build()
+        // Id derivato dalla pubkey: due perse dallo stesso contatto si
+        // sostituiscono invece di accumularsi.
+        notifica(MISSED_BASE_ID + peerPubkey.hashCode().absoluteValue % 1000, n)
+    }
+
+    // ── Interni ──────────────────────────────────────────────────────────────
+
+    private fun notifica(id: Int, n: Notification) {
+        // POST_NOTIFICATIONS negato: non è un errore da propagare, la chiamata
+        // squilla comunque dentro l'app.
+        runCatching { NotificationManagerCompat.from(context).notify(id, n) }
+    }
+
+    private fun apriApp(conversationId: String? = null): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (conversationId != null) putExtra(NotificationHelper.EXTRA_OPEN_CHAT, conversationId)
+        }
+        return PendingIntent.getActivity(
+            context, conversationId?.hashCode() ?: 0, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun azione(action: String): PendingIntent {
+        val intent = Intent(context, CallActionReceiver::class.java).apply { this.action = action }
+        return PendingIntent.getBroadcast(
+            context, action.hashCode(), intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    /** Apre l'app chiedendo di accettare la chiamata. Vedi il commento sull'azione. */
+    private fun accettaApp(): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_ACCEPT_CALL, true)
+        }
+        return PendingIntent.getActivity(
+            context, 1, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    companion object {
+        const val CHANNEL_CALLS = "calls"
+        const val EXTRA_ACCEPT_CALL = "accept_call"
+        const val INCOMING_ID = 1100
+        const val ONGOING_ID = 1101
+        private const val MISSED_BASE_ID = 1200
+    }
+}

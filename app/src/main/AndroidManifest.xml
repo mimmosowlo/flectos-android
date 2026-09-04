@@ -18,6 +18,15 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- Chiamate: il servizio in foreground tiene viva la sessione WebRTC quando
+         l'app non e' in primo piano. Senza, Android sospende il processo e la
+         chiamata muore a meta' frase. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <!-- Porta in primo piano la schermata di chiamata a telefono bloccato. Se il
+         sistema non lo concede (dall'API 34 e' riservato a chiamate e sveglie)
+         la notifica degrada da sola a heads-up: si vede comunque. -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Condivisione posizione (una lettura on-demand, nessun tracking continuo).
@@ -75,6 +84,15 @@
         <service
             android:name=".data.remote.NostrWebSocketService"
             android:foregroundServiceType="dataSync"
+            android:exported="false" />
+
+        <service
+            android:name=".data.calls.CallForegroundService"
+            android:foregroundServiceType="microphone|camera"
+            android:exported="false" />
+
+        <receiver
+            android:name=".data.calls.CallActionReceiver"
             android:exported="false" />
 
         <receiver
