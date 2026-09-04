@@ -28,7 +28,9 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.PhoneInTalk
 import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.VolumeUp
+// AutoMirrored: l'icona del volume punta a destra, e in una lingua scritta da
+// destra a sinistra va specchiata. La versione non specchiata è deprecata.
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material3.AlertDialog
@@ -282,7 +284,7 @@ private fun AudioOutputAction(vm: CallViewModel) {
 
     val icona = when {
         scelto == null -> Icons.Default.PhoneInTalk
-        scelto!!.isSpeaker -> Icons.Default.VolumeUp
+        scelto!!.isSpeaker -> Icons.AutoMirrored.Filled.VolumeUp
         scelto!!.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> Icons.Default.PhoneInTalk
         else -> Icons.Default.Headset
     }
