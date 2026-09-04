@@ -51,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import com.flectos.ui.calls.CallActions
 import com.flectos.ui.theme.FlectosBrand
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -378,6 +379,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                                 }
                             }
                         }
+                        CallActions(peerPubkey = viewModel.contactPubkey)
                         IconButton(onClick = { showNicknameDialog = true }) {
                             Icon(Icons.Default.Edit, "Modifica nickname")
                         }

@@ -1,0 +1,82 @@
+package com.flectos.ui.calls
+
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+
+/**
+ * Avvio di una chiamata dalla barra della chat.
+ *
+ * UN solo pulsante con un menu, non due icone affiancate: la barra ha già il
+ * timer effimero e la modifica del soprannome, e su un telefono quattro azioni
+ * in fila si toccano l'una con l'altra. Il menu costa un tocco in più e rende
+ * esplicito cosa si sta per fare — che per un'azione che apre il microfono non
+ * è un difetto.
+ *
+ * Con le chiamate spente in Impostazioni il pulsante non compare affatto: uno
+ * spento che resta visibile invita a premerlo per scoprire che non funziona.
+ */
+@Composable
+fun CallActions(peerPubkey: String, vm: CallViewModel = hiltViewModel()) {
+    val settings by vm.settings.collectAsState()
+    val state by vm.state.collectAsState()
+    var menuAperto by remember { mutableStateOf(false) }
+    var videoRichiesto by remember { mutableStateOf(false) }
+
+    // Il microfono si chiede al momento della chiamata, non all'avvio dell'app.
+    // La fotocamera è opzionale anche per una videochiamata: negandola la
+    // sessione degrada a vocale invece di fallire.
+    val permessi = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { esiti ->
+        if (esiti[Manifest.permission.RECORD_AUDIO] == true) {
+            vm.startCall(peerPubkey, videoRichiesto)
+        }
+    }
+
+    if (!settings.callsEnabled) return
+
+    fun avvia(video: Boolean) {
+        videoRichiesto = video
+        permessi.launch(
+            if (video) arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+            else arrayOf(Manifest.permission.RECORD_AUDIO)
+        )
+    }
+
+    Box {
+        IconButton(
+            onClick = { if (settings.videoCallsEnabled) menuAperto = true else avvia(false) },
+            // Una chiamata già in corso non si sovrappone a un'altra: il gate
+            // vero è nel CallManager, questo evita solo di far premere a vuoto.
+            enabled = state.peerPubkey == null,
+        ) {
+            Icon(Icons.Default.Call, contentDescription = "Chiama")
+        }
+        DropdownMenu(expanded = menuAperto, onDismissRequest = { menuAperto = false }) {
+            DropdownMenuItem(
+                text = { Text("Chiamata vocale") },
+                onClick = { menuAperto = false; avvia(false) },
+            )
+            DropdownMenuItem(
+                text = { Text("Videochiamata") },
+                onClick = { menuAperto = false; avvia(true) },
+            )
+        }
+    }
+}

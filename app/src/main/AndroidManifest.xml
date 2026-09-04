@@ -2,6 +2,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Videochiamate (NIP-AC). Chiesto solo quando si accetta o si avvia una
+         videochiamata, mai all'apertura dell'app: senza, la sessione degrada a
+         chiamata vocale invece di fallire. `required=false` perche' un device
+         senza fotocamera deve poter installare Flectos e fare chiamate vocali. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Solo per sapere QUANDO la connettività torna, e riconnettere subito i relay
          invece di aspettare il backoff (fino a 5 minuti su rete mobile instabile).

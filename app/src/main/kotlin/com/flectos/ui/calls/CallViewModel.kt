@@ -1,0 +1,89 @@
+package com.flectos.ui.calls
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.flectos.data.local.CallSettings
+import com.flectos.data.local.CallSettingsRepository
+import com.flectos.data.local.ContactDao
+import com.flectos.data.local.ProfileDao
+import com.flectos.domain.DisplayNameResolver
+import com.flectos.domain.calls.CallManager
+import com.flectos.domain.calls.NipAC
+import com.flectos.domain.calls.WebRtcFactory
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import org.webrtc.EglBase
+import javax.inject.Inject
+
+@HiltViewModel
+class CallViewModel @Inject constructor(
+    private val calls: CallManager,
+    private val webrtc: WebRtcFactory,
+    settingsRepository: CallSettingsRepository,
+    private val profileDao: dagger.Lazy<ProfileDao>,
+    private val contactDao: dagger.Lazy<ContactDao>,
+) : ViewModel() {
+
+    val state = calls.state
+    val localVideo = calls.localVideo
+    val remoteTrack = calls.remoteTrack
+
+    /** Contesto EGL condiviso: i renderer devono usare lo stesso della factory,
+     *  o le tracce non si disegnano. */
+    val eglBaseContext: EglBase.Context get() = webrtc.eglBase.eglBaseContext
+
+    private val _peerName = MutableStateFlow("")
+    val peerName: StateFlow<String> = _peerName.asStateFlow()
+
+    /** Serve alla UI per decidere se mostrare i pulsanti di chiamata: con le
+     *  chiamate spente non devono comparire affatto. */
+    val settings: StateFlow<CallSettings> = settingsRepository.settings
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CallSettings())
+
+    init {
+        // Il nome si risolve dal database LOCALE, mai da un relay. Andare a
+        // chiedere il profilo mentre squilla ritarderebbe lo squillo e aprirebbe
+        // una connessione verso relay scelti da chi chiama. Senza dati locali
+        // resta l'npub abbreviata, che è corretta e non spoofabile.
+        calls.state
+            .map { it.peerPubkey }
+            .distinctUntilChanged()
+            .onEach { pubkey ->
+                _peerName.value = if (pubkey == null) "" else resolveName(pubkey)
+            }
+            .launchIn(viewModelScope)
+    }
+
+    private suspend fun resolveName(pubkey: String): String {
+        val nickname = runCatching { contactDao.get().getContactOnce(pubkey)?.nickname }.getOrNull()
+        val profile = runCatching { profileDao.get().getProfileOnce(pubkey) }.getOrNull()
+        return DisplayNameResolver.resolve(nickname, profile, pubkey)
+    }
+
+    fun startCall(peerPubkey: String, video: Boolean) {
+        viewModelScope.launch {
+            calls.startCall(peerPubkey, if (video) NipAC.CallType.VIDEO else NipAC.CallType.VOICE)
+        }
+    }
+
+    fun accept() = viewModelScope.launch { calls.accept() }
+
+    fun reject() = viewModelScope.launch { calls.reject() }
+
+    fun hangup() = viewModelScope.launch { calls.hangup() }
+
+    fun toggleMic() = calls.toggleMic()
+
+    fun toggleCamera() = calls.toggleCamera()
+
+    fun dismissError() = calls.dismissError()
+}

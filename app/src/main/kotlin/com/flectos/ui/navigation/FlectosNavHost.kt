@@ -16,6 +16,7 @@ import androidx.navigation.navArgument
 import com.flectos.ui.auth.LockScreen
 import com.flectos.ui.auth.LoginScreen
 import com.flectos.ui.auth.LoginViewModel
+import com.flectos.ui.calls.CallOverlay
 import com.flectos.ui.chat.ChatScreen
 import com.flectos.ui.chat.GroupChatScreen
 import com.flectos.ui.chat.GroupInfoScreen
@@ -158,6 +159,15 @@ fun FlectosNavHost(
                     )
                 }
             }
+        }
+
+        // La chiamata sta FUORI dal NavHost: deve poter comparire da qualunque
+        // schermata, e non è una destinazione di navigazione — tornarci col tasto
+        // indietro non avrebbe senso. Ultimo figlio del Box, quindi sopra a tutto
+        // tranne il blocco: con l'app bloccata non si risponde a niente, o la
+        // schermata di chiamata diventerebbe un modo per scavalcare la biometrica.
+        if (isLoggedIn && !isAppLocked) {
+            CallOverlay()
         }
 
         if (isAppLocked) {
