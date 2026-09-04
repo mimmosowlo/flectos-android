@@ -23,7 +23,9 @@ import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.PhoneInTalk
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material3.AlertDialog
@@ -235,6 +237,18 @@ private fun ActiveCall(vm: CallViewModel, state: CallManager.UiState, peerName: 
                     background = Color.White.copy(alpha = 0.15f),
                     onClick = { vm.toggleMic() },
                 )
+                // In videochiamata il vivavoce non è una scelta: il telefono è
+                // davanti agli occhi, non all'orecchio. Il pulsante non compare
+                // invece di comparire e non fare niente.
+                if (state.callType != NipAC.CallType.VIDEO) {
+                    val speaker by vm.speakerOn.collectAsState()
+                    RoundAction(
+                        icon = if (speaker) Icons.Default.VolumeUp else Icons.Default.PhoneInTalk,
+                        label = if (speaker) "Vivavoce" else "Auricolare",
+                        background = if (speaker) Color.White.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.15f),
+                        onClick = { vm.toggleSpeaker() },
+                    )
+                }
                 if (state.callType == NipAC.CallType.VIDEO) {
                     RoundAction(
                         icon = if (state.cameraOff) Icons.Default.VideocamOff else Icons.Default.Videocam,

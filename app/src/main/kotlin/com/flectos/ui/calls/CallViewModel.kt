@@ -6,6 +6,7 @@ import com.flectos.data.local.CallSettings
 import com.flectos.data.local.CallSettingsRepository
 import com.flectos.data.local.ContactDao
 import com.flectos.data.local.ProfileDao
+import com.flectos.data.calls.CallAudioRouter
 import com.flectos.domain.DisplayNameResolver
 import com.flectos.domain.calls.CallManager
 import com.flectos.domain.calls.NipAC
@@ -28,6 +29,7 @@ import javax.inject.Inject
 class CallViewModel @Inject constructor(
     private val calls: CallManager,
     private val webrtc: WebRtcFactory,
+    private val audioRouter: CallAudioRouter,
     settingsRepository: CallSettingsRepository,
     private val profileDao: dagger.Lazy<ProfileDao>,
     private val contactDao: dagger.Lazy<ContactDao>,
@@ -36,6 +38,9 @@ class CallViewModel @Inject constructor(
     val state = calls.state
     val localVideo = calls.localVideo
     val remoteTrack = calls.remoteTrack
+
+    /** Vivavoce: acceso/spento in chiamata vocale, imposto in videochiamata. */
+    val speakerOn = audioRouter.speakerOn
 
     /** Contesto EGL condiviso: i renderer devono usare lo stesso della factory,
      *  o le tracce non si disegnano. */
@@ -84,6 +89,8 @@ class CallViewModel @Inject constructor(
     fun toggleMic() = calls.toggleMic()
 
     fun toggleCamera() = calls.toggleCamera()
+
+    fun toggleSpeaker() = audioRouter.toggle()
 
     fun dismissError() = calls.dismissError()
 }

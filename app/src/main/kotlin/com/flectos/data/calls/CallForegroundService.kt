@@ -4,7 +4,6 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.media.AudioManager
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
@@ -31,6 +30,7 @@ import javax.inject.Inject
 class CallForegroundService : Service() {
 
     @Inject lateinit var notifier: CallNotifier
+    @Inject lateinit var audioRouter: CallAudioRouter
 
     private var audioConfigurato = false
 
@@ -64,31 +64,10 @@ class CallForegroundService : Service() {
         return START_NOT_STICKY
     }
 
-    /**
-     * Instrada l'audio come una telefonata invece che come un contenuto
-     * multimediale: senza, la voce esce dall'altoparlante a volume media e la
-     * cancellazione d'eco non entra mai in funzione.
-     */
     private fun configuraAudio(video: Boolean) {
         if (audioConfigurato) return
-        val am = getSystemService(AudioManager::class.java) ?: return
-        runCatching {
-            am.mode = AudioManager.MODE_IN_COMMUNICATION
-            // Vivavoce solo in video: con lo schermo davanti il telefono non è
-            // all'orecchio. In vocale si lascia il comportamento naturale.
-            @Suppress("DEPRECATION")
-            am.isSpeakerphoneOn = video
-        }
+        audioRouter.start(video)
         audioConfigurato = true
-    }
-
-    private fun ripristinaAudio() {
-        val am = getSystemService(AudioManager::class.java) ?: return
-        runCatching {
-            @Suppress("DEPRECATION")
-            am.isSpeakerphoneOn = false
-            am.mode = AudioManager.MODE_NORMAL
-        }
     }
 
     private fun tipiServizio(video: Boolean): Int {
@@ -99,7 +78,7 @@ class CallForegroundService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
-        ripristinaAudio()
+        audioRouter.stop()
     }
 
     companion object {
