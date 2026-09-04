@@ -142,6 +142,11 @@ class CallSession private constructor(
     private var connectedAtMs = 0L
     private var relayForced = false
     private var relayInConfig = false
+    /** È mai passata dal relay: serve allo storico, non all'indicatore. */
+    @Volatile private var relayDetected = false
+    /** Cosa sta dicendo l'indicatore adesso, per non riemettere invano. */
+    @Volatile private var relayShown = false
+    private var relayWatchJob: Job? = null
     @Volatile private var iceRestartTried = false
     @Volatile private var ended = false
 
@@ -168,6 +173,10 @@ class CallSession private constructor(
         const val CONNECT_RECOVERY_MS = 8_000L
         /** Dopo il tentativo col relay, quanto ancora prima di arrendersi. */
         const val CONNECT_GIVEUP_MS = 25_000L
+
+        // Ogni quanto si ricontrolla che l'indicatore di relay dica ancora il
+        // vero. ICE può cambiare la coppia selezionata in qualsiasi momento.
+        const val RELAY_WATCH_MS = 5_000L
 
         /** Fine della raccolta ICE, nella forma prevista dalla spec. */
         private val END_OF_CANDIDATES = NipAC.IceCandidate(candidate = "", sdpMid = null, sdpMLineIndex = null)
@@ -393,6 +402,7 @@ class CallSession private constructor(
         // alcun candidate e la chiamata non parte. Meglio una chiamata diretta
         // di una che non squilla — e la UI lo dice.
         relayForced = deps.forceRelay() && risolta.hasRelay
+        relayShown = relayForced
         events.onRelayDecided(relayForced)
 
         // Il relay lo mette chi chiama. Quando entrambi i peer ne offrono uno è
@@ -499,6 +509,11 @@ class CallSession private constructor(
                     connectedAtMs = deps.nowMs()
                     setState(State.CONNECTED)
                 }
+                // Fuori dal ramo "prima volta": dopo un restart ICE si torna qui
+                // con la sessione già connessa, ed è esattamente il momento in cui
+                // il percorso può essere passato da diretto a relay o viceversa.
+                scope.launch { refreshRelayIndicator() }
+                startRelayWatch()
             }
             PeerConnection.IceConnectionState.DISCONNECTED -> {
                 // Spesso rientra da sola: si concede una finestra prima di
@@ -532,6 +547,88 @@ class CallSession private constructor(
         // Il restart richiede tempo suo: si riapre la finestra prima di arrendersi.
         if (state == State.CONNECTING) armConnectTimeout(CONNECT_GIVEUP_MS)
         scope.launch { if (relayInConfig) renegotiate(iceRestart = true) else addRelayAndRestart() }
+    }
+
+    // ── Indicatore di relay ──────────────────────────────────────────────────
+
+    /**
+     * Il nostro indirizzo sta passando dal relay, ADESSO? `null` se non si può
+     * saperlo.
+     *
+     * Si guarda il candidate LOCALE della coppia SELEZIONATA. Due precisazioni
+     * che sembrano dettagli e non lo sono:
+     *
+     * - il candidate remoto non c'entra. Un relay dall'altra parte nasconde
+     *   l'indirizzo del peer a noi, non il nostro a lui: con TURN è chi alloca a
+     *   dover creare una permission verso l'indirizzo dell'altro, quindi il
+     *   nostro esce comunque. L'unica cosa che ci nasconde è un relay NOSTRO.
+     * - la coppia dev'essere quella selezionata, non una qualsiasi riuscita. ICE
+     *   può averne diverse in stato "succeeded" e usarne una sola: dire "relay"
+     *   perché ne esiste una inutilizzata sarebbe una protezione inventata.
+     */
+    private suspend fun currentRelayState(): Boolean? {
+        // Con IceTransportsType.RELAY non esistono candidate locali che non siano
+        // relay: non c'è niente da verificare.
+        if (relayForced) return true
+        val pc = this.pc ?: return null
+        val report = try {
+            suspendCancellableCoroutine<org.webrtc.RTCStatsReport?> { cont ->
+                pc.getStats { r -> if (cont.isActive) cont.resume(r) }
+            }
+        } catch (e: Exception) {
+            null
+        } ?: return null
+
+        val stats = report.statsMap
+        val selectedId = stats.values
+            .firstOrNull { it.type == "transport" }
+            ?.members?.get("selectedCandidatePairId") as? String
+        val pair = selectedId?.let { stats[it] }
+            ?: stats.values.firstOrNull {
+                it.type == "candidate-pair" &&
+                    (it.members["selected"] == true ||
+                        (it.members["nominated"] == true && it.members["state"] == "succeeded"))
+            }
+        val localId = pair?.members?.get("localCandidateId") as? String ?: return null
+        val tipo = stats[localId]?.members?.get("candidateType") as? String ?: return null
+        return tipo == "relay"
+    }
+
+    /**
+     * Riallinea l'indicatore alla realtà, in entrambe le direzioni.
+     *
+     * Non basta guardare una volta all'aggancio: ICE può cambiare la coppia
+     * selezionata in corsa (cambio rete, restart, una coppia migliore che vince),
+     * e un indicatore fermo al primo valore finirebbe per dire "indirizzo non
+     * rivelato" mentre l'indirizzo è appena uscito. È l'unica riga della UI che
+     * fa una promessa di privacy verificabile: o è vera in ogni istante, o è
+     * peggio che non averla.
+     */
+    private suspend fun refreshRelayIndicator() {
+        val adesso = currentRelayState() ?: return
+        // Per lo storico la domanda è diversa — «è mai passata dal relay» —
+        // quindi lì il vero resta appiccicato.
+        if (adesso) relayDetected = true
+        if (adesso != relayShown) {
+            relayShown = adesso
+            events.onRelayDecided(adesso)
+        }
+    }
+
+    private fun startRelayWatch() {
+        if (relayWatchJob?.isActive == true) return
+        relayWatchJob = scope.launch {
+            while (!ended) {
+                delay(RELAY_WATCH_MS)
+                if (ended) return@launch
+                refreshRelayIndicator()
+            }
+        }
+    }
+
+    private fun clearRelayWatch() {
+        relayWatchJob?.cancel()
+        relayWatchJob = null
     }
 
     /**
@@ -678,6 +775,7 @@ class CallSession private constructor(
         clearRingTimeout()
         clearDisconnectTimer()
         clearConnectTimeout()
+        clearRelayWatch()
 
         val answered = connectedAtMs > 0L
         val durata = if (answered) (deps.nowMs() - connectedAtMs) / 1000 else 0L
@@ -697,7 +795,10 @@ class CallSession private constructor(
         pc = null
 
         setState(State.ENDED)
-        events.onEnded(EndInfo(callId, reason, durata, relayForced, answered))
+        // Per lo storico la domanda è «è passata dal relay», non «l'avevamo
+        // chiesto»: una chiamata recuperata col relay dopo un fallimento ICE ci
+        // è passata davvero, anche senza che nessuno l'avesse imposto.
+        events.onEnded(EndInfo(callId, reason, durata, relayForced || relayDetected, answered))
     }
 }
 
