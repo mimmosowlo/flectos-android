@@ -6,6 +6,7 @@ import com.flectos.data.local.CallSettings
 import com.flectos.data.local.CallSettingsRepository
 import com.flectos.data.local.ContactDao
 import com.flectos.data.local.ProfileDao
+import com.flectos.data.calls.AudioOut
 import com.flectos.data.calls.CallAudioRouter
 import com.flectos.domain.DisplayNameResolver
 import com.flectos.domain.calls.CallManager
@@ -39,8 +40,9 @@ class CallViewModel @Inject constructor(
     val localVideo = calls.localVideo
     val remoteTrack = calls.remoteTrack
 
-    /** Vivavoce: acceso/spento in chiamata vocale, imposto in videochiamata. */
-    val speakerOn = audioRouter.speakerOn
+    /** Uscite audio disponibili e quella in uso. */
+    val audioDevices = audioRouter.devices
+    val audioSelected = audioRouter.selected
 
     /** Contesto EGL condiviso: i renderer devono usare lo stesso della factory,
      *  o le tracce non si disegnano. */
@@ -90,7 +92,12 @@ class CallViewModel @Inject constructor(
 
     fun toggleCamera() = calls.toggleCamera()
 
-    fun toggleSpeaker() = audioRouter.toggle()
+    fun toggleSpeaker() = audioRouter.toggleSpeaker()
+
+    fun selectAudioDevice(out: AudioOut) = audioRouter.select(out)
+
+    /** Da chiamare all'apertura del menu: cuffie e Bluetooth vanno e vengono. */
+    fun refreshAudioDevices() = audioRouter.aggiornaDispositivi()
 
     fun dismissError() = calls.dismissError()
 }

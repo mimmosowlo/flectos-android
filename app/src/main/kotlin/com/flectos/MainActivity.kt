@@ -27,6 +27,7 @@ import com.flectos.data.local.DatabaseHolder
 import com.flectos.data.local.ThemePreference
 import com.flectos.data.local.ThemeRepository
 import com.flectos.data.notifications.AppStateTracker
+import com.flectos.data.notifications.CallNotifier
 import com.flectos.data.notifications.NotificationHelper
 import com.flectos.data.remote.NostrWebSocketService
 import com.flectos.di.DatabaseModule

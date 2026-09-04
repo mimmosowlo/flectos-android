@@ -1,10 +1,12 @@
 package com.flectos.ui.calls
 
 import android.Manifest
+import android.media.AudioDeviceInfo
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
+import androidx.compose.material.icons.filled.Headset
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.PhoneInTalk
@@ -29,6 +32,8 @@ import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -37,6 +42,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -237,18 +245,7 @@ private fun ActiveCall(vm: CallViewModel, state: CallManager.UiState, peerName: 
                     background = Color.White.copy(alpha = 0.15f),
                     onClick = { vm.toggleMic() },
                 )
-                // In videochiamata il vivavoce non è una scelta: il telefono è
-                // davanti agli occhi, non all'orecchio. Il pulsante non compare
-                // invece di comparire e non fare niente.
-                if (state.callType != NipAC.CallType.VIDEO) {
-                    val speaker by vm.speakerOn.collectAsState()
-                    RoundAction(
-                        icon = if (speaker) Icons.Default.VolumeUp else Icons.Default.PhoneInTalk,
-                        label = if (speaker) "Vivavoce" else "Auricolare",
-                        background = if (speaker) Color.White.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.15f),
-                        onClick = { vm.toggleSpeaker() },
-                    )
-                }
+                AudioOutputAction(vm)
                 if (state.callType == NipAC.CallType.VIDEO) {
                     RoundAction(
                         icon = if (state.cameraOff) Icons.Default.VideocamOff else Icons.Default.Videocam,
@@ -262,6 +259,53 @@ private fun ActiveCall(vm: CallViewModel, state: CallManager.UiState, peerName: 
                     label = "Chiudi",
                     background = Color(0xFFDC2626),
                     onClick = { vm.hangup() },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Uscita audio: un tocco commuta capsula ⇄ vivavoce, una pressione lunga apre
+ * l'elenco completo.
+ *
+ * Il caso frequente — "voglio sentire in vivavoce" — resta un tocco solo; le
+ * cuffie e il Bluetooth stanno un gesto più in là invece di occupare un secondo
+ * pulsante che nella maggior parte delle chiamate non serve. Con un solo
+ * dispositivo disponibile il menu non si apre: non c'è niente da scegliere.
+ */
+@Composable
+private fun AudioOutputAction(vm: CallViewModel) {
+    val dispositivi by vm.audioDevices.collectAsState()
+    val scelto by vm.audioSelected.collectAsState()
+    var menu by remember { mutableStateOf(false) }
+
+    val icona = when {
+        scelto == null -> Icons.Default.PhoneInTalk
+        scelto!!.isSpeaker -> Icons.Default.VolumeUp
+        scelto!!.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> Icons.Default.PhoneInTalk
+        else -> Icons.Default.Headset
+    }
+
+    Box {
+        RoundAction(
+            icon = icona,
+            label = scelto?.label ?: "Audio",
+            background = if (scelto?.isSpeaker == true) Color.White.copy(alpha = 0.30f)
+            else Color.White.copy(alpha = 0.15f),
+            onClick = { vm.toggleSpeaker() },
+            onLongClick = {
+                // Cuffie e Bluetooth vanno e vengono: l'elenco si rilegge
+                // all'apertura, non una volta all'inizio della chiamata.
+                vm.refreshAudioDevices()
+                if (dispositivi.size > 1) menu = true
+            },
+        )
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            dispositivi.forEach { d ->
+                DropdownMenuItem(
+                    text = { Text((if (d.id == scelto?.id) "✓  " else "") + d.label) },
+                    onClick = { menu = false; vm.selectAudioDevice(d) },
                 )
             }
         }
@@ -292,12 +336,14 @@ private fun RelayIndicator(relayActive: Boolean) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RoundAction(
     icon: ImageVector,
     label: String,
     background: Color,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
@@ -305,7 +351,7 @@ private fun RoundAction(
                 .size(64.dp)
                 .clip(CircleShape)
                 .background(background)
-                .clickable(onClick = onClick),
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(28.dp))
