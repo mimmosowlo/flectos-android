@@ -35,6 +35,12 @@ class NostrWebSocketService : Service() {
     @Inject lateinit var databaseHolder: com.flectos.data.local.DatabaseHolder
     @Inject lateinit var relayRepository: RelayRepository
     @Inject lateinit var inboxRepository: InboxRepository
+    /**
+     * Segnalazione delle chiamate. Non è lazy come MessageRepository perché non
+     * tocca nessun DAO: dipende solo dal client WebSocket e dalla cifratura,
+     * quindi può esistere anche prima che il database sia stato aperto.
+     */
+    @Inject lateinit var callSignaling: com.flectos.data.repository.CallSignalingRepository
     @Inject lateinit var networkMonitor: NetworkMonitor
     @Inject lateinit var keyManager: KeyManager
     @Inject lateinit var notificationHelper: NotificationHelper
@@ -99,6 +105,11 @@ class NostrWebSocketService : Service() {
                 // Stesso ordine del ViewModel (FIX S55): registra la sub PRIMA di
                 // connettere i relay, così è sempre presente quando arriva l'OK dell'AUTH.
                 messageRepository.get().subscribeToMessages(pubkey)
+                // Segnalazione chiamate: subscription separata dai DM, con un
+                // `since` diverso e nessuno storico da recuperare. Qui e non nel
+                // ViewModel perché una chiamata deve poter squillare anche con
+                // l'app in background — è il Service a tenere vive le connessioni.
+                callSignaling.subscribe(pubkey)
                 // Idratazione di riserva dello stato inbox, dal proprio kind:10050.
                 // La via principale è l'entitlement (ConversationViewModel.reconcileInbox);
                 // questa copre i casi in cui quella non risponde — offline, server giù,
