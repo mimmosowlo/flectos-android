@@ -260,6 +260,15 @@ class CallSession private constructor(
             pc.setLocalDescriptionAwait(offer)
             s.setState(State.OFFERING)
             s.send(NipAC.buildOffer(s.callId, peerPubkey, pc.localDescription?.description ?: offer.description, callType))
+            // `send` NON rilancia: su un fallimento critico chiude la sessione e
+            // basta. Senza questo controllo si restituirebbe una sessione GIÀ
+            // MORTA, che CallManager metterebbe in `session` — e da lì il guard
+            // "una chiamata alla volta" bloccherebbe ogni chiamata futura, con
+            // la suoneria che nessuno ferma più e un 25053 fantasma dopo
+            // sessanta secondi. Basta un relay irraggiungibile.
+            if (s.currentState() == State.ENDED) {
+                throw IllegalStateException("segnale non recapitato a nessun relay")
+            }
             s.flushOutgoingCandidates()
             s.armRingTimeout()
             return s
@@ -792,6 +801,10 @@ class CallSession private constructor(
     }
 
     private fun armRingTimeout() {
+        // Difesa in profondità: armare un timer su una sessione già chiusa
+        // produrrebbe, sessanta secondi dopo, un 25053 per una chiamata che non
+        // è mai esistita.
+        if (ended) return
         clearRingTimeout()
         ringJob = scope.launch {
             delay(RING_TIMEOUT_MS)
