@@ -167,7 +167,8 @@ class CallSession private constructor(
     @Volatile private var relayShown = RelayStatus()
     private var relayWatchJob: Job? = null
     @Volatile private var iceRestartTried = false
-    @Volatile private var ended = false
+    private val endedFlag = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val ended: Boolean get() = endedFlag.get()
 
     fun currentState(): State = state
     fun isPolite(): Boolean = polite
@@ -304,7 +305,10 @@ class CallSession private constructor(
 
     /** Accetta: da qui in poi il nostro indirizzo diventa visibile al peer. */
     suspend fun accept() {
-        if (state != State.INCOMING) return
+        // `ended` va controllato oltre allo stato: il timeout di squillo e
+        // l'hangup remoto chiudono la sessione da un altro thread, e il mutex di
+        // CallManager non li tocca.
+        if (ended || state != State.INCOMING) return
         val offer = pendingOffer ?: return
         clearRingTimeout()
         try {
@@ -319,6 +323,10 @@ class CallSession private constructor(
             send(NipAC.buildAnswer(callId, peerPubkey, pc.localDescription?.description ?: answer.description))
             flushOutgoingCandidates()
         } catch (e: Exception) {
+            // Sessione già chiusa (l'altro ha riagganciato mentre il permesso
+            // era sullo schermo, o è scaduto lo squillo): è successo quello che
+            // doveva, non c'è nessun guasto da mostrare.
+            if (ended) return
             fail("Impossibile accettare la chiamata: ${e.message}")
         }
     }
@@ -429,7 +437,16 @@ class CallSession private constructor(
         // davvero: con iceTransportsType RELAY e nessun server, ICE non genera
         // alcun candidate e la chiamata non parte. Meglio una chiamata diretta
         // di una che non squilla — e la UI lo dice.
-        relayForced = deps.forceRelay() && risolta.hasRelay
+        val forzato = deps.forceRelay() && risolta.hasRelay
+
+        // Le due letture sopra SOSPENDONO: la rete per le credenziali ICE,
+        // DataStore e Room per la preferenza. In quella finestra il timeout di
+        // squillo o un hangup remoto possono aver chiuso la sessione — e `end()`
+        // gira su un altro thread, senza il mutex di CallManager. Tutto ciò che
+        // creassimo adesso resterebbe orfano: microfono compreso, perché end()
+        // ha già rilasciato quello che esisteva in quel momento.
+        if (ended) throw IllegalStateException("chiamata chiusa prima che i media fossero pronti")
+        relayForced = forzato
         // Con IceTransportsType.RELAY non vengono generati candidate host o
         // srflx: non c'è nessun indirizzo da esporre, ed è l'unico caso in cui
         // si può affermarlo. Altrove l'esposizione si constata guardando cosa
@@ -476,6 +493,33 @@ class CallSession private constructor(
                 events.onLocalVideo(bundle.track)
             }
         }
+
+        // Ricontrollo dopo la creazione: `end()` può essere arrivata da un altro
+        // thread mentre allocavamo le risorse native. Se è successo, quello che
+        // abbiamo appena creato non lo rilascerebbe più nessuno.
+        if (ended) {
+            releaseMedia()
+            throw IllegalStateException("chiamata chiusa prima che i media fossero pronti")
+        }
+    }
+
+    /**
+     * Rilascia microfono, fotocamera e PeerConnection. Idempotente.
+     *
+     * Estratta perché la chiusura avviene da DUE strade — `end()` e il
+     * ricontrollo in `openMedia` — e due copie divergerebbero: basta
+     * dimenticarne una per lasciare il microfono acceso a chiamata finita.
+     */
+    private fun releaseMedia() {
+        video?.release()
+        video = null
+        runCatching { audioTrack?.dispose() }
+        runCatching { audioSource?.dispose() }
+        audioTrack = null
+        audioSource = null
+        runCatching { pc?.close() }
+        runCatching { pc?.dispose() }
+        pc = null
     }
 
     private val observer = object : PeerConnection.Observer {
@@ -834,8 +878,12 @@ class CallSession private constructor(
 
     /** Chiude la sessione. Idempotente: hangup locale e remoto possono incrociarsi. */
     fun end(reason: EndReason) {
-        if (ended) return
-        ended = true
+        // compareAndSet e non `if (ended) { ended = true }`: quel controllo su un
+        // campo, per quanto @Volatile, non è atomico, ed `end()` arriva da
+        // thread diversi — timer, callback WebRTC, comando dell'utente. Due
+        // ingressi simultanei rilascerebbero due volte le stesse risorse native
+        // e pubblicherebbero due esiti per la stessa chiamata.
+        if (!endedFlag.compareAndSet(false, true)) return
         clearRingTimeout()
         clearDisconnectTimer()
         clearConnectTimeout()
@@ -844,19 +892,11 @@ class CallSession private constructor(
         val answered = connectedAtMs > 0L
         val durata = if (answered) (deps.nowMs() - connectedAtMs) / 1000 else 0L
 
-        video?.release()
-        video = null
-        runCatching { audioTrack?.dispose() }
-        runCatching { audioSource?.dispose() }
-        audioTrack = null
-        audioSource = null
+        releaseMedia()
 
         // I candidate ancora in coda per questa chiamata non servono più.
         takeGlobalCandidates(peerPubkey, callId)
         sessionCandidates.clear()
-        runCatching { pc?.close() }
-        runCatching { pc?.dispose() }
-        pc = null
 
         setState(State.ENDED)
         // Per lo storico la domanda è «è passata dal relay», non «l'avevamo

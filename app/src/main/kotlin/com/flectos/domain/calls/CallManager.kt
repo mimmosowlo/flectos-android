@@ -378,6 +378,13 @@ class CallManager @Inject constructor(
             }
 
             override fun onEnded(info: CallSession.EndInfo) {
+                // Solo se è ANCORA la nostra: `end()` arriva anche da timer e
+                // callback WebRTC, che il mutex non trattiene. Fra l'inizio di
+                // `end()` su una sessione vecchia e questa riga può essere già
+                // stata registrata una chiamata nuova, e azzerarla alla cieca la
+                // scollegherebbe — segnali non più instradati e hangup che non
+                // fa niente, con il microfono acceso.
+                if (session?.callId != info.callId) return
                 session = null
                 _localVideo.value = null
                 _remoteTrack.value = null
