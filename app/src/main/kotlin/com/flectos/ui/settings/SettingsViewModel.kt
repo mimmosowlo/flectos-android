@@ -69,6 +69,8 @@ class SettingsViewModel @Inject constructor(
     private val entitlementRepository: com.flectos.data.repository.EntitlementRepository,
     private val backupRepository: BackupRepository,
     private val callManager: com.flectos.domain.calls.CallManager,
+    private val callSettingsRepository: com.flectos.data.local.CallSettingsRepository,
+    private val iceServersRepository: com.flectos.data.repository.IceServersRepository,
 ) : ViewModel() {
 
     // ── Multi-account ──────────────────────────────────────────────────────────
@@ -355,6 +357,65 @@ class SettingsViewModel @Inject constructor(
 
     fun resetBlossomServer() {
         viewModelScope.launch { relayRepository.setBlossomServer(RelayRepository.DEFAULT_BLOSSOM_SERVER) }
+    }
+
+    // ── Chiamate ───────────────────────────────────────────────────────────────
+
+    val callSettings: StateFlow<com.flectos.data.local.CallSettings> =
+        callSettingsRepository.settings.stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000),
+            com.flectos.data.local.CallSettings(),
+        )
+
+    /**
+     * Esiste un TURN utilizzabile? `null` finche' non si sa.
+     *
+     * Serve a non promettere una protezione che non possiamo applicare: le due
+     * opzioni "nascondi il mio indirizzo" non hanno alcun effetto senza un
+     * relay, e mostrarle attive sarebbe una bugia rivolta proprio a chi si e'
+     * preso la briga di configurarsi. E' la stessa lezione gia' imparata sul
+     * web, portata qui prima che l'errore si ripeta.
+     */
+    private val _relayDisponibile = MutableStateFlow<Boolean?>(null)
+    val relayDisponibile: StateFlow<Boolean?> = _relayDisponibile
+
+    /**
+     * Interroga la rete SOLO a chiamate accese: la richiesta e' firmata NIP-98,
+     * e con Amber quella firma e' un giro di andata e ritorno che non va imposto
+     * a chi apre le Impostazioni per tutt'altro.
+     */
+    fun refreshRelayAvailability() {
+        viewModelScope.launch {
+            if (!callSettingsRepository.current().callsEnabled) {
+                _relayDisponibile.value = null
+                return@launch
+            }
+            _relayDisponibile.value = runCatching { iceServersRepository.resolve().hasRelay }.getOrDefault(false)
+        }
+    }
+
+    fun setCallsEnabled(v: Boolean) {
+        viewModelScope.launch {
+            callSettingsRepository.setCallsEnabled(v)
+            refreshRelayAvailability()
+        }
+    }
+
+    fun setVideoCallsEnabled(v: Boolean) {
+        viewModelScope.launch { callSettingsRepository.setVideoCallsEnabled(v) }
+    }
+
+    fun setCallsAllowFrom(v: com.flectos.data.local.CallsAllowFrom) {
+        viewModelScope.launch { callSettingsRepository.setAllowFrom(v) }
+    }
+
+    fun setCallsRelayStrangers(v: Boolean) {
+        viewModelScope.launch { callSettingsRepository.setRelayStrangers(v) }
+    }
+
+    fun setCallsForceRelay(v: Boolean) {
+        viewModelScope.launch { callSettingsRepository.setForceRelay(v) }
     }
 
     val showExternalAvatars: StateFlow<Boolean> = relayRepository.showExternalAvatars

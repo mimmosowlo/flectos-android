@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Inbox
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.ManageAccounts
 import androidx.compose.material.icons.filled.Palette
@@ -50,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.flectos.data.local.CallsAllowFrom
 import com.flectos.data.local.ThemePreference
 import com.flectos.data.remote.RelayStatus
 import com.flectos.domain.crypto.NpubUtils
@@ -148,6 +150,11 @@ fun SettingsScreen(
     val showExternalAvatars by viewModel.showExternalAvatars.collectAsState()
     val showConversationPreview by viewModel.showConversationPreview.collectAsState()
     val relayDiscovery by viewModel.relayDiscovery.collectAsState()
+    val callSettings by viewModel.callSettings.collectAsState()
+    val relayDisponibile by viewModel.relayDisponibile.collectAsState()
+    // Si rilegge all'apertura: l'entitlement puo' essere cambiato altrove (o essere
+    // appena stato comprato), e un valore vecchio farebbe promettere il falso.
+    LaunchedEffect(Unit) { viewModel.refreshRelayAvailability() }
     // Serve alla postura: un server di upload di terzi carica i media pubblici
     // in chiaro fuori dalla nostra infrastruttura. `blossomServer` dà l'host
     // "proprio" con cui confrontarlo, senza doverlo cablare qui.
@@ -899,6 +906,114 @@ fun SettingsScreen(
                                 onClick = { viewModel.setTheme(ThemePreference.DARK) },
                                 shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3)
                             ) { Text("Scuro") }
+                        }
+                    }
+                }
+            }
+
+            // ── Sezione Chiamate ────────────────────────────────────
+            item {
+                Spacer(Modifier.height(8.dp))
+                SettingsSectionHeader("Chiamate", Icons.Default.Call)
+            }
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        // SPENTE per default, ed e' una scelta di privacy non di
+                        // prudenza: finche' e' spento nessuno puo' far squillare il
+                        // telefono, quindi nessuno puo' usare una chiamata come sonda
+                        // di presenza. Gli offer vengono ignorati senza nemmeno un
+                        // rifiuto — un rifiuto confermerebbe che sei online.
+                        SettingToggleRow(
+                            title = "Ricevi e avvia chiamate",
+                            description = if (callSettings.callsEnabled)
+                                "Voce e video sono attivi su questa identita'."
+                            else
+                                "Nessuno puo' farti squillare, e non compare il pulsante per chiamare.",
+                            checked = callSettings.callsEnabled,
+                            onCheckedChange = { viewModel.setCallsEnabled(it) },
+                        )
+                        SettingToggleRow(
+                            title = "Videochiamate",
+                            description = if (callSettings.videoCallsEnabled)
+                                "La fotocamera viene chiesta solo al momento della videochiamata."
+                            else
+                                "Una videochiamata in arrivo viene gestita come vocale.",
+                            checked = callSettings.videoCallsEnabled,
+                            onCheckedChange = { viewModel.setVideoCallsEnabled(it) },
+                            enabled = callSettings.callsEnabled,
+                        )
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                        // Non esiste "nessuno": quello e' gia' spegnere le chiamate, e
+                        // due interruttori per lo stesso stato mentono all'utente.
+                        SettingToggleRow(
+                            title = "Solo dai contatti salvati",
+                            description = if (callSettings.allowFrom == CallsAllowFrom.CONTACTS)
+                                "Chi non e' in rubrica non ti fa squillare, e non riceve un rifiuto."
+                            else
+                                "Chiunque conosca la tua chiave puo' farti squillare.",
+                            checked = callSettings.allowFrom == CallsAllowFrom.CONTACTS,
+                            onCheckedChange = {
+                                viewModel.setCallsAllowFrom(
+                                    if (it) CallsAllowFrom.CONTACTS else CallsAllowFrom.EVERYONE
+                                )
+                            },
+                            enabled = callSettings.callsEnabled,
+                            exposes = callSettings.callsEnabled && callSettings.allowFrom == CallsAllowFrom.EVERYONE,
+                        )
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                        SettingGroupCaption(
+                            "Chiamare qualcuno gli rivela il tuo indirizzo di rete, anche quello locale, " +
+                                "a meno che la chiamata non passi da un relay."
+                        )
+                        // Le due opzioni qui sotto NON proteggono se un relay non
+                        // esiste: senza, la chiamata parte comunque in diretta.
+                        // Mostrarle accese sarebbe una promessa che non manteniamo —
+                        // e' l'errore gia' corretto sul web, non lo si ripete qui.
+                        val senzaRelay = relayDisponibile == false
+                        SettingToggleRow(
+                            title = "Nascondilo a chi non e' in rubrica",
+                            description = when {
+                                senzaRelay -> "Nessun relay disponibile: tutte le chiamate sono dirette."
+                                callSettings.relayStrangers || callSettings.forceRelay ->
+                                    "Con i contatti salvati resta la connessione diretta, piu' veloce."
+                                else -> "Tutte le chiamate sono dirette."
+                            },
+                            checked = !senzaRelay && (callSettings.relayStrangers || callSettings.forceRelay),
+                            onCheckedChange = { viewModel.setCallsRelayStrangers(it) },
+                            enabled = callSettings.callsEnabled && !callSettings.forceRelay && !senzaRelay,
+                            exposes = callSettings.callsEnabled &&
+                                (senzaRelay || (!callSettings.forceRelay && !callSettings.relayStrangers)),
+                        )
+                        SettingToggleRow(
+                            title = "Nascondilo sempre",
+                            description = if (callSettings.forceRelay)
+                                "Anche con i contatti salvati. Connessione un po' piu' lenta."
+                            else
+                                "Con i contatti salvati la connessione resta diretta.",
+                            checked = callSettings.forceRelay,
+                            onCheckedChange = { viewModel.setCallsForceRelay(it) },
+                            enabled = callSettings.callsEnabled && !senzaRelay,
+                        )
+                        if (senzaRelay) {
+                            Text(
+                                "Richiede il piano Chiamate, oppure un tuo server TURN.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = PostureColors.bar(),
+                            )
                         }
                     }
                 }
