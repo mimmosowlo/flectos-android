@@ -54,6 +54,22 @@ object AmberSignerUtil {
             // prima volta che si aprono le Impostazioni. Vale per i login NUOVI: chi è
             // già loggato concede al primo prompt e poi Amber ricorda.
             put(JSONObject().apply { put("type", "sign_event"); put("kind", 27235) })
+            // Chiamate NIP-AC (25050-25055). Senza questi permessi ogni singolo
+            // segnale — offer, answer, OGNI candidate ICE, hangup — cade sul
+            // percorso foreground: Amber apre una modale per ciascuno, e le
+            // richieste concorrenti si rifiutano a vicenda. In pratica, con
+            // Amber le chiamate non funzionano affatto.
+            //
+            // Sono sei kind espliciti e non un `sign_event` senza `kind`, che
+            // vorrebbe dire chiedere il permesso di firmare QUALUNQUE cosa:
+            // l'elenco puntuale e' verificabile dall'utente nella modale di
+            // Amber, la delega in bianco no.
+            put(JSONObject().apply { put("type", "sign_event"); put("kind", 25050) })  // offer
+            put(JSONObject().apply { put("type", "sign_event"); put("kind", 25051) })  // answer
+            put(JSONObject().apply { put("type", "sign_event"); put("kind", 25052) })  // ICE candidate
+            put(JSONObject().apply { put("type", "sign_event"); put("kind", 25053) })  // hangup
+            put(JSONObject().apply { put("type", "sign_event"); put("kind", 25054) })  // reject
+            put(JSONObject().apply { put("type", "sign_event"); put("kind", 25055) })  // renegotiate
             put(JSONObject().apply { put("type", "nip44_encrypt") })
             put(JSONObject().apply { put("type", "nip44_decrypt") })
         }

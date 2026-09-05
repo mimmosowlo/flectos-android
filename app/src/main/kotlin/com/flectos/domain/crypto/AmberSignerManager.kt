@@ -2,6 +2,8 @@ package com.flectos.domain.crypto
 
 import android.util.Log
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -30,6 +32,21 @@ class AmberSignerManager @Inject constructor(
     private val keyManager: KeyManager
 ) {
     private val TAG = "AmberSigner"
+
+    /**
+     * Una sola richiesta foreground per volta.
+     *
+     * MainActivity ha UN solo slot `pending` e rifiuta all'istante chi arriva
+     * mentre e' occupato. Durante una chiamata i candidate ICE partono in
+     * parallelo — `scope.launch { send(...) }` uno per candidate — quindi si
+     * respingevano a vicenda e i segnali andavano persi in silenzio.
+     *
+     * Qui si mettono in fila invece di fallire. Non e' la soluzione al problema
+     * di fondo, che sono i permessi mancanti (vedi AmberSignerUtil): e' la rete
+     * di sicurezza per quando il percorso background non e' disponibile lo
+     * stesso. Il timeout di 30s sotto garantisce che la fila non si blocchi.
+     */
+    private val foregroundLock = Mutex()
 
     private val _requests = MutableSharedFlow<AmberSignerRequest>(extraBufferCapacity = 16)
     /** MainActivity osserva questo flow e gestisce il fallback foreground. */
@@ -77,7 +94,7 @@ class AmberSignerManager @Inject constructor(
         op: AmberOp,
         payload: String,
         counterparty: String
-    ): String {
+    ): String = foregroundLock.withLock {
         val deferred = CompletableDeferred<String>()
         val req = AmberSignerRequest(
             id = UUID.randomUUID().toString(),
@@ -94,7 +111,7 @@ class AmberSignerManager @Inject constructor(
         // tryEmit() ritorna true anche senza subscriber: aggiungiamo un timeout
         // così se MainActivity non è in foreground la coroutine non resta appesa
         // e il chiamante riceve AmberUnavailableException (→ notifica generica).
-        return withTimeoutOrNull(30_000L) { deferred.await() }
+        withTimeoutOrNull(30_000L) { deferred.await() }
             ?: throw AmberCryptoProvider.AmberUnavailableException(op.name)
     }
 
