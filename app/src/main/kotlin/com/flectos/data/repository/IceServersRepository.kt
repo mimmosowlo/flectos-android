@@ -13,6 +13,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.concurrent.TimeUnit
 import org.webrtc.PeerConnection
 import java.security.MessageDigest
 import javax.inject.Inject
@@ -67,6 +68,25 @@ class IceServersRepository @Inject constructor(
         val expiresAtMs: Long,
     )
 
+    /**
+     * Client con un tetto di tempo PROPRIO.
+     *
+     * Quello condiviso ha `readTimeout(0)` — nessun timeout — ed è giusto così:
+     * serve anche ai WebSocket dei relay, dove un'attesa lunga è la norma. Ma
+     * questa richiesta gira DENTRO il mutex di CallManager: se il server accetta
+     * la connessione e poi tace, resta appesa per sempre e con lei l'intero
+     * instradamento dei segnali. Nessuna chiamata squillerebbe più, senza un
+     * errore, fino al riavvio dell'app.
+     *
+     * `callTimeout` limita l'operazione INTERA (connessione, invio, lettura), che
+     * è l'unica garanzia che serve qui. `newBuilder()` condivide pool di
+     * connessioni e dispatcher: non è un secondo client, è lo stesso con un
+     * limite in più.
+     */
+    private val httpClient: OkHttpClient by lazy {
+        okHttpClient.newBuilder().callTimeout(8, TimeUnit.SECONDS).build()
+    }
+
     @Volatile private var cache: IceConfig? = null
 
     /**
@@ -106,7 +126,7 @@ class IceServersRepository @Inject constructor(
                 .header("Authorization", authHeader(authEvent))
                 .post(body.toRequestBody(JSON_MEDIA))
                 .build()
-            okHttpClient.newCall(req).execute().use { res ->
+            httpClient.newCall(req).execute().use { res ->
                 val raw = res.body?.string()
                 if (!res.isSuccessful || raw.isNullOrBlank()) return@withContext null
                 parseResponse(raw)
