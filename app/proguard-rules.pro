@@ -83,8 +83,32 @@
 -keepclassmembers class org.webrtc.** { *; }
 -dontwarn org.webrtc.**
 
-# Le classi con metodi chiamati dal nativo sono annotate: la regola sopra le
-# copre gia' tutte, questa e' la rete di sicurezza se un domani si restringesse.
+# jni_zero: il ponte JNI generato che libwebrtc si porta dietro. NON e' sotto
+# org.webrtc, quindi la regola qui sopra non lo copriva — ed e' esattamente cosi'
+# che l'app moriva.
+#
+# La primissima cosa che fa JNI_OnLoad e' cercare `org.jni_zero.JniZero` e
+# chiamarne il metodo statico `init()[Ljava/lang/Object;`. Nessuna riga di Kotlin
+# la nomina: R8 la eliminava per intero, la FindClass tornava null, e la JVM
+# abortiva dentro GetStaticMethodID — SIGABRT immediato all'apertura della prima
+# chiamata, solo in release:
+#
+#   JNI DETECTED ERROR IN APPLICATION: java_class == null
+#       in call to GetStaticMethodID
+#
+# Verificato sul dex dell'APK installato: 434 classi org.webrtc presenti, zero
+# classi org.jni_zero. Serve tutto il package: init() restituisce un array che
+# il nativo riempie con altre classi dello stesso (JniZero$Natives, CommonApis).
+-keep class org.jni_zero.** { *; }
+-keepclassmembers class org.jni_zero.** { *; }
+-dontwarn org.jni_zero.**
+
+# Le classi con metodi chiamati dal nativo sono annotate: le regole sopra le
+# coprono gia' tutte, questa e' la rete di sicurezza se un domani si
+# restringessero. L'annotazione esiste in entrambi i package.
 -keepclasseswithmembernames class * {
     @org.webrtc.CalledByNative <methods>;
+}
+-keepclasseswithmembernames class * {
+    @org.jni_zero.CalledByNative <methods>;
 }
