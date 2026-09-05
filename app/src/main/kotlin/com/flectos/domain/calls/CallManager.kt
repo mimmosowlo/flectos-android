@@ -184,11 +184,27 @@ class CallManager @Inject constructor(
         _state.value = _state.value.copy(error = null)
     }
 
-    /** Logout, cambio identità, spegnimento: chiude tutto senza lasciare tracce. */
+    /**
+     * Logout, cambio identità, spegnimento: chiude tutto senza lasciare tracce.
+     *
+     * Va chiamata PRIMA che le chiavi spariscano: il 25053 verso il peer si può
+     * firmare solo finché l'identità c'è ancora, e senza quello l'altro resta a
+     * squillare — o a parlare da solo — fino al timeout.
+     *
+     * `iceServers.clearCache()` non è un dettaglio: le credenziali TURN sono
+     * legate all'entitlement di UNA identità, e lasciarle in cache le
+     * regalerebbe alla successiva.
+     */
     fun teardown() {
-        session?.end(CallSession.EndReason.HANGUP_LOCAL)
+        val s = session
         session = null
         announcedByUs = null
+        if (s != null) {
+            // Best-effort e fuori dal percorso critico: se il publish non parte
+            // (relay giù, signer già revocato) la chiusura locale avviene
+            // comunque, perché `hangup()` chiama `end()` in ogni caso.
+            scope.launch { runCatching { s.hangup() } }
+        }
         iceServers.clearCache()
         _state.value = UiState()
         _localVideo.value = null

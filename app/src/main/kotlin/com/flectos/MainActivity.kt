@@ -28,6 +28,7 @@ import com.flectos.data.local.ThemePreference
 import com.flectos.data.local.ThemeRepository
 import com.flectos.data.notifications.AppStateTracker
 import com.flectos.data.notifications.CallNotifier
+import com.flectos.domain.calls.NipAC
 import com.flectos.data.notifications.NotificationHelper
 import com.flectos.data.remote.NostrWebSocketService
 import com.flectos.di.DatabaseModule
@@ -165,6 +166,8 @@ class MainActivity : AppCompatActivity() {
     fun consumeOpenChat() { _openChat.value = null }
 
     private lateinit var notifPermLauncher: ActivityResultLauncher<String>
+    /** Permessi per accettare una chiamata dalla notifica. Vedi handleCallAccept. */
+    private lateinit var callPermLauncher: ActivityResultLauncher<Array<String>>
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -196,6 +199,16 @@ class MainActivity : AppCompatActivity() {
         notifPermLauncher = registerForActivityResult(
             ActivityResultContracts.RequestPermission()
         ) { }
+
+        callPermLauncher = registerForActivityResult(
+            ActivityResultContracts.RequestMultiplePermissions()
+        ) { esiti ->
+            // Il microfono è indispensabile; la fotocamera no — negandola la
+            // sessione degrada a chiamata vocale invece di fallire.
+            if (esiti[Manifest.permission.RECORD_AUDIO] == true) {
+                lifecycleScope.launch { callManager.accept() }
+            }
+        }
 
         signerManager.requests
             .onEach { req -> dispatchToAmber(req) }
@@ -297,7 +310,29 @@ class MainActivity : AppCompatActivity() {
     private fun handleCallAccept(intent: Intent?) {
         if (intent?.getBooleanExtra(CallNotifier.EXTRA_ACCEPT_CALL, false) != true) return
         intent.removeExtra(CallNotifier.EXTRA_ACCEPT_CALL)
-        lifecycleScope.launch { callManager.accept() }
+
+        // I permessi si chiedono anche QUI, non solo nella schermata di
+        // chiamata. Accettando dalla notifica si saltava del tutto quel
+        // controllo: su un'installazione fresca la chiamata si connetteva ma il
+        // microfono restava muto — l'altro non sentiva nulla e nessuno dei due
+        // capiva perché. Peggio su Android 14+, dove `startForeground` di tipo
+        // microphone senza RECORD_AUDIO solleva SecurityException e il servizio
+        // si spegne: la chiamata moriva appena l'app andava in background.
+        val video = callManager.state.value.callType == NipAC.CallType.VIDEO
+        val richiesti =
+            if (video) arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+            else arrayOf(Manifest.permission.RECORD_AUDIO)
+
+        val mancanti = richiesti.any {
+            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (!mancanti) {
+            // Già concessi: si risponde subito, senza un dialogo inutile mentre
+            // il telefono suona.
+            lifecycleScope.launch { callManager.accept() }
+            return
+        }
+        callPermLauncher.launch(richiesti)
     }
 
     override fun onResume() {

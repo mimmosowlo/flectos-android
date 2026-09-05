@@ -68,6 +68,7 @@ class SettingsViewModel @Inject constructor(
     private val inboxRepository: com.flectos.data.repository.InboxRepository,
     private val entitlementRepository: com.flectos.data.repository.EntitlementRepository,
     private val backupRepository: BackupRepository,
+    private val callManager: com.flectos.domain.calls.CallManager,
 ) : ViewModel() {
 
     // ── Multi-account ──────────────────────────────────────────────────────────
@@ -82,6 +83,9 @@ class SettingsViewModel @Inject constructor(
      */
     fun switchAccount(pubkeyHex: String): Boolean {
         if (pubkeyHex == activePubkey) return false
+        // Stesso motivo del logout: la chiamata appartiene all'identità che si
+        // sta lasciando, e le credenziali TURN pure.
+        callManager.teardown()
         return accountsRepository.activate(pubkeyHex)
     }
 
@@ -459,6 +463,13 @@ class SettingsViewModel @Inject constructor(
      */
     fun logout(onDone: () -> Unit) {
         viewModelScope.launch {
+            // PRIMA di tutto il resto: una chiamata in corso non deve
+            // sopravvivere al logout. Senza questo il media P2P continuava a
+            // fluire, microfono e fotocamera restavano aperti e il servizio in
+            // foreground vivo — con l'utente convinto di essere uscito. E la
+            // cache delle credenziali TURN passava all'identità successiva, che
+            // avrebbe usato l'entitlement di quella precedente.
+            callManager.teardown()
             wsClient.disconnectAll()
             withContext(Dispatchers.IO) {
                 // Wipe completo e ATTESO di tutti i dati dell'identità. Il DB SQLCipher
