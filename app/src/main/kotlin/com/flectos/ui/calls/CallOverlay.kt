@@ -207,7 +207,7 @@ private fun ActiveCall(vm: CallViewModel, state: CallManager.UiState, peerName: 
                     color = Color.White.copy(alpha = 0.7f),
                 )
                 Spacer(Modifier.height(10.dp))
-                RelayIndicator(state.relayActive)
+                RelayIndicator(state.relayActive, state.addressExposed)
             }
 
             // Anteprima locale in un angolo: piccola, e in alto a destra così non
@@ -320,7 +320,7 @@ private fun AudioOutputAction(vm: CallViewModel) {
  * equivarrebbe a nasconderla.
  */
 @Composable
-private fun RelayIndicator(relayActive: Boolean) {
+private fun RelayIndicator(relayActive: Boolean, addressExposed: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(
             Icons.Default.Shield,
@@ -330,8 +330,15 @@ private fun RelayIndicator(relayActive: Boolean) {
         )
         Spacer(Modifier.width(6.dp))
         Text(
-            if (relayActive) "Instradata via relay — indirizzo di rete non rivelato"
-            else "Connessione diretta — il tuo indirizzo di rete è visibile al contatto",
+            // Tre stati, non due. "Via relay" NON significa "indirizzo non
+            // rivelato": se la protezione non era attiva dall'inizio, i
+            // candidate col nostro indirizzo sono già stati consegnati al peer
+            // e il ripiego sul relay non li richiama indietro.
+            when {
+                relayActive && !addressExposed -> "Instradata via relay — indirizzo di rete non rivelato"
+                relayActive -> "Instradata via relay — il tuo indirizzo era però già stato condiviso"
+                else -> "Connessione diretta — il tuo indirizzo di rete è visibile al contatto"
+            },
             style = MaterialTheme.typography.labelSmall,
             color = Color.White.copy(alpha = 0.6f),
         )

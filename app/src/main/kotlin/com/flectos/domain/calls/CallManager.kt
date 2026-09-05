@@ -68,6 +68,9 @@ class CallManager @Inject constructor(
         val cameraOff: Boolean = false,
         /** Il media passa (o è forzato a passare) dal TURN. */
         val relayActive: Boolean = false,
+        /** Il peer ha già ricevuto un candidate col nostro indirizzo. Separato
+         *  da relayActive di proposito: vedi CallSession.RelayStatus. */
+        val addressExposed: Boolean = false,
         val error: String? = null,
     )
 
@@ -347,8 +350,11 @@ class CallManager @Inject constructor(
             // La decisione vera arriva dalla sessione, che sa anche se un TURN
             // esiste davvero. Dedurla dalle impostazioni direbbe "indirizzo non
             // rivelato" a un utente senza relay disponibile: una promessa falsa.
-            override fun onRelayDecided(relayed: Boolean) {
-                _state.value = _state.value.copy(relayActive = relayed)
+            override fun onRelayDecided(status: CallSession.RelayStatus) {
+                _state.value = _state.value.copy(
+                    relayActive = status.relayed,
+                    addressExposed = status.addressExposed,
+                )
             }
 
             override fun onError(message: String) {

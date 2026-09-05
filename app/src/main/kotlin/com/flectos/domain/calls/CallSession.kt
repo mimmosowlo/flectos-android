@@ -67,6 +67,26 @@ class CallSession private constructor(
         HANDLED_ELSEWHERE,
     }
 
+    /**
+     * Cosa sa il peer del nostro indirizzo, e da dove passa il media.
+     *
+     * SONO DUE FATTI DIVERSI. Con IceTransportsType.ALL vengono generati
+     * candidate host e srflx e noi li spediamo TUTTI: da quel momento il peer
+     * conosce il nostro indirizzo, qualunque coppia trasporti poi il media. Se
+     * dopo un fallimento si ripiega sul relay, il media ci passa — ma
+     * l'indirizzo è uscito da un pezzo.
+     *
+     * "Instradata via relay" NON implica "indirizzo non rivelato": l'unico caso
+     * in cui la seconda è vera è la policy RELAY fin dall'inizio, dove candidate
+     * con IP non vengono proprio generati.
+     */
+    data class RelayStatus(
+        /** Il media sta passando dal NOSTRO relay. */
+        val relayed: Boolean = false,
+        /** È già uscito almeno un candidate che porta il nostro indirizzo. */
+        val addressExposed: Boolean = false,
+    )
+
     data class EndInfo(
         /** Portato qui perché una sessione può concludersi PRIMA di essere
          *  registrata da chi la crea: chi salva lo storico non può contare di
@@ -82,10 +102,9 @@ class CallSession private constructor(
         fun onStateChange(state: State) {}
         fun onLocalVideo(track: VideoTrack) {}
         fun onRemoteTrack(track: MediaStreamTrack) {}
-        /** Se il media passerà DAVVERO dal relay. Non coincide con la preferenza
-         *  dell'utente: senza un TURN disponibile la chiamata parte diretta, e
-         *  l'indicatore in UI deve dire il vero. */
-        fun onRelayDecided(relayed: Boolean) {}
+        /** Stato reale della privacy di rete. Vedi [RelayStatus]: due fatti
+         *  distinti, e confonderli è già costato una promessa falsa in UI. */
+        fun onRelayDecided(status: RelayStatus) {}
         fun onEnded(info: EndInfo) {}
         fun onError(message: String) {}
     }
@@ -145,7 +164,7 @@ class CallSession private constructor(
     /** È mai passata dal relay: serve allo storico, non all'indicatore. */
     @Volatile private var relayDetected = false
     /** Cosa sta dicendo l'indicatore adesso, per non riemettere invano. */
-    @Volatile private var relayShown = false
+    @Volatile private var relayShown = RelayStatus()
     private var relayWatchJob: Job? = null
     @Volatile private var iceRestartTried = false
     @Volatile private var ended = false
@@ -402,8 +421,12 @@ class CallSession private constructor(
         // alcun candidate e la chiamata non parte. Meglio una chiamata diretta
         // di una che non squilla — e la UI lo dice.
         relayForced = deps.forceRelay() && risolta.hasRelay
-        relayShown = relayForced
-        events.onRelayDecided(relayForced)
+        // Con IceTransportsType.RELAY non vengono generati candidate host o
+        // srflx: non c'è nessun indirizzo da esporre, ed è l'unico caso in cui
+        // si può affermarlo. Altrove l'esposizione si constata guardando cosa
+        // esce davvero, non cosa speriamo.
+        relayShown = RelayStatus(relayed = relayForced, addressExposed = false)
+        events.onRelayDecided(relayShown)
 
         // Il relay lo mette chi chiama. Quando entrambi i peer ne offrono uno è
         // ICE a scegliere quale finisce nel percorso, e il consumo diventa
@@ -448,6 +471,12 @@ class CallSession private constructor(
 
     private val observer = object : PeerConnection.Observer {
         override fun onIceCandidate(candidate: IceCandidate) {
+            // Spedirlo significa consegnare l'indirizzo al peer, e non si può
+            // richiamare indietro: da qui in poi nessun indicatore può dire
+            // "non rivelato".
+            if (portaIndirizzo(candidate.sdp)) {
+                emitRelayStatus(relayShown.copy(addressExposed = true))
+            }
             val nipac = NipAC.IceCandidate(
                 candidate = candidate.sdp,
                 sdpMid = candidate.sdpMid,
@@ -606,13 +635,35 @@ class CallSession private constructor(
      */
     private suspend fun refreshRelayIndicator() {
         val adesso = currentRelayState() ?: return
+        // La sessione può essere finita mentre le statistiche erano in volo:
+        // scrivere adesso vorrebbe dire aggiornare l'indicatore di una chiamata
+        // che non c'è più.
+        if (ended) return
         // Per lo storico la domanda è diversa — «è mai passata dal relay» —
         // quindi lì il vero resta appiccicato.
         if (adesso) relayDetected = true
-        if (adesso != relayShown) {
-            relayShown = adesso
-            events.onRelayDecided(adesso)
-        }
+        emitRelayStatus(relayShown.copy(relayed = adesso))
+    }
+
+    /**
+     * Un candidate che non sia di tipo relay porta con sé un indirizzo
+     * raggiungibile. Il tipo NON è un campo di org.webrtc.IceCandidate: sta
+     * dentro la stringa SDP, nella forma "... typ srflx ...".
+     *
+     * Formato inatteso significa "non lo so", e qui il non-sapere si risolve
+     * assumendo l'esposizione: sbagliare in eccesso costa un avviso di troppo,
+     * sbagliare in difetto costa una promessa di privacy falsa.
+     */
+    private fun portaIndirizzo(sdp: String): Boolean {
+        val i = sdp.indexOf(" typ ")
+        if (i < 0) return true
+        return sdp.substring(i + 5).substringBefore(' ') != "relay"
+    }
+
+    private fun emitRelayStatus(next: RelayStatus) {
+        if (next == relayShown) return
+        relayShown = next
+        events.onRelayDecided(next)
     }
 
     private fun startRelayWatch() {
