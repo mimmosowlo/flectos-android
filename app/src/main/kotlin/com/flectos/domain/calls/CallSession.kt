@@ -204,9 +204,29 @@ class CallSession private constructor(
         private const val GLOBAL_BUFFER_MAX_PER_CALL = 64
         private const val GLOBAL_BUFFER_TTL_MS = 90_000L
 
+        /**
+         * Quante chiamate distinte si accettano in attesa, in tutto.
+         *
+         * Il tetto per-chiamata da solo non bastava: era per chiave
+         * `mittente:call-id`, e il call-id lo sceglie chi manda. Bastava
+         * variarlo a ogni evento per creare chiavi nuove all'infinito, e la
+         * memoria cresceva quanto il ritmo degli invii.
+         */
+        private const val GLOBAL_BUFFER_MAX_CALLS = 16
+
+        /**
+         * Tetto ai candidate della chiamata che sta squillando QUI. Mancava del
+         * tutto, ed e' il percorso davvero caldo: dopo l'accept i candidate del
+         * peer entrano in questa coda finche' non c'e' la remoteDescription.
+         */
+        private const val SESSION_BUFFER_MAX = 128
+
         private data class Buffered(val candidates: MutableList<IceCandidate>, var updatedAt: Long)
 
-        private val globalBuffer = mutableMapOf<String, Buffered>()
+        // LinkedHashMap con accessOrder=false: conserva l'ordine di
+        // inserimento, e le voci vengono reinserite a ogni aggiornamento —
+        // cosi' lo sfratto colpisce la meno recente e non la prima nata.
+        private val globalBuffer = LinkedHashMap<String, Buffered>()
 
         private fun key(sender: String, callId: String) = "$sender:$callId"
 
@@ -221,11 +241,18 @@ class CallSession private constructor(
         fun bufferCandidateGlobally(signal: NipAC.CallSignal, nowMs: Long = System.currentTimeMillis()) {
             val c = signal.candidate ?: return
             globalBuffer.entries.removeAll { nowMs - it.value.updatedAt > GLOBAL_BUFFER_TTL_MS }
-            val entry = globalBuffer.getOrPut(key(signal.senderPubkey, signal.callId)) {
-                Buffered(mutableListOf(), nowMs)
+            val k = key(signal.senderPubkey, signal.callId)
+            val esistente = globalBuffer.remove(k)
+            if (esistente == null && globalBuffer.size >= GLOBAL_BUFFER_MAX_CALLS) {
+                // Al tetto: si sacrifica la piu' vecchia. Sedici squilli
+                // contemporanei da mittenti diversi non esistono nell'uso reale.
+                globalBuffer.keys.firstOrNull()?.let { globalBuffer.remove(it) }
             }
+            val entry = esistente ?: Buffered(mutableListOf(), nowMs)
             if (entry.candidates.size < GLOBAL_BUFFER_MAX_PER_CALL) entry.candidates += c.toWebRtc()
             entry.updatedAt = nowMs
+            // Reinserimento in coda: mantiene l'ordine di uso per lo sfratto.
+            globalBuffer[k] = entry
         }
 
         @Synchronized
@@ -397,7 +424,11 @@ class CallSession private constructor(
         val pc = pc
         // Prima di setRemoteDescription addIceCandidate fallisce: si accumula.
         if (pc == null || pc.remoteDescription == null) {
-            sessionCandidates += c
+            // Con un tetto: il peer e' gia' filtrato per call-id e mittente, ma
+            // resta una coda che cresce su input altrui. Una raccolta ICE reale
+            // sta ampiamente sotto questo numero; oltre, i candidate in piu' non
+            // aggiungono percorsi, aggiungono memoria.
+            if (sessionCandidates.size < SESSION_BUFFER_MAX) sessionCandidates += c
             return
         }
         // Un candidate malformato o scaduto non è motivo per abbattere la
@@ -414,7 +445,13 @@ class CallSession private constructor(
         if (collision && !polite) return
 
         try {
-            if (collision) {
+            // Il rollback ESPLICITO e' valido solo in HAVE_LOCAL_OFFER.
+            // `collision` pero' e' vera anche quando `makingOffer` e' gia'
+            // alzato ma setLocalDescription non e' ancora arrivata: li' lo stato
+            // e' ancora STABLE, e il rollback fallisce. Finiva nel catch,
+            // chiamava fail(), e una chiamata sana veniva abbattuta da una
+            // rinegoziazione che doveva solo cedere il passo.
+            if (collision && pc.signalingState() == PeerConnection.SignalingState.HAVE_LOCAL_OFFER) {
                 pc.setLocalDescriptionAwait(SessionDescription(SessionDescription.Type.ROLLBACK, ""))
             }
             pc.setRemoteDescriptionAwait(SessionDescription(SessionDescription.Type.OFFER, sdp))
