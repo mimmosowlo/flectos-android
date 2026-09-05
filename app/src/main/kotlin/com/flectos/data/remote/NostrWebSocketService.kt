@@ -54,7 +54,13 @@ class NostrWebSocketService : Service() {
         /** Avvia il Service se l'utente è loggato. Idempotente. */
         fun start(context: Context) {
             val intent = Intent(context, NostrWebSocketService::class.java)
-            context.startForegroundService(intent)
+            // Anche l'AVVIO puo' essere rifiutato dal sistema: dall'API 31 se
+            // parte dal background, e dall'API 35 quando la quota giornaliera
+            // dataSync e' esaurita. Non e' un errore dell'app ed e' una
+            // situazione prevista: si rinuncia al service, non si porta giu'
+            // tutto. Chi chiama non deve nemmeno saperlo.
+            runCatching { context.startForegroundService(intent) }
+                .onFailure { Log.w(TAG, "service non avviato: ${it.message}") }
         }
 
         fun stop(context: Context) {
@@ -69,10 +75,27 @@ class NostrWebSocketService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // Va chiamato entro pochi secondi dall'avvio, altrimenti ANR/crash.
-        startForeground(
-            NotificationHelper.SERVICE_NOTIFICATION_ID,
-            notificationHelper.buildServiceNotification()
-        )
+        //
+        // Ma puo' anche essere RIFIUTATO. Dall'API 35 un foreground service di
+        // tipo dataSync puo' girare al massimo sei ore ogni ventiquattro: oltre,
+        // startForeground solleva ForegroundServiceStartNotAllowedException.
+        // Non catturarla significava che l'app moriva in mano all'utente per un
+        // limite di sistema del tutto previsto — ed e' successo davvero.
+        //
+        // Rinunciare al service non spegne Flectos: i relay restano connessi
+        // finche' l'app e' in primo piano, e per il resto c'e' il push
+        // dell'inbox, che esiste proprio per non dipendere da un processo
+        // sempre vivo.
+        try {
+            startForeground(
+                NotificationHelper.SERVICE_NOTIFICATION_ID,
+                notificationHelper.buildServiceNotification()
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "foreground negato dal sistema: ${e.message}")
+            stopSelf()
+            return START_NOT_STICKY
+        }
 
         // Se non loggato, non c'è nulla da ascoltare: fermati.
         val pubkey = keyManager.getPublicKeyHex()
@@ -153,6 +176,26 @@ class NostrWebSocketService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    /**
+     * Le sei ore giornaliere di dataSync sono finite (API 35+).
+     *
+     * Il sistema ci avvisa e concede pochi secondi: se non ci fermiamo da soli
+     * ci uccide con ForegroundServiceDidNotStopInTimeException, cioe' un altro
+     * crash in faccia all'utente. Ci si ferma e basta — la quota si azzera
+     * quando l'utente riporta l'app in primo piano, e MainActivity riavvia il
+     * service da sola.
+     */
+    override fun onTimeout(startId: Int) {
+        Log.w(TAG, "quota dataSync esaurita: il service si ferma")
+        stopSelf()
+    }
+
+    /** Variante API 36, che porta anche il tipo di servizio scaduto. */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        Log.w(TAG, "quota dataSync esaurita (tipo $fgsType): il service si ferma")
+        stopSelf()
+    }
 
     override fun onDestroy() {
         super.onDestroy()

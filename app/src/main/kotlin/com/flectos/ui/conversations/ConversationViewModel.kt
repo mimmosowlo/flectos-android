@@ -45,6 +45,7 @@ class ConversationViewModel @Inject constructor(
     private val profileRepository: ProfileRepository,
     private val groupRepository: GroupRepository,
     private val wsClient: NostrWebSocketClient,
+    private val callSignaling: com.flectos.data.repository.CallSignalingRepository,
     private val keyManager: KeyManager,
     private val relayRepository: RelayRepository,
     private val messageDao: MessageDao,
@@ -180,6 +181,14 @@ class ConversationViewModel @Inject constructor(
         reconcileInbox()
         // Registra le subscription PRIMA di connettere i relay (FIX S55).
         viewModelScope.launch { repository.subscribeToMessages(pubkey) }
+        // Segnalazione chiamate anche da QUI, non solo dal Service. Dall'API 35
+        // un foreground service dataSync ha sei ore al giorno: esaurite quelle,
+        // il Service non parte piu' e con lui spariva l'unica sottoscrizione ai
+        // 21059 — nessuna chiamata sarebbe piu' arrivata, in silenzio. La
+        // subscribe e' idempotente (dedup su subId e filtro identico), quindi
+        // la ridondanza non costa nulla ed e' lo stesso schema gia' usato per i
+        // messaggi.
+        callSignaling.subscribe(pubkey)
         // Ripristina subscription kind:1060/39100/39101 per i gruppi già in DB.
         // Senza questa chiamata, dopo riavvio nessun messaggio di gruppo arriverebbe:
         // subscribeToGroupMessages() viene chiamata solo alla prima ricezione di
