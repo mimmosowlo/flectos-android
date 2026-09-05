@@ -119,8 +119,15 @@ class WebRtcFactory @Inject constructor(
         val track: VideoTrack,
     ) {
         fun release() {
+            // Ordine: prima si ferma la sorgente dei frame, poi si dismettono
+            // gli oggetti che li ricevono. Al contrario, il capturer
+            // continuerebbe a spingere frame verso una sorgente già liberata.
             runCatching { capturer.stopCapture() }
             runCatching { capturer.dispose() }
+            // La TRACCIA va dismessa, e prima non lo era: ogni videochiamata
+            // lasciava un oggetto nativo vivo per sempre. Non lo vede nessun
+            // profiler Kotlin, perché la memoria è fuori dallo heap gestito.
+            runCatching { track.dispose() }
             runCatching { source.dispose() }
             runCatching { helper.dispose() }
         }

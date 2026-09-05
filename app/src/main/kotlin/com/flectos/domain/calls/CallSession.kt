@@ -158,7 +158,10 @@ class CallSession private constructor(
     private var ringJob: Job? = null
     private var disconnectJob: Job? = null
     private var connectJob: Job? = null
-    private var connectedAtMs = 0L
+    // Scritto dal thread di segnalazione WebRTC (onIceConnectionChange), letto
+    // da end() su un altro thread. Senza @Volatile una chiamata connessa poteva
+    // risultare "mai risposta", e finire notificata come persa.
+    @Volatile private var connectedAtMs = 0L
     private var relayForced = false
     private var relayInConfig = false
     /** È mai passata dal relay: serve allo storico, non all'indicatore. */
@@ -420,7 +423,17 @@ class CallSession private constructor(
     }
 
     private fun onRemoteCandidate(signal: NipAC.CallSignal) {
-        val c = signal.candidate?.toWebRtc() ?: return
+        val ricevuto = signal.candidate ?: return
+        // DIVERGENZA DICHIARATA dal web. Il candidate vuoto e' la sentinella
+        // "ho finito di raccogliere": il web la gira ad addIceCandidate, che nei
+        // browser la interpreta. libwebrtc su Android non ha un equivalente —
+        // addIceCandidate con sdp vuoto viene rifiutato dal nativo e basta.
+        // Quindi la si riconosce e la si scarta, invece di fare una chiamata
+        // che fallisce in silenzio. La conseguenza va saputa: qui l'agente ICE
+        // non sa mai che il peer ha finito, e per accorgersi che non si
+        // aggancia dipende interamente dal watchdog di CONNECT_RECOVERY_MS.
+        if (ricevuto.candidate.isEmpty()) return
+        val c = ricevuto.toWebRtc()
         val pc = pc
         // Prima di setRemoteDescription addIceCandidate fallisce: si accumula.
         if (pc == null || pc.remoteDescription == null) {
@@ -548,15 +561,21 @@ class CallSession private constructor(
      * dimenticarne una per lasciare il microfono acceso a chiamata finita.
      */
     private fun releaseMedia() {
+        // ORDINE: prima la PeerConnection, poi le tracce e le sorgenti che le
+        // alimentano. E' l'ordine di AppRTCMobile, e non e' stile: dismettere
+        // una traccia che una PeerConnection viva sta ancora leggendo e' un uso
+        // dopo la liberazione, e fuori dallo heap gestito non produce
+        // un'eccezione Kotlin ma un crash nativo.
+        runCatching { pc?.close() }
+        runCatching { pc?.dispose() }
+        pc = null
+
         video?.release()
         video = null
         runCatching { audioTrack?.dispose() }
         runCatching { audioSource?.dispose() }
         audioTrack = null
         audioSource = null
-        runCatching { pc?.close() }
-        runCatching { pc?.dispose() }
-        pc = null
     }
 
     private val observer = object : PeerConnection.Observer {

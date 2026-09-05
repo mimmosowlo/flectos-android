@@ -110,7 +110,13 @@ class CallManager @Inject constructor(
 
     init {
         signaling.signals
-            .onEach { handleSignal(it) }
+            // Un'eccezione qui dentro terminerebbe il collettore, e
+            // SupervisorJob non riavvia il figlio: da quel momento NESSUNA
+            // chiamata squillerebbe più, fino al riavvio del processo. Il web
+            // ha la stessa garanzia scritta nel contratto di handleWrap ("non
+            // lancia mai"); qui va imposta, perché un segnale malformato o un
+            // DAO che protesta non deve poter spegnere il telefono per sempre.
+            .onEach { runCatching { handleSignal(it) }.onFailure { e -> Log.w(TAG, "segnale scartato: ${e.message}") } }
             .launchIn(scope)
     }
 
@@ -394,7 +400,13 @@ class CallManager @Inject constructor(
                     _state.value = UiState()
                     return
                 }
-                _state.value = UiState()
+                // L'errore SOPRAVVIVE alla fine della chiamata. Prima veniva
+                // cancellato proprio qui, un istante dopo che `fail()` l'aveva
+                // scritto — e la UI lo mostra solo a chiamata finita, quindi non
+                // era visibile né durante né dopo: un guasto raccontato a
+                // nessuno. Sul web sopravvive, ed è la ragione per cui là gli
+                // errori si vedono.
+                _state.value = UiState(error = _state.value.error)
                 _events.tryEmit(Event.Ended(info, peerPubkey, direction))
                 // TODO storico: manca la tabella Room gemella della `calls` in
                 // Dexie. Tabella LOCALE, fuori dal backup, come sul web.
