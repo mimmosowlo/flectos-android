@@ -240,6 +240,32 @@ class CallManager @Inject constructor(
             return@withLock
         }
 
+        val current = session
+
+        // Segnale della chiamata in corso: instradamento diretto, PRIMA dei
+        // filtri qui sotto.
+        //
+        // L'ordine non è un dettaglio, era il guasto. "Solo contatti" e la lista
+        // dei bloccati decidono se accettare una chiamata da uno SCONOSCIUTO:
+        // rispondono alla domanda "questa persona può farmi squillare il
+        // telefono?". Applicarli anche ai segnali di una chiamata che esiste già
+        // rispondeva a una domanda diversa e sbagliata — e la risposta era no.
+        //
+        // Chiamavamo qualcuno fuori dalla nostra rubrica (che è il DEFAULT: le
+        // chiamate nascono su "solo contatti"), l'altro rispondeva, e il suo
+        // 25051 veniva scartato qui. Chi chiamava continuava a squillare
+        // all'infinito, chi rispondeva restava su "connessione" per sempre.
+        // Stessa fine per i suoi candidate e per il suo hangup.
+        //
+        // Non allarga niente: si passa solo se il call-id coincide con quello
+        // della sessione viva E il mittente è esattamente il peer con cui la
+        // stiamo già facendo. Il call-id lo conoscono solo noi due, e il peer è
+        // già fissato. Uno sconosciuto non ha nessuna nuova strada per entrare.
+        if (current != null && signal.callId == current.callId && signal.senderPubkey == current.peerPubkey) {
+            current.handleSignal(signal)
+            return@withLock
+        }
+
         // Se il database non è ancora aperto la lettura lancia: in dubbio si
         // ignora il segnale. Non poter verificare un blocco non è una buona
         // ragione per far squillare il telefono.
@@ -249,14 +275,6 @@ class CallManager @Inject constructor(
         // Un rifiuto direbbe a uno sconosciuto che siamo online, che è esattamente
         // l'informazione che questo filtro esiste per negare.
         if (settings.allowFrom == CallsAllowFrom.CONTACTS && !inRubrica(signal.senderPubkey)) return@withLock
-
-        val current = session
-
-        // Segnale della chiamata in corso: instradamento diretto.
-        if (current != null && signal.callId == current.callId && signal.senderPubkey == current.peerPubkey) {
-            current.handleSignal(signal)
-            return@withLock
-        }
 
         if (signal.kind == NipAC.KIND_OFFER) {
             handleForeignOffer(signal, current, self, settings.videoCallsEnabled)
