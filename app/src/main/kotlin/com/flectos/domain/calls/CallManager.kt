@@ -220,6 +220,10 @@ class CallManager @Inject constructor(
     // ── Segnali in ingresso ──────────────────────────────────────────────────
 
     private suspend fun handleSignal(signal: NipAC.CallSignal) = mutex.withLock {
+        // Fra "decifrato" e "agito" ci sono ancora parecchi filtri che scartano
+        // in silenzio (chiamate spente, solo contatti, call-id sconosciuto):
+        // questa riga separa "non è arrivato" da "è arrivato e l'ho buttato".
+        Log.i(TAG, "segnale kind=${signal.kind} call=${signal.callId.take(8)} da ${signal.senderPubkey.take(8)}")
         val self = keyManager.getPublicKeyHex() ?: return@withLock
         val settings = settingsRepository.current()
 

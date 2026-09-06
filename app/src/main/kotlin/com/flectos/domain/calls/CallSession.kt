@@ -201,6 +201,13 @@ class CallSession private constructor(
         // vero. ICE può cambiare la coppia selezionata in qualsiasi momento.
         const val RELAY_WATCH_MS = 5_000L
 
+        /**
+         * Una chiamata che non aggancia lascia dietro di sé pochissimo: senza
+         * queste tracce l'unico dato disponibile è "resta su connessione", che
+         * da solo non distingue un segnale perso da un percorso di rete assente.
+         */
+        private const val LOG_TAG = "CallSession"
+
         /** Fine della raccolta ICE, nella forma prevista dalla spec. */
         private val END_OF_CANDIDATES = NipAC.IceCandidate(candidate = "", sdpMid = null, sdpMLineIndex = null)
 
@@ -840,6 +847,7 @@ class CallSession private constructor(
 
     private suspend fun send(template: NipAC.Template) {
         try {
+            android.util.Log.i(LOG_TAG, "invio kind=${template.kind} per ${callId.take(8)}")
             deps.publishSignal(template, peerPubkey)
             if (template.kind == NipAC.KIND_OFFER ||
                 template.kind == NipAC.KIND_ANSWER ||
@@ -877,6 +885,7 @@ class CallSession private constructor(
 
     private fun setState(next: State) {
         if (state == next) return
+        android.util.Log.i(LOG_TAG, "chiamata ${callId.take(8)}: $state -> $next")
         state = next
         // CONNECTING è l'unico stato che nessun evento è garantito di far uscire:
         // ci si entra e ci si può restare per sempre. Gli si dà una scadenza qui,

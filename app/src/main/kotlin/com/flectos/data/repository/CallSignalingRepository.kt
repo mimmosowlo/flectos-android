@@ -71,6 +71,11 @@ class CallSignalingRepository @Inject constructor(
         // più attiva — e che quindi non sappiamo nemmeno più decifrare.
         selfPubkey?.let { if (it != publicKey) wsClient.unsubscribe(subId(it)) }
         selfPubkey = publicKey
+        // Traccia volutamente permanente: senza questa REQ nessuna answer e
+        // nessuno squillo arrivano mai, e il guasto è indistinguibile da un
+        // problema di rete. Sapere se è stata aperta, e quando, è la prima
+        // domanda a cui rispondere davanti a una chiamata che non aggancia.
+        Log.i(TAG, "sub segnalazione aperta per ${publicKey.take(8)}")
         wsClient.subscribe(
             subId(publicKey),
             mapOf(
@@ -98,7 +103,20 @@ class CallSignalingRepository @Inject constructor(
     }
 
     private suspend fun handleWrap(wrap: NostrEvent) {
-        val self = selfPubkey ?: return
+        // Il wrap è arrivato dal socket: da qui in poi ogni scarto ha un motivo
+        // scritto. L'assenza di questa riga significa che il problema è a monte
+        // — REQ mai aperta, relay sbagliato, evento mai pubblicato — e non
+        // nella decifratura.
+        Log.i(TAG, "wrap 21059 ricevuto, id ${wrap.id.take(8)}")
+        val self = selfPubkey
+        if (self == null) {
+            // Successo silenzioso mancato: c'è una connessione che ci consegna
+            // wrap ma nessuna identità sottoscritta per decifrarli. Succede se
+            // subscribe() non è mai stato chiamato, per esempio quando il
+            // Service muore prima di arrivarci.
+            Log.w(TAG, "nessuna identità sottoscritta: wrap ignorato")
+            return
+        }
         val signal = try {
             NipAC.parseSignal(ephemeralWrap.unwrap(wrap), self)
         } catch (e: Exception) {
@@ -133,6 +151,10 @@ class CallSignalingRepository @Inject constructor(
         val wrap = ephemeralWrap.createWrap(template, peerPubkeyHex)
         wsClient.publish(wrap, skipOwnInbox = true)
         val cached = dmRelayRepository.cachedRelaysOrEmpty(peerPubkeyHex)
+        // Quanti relay del peer conosciamo conta più di quanto sembri: se sono
+        // zero, il segnale viaggia SOLO sui nostri, e arriva soltanto se i due
+        // insiemi si sovrappongono per caso.
+        Log.i(TAG, "segnale ${template.kind} pubblicato, relay del peer in cache: ${cached.size}")
         if (cached.isNotEmpty()) {
             // Consegna aggiuntiva, mai bloccante: se i relay del peer sono lenti
             // o irraggiungibili, il segnale è comunque già partito sui nostri.
