@@ -1,6 +1,7 @@
 package com.flectos.ui.calls
 
 import android.Manifest
+import android.content.pm.PackageManager
 import android.media.AudioDeviceInfo
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -43,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +53,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -167,9 +171,44 @@ private fun IncomingCall(vm: CallViewModel, peerName: String, video: Boolean) {
 
 @Composable
 private fun ActiveCall(vm: CallViewModel, state: CallManager.UiState, peerName: String) {
+    val impostazioni by vm.settings.collectAsState()
     val localVideo by vm.localVideo.collectAsState()
     val remoteTrack by vm.remoteTrack.collectAsState()
-    val remoteVideo = remoteTrack as? VideoTrack
+    // `state.remoteVideo` e non la sola presenza della traccia: quando il peer
+    // spegne la fotocamera la traccia resta, e senza questo il renderer
+    // continuerebbe a mostrare l'ultimo fotogramma congelato.
+    val remoteVideo = if (state.remoteVideo) remoteTrack as? VideoTrack else null
+
+    // Il video e' unilaterale: il peer accende, noi riceviamo, e senza un avviso
+    // il layout cambierebbe da solo senza che nessuno abbia detto perche'. La
+    // NOSTRA fotocamera resta spenta: non c'e' niente da autorizzare, solo da
+    // sapere. Solo sul fronte di salita — allo spegnimento il layout torna
+    // all'avatar e si spiega da se'.
+    var avvisoVideo by remember { mutableStateOf(false) }
+    LaunchedEffect(state.remoteVideo) {
+        if (state.remoteVideo) {
+            avvisoVideo = true
+            kotlinx.coroutines.delay(4_000)
+            avvisoVideo = false
+        } else {
+            avvisoVideo = false
+        }
+    }
+
+    // Il permesso fotocamera puo' non essere mai stato chiesto: una chiamata
+    // nata vocale non lo domanda all'avvio, perche' all'avvio la fotocamera non
+    // serviva. Va chiesto qui, al primo tentativo di accendere. Se viene negato
+    // la chiamata prosegue a voce: non si abbatte niente.
+    val permessoCamera = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { concesso -> if (concesso) vm.toggleCamera() }
+    val contesto = LocalContext.current
+    fun accendiFotocamera() {
+        val concesso = ContextCompat.checkSelfPermission(
+            contesto, Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+        if (concesso) vm.toggleCamera() else permessoCamera.launch(Manifest.permission.CAMERA)
+    }
 
     Surface(color = Color(0xFF0B0F14), modifier = Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize()) {
@@ -206,6 +245,14 @@ private fun ActiveCall(vm: CallViewModel, state: CallManager.UiState, peerName: 
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color.White.copy(alpha = 0.7f),
                 )
+                if (avvisoVideo) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "$peerName ha attivato la fotocamera",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White,
+                    )
+                }
                 Spacer(Modifier.height(10.dp))
                 RelayIndicator(state.relayActive, state.addressExposed)
             }
@@ -248,12 +295,19 @@ private fun ActiveCall(vm: CallViewModel, state: CallManager.UiState, peerName: 
                     onClick = { vm.toggleMic() },
                 )
                 AudioOutputAction(vm)
-                if (state.callType == NipAC.CallType.VIDEO) {
+                // Il bottone c'e' anche in una chiamata VOCALE: e' l'unico modo
+                // di passare al video senza riagganciare. Solo a chiamata
+                // connessa, pero': prima non esiste PeerConnection e non c'e'
+                // niente da rinegoziare. Spegnere resta sempre possibile, anche
+                // con le videochiamate disattivate a fotocamera gia' accesa.
+                val videoAmmesso = impostazioni.videoCallsEnabled || state.localVideo
+                if (videoAmmesso && state.status == CallSession.State.CONNECTED) {
                     RoundAction(
-                        icon = if (state.cameraOff) Icons.Default.VideocamOff else Icons.Default.Videocam,
-                        label = if (state.cameraOff) "Attiva" else "Ferma",
+                        icon = if (state.localVideo) Icons.Default.Videocam else Icons.Default.VideocamOff,
+                        label = if (state.localVideo) "Ferma" else "Video",
                         background = Color.White.copy(alpha = 0.15f),
-                        onClick = { vm.toggleCamera() },
+                        enabled = !state.videoBusy,
+                        onClick = { if (state.localVideo) vm.toggleCamera() else accendiFotocamera() },
                     )
                 }
                 RoundAction(
@@ -353,14 +407,15 @@ private fun RoundAction(
     background: Color,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
+    enabled: Boolean = true,
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             modifier = Modifier
                 .size(64.dp)
                 .clip(CircleShape)
-                .background(background)
-                .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+                .background(background.copy(alpha = if (enabled) background.alpha else background.alpha / 2))
+                .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = onLongClick),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(28.dp))

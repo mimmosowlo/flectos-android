@@ -52,6 +52,15 @@ class CallAudioRouter @Inject constructor(
     val selected: StateFlow<AudioOut?> = _selected.asStateFlow()
 
     /**
+     * L'utente ha scelto l'uscita a mano durante QUESTA chiamata.
+     *
+     * Da quel momento l'automatismo tace, fino a fine chiamata. Spostare
+     * l'audio sotto le mani di chi l'ha appena messo dove voleva e' peggio del
+     * problema che l'automatismo risolve.
+     */
+    private var sceltaManuale = false
+
+    /**
      * Prepara l'audio per una chiamata.
      *
      * MODE_IN_COMMUNICATION è il presupposto di tutto il resto: senza, la voce
@@ -60,16 +69,54 @@ class CallAudioRouter @Inject constructor(
      */
     fun start(video: Boolean) {
         runCatching { audio?.mode = AudioManager.MODE_IN_COMMUNICATION }
+        sceltaManuale = false
         aggiornaDispositivi()
-        val iniziale = _devices.value.let { lista ->
+        applica(video)
+    }
+
+    /**
+     * Ricalcola l'uscita quando cambia cosa c'e' DA GUARDARE.
+     *
+     * La regola: vivavoce se sullo schermo c'e' un video — nostro o suo —
+     * capsula se non c'e' nessun video. Serve perche' una chiamata puo' passare
+     * da voce a video e viceversa a meta': prima l'uscita veniva decisa una
+     * volta sola all'avvio, e spenta la fotocamera l'audio restava in vivavoce.
+     *
+     * Due cose la fermano, ed e' giusto:
+     *   - una scelta manuale dell'utente, che vince per il resto della chiamata;
+     *   - un dispositivo esterno collegato, che vince su tutto (vedi applica).
+     */
+    fun retarget(videoSulloSchermo: Boolean) {
+        if (sceltaManuale) return
+        if (_devices.value.isEmpty()) return
+        applica(videoSulloSchermo)
+    }
+
+    /** Sceglie l'uscita giusta per lo stato video corrente. Cuffie e simili
+     *  battono sia capsula sia altoparlante: chi le ha collegate ha gia' detto
+     *  dove vuole l'audio. */
+    private fun applica(video: Boolean) {
+        val scelta = _devices.value.let { lista ->
             lista.firstOrNull { esterno(it.type) }
                 ?: lista.firstOrNull { if (video) it.isSpeaker else it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }
                 ?: lista.firstOrNull()
         }
-        if (iniziale != null) select(iniziale) else _selected.value = null
+        if (scelta == null) {
+            _selected.value = null
+            return
+        }
+        // Gia' li': non si tocca il sistema per nulla.
+        if (scelta.id == _selected.value?.id) return
+        applicaSelezione(scelta)
     }
 
+    /** Scelta esplicita dell'utente: da qui in poi l'automatismo non si muove piu'. */
     fun select(out: AudioOut) {
+        sceltaManuale = true
+        applicaSelezione(out)
+    }
+
+    private fun applicaSelezione(out: AudioOut) {
         val am = audio ?: return
         val riuscito = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -107,6 +154,7 @@ class CallAudioRouter @Inject constructor(
     }
 
     fun stop() {
+        sceltaManuale = false
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 audio?.clearCommunicationDevice()

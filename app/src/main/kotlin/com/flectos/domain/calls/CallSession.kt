@@ -5,6 +5,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.withLock
 import org.webrtc.AudioSource
 import org.webrtc.AudioTrack
 import org.webrtc.IceCandidate
@@ -96,11 +97,37 @@ class CallSession private constructor(
         val durationSec: Long,
         val relayUsed: Boolean,
         val answered: Boolean,
+        /**
+         * C'è stato del video, da una parte o dall'altra, anche per un istante.
+         *
+         * Non è `callType`: quello dice come la chiamata è COMINCIATA, ed è il
+         * valore del tag `call-type` sul 25050. Lo storico deve invece
+         * descrivere cosa è successo.
+         */
+        val videoEverActive: Boolean = false,
+    )
+
+    /**
+     * Chi sta mandando video, adesso.
+     *
+     * DUE fatti separati, per la stessa ragione di [RelayStatus]: il video è
+     * unilaterale. La spec NIP-AC non ha modo di chiedere «passiamo al video»
+     * — `call-type` sta solo sul 25050 — quindi chi accende accende SOLO la
+     * propria fotocamera, e il peer riceve senza che nulla di suo si attivi.
+     * Da entrambi dipendono il layout e l'uscita audio.
+     */
+    data class VideoStatus(
+        val local: Boolean = false,
+        val remote: Boolean = false,
     )
 
     interface Events {
         fun onStateChange(state: State) {}
         fun onLocalVideo(track: VideoTrack) {}
+        /** La nostra fotocamera si è spenta: la traccia non è più valida. */
+        fun onLocalVideoStopped() {}
+        /** Chi manda video è cambiato, di qua o di là. */
+        fun onVideoStateChange(status: VideoStatus) {}
         fun onRemoteTrack(track: MediaStreamTrack) {}
         /** Stato reale della privacy di rete. Vedi [RelayStatus]: due fatti
          *  distinti, e confonderli è già costato una promessa falsa in UI. */
@@ -170,6 +197,18 @@ class CallSession private constructor(
     @Volatile private var relayShown = RelayStatus()
     private var relayWatchJob: Job? = null
     @Volatile private var iceRestartTried = false
+
+    /** Il sender della nostra traccia video. Tenuto per RIUSARLO allo
+     *  spegnimento e alla riaccensione: un secondo addTrack creerebbe un
+     *  transceiver in più, e con lui una m-line in più a ogni ciclo. */
+    private var videoSender: org.webrtc.RtpSender? = null
+    @Volatile private var videoShown = VideoStatus()
+    /** Monotono: una volta acceso non torna indietro. Va nello storico. */
+    @Volatile private var videoEverActive = false
+    /** Un cambio di stato video è già in volo: senza, due tocchi rapidi sul
+     *  bottone aprirebbero due fotocamere e due rinegoziazioni. */
+    private val videoMutex = kotlinx.coroutines.sync.Mutex()
+
     private val endedFlag = java.util.concurrent.atomic.AtomicBoolean(false)
     private val ended: Boolean get() = endedFlag.get()
 
@@ -356,6 +395,11 @@ class CallSession private constructor(
             drainRemoteCandidates()
             val answer = pc.createAnswerAwait(MediaConstraints())
             pc.setLocalDescriptionAwait(answer)
+            // DOPO setLocalDescription, non prima: per chi risponde e'
+            // l'applicazione della propria answer a fissare currentDirection.
+            // Letto dopo setRemoteDescription darebbe il valore del giro
+            // precedente, e il layout resterebbe indietro.
+            refreshRemoteVideo()
             setState(State.CONNECTING)
             send(NipAC.buildAnswer(callId, peerPubkey, pc.localDescription?.description ?: answer.description))
             flushOutgoingCandidates()
@@ -390,8 +434,158 @@ class CallSession private constructor(
         audioTrack?.setEnabled(!muted)
     }
 
-    fun setCameraEnabled(enabled: Boolean) {
-        video?.track?.setEnabled(enabled)
+    /**
+     * Accende o spegne la NOSTRA fotocamera a chiamata in corso.
+     *
+     * Sostituisce il vecchio `setCameraEnabled`, che si limitava a
+     * `track.setEnabled(false)`: la fotocamera restava aperta (spia compresa),
+     * la m-line video restava viva e al peer arrivavano fotogrammi neri —
+     * indistinguibili, da lui, da un video assente.
+     *
+     * INTEROPERABILITÀ: il cambio di tipo viaggia SOLO dentro l'SDP di un
+     * 25055, a cui il peer risponde con un 25051 sullo stesso call-id. Nessun
+     * kind nuovo, nessun tag nuovo, `call-type` resta sul 25050 a dire come la
+     * chiamata è cominciata. Un client che di questa funzione non sa nulla vede
+     * una rinegoziazione ordinaria.
+     */
+    suspend fun setLocalVideo(enabled: Boolean) {
+        // Solo su una chiamata viva: prima dell'accept non esiste
+        // PeerConnection (invariante 1) e non c'è niente da rinegoziare.
+        if (ended || pc == null || state != State.CONNECTED) return
+        videoMutex.withLock {
+            if (enabled == videoShown.local) return
+            if (enabled) addLocalVideo() else removeLocalVideo()
+        }
+    }
+
+    /**
+     * Accende la fotocamera. Il 25055 NON parte da qui: aggiungere la traccia
+     * (o riportare a SEND_RECV un transceiver che era RECV_ONLY) fa scattare
+     * `onRenegotiationNeeded`, che chiama `renegotiate()`. Farlo anche a mano
+     * manderebbe due offer.
+     */
+    private fun addLocalVideo() {
+        val connection = pc ?: return
+        val capturer = deps.webrtc.createVideoCapturer()
+        if (capturer == null) {
+            // Nessuna fotocamera utilizzabile (emulatore, device senza camera,
+            // permesso negato dal sistema). A differenza dell'avvio NON si
+            // abbatte la chiamata: peggio di una fotocamera che non si accende
+            // c'è solo una voce che si interrompe per colpa della fotocamera.
+            events.onError("Fotocamera non disponibile: la chiamata prosegue a voce.")
+            return
+        }
+        val bundle = runCatching { deps.webrtc.createVideoTrack(capturer) }.getOrElse { e ->
+            runCatching { capturer.dispose() }
+            events.onError("Fotocamera non attivata: ${e.message}")
+            return
+        }
+        // La sessione può essere finita mentre la fotocamera si apriva: senza
+        // questo controllo resterebbe accesa su una chiamata che non c'è più.
+        if (ended || pc !== connection) {
+            bundle.release()
+            return
+        }
+        video = bundle
+
+        val sender = videoSender
+        if (sender != null) {
+            // Riuso: c'era già un transceiver video, spento con setTrack(null).
+            sender.setTrack(bundle.track, false)
+            runCatching { transceiverVideo() }.getOrNull()?.let {
+                // Se è già SEND_RECV (il peer manda video e noi ricevevamo
+                // soltanto) la m-line è pronta così com'è.
+                if (it.direction != RtpTransceiver.RtpTransceiverDirection.SEND_RECV) {
+                    // Chiamata esplicita e non assegnazione alla property:
+                    // setDirection ritorna Boolean in libwebrtc recente, e con
+                    // un setter non-void Kotlin non genera la property.
+                    it.setDirection(RtpTransceiver.RtpTransceiverDirection.SEND_RECV)
+                }
+            }
+        } else {
+            videoSender = connection.addTrack(bundle.track, listOf(WebRtcFactory.STREAM_ID))
+        }
+
+        events.onLocalVideo(bundle.track)
+        emitVideoState(videoShown.copy(local = true))
+    }
+
+    /**
+     * Spegne la fotocamera davvero: niente più invio, niente più cattura.
+     *
+     * `setTrack(null)` da solo non cambierebbe l'SDP, quindi non ci sarebbe
+     * nessuna rinegoziazione e il peer resterebbe con l'ultimo fotogramma
+     * congelato — il difetto di prima con un altro nome. È il passaggio a
+     * RECV_ONLY a produrre `a=recvonly` (RFC 3264, che libwebrtc gestisce) e a
+     * far scattare `onRenegotiationNeeded`.
+     *
+     * Non si usa `stop()` sul transceiver: porterebbe la m-line a porta 0 e
+     * aprirebbe il capitolo del riciclo delle m-line, molto più fragile in
+     * interop.
+     */
+    private fun removeLocalVideo() {
+        runCatching { videoSender?.setTrack(null, false) }
+        runCatching { transceiverVideo() }.getOrNull()?.let {
+            if (it.direction != RtpTransceiver.RtpTransceiverDirection.RECV_ONLY &&
+                it.direction != RtpTransceiver.RtpTransceiverDirection.INACTIVE
+            ) {
+                it.setDirection(RtpTransceiver.RtpTransceiverDirection.RECV_ONLY)
+            }
+        }
+        // La UI molla la traccia PRIMA che le risorse native spariscano: un
+        // renderer agganciato a una traccia dismessa è un uso dopo la
+        // liberazione, e fuori dallo heap gestito non produce un'eccezione
+        // Kotlin ma un crash nativo. È la stessa regola d'ordine di
+        // releaseMedia().
+        events.onLocalVideoStopped()
+        // È QUESTO, e non setEnabled(false), che chiude la fotocamera e spegne
+        // la spia: release() ferma il capturer e dismette helper e sorgente.
+        video?.release()
+        video = null
+        emitVideoState(videoShown.copy(local = false))
+    }
+
+    /**
+     * Il transceiver video, se esiste.
+     *
+     * NON cattura: `getTransceivers()` solleva su una PeerConnection chiusa, e
+     * chi chiama deve poter distinguere "non c'e'" da "non ho potuto leggere".
+     * Confondere i due casi farebbe dire all'indicatore che il peer non manda
+     * video quando in realta' non lo sappiamo.
+     */
+    private fun transceiverVideo(): RtpTransceiver? =
+        pc?.transceivers?.firstOrNull { it.mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO }
+
+    /**
+     * Il peer ci sta mandando video?
+     *
+     * Si legge dal transceiver, NON dagli eventi della traccia remota.
+     * `currentDirection` è dal NOSTRO punto di vista: il peer sta inviando se
+     * noi riceviamo, cioè in SEND_RECV (mandiamo entrambi) o RECV_ONLY (manda
+     * solo lui). Va richiamata dopo ogni applicazione di descrizione, l'unico
+     * momento in cui quel valore cambia.
+     */
+    private fun refreshRemoteVideo() {
+        // Sta dentro il try di onRemoteAnswer e onRemoteRenegotiate, dove
+        // un'eccezione finisce in fail() e chiude la chiamata. Un INDICATORE non
+        // può avere quel potere: se non si legge, si tiene l'ultimo valore noto,
+        // come già fa l'indicatore di relay quando le statistiche non arrivano.
+        // getOrNull() NON basta: confonderebbe "non sono riuscito a leggere" con
+        // "non c'è nessun transceiver video", e il primo caso finirebbe per
+        // affermare che il peer non manda video. Il Result si tiene intero.
+        val letta = runCatching { transceiverVideo()?.currentDirection }
+        if (letta.isFailure) return
+        val direzione = letta.getOrNull()
+        val attivo = direzione == RtpTransceiver.RtpTransceiverDirection.SEND_RECV ||
+            direzione == RtpTransceiver.RtpTransceiverDirection.RECV_ONLY
+        emitVideoState(videoShown.copy(remote = attivo))
+    }
+
+    private fun emitVideoState(next: VideoStatus) {
+        if (next == videoShown) return
+        videoShown = next
+        if (next.local || next.remote) videoEverActive = true
+        events.onVideoStateChange(next)
     }
 
     // ── Segnali entranti ─────────────────────────────────────────────────────
@@ -421,6 +615,9 @@ class CallSession private constructor(
         if (pc.signalingState() != PeerConnection.SignalingState.HAVE_LOCAL_OFFER) return
         try {
             pc.setRemoteDescriptionAwait(SessionDescription(SessionDescription.Type.ANSWER, sdp))
+            // Anche l'answer puo' cambiare chi manda video: e' la risposta alla
+            // NOSTRA rinegoziazione, ed e' li' che il peer dice se a sua volta invia.
+            refreshRemoteVideo()
             drainRemoteCandidates()
             if (state == State.OFFERING) setState(State.CONNECTING)
             clearRingTimeout()
@@ -546,8 +743,12 @@ class CallSession private constructor(
             } else {
                 val bundle = deps.webrtc.createVideoTrack(capturer)
                 video = bundle
-                connection.addTrack(bundle.track, listOf(WebRtcFactory.STREAM_ID))
+                // Il sender si tiene da subito: allo spegnimento va riusato,
+                // non ricreato. Vale anche per una chiamata nata video, che
+                // puo' tornare vocale e poi di nuovo video nella stessa sessione.
+                videoSender = connection.addTrack(bundle.track, listOf(WebRtcFactory.STREAM_ID))
                 events.onLocalVideo(bundle.track)
+                emitVideoState(videoShown.copy(local = true))
             }
         }
 
@@ -579,6 +780,7 @@ class CallSession private constructor(
 
         video?.release()
         video = null
+        videoSender = null
         runCatching { audioTrack?.dispose() }
         runCatching { audioSource?.dispose() }
         audioTrack = null
@@ -967,7 +1169,7 @@ class CallSession private constructor(
         // Per lo storico la domanda è «è passata dal relay», non «l'avevamo
         // chiesto»: una chiamata recuperata col relay dopo un fallimento ICE ci
         // è passata davvero, anche senza che nessuno l'avesse imposto.
-        events.onEnded(EndInfo(callId, reason, durata, relayForced || relayDetected, answered))
+        events.onEnded(EndInfo(callId, reason, durata, relayForced || relayDetected, answered, videoEverActive))
     }
 }
 

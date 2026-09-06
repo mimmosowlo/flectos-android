@@ -9,7 +9,17 @@ import android.os.IBinder
 import android.util.Log
 import androidx.core.app.ServiceCompat
 import com.flectos.data.notifications.CallNotifier
+import com.flectos.domain.calls.CallManager
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.cancel
 import javax.inject.Inject
 
 /**
@@ -31,8 +41,15 @@ class CallForegroundService : Service() {
 
     @Inject lateinit var notifier: CallNotifier
     @Inject lateinit var audioRouter: CallAudioRouter
+    @Inject lateinit var calls: CallManager
 
     private var audioConfigurato = false
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var videoJob: Job? = null
+    /** Ultimo nome mostrato in notifica: serve per ricostruirla al cambio di tipo. */
+    private var nomePeer = ""
+    /** Tipi con cui il servizio e' attualmente in foreground. */
+    private var videoDichiarato = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -57,7 +74,10 @@ class CallForegroundService : Service() {
             return START_NOT_STICKY
         }
 
+        nomePeer = nome
+        videoDichiarato = video
         configuraAudio(video)
+        osservaVideo()
         // START_NOT_STICKY: una chiamata non ha senso di essere resuscitata dal
         // sistema dopo che il processo è morto — dall'altra parte non c'è più
         // nessuno, e la sessione WebRTC non esiste più.
@@ -70,6 +90,57 @@ class CallForegroundService : Service() {
         audioConfigurato = true
     }
 
+    /**
+     * Segue il video per tutta la chiamata, e non solo al suo avvio.
+     *
+     * Due conseguenze, entrambe necessarie da quando si puo' passare da voce a
+     * video senza riagganciare:
+     *
+     * 1. L'USCITA AUDIO. Vivavoce se sullo schermo c'e' un video — nostro o suo
+     *    — capsula se non c'e' niente da guardare. Prima veniva decisa una volta
+     *    sola qui dentro, e spenta la fotocamera l'audio restava in vivavoce.
+     * 2. IL TIPO DI SERVIZIO. L'apertura in se' riesce comunque, perche' accende
+     *    la fotocamera un tocco dell'utente e in quel momento l'app e' in primo
+     *    piano. Il tipo serve DOPO: senza FOREGROUND_SERVICE_TYPE_CAMERA
+     *    dichiarato, appena l'utente esce dall'app Android revoca l'accesso
+     *    "while-in-use" e il video si spegne da solo a meta' conversazione. Una
+     *    chiamata nata vocale il tipo camera non ce l'ha, quindi va ridichiarato
+     *    quando la fotocamera si accende — e ritirato quando si spegne, per non
+     *    dichiarare al sistema e all'utente un uso che non c'e' piu'.
+     */
+    private fun osservaVideo() {
+        if (videoJob != null) return
+        videoJob = calls.state
+            .map { it.localVideo to it.remoteVideo }
+            .distinctUntilChanged()
+            .onEach { (locale, remoto) ->
+                audioRouter.retarget(locale || remoto)
+                // Solo il video LOCALE conta per il tipo di servizio: e' la
+                // nostra fotocamera che il sistema vuole vedere dichiarata.
+                if (locale != videoDichiarato) ridichiara(locale)
+            }
+            .launchIn(scope)
+    }
+
+    private fun ridichiara(video: Boolean) {
+        val riuscito = runCatching {
+            ServiceCompat.startForeground(
+                this,
+                CallNotifier.ONGOING_ID,
+                notifier.buildOngoing(nomePeer, video),
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) tipiServizio(video) else 0,
+            )
+            true
+        }.getOrElse {
+            // Il sistema puo' rifiutare (permesso fotocamera revocato, o
+            // restrizione di avvio): la chiamata continua com'e', senza il tipo
+            // nuovo. Non si abbatte niente per una dichiarazione mancata.
+            Log.w(TAG, "tipo di servizio non aggiornato: ${it.message}")
+            false
+        }
+        if (riuscito) videoDichiarato = video
+    }
+
     private fun tipiServizio(video: Boolean): Int {
         var tipi = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         if (video) tipi = tipi or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
@@ -78,6 +149,8 @@ class CallForegroundService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        scope.cancel()
+        videoJob = null
         audioRouter.stop()
     }
 

@@ -65,7 +65,17 @@ class CallManager @Inject constructor(
         val direction: CallSession.Direction? = null,
         val callType: NipAC.CallType? = null,
         val micMuted: Boolean = false,
-        val cameraOff: Boolean = false,
+        /**
+         * Chi manda video ADESSO. Sostituisce il vecchio `cameraOff`, che era un
+         * booleano solo e non sapeva distinguere «non mando» da «non riceve
+         * nessuno»: il layout e l'uscita audio dipendono da entrambi.
+         * `callType` resta accanto, ma dice soltanto come la chiamata e'
+         * cominciata — e' il tag del 25050, non lo stato corrente.
+         */
+        val localVideo: Boolean = false,
+        val remoteVideo: Boolean = false,
+        /** Il tocco sul bottone fotocamera e' in volo: il bottone si disabilita. */
+        val videoBusy: Boolean = false,
         /** Il media passa (o è forzato a passare) dal TURN. */
         val relayActive: Boolean = false,
         /** Il peer ha già ricevuto un candidate col nostro indirizzo. Separato
@@ -184,10 +194,32 @@ class CallManager @Inject constructor(
         _state.value = _state.value.copy(micMuted = muted)
     }
 
+    /**
+     * Accende o spegne la nostra fotocamera a chiamata in corso, rinegoziando.
+     *
+     * Lo stato NON si scrive qui: lo emette la sessione via onVideoStateChange,
+     * e solo quando la fotocamera si e' aperta davvero. Scriverlo in anticipo
+     * mostrerebbe "video attivo" anche a fotocamera negata — la stessa specie di
+     * bugia dell'indicatore di relay.
+     */
     fun toggleCamera() {
-        val off = !_state.value.cameraOff
-        session?.setCameraEnabled(!off)
-        _state.value = _state.value.copy(cameraOff = off)
+        val corrente = _state.value
+        val s = session ?: return
+        if (corrente.videoBusy) return
+        // Il gate delle impostazioni vale anche qui, non solo sulla comparsa del
+        // bottone: e' lo stato delle impostazioni a decidere se la fotocamera
+        // puo' essere richiesta, non la UI. Stessa regola gia' applicata a
+        // startCall. Spegnere resta sempre possibile.
+        val acceso = corrente.localVideo
+        _state.value = corrente.copy(videoBusy = true)
+        scope.launch {
+            try {
+                if (!acceso && !settingsRepository.current().videoCallsEnabled) return@launch
+                s.setLocalVideo(!acceso)
+            } finally {
+                _state.value = _state.value.copy(videoBusy = false)
+            }
+        }
     }
 
     fun dismissError() {
@@ -392,6 +424,20 @@ class CallManager @Inject constructor(
 
             override fun onLocalVideo(track: VideoTrack) {
                 _localVideo.value = track
+            }
+
+            // La UI molla la traccia PRIMA che le risorse native spariscano: un
+            // renderer agganciato a una traccia dismessa e' un uso dopo la
+            // liberazione, che fuori dallo heap gestito e' un crash nativo.
+            override fun onLocalVideoStopped() {
+                _localVideo.value = null
+            }
+
+            override fun onVideoStateChange(status: CallSession.VideoStatus) {
+                _state.value = _state.value.copy(
+                    localVideo = status.local,
+                    remoteVideo = status.remote,
+                )
             }
 
             override fun onRemoteTrack(track: MediaStreamTrack) {
