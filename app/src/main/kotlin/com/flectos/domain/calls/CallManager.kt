@@ -135,6 +135,10 @@ class CallManager @Inject constructor(
         val callType =
             if (requestedType == NipAC.CallType.VIDEO && settings.videoCallsEnabled) NipAC.CallType.VIDEO
             else NipAC.CallType.VOICE
+        // Scoperta dei relay del peer mentre l'altro squilla: la offer parte
+        // comunque subito, ma answer, candidate e hangup troveranno la cache
+        // calda e passeranno anche dalla sua inbox.
+        signaling.warmPeerRelays(peerPubkey)
         try {
             val s = CallSession.startOutgoing(
                 deps(peerPubkey), events(peerPubkey, CallSession.Direction.OUT, callType), scope,
@@ -315,6 +319,9 @@ class CallManager @Inject constructor(
         videoEnabled: Boolean,
     ) {
         if (current == null) {
+            // Vale anche per chi riceve: la nostra answer e i nostri candidate
+            // devono poter passare dall'inbox di chi ci ha chiamato.
+            signaling.warmPeerRelays(signal.senderPubkey)
             // Videochiamata in arrivo con il video spento in Impostazioni: si
             // risponde come chiamata vocale invece di rifiutare. Rifiutare
             // punirebbe chi chiama per una preferenza nostra; così la chiamata si

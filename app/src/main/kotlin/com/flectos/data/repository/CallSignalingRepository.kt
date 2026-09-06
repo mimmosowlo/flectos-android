@@ -147,6 +147,24 @@ class CallSignalingRepository @Inject constructor(
      *   destinatario nel tag #p. Mandarglielo direbbe alla nostra infrastruttura
      *   chi stiamo chiamando e quando.
      */
+    /**
+     * Scalda la cache dei DM-relay del peer. Non blocca e non lancia.
+     *
+     * `publishSignal` legge SOLO la cache, di proposito: una chiamata è viva, e
+     * una scoperta che ne blocchi l'invio la ucciderebbe. Ma quella cache la
+     * riempiva soltanto l'invio di un DM — chiamando qualcuno a cui non si era
+     * ancora scritto restava vuota, e il segnale partiva unicamente sui relay
+     * generici. Fra i relay del peer c'è anche la sua inbox, che è l'unico su
+     * cui è sempre in ascolto e che conserva i 21059 per 75 secondi apposta per
+     * far squillare un dispositivo svegliato da un push.
+     *
+     * Si chiama all'INIZIO della chiamata: lo squillo dura secondi, e offer o
+     * answer partono comunque subito senza aspettare questa.
+     */
+    fun warmPeerRelays(peerPubkeyHex: String) {
+        scope.launch { runCatching { dmRelayRepository.fetchDmRelays(peerPubkeyHex) } }
+    }
+
     suspend fun publishSignal(template: NipAC.Template, peerPubkeyHex: String) {
         val wrap = ephemeralWrap.createWrap(template, peerPubkeyHex)
         wsClient.publish(wrap, skipOwnInbox = true)
