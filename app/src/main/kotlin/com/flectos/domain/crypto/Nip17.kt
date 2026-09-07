@@ -787,29 +787,30 @@ class Nip17 @Inject constructor(
     /**
      * Fix SEC-1: verifica la firma Schnorr BIP340 del Seal.
      *
-     * Non ricalcoliamo l'id localmente per confrontarlo con seal.id: client con
-     * serializzazione JSON leggermente diversa (es. HTML-escaping di '=' nel
-     * content Base64) producono un id diverso dal nostro, anche se la firma è
-     * perfettamente valida sul loro id. Il check `id == computeEventId` darebbe
-     * false e scarteremmo messaggi legittimi. La firma Schnorr su seal.id è la
-     * prova crittograficamente sufficiente di autenticità.
+     * Qui NON si ricalcola l'id, ed è corretto solo perché si tratta di un seal:
+     * il suo content è ciphertext NIP-44 sotto la conversation key del mittente,
+     * quindi nessuno può sostituirlo tenendo la firma. Il `kind == 13` è parte
+     * dell'argomento, non una formalità — su un evento in chiaro lo stesso
+     * ragionamento crolla (vedi [NostrEventVerifier]).
+     *
+     * Storicamente il ricalcolo veniva evitato anche per un motivo pratico —
+     * client con serializzazione diversa producevano id diversi — che oggi non
+     * esiste più: la serializzazione canonica è scritta a mano.
      */
-    private fun verifySeal(seal: NostrEvent): Boolean = verifyEventSignature(seal)
+    private fun verifySeal(seal: NostrEvent): Boolean =
+        seal.kind == 13 && verifyEventSignature(seal)
 
     /**
-     * Verifica firma Schnorr BIP340 di un qualsiasi evento Nostr usando l'id
-     * dichiarato come messaggio. Stessa policy di `verifySeal`: non ricalcoliamo
-     * l'id localmente per evitare di rifiutare eventi serializzati con piccole
-     * differenze (HTML-escaping, ordine campi) da client diversi.
+     * Verifica la firma Schnorr BIP340 sull'id DICHIARATO, senza ricalcolarlo.
      *
-     * Usato da ProfileRepository per validare i kind:0 ricevuti dai relay
-     * prima di trattarli come autentici (un relay malevolo potrebbe altrimenti
-     * iniettare un profilo finto per qualsiasi pubkey richiesta nei filtri).
+     * ATTENZIONE: è sicura SOLO per eventi il cui contenuto sia ciphertext
+     * autenticato (i seal NIP-59). Su un evento in chiaro non prova nulla sul
+     * contenuto: id, pubkey e sig di un evento qualsiasi si riusano cambiando
+     * `content`, `kind` e `tags`. Per tutto il resto serve [verifyEventFully],
+     * che è ciò che il client WebSocket applica in ingresso a ogni evento.
      */
-    fun verifyEventSignature(event: NostrEvent): Boolean {
-        if (event.id.length != 64 || event.sig.length != 128 || event.pubkey.length != 64) return false
-        return schnorrVerify(event.pubkey, event.id, event.sig)
-    }
+    fun verifyEventSignature(event: NostrEvent): Boolean =
+        NostrEventVerifier.verifySignature(event)
 
     /**
      * BIP340 Schnorr signature verification.
@@ -817,45 +818,9 @@ class Nip17 @Inject constructor(
      * @param msgHex     hash del messaggio, ovvero event.id (hex 64 chars)
      * @param sigHex     firma (hex 128 chars)
      */
-    private fun schnorrVerify(pubkeyHex: String, msgHex: String, sigHex: String): Boolean {
-        if (pubkeyHex.length != 64 || msgHex.length != 64 || sigHex.length != 128) return false
-        return try {
-            val domain = NostrCurveParams.DOMAIN
-            val curve  = domain.curve
-            val n      = domain.n
-            val p      = curve.field.characteristic
-
-            // lift_x: ricava il punto EC con y pari dalla coordinata x (BIP340)
-            val px = BigInteger(pubkeyHex, 16)
-            if (px >= p) return false
-            val y2 = px.modPow(BigInteger.valueOf(3), p).add(BigInteger.valueOf(7)).mod(p)
-            val y  = y2.modPow(p.add(BigInteger.ONE).divide(BigInteger.valueOf(4)), p)
-            if (y.modPow(BigInteger.valueOf(2), p) != y2) return false  // x non sulla curva
-            val yEven = if (y.testBit(0)) p.subtract(y) else y
-            val P = curve.createPoint(px, yEven).normalize()
-
-            val r = BigInteger(sigHex.substring(0, 64), 16)
-            val s = BigInteger(sigHex.substring(64, 128), 16)
-            if (r >= p || s >= n) return false
-
-            // e = taggedHash("BIP0340/challenge", r || px || msg) mod n
-            val e = BigInteger(1, taggedHash(
-                "BIP0340/challenge",
-                r.toByteArray32() + px.toByteArray32() + hexToBytes(msgHex)
-            )).mod(n)
-
-            // R = s·G - e·P = s·G + (n−e)·P
-            val sG  = domain.g.multiply(s).normalize()
-            val neP = P.multiply(n.subtract(e)).normalize()
-            val R   = sG.add(neP).normalize()
-
-            !R.isInfinity &&
-                R.yCoord.encoded.last().toInt() and 1 == 0 &&  // y pari
-                BigInteger(1, R.xCoord.encoded) == r
-        } catch (_: Exception) {
-            false
-        }
-    }
+    /** Delega: l'implementazione BIP-340 vive in [NostrEventVerifier]. */
+    private fun schnorrVerify(pubkeyHex: String, msgHex: String, sigHex: String): Boolean =
+        NostrEventVerifier.schnorrVerify(pubkeyHex, msgHex, sigHex)
 
     private fun schnorrSign(privBytes: ByteArray, msgBytes: ByteArray): String {
         val domain = NostrCurveParams.DOMAIN
@@ -901,22 +866,17 @@ class Nip17 @Inject constructor(
     }
 
     /**
-     * FIX S48 — Serializzazione NIP-01 via gson.toJson(listOf(...)).
-     * FIX S58 — Il `gson` di classe ora usa disableHtmlEscaping(): senza, l'id
-     * calcolato qui divergeva da quello del relay e ogni evento veniva rifiutato.
+     * Id canonico NIP-01.
+     *
+     * Storia: S48 introdusse la serializzazione via `gson.toJson(listOf(...))`,
+     * S58 dovette aggiungere `disableHtmlEscaping()` perché senza l'id divergeva
+     * da quello del relay. Restava però una divergenza residua — Gson escapa
+     * U+2028/U+2029, NIP-01 li vuole verbatim — ed è quella che rendeva
+     * "pericoloso" ricalcolare l'id degli eventi altrui. Ora la serializzazione
+     * è scritta a mano in [NostrEventVerifier] e la questione è chiusa: si può
+     * ricalcolare l'id di CHIUNQUE senza rischiare di scartare eventi validi.
      */
-    private fun computeEventId(event: NostrEvent): String {
-        val elements = listOf(
-            0,
-            event.pubkey,
-            event.createdAt,
-            event.kind,
-            event.tags,
-            event.content
-        )
-        val serialized = gson.toJson(elements)
-        return sha256Hex(serialized.toByteArray(Charsets.UTF_8))
-    }
+    private fun computeEventId(event: NostrEvent): String = NostrEventVerifier.computeId(event)
 
     private fun randomTimestamp(): Long {
         val now = System.currentTimeMillis() / 1000
@@ -937,9 +897,6 @@ class Nip17 @Inject constructor(
 
     private fun sha256(bytes: ByteArray): ByteArray =
         MessageDigest.getInstance("SHA-256").digest(bytes)
-
-    private fun sha256Hex(bytes: ByteArray): String =
-        sha256(bytes).joinToString("") { "%02x".format(it) }
 
     private fun hexToBytes(hex: String): ByteArray =
         ByteArray(hex.length / 2) { hex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }

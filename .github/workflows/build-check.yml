@@ -1,4 +1,4 @@
-name: Build Check (debug)
+name: Build Check
 
 on:
   workflow_dispatch:
@@ -7,18 +7,27 @@ on:
       - main
       - develop
       - 'feature/**'
+  # Le PR non venivano controllate da nulla: una modifica poteva arrivare fino al
+  # merge senza che niente la compilasse.
+  pull_request:
+    branches:
+      - main
+      - develop
+
+permissions: {}
 
 jobs:
   build:
-    name: Debug build
+    name: Build & test
     runs-on: ubuntu-latest
 
     steps:
+      # Pinnate al SHA, non al tag: vedi il commento in release.yml.
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           java-version: '17'
           distribution: 'temurin'
@@ -27,11 +36,31 @@ jobs:
       - name: Grant execute permission to gradlew
         run: chmod +x gradlew
 
+      # I test JVM esistevano da tempo e NON li eseguiva nessuno: coprono la
+      # roba che conta (padding NIP-44, fiducia nelle chiavi di gruppo, policy
+      # anti-rollback dei replaceable, puntatore Drive, verifica degli eventi
+      # contro i vettori d'oro di nostr-tools). Scritti e mai lanciati valevano
+      # quanto non averli.
+      - name: Test
+        run: ./gradlew test --no-daemon --build-cache
+
+      - name: Lint
+        run: ./gradlew lint --no-daemon --build-cache
+
       - name: Build debug APK
         run: ./gradlew assembleDebug --no-daemon --build-cache
 
+      # Build release NON FIRMATA. Serve perché R8 gira solo qui: una classe
+      # rimossa o rinominata dalla minificazione non si vede in debug, e in
+      # questo progetto quel guasto si è già presentato due volte (modelli Gson
+      # senza -keep, SIGABRT da org.jni_zero). Un build-check che guarda solo il
+      # debug è strutturalmente cieco proprio alla categoria di difetto che ha
+      # già colpito. Nessun secret: la firma non serve per accorgersene.
+      - name: Build release (non firmata, per far girare R8)
+        run: ./gradlew assembleRelease --no-daemon --build-cache
+
       - name: Upload debug APK
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         # Non-fatale: se la quota storage artifact è piena, il build resta verde
         # (ciò che conta è la compilazione). L'APK viene caricato quando c'è spazio.
         continue-on-error: true

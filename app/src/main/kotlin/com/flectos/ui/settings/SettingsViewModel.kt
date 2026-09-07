@@ -560,7 +560,18 @@ class SettingsViewModel @Inject constructor(
             biometricRepository.clearEncryptedPassphrase()
             biometricRepository.setEnabled(false)
             biometricKeyManager.deleteKey()
+            // La pubkey va letta PRIMA di keyManager.clear(), che la cancella.
+            val pubkeyUscente = keyManager.getPublicKeyHex()
             keyManager.clear()
+            // Il registro multi-account NON veniva toccato dal logout, e conserva
+            // privateKeyHex, nip46ClientSecret e nip46BunkerSecret di OGNI account.
+            // Bastava uscire dall'identità A tenendo la B: lo switcher ripristinava
+            // la chiave di A con un tocco, senza nsec da inserire e senza prompt
+            // biometrico (il logout aveva appena azzerato lo stato biometrico).
+            // `AccountsRepository.remove` esisteva già e non la chiamava nessuno.
+            runCatching {
+                pubkeyUscente?.let { accountsRepository.remove(it) }
+            }.onFailure { android.util.Log.w("SettingsVM", "Rimozione account dal registro fallita: ${it.message}") }
             NostrWebSocketService.stop(context)
             (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
                 .cancelAll()

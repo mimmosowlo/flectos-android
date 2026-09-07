@@ -169,6 +169,47 @@ class CallManager @Inject constructor(
         }
     }
 
+    /**
+     * Token monouso che autorizza "rispondi" arrivato da FUORI dall'app.
+     *
+     * `MainActivity` è esportata (è il launcher) e non ha `android:permission`,
+     * quindi qualsiasi app installata poteva lanciarla con l'extra `accept_call`
+     * e far rispondere alla chiamata: microfono aperto, e fotocamera se la
+     * chiamata era video, senza che l'utente toccasse niente. L'unico controllo
+     * era che l'extra fosse `true`.
+     *
+     * Il token nasce quando il telefono inizia a squillare, vive SOLO qui in
+     * memoria, finisce dentro il PendingIntent della notifica — che un'altra app
+     * non può leggere — e viene bruciato al primo uso. Un'app terza non ha modo
+     * di indovinarlo, e nemmeno di riusarlo.
+     */
+    @Volatile
+    var acceptToken: String? = null
+        private set
+
+    /** Conia un token nuovo per la chiamata che sta per squillare. */
+    fun newAcceptToken(): String {
+        val bytes = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+        val token = bytes.joinToString("") { "%02x".format(it) }
+        acceptToken = token
+        return token
+    }
+
+    /**
+     * Consuma il token: vero solo se combacia. Confronto a tempo costante — la
+     * differenza pratica è nulla su 32 byte casuali, ma un confronto che esce
+     * al primo byte diverso è un oracolo, e non ha senso lasciarne uno in giro.
+     */
+    fun consumeAcceptToken(candidato: String?): Boolean {
+        val atteso = acceptToken ?: return false
+        if (candidato == null || candidato.length != atteso.length) return false
+        var diff = 0
+        for (i in atteso.indices) diff = diff or (atteso[i].code xor candidato[i].code)
+        if (diff != 0) return false
+        acceptToken = null // monouso
+        return true
+    }
+
     suspend fun accept() = mutex.withLock {
         val s = session ?: return@withLock
         // Prima si zittiscono gli altri device, poi si apre il microfono: al

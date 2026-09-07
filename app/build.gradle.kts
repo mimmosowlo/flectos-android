@@ -50,10 +50,18 @@ android {
         }
     }
 
+    // Il keystore c'è solo dove la release va firmata davvero (macchina del
+    // maintainer, job di release). In CI non c'è, ed è voluto: il build-check
+    // fa `assembleRelease` NON firmata per far girare R8 — è l'unico modo di
+    // accorgersi dei difetti che esistono solo nelle build minificate, e per
+    // quello la firma non serve. Con signingConfig sempre agganciata, AGP
+    // fallirebbe con "missing required property 'storeFile'".
+    val keystorePath = localProperties.getProperty("KEYSTORE_PATH")
+    val keystoreFile = keystorePath?.let { rootProject.file(it) }?.takeIf { it.exists() }
+
     signingConfigs {
         create("release") {
-            storeFile = localProperties.getProperty("KEYSTORE_PATH")
-                ?.let { rootProject.file(it) }
+            storeFile = keystoreFile
             storePassword = localProperties.getProperty("KEYSTORE_PASSWORD")
             keyAlias = localProperties.getProperty("KEY_ALIAS")
             keyPassword = localProperties.getProperty("KEY_PASSWORD")
@@ -67,7 +75,8 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("release")
+            // null = APK non firmato. Vedi il commento su keystoreFile.
+            signingConfig = if (keystoreFile != null) signingConfigs.getByName("release") else null
         }
         debug {
             // debug usa il debug keystore automatico di Android Studio

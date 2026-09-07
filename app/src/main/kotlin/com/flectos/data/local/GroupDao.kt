@@ -38,6 +38,21 @@ interface GroupDao {
     @Query("DELETE FROM group_members WHERE groupId = :groupId")
     suspend fun removeAllMembers(groupId: String)
 
+    /**
+     * Sostituisce l'intera lista membri di un gruppo, atomicamente.
+     *
+     * `removeAllMembers` + `upsertMembers` come due chiamate separate lasciano
+     * una finestra in cui il gruppo non ha NESSUN membro: un crash o una kill
+     * del processo lì in mezzo svuota la lista, e da quel momento ogni messaggio
+     * del gruppo viene messo in attesa perché il mittente non risulta membro.
+     * In una sola transazione quella finestra non esiste.
+     */
+    @Transaction
+    suspend fun replaceMembers(groupId: String, members: List<GroupMemberEntity>) {
+        removeAllMembers(groupId)
+        upsertMembers(members)
+    }
+
     // --- Chiavi di gruppo ---
 
     @Query("SELECT * FROM group_keys WHERE groupId = :groupId ORDER BY keyVersion DESC LIMIT 1")

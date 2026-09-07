@@ -462,6 +462,15 @@ class MessageRepository @Inject constructor(
                             )
                             return
                         }
+                        // Un membro comunica che sta uscendo: l'admin lo toglie
+                        // dalla lista e, nel Tipo B, ruota la chiave. Senza, chi
+                        // esce continua a leggere il gruppo per sempre.
+                        "group_leave" -> {
+                            groupRepository.get().handleGroupLeaveReceived(
+                                groupId, unwrapped.senderPubkey
+                            )
+                            return
+                        }
                     }
                 }
             } catch (_: Exception) { }

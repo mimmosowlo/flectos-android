@@ -192,10 +192,17 @@ class ProfileRepository @Inject constructor(
         }
 
         // SECURITY: un relay malevolo potrebbe consegnare kind:0 con pubkey
-        // legittima ma content forgiato. La firma Schnorr autentica l'evento
-        // originale → la pubkey dichiarata controlla davvero il payload.
-        if (!nip17.verifyEventSignature(event)) {
-            Log.w(TAG, "kind:0 con firma non valida — scartato")
+        // legittima ma content forgiato. La verifica PIENA (id ricalcolato +
+        // firma) è ciò che lega la pubkey dichiarata al payload; la sola firma
+        // sull'id dichiarato NON lo fa — id e sig di un qualsiasi evento di
+        // Alice si riusano cambiando content e tag, che qui vuol dire nome,
+        // avatar e — via il NIP-05 dichiarato — anche il badge verde.
+        //
+        // Ridondante rispetto alla verifica del client WebSocket, e va bene
+        // così: è l'unico posto che sa che questo evento verrà mostrato come
+        // l'identità di un contatto.
+        if (!nip17.verifyEventFully(event)) {
+            Log.w(TAG, "kind:0 non verificato (id o firma) — scartato")
             return
         }
 
@@ -270,12 +277,12 @@ class ProfileRepository @Inject constructor(
      */
     private fun handleNip65(event: NostrEvent) {
         val author = event.pubkey.takeIf { it.length == 64 } ?: return
-        // SECURITY: la firma Schnorr autentica l'evento (la pubkey dichiarata
-        // controlla il payload). Senza verifica, un relay malevolo potrebbe
-        // pubblicare un 10002 con author arbitrario e farci fare il fetch su
-        // relay sotto suo controllo (IP leak zero-click).
-        if (!nip17.verifyEventSignature(event)) {
-            Log.w(TAG, "kind:10002 con firma non valida — scartato")
+        // SECURITY: senza verifica PIENA, un relay malevolo prende un 10002
+        // firmato da chiunque, ne sostituisce i tag `r` tenendo id e sig, e ci
+        // fa aprire connessioni verso relay sotto suo controllo — IP leak
+        // zero-click. La sola firma sull'id dichiarato non lo impedisce.
+        if (!nip17.verifyEventFully(event)) {
+            Log.w(TAG, "kind:10002 non verificato (id o firma) — scartato")
             return
         }
 

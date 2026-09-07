@@ -16,7 +16,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.biometric.BiometricManager
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -32,6 +31,7 @@ import com.flectos.domain.calls.NipAC
 import com.flectos.data.notifications.NotificationHelper
 import com.flectos.data.remote.NostrWebSocketService
 import com.flectos.di.DatabaseModule
+import com.flectos.di.DbUnreadableException
 import com.flectos.domain.crypto.AmberOp
 import com.flectos.domain.crypto.AmberSignerManager
 import com.flectos.domain.crypto.AmberSignerRequest
@@ -89,6 +89,16 @@ class MainActivity : AppCompatActivity() {
     private val _isLocked = MutableStateFlow(false)
     val isLocked: StateFlow<Boolean> = _isLocked
 
+    /**
+     * Il database esiste ma non è apribile con quello che abbiamo (passphrase
+     * persa, Keystore invalidato, errore all'avvio). NON si risolve da soli
+     * cancellando: dentro ci sono lo storico e le `group_keys`, che dai relay
+     * non tornano. LockScreen lo mostra e offre l'unica uscita possibile come
+     * scelta esplicita dell'utente.
+     */
+    private val _dbUnreadable = MutableStateFlow(false)
+    val dbUnreadable: StateFlow<Boolean> = _dbUnreadable
+
     private var backgroundedAt = 0L
 
     companion object {
@@ -106,9 +116,21 @@ class MainActivity : AppCompatActivity() {
     fun onBiometricUnlocked(passphrase: ByteArray) {
         if (!databaseHolder.isReady()) {
             lifecycleScope.launch(Dispatchers.IO) {
-                databaseHolder.supply(DatabaseModule.openDatabase(applicationContext, passphrase, activeDbName()))
+                try {
+                    databaseHolder.supply(
+                        DatabaseModule.openDatabase(applicationContext, passphrase, activeDbName())
+                    )
+                } catch (e: DbUnreadableException) {
+                    // La biometrica ha funzionato ma la passphrase che ne è uscita
+                    // non apre il database. Non si cancella niente: si resta
+                    // bloccati e lo si dice.
+                    Log.e(TAG, "Sblocco riuscito ma DB non apribile", e)
+                    withContext(Dispatchers.Main) { _dbUnreadable.value = true }
+                    return@launch
+                }
                 withContext(Dispatchers.Main) {
                     _isLocked.value = false
+                    _dbUnreadable.value = false
                     NostrWebSocketService.start(this@MainActivity)
                 }
             }
@@ -152,9 +174,40 @@ class MainActivity : AppCompatActivity() {
      */
     private suspend fun openDbNonBiometric() {
         if (databaseHolder.isReady()) return
-        val passphrase = keyManager.getOrCreateDbPassphrase()
-        withContext(Dispatchers.IO) {
-            databaseHolder.supply(DatabaseModule.openDatabase(applicationContext, passphrase, activeDbName()))
+        val dbName = activeDbName()
+        val dbFile = applicationContext.getDatabasePath(dbName)
+        val esistente = keyManager.getDbPassphrase()
+
+        if (esistente == null && dbFile.exists()) {
+            // C'è un database cifrato e non abbiamo la sua passphrase. Coniarne
+            // una nuova qui — che è ciò che faceva getOrCreateDbPassphrase — non
+            // recuperava niente: rendeva soltanto il file illeggibile, e a valle
+            // veniva scambiato per corrotto e cancellato. Fermarsi è l'unica
+            // risposta onesta.
+            Log.e(TAG, "Database presente ma passphrase assente: non ne conio una nuova")
+            _isLocked.value = true
+            _dbUnreadable.value = true
+            return
+        }
+
+        // Nessun file: primo avvio o dopo un reset esplicito. Qui coniare è giusto,
+        // e la ricreazione è autorizzata perché non c'è nulla da perdere.
+        val passphrase = esistente ?: keyManager.getOrCreateDbPassphrase()
+        try {
+            withContext(Dispatchers.IO) {
+                databaseHolder.supply(
+                    DatabaseModule.openDatabase(
+                        applicationContext,
+                        passphrase,
+                        dbName,
+                        allowRecreate = !dbFile.exists(),
+                    )
+                )
+            }
+        } catch (e: DbUnreadableException) {
+            Log.e(TAG, "Apertura DB fallita: resto bloccato, decide l'utente", e)
+            _isLocked.value = true
+            _dbUnreadable.value = true
         }
     }
 
@@ -220,20 +273,42 @@ class MainActivity : AppCompatActivity() {
         if (keyManager.hasKeys()) {
             runBlocking {
                 try {
-                    val biometricEnabled    = biometricRepository.isEnabled.first()
-                    val hasEncryptedPass    = biometricRepository.getEncryptedPassphrase() != null
-                    val strongBioAvailable  = BiometricManager.from(this@MainActivity)
-                        .canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) ==
-                        BiometricManager.BIOMETRIC_SUCCESS
+                    val biometricEnabled = biometricRepository.isEnabled.first()
+                    val hasEncryptedPass = biometricRepository.getEncryptedPassphrase() != null
 
-                    if (biometricEnabled && hasEncryptedPass && strongBioAvailable) {
-                        // Blocca UI: il DB verrà aperto in onBiometricUnlocked().
+                    // Lo STATO DEL SENSORE non entra più in questa decisione.
+                    //
+                    // Prima la condizione includeva `canAuthenticate(...) == SUCCESS`, e
+                    // quando era falsa il ramo `else` spegneva la biometrica, cancellava
+                    // la passphrase cifrata e la chiave Keystore — cioè distruggeva
+                    // l'UNICA copia della passphrase SQLCipher, visto che abilitare il
+                    // blocco chiama `removeDbPassphrase()`. Da lì l'apertura falliva, il
+                    // database veniva cancellato e l'app partiva SBLOCCATA con la nsec
+                    // ancora al suo posto.
+                    //
+                    // Il punto è che `canAuthenticate` risponde "non ora" per motivi
+                    // TEMPORANEI: sensore occupato, HAL momentaneamente giù, e su
+                    // parecchi OEM dopo cinque tentativi falliti. Cioè bastava sbagliare
+                    // il dito cinque volte davanti al telefono di qualcun altro per
+                    // togliergli il secondo fattore in silenzio e portargli via i dati.
+                    //
+                    // Ora: se il blocco è configurato, si resta bloccati. Punto. Il
+                    // sensore lo interroga LockScreen, che sa già distinguere "riprova"
+                    // da "chiave invalidata per sempre" e in quel secondo caso offre
+                    // all'utente un'azione esplicita e distruttiva — che è l'unico posto
+                    // in cui una scelta del genere può stare.
+                    if (biometricEnabled && hasEncryptedPass) {
                         _isLocked.value = true
                     } else {
                         if (biometricEnabled) {
-                            // Migrazione: biometrica abilitata ma setup incompleto
-                            // (es. aggiornamento da versione precedente senza crypto-binding,
-                            //  o biometrica hardware non più disponibile).
+                            // Setup davvero incompleto: la biometrica risulta attiva ma la
+                            // passphrase cifrata non c'è (aggiornamento da una versione
+                            // senza crypto-binding). Qui non c'è niente da preservare —
+                            // quella copia non esiste — quindi spegnere è corretto.
+                            // Il database NON viene toccato: se ne occupa openDbNonBiometric,
+                            // che si rifiuta di coniare una passphrase nuova sopra un file
+                            // esistente.
+                            Log.w(TAG, "Biometrica attiva ma senza passphrase cifrata: disattivo il blocco")
                             biometricRepository.setEnabled(false)
                             biometricRepository.clearEncryptedPassphrase()
                             biometricKeyManager.deleteKey()
@@ -241,20 +316,16 @@ class MainActivity : AppCompatActivity() {
                         openDbNonBiometric()
                     }
                 } catch (e: Throwable) {
-                    // ROBUSTEZZA AVVIO: qualsiasi errore nelle letture Keystore/biometrica/DB
-                    // NON deve propagarsi da onCreate — crasherebbe l'app a OGNI avvio, senza
-                    // via d'uscita se non "Cancella dati". Fallback: disabilita la biometrica
-                    // e apri il DB col percorso standard (che in DatabaseModule auto-recupera un
-                    // file corrotto). Se anche il fallback fallisce, l'app parte comunque e
-                    // NavHost mostra login se le chiavi sono state azzerate dal recupero prefs.
-                    Log.e(TAG, "Init avvio fallito, fallback apertura DB senza biometrica", e)
-                    _isLocked.value = false
-                    runCatching {
-                        biometricRepository.setEnabled(false)
-                        biometricRepository.clearEncryptedPassphrase()
-                        biometricKeyManager.deleteKey()
-                        openDbNonBiometric()
-                    }.onFailure { Log.e(TAG, "Fallback apertura DB fallito", it) }
+                    // ROBUSTEZZA AVVIO: un errore qui non deve propagarsi da onCreate,
+                    // o l'app crasha a ogni avvio senza via d'uscita. Ma il vecchio
+                    // fallback "spegni la biometrica e apri comunque" era la stessa
+                    // porta distruttiva del ramo sopra, raggiungibile da qualunque
+                    // eccezione. Ora si resta BLOCCATI e non si tocca nulla: al più
+                    // l'utente riavvia, nel peggiore dei casi usa l'azione esplicita
+                    // di LockScreen. Nessun dato sparisce da solo.
+                    Log.e(TAG, "Init avvio fallito: resto bloccato senza modificare nulla", e)
+                    _isLocked.value = true
+                    _dbUnreadable.value = true
                 }
             }
         }
@@ -285,6 +356,7 @@ class MainActivity : AppCompatActivity() {
                     onChatOpened = { consumeOpenChat() },
                     onLoggedIn  = { onLoggedIn() },
                     isLocked    = isLocked,
+                    dbUnreadable = dbUnreadable,
                     onUnlocked  = { passphrase -> onBiometricUnlocked(passphrase) },
                     onLockLogout = { onLockLogout() }
                 )
@@ -310,6 +382,33 @@ class MainActivity : AppCompatActivity() {
     private fun handleCallAccept(intent: Intent?) {
         if (intent?.getBooleanExtra(CallNotifier.EXTRA_ACCEPT_CALL, false) != true) return
         intent.removeExtra(CallNotifier.EXTRA_ACCEPT_CALL)
+
+        // Questa Activity è il launcher: `exported="true"`, nessun
+        // `android:permission`. Finché l'unico controllo era "l'extra c'è ed è
+        // true", QUALSIASI app installata poteva fare
+        //   am start -n com.flectos/.MainActivity --ez accept_call true
+        // mentre il telefono squillava, e la chiamata veniva accettata: microfono
+        // aperto, fotocamera pure se la chiamata era video, risposta 25051
+        // pubblicata, audio in viaggio verso il peer. Nessun tocco dell'utente,
+        // e RECORD_AUDIO già concesso a chiunque abbia mai fatto una chiamata.
+        //
+        // Il token sta solo nel PendingIntent della nostra notifica, che le altre
+        // app non possono leggere, ed è monouso.
+        val token = intent.getStringExtra(CallNotifier.EXTRA_ACCEPT_TOKEN)
+        intent.removeExtra(CallNotifier.EXTRA_ACCEPT_TOKEN)
+        if (!callManager.consumeAcceptToken(token)) {
+            Log.w(TAG, "accept_call senza token valido: ignorato")
+            return
+        }
+
+        // Il lock biometrico protegge anche da qui. `onStart` ri-blocca solo la
+        // UI e lascia vivo il socket di segnalazione, quindi una chiamata può
+        // squillare a schermata di blocco alzata: rispondere da lì scavalcherebbe
+        // il secondo fattore usando il microfono come uscita.
+        if (_isLocked.value) {
+            Log.w(TAG, "accept_call con app bloccata: ignorato")
+            return
+        }
 
         // I permessi si chiedono anche QUI, non solo nella schermata di
         // chiamata. Accettando dalla notifica si saltava del tutto quel

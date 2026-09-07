@@ -64,7 +64,13 @@ class CallCoordinator @Inject constructor(
         when (status) {
             CallSession.State.INCOMING -> {
                 val nome = nome(peer)
-                notifier.showIncoming(nome, calls.state.value.callType == NipAC.CallType.VIDEO)
+                // Token nuovo a ogni squillo: è ciò che distingue il "Rispondi"
+                // della NOSTRA notifica da un intent mandato da un'altra app.
+                notifier.showIncoming(
+                    nome,
+                    calls.state.value.callType == NipAC.CallType.VIDEO,
+                    calls.newAcceptToken(),
+                )
                 ringer.startIncoming()
             }
 

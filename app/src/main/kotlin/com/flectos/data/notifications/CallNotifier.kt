@@ -66,7 +66,7 @@ class CallNotifier @Inject constructor(
      * solo alle app di chiamata e sveglia) il sistema degrada da solo a notifica
      * heads-up: si vede comunque, semplicemente non si apre da sola.
      */
-    fun showIncoming(peerName: String, video: Boolean) {
+    fun showIncoming(peerName: String, video: Boolean, acceptToken: String) {
         val n = NotificationCompat.Builder(context, CHANNEL_CALLS)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(if (video) "Videochiamata in arrivo" else "Chiamata in arrivo")
@@ -83,7 +83,7 @@ class CallNotifier @Inject constructor(
             // microphone non si può avviare dal background, e accettare significa
             // aprire il microfono. Portando prima l'app in primo piano l'avvio
             // diventa legittimo, e all'utente costa lo stesso singolo tocco.
-            .addAction(0, "Rispondi", accettaApp())
+            .addAction(0, "Rispondi", accettaApp(acceptToken))
             .build()
         notifica(INCOMING_ID, n)
     }
@@ -152,11 +152,20 @@ class CallNotifier @Inject constructor(
         )
     }
 
-    /** Apre l'app chiedendo di accettare la chiamata. Vedi il commento sull'azione. */
-    private fun accettaApp(): PendingIntent {
+    /**
+     * Apre l'app chiedendo di accettare la chiamata. Vedi il commento sull'azione.
+     *
+     * Il token rende l'intento non falsificabile: MainActivity è esportata, e un
+     * `accept_call = true` da solo lo poteva mandare chiunque. Il PendingIntent
+     * invece è opaco per le altre app — leggerne gli extra richiede il permesso
+     * di sistema, che un'app normale non ha. FLAG_UPDATE_CURRENT fa sì che una
+     * chiamata nuova sovrascriva il token di quella precedente.
+     */
+    private fun accettaApp(acceptToken: String): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(EXTRA_ACCEPT_CALL, true)
+            putExtra(EXTRA_ACCEPT_TOKEN, acceptToken)
         }
         return PendingIntent.getActivity(
             context, 1, intent,
@@ -167,6 +176,7 @@ class CallNotifier @Inject constructor(
     companion object {
         const val CHANNEL_CALLS = "calls"
         const val EXTRA_ACCEPT_CALL = "accept_call"
+        const val EXTRA_ACCEPT_TOKEN = "accept_token"
         const val INCOMING_ID = 1100
         const val ONGOING_ID = 1101
         private const val MISSED_BASE_ID = 1200

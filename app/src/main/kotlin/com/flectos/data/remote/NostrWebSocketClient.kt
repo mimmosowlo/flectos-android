@@ -2,6 +2,7 @@ package com.flectos.data.remote
 
 import android.util.Log
 import com.flectos.BuildConfig
+import com.flectos.domain.crypto.NostrEventVerifier
 import com.flectos.domain.model.NostrEvent
 import com.google.gson.Gson
 import com.google.gson.JsonParser
@@ -339,6 +340,31 @@ class NostrRelayConnection(
             when (array[0].asString) {
                 "EVENT"  -> {
                     val event = gson.fromJson(array[2], NostrEvent::class.java)
+
+                    // UNICO punto di verifica in ingresso.
+                    //
+                    // Sta qui e non presso i singoli consumatori perché questo è
+                    // il confine: da qui in poi un evento è "arrivato" e viene
+                    // trattato come vero. Prima di questa riga la verifica non
+                    // c'era affatto — né id ricalcolato, né firma, né controllo
+                    // che la pubkey fosse un punto valido sulla curva — quindi un
+                    // relay poteva prendere un evento qualsiasi firmato da Alice,
+                    // tenere (id, pubkey, sig) e sostituire content, kind e tag.
+                    // Bastava a falsificare nome, avatar e badge NIP-05 di un
+                    // contatto, e a rimettere in circolo vecchi kind:30078
+                    // (puntatore Drive, escrow) con un created_at più alto.
+                    //
+                    // Il costo è una verifica Schnorr per evento, a valle del
+                    // token bucket (50/s) e prima di qualunque decifratura.
+                    if (!NostrEventVerifier.verifyFully(event)) {
+                        // Non è un errore da mostrare: chiunque può spedire
+                        // spazzatura a un relay. Va però contato, perché un
+                        // relay che ne manda tanta sta facendo qualcosa.
+                        Log.w(TAG, "[$url] Evento scartato: id o firma non validi (${event.id.take(8)})")
+                        onLog("SCARTATO evento non verificato kind=${event.kind} id=${event.id.take(8)}")
+                        return
+                    }
+
                     // PRIMA di dedup e rate limit: stream grezzo per le fetch one-shot
                     // di replaceable/addressable (puntatore Drive, escrow dbkey) che
                     // devono rileggere l'evento anche se già visto in sessione. Non
@@ -939,6 +965,16 @@ class NostrWebSocketClient @Inject constructor(
                                 // processerà via handleKind0. Bypassa il SeenIdSet
                                 // (no `_isDuplicateLiveLive` qui) — è uno stream fresco.
                                 val event = gson.fromJson(array[2], NostrEvent::class.java)
+                                // Questo socket è una scorciatoia: non passa da
+                                // NostrRelayConnection.handleMessage, quindi la
+                                // verifica va ripetuta qui o non avviene affatto.
+                                // Ed è il percorso più esposto di tutti: interroga
+                                // relay SCOPERTI da un kind:10002, cioè scelti da
+                                // qualcun altro, non configurati dall'utente.
+                                if (!NostrEventVerifier.verifyFully(event)) {
+                                    Log.w(TAG, "[$url] ephemeral fetch: evento non verificato, scartato")
+                                    return
+                                }
                                 if (!_events.tryEmit(event)) {
                                     Log.w(TAG, "[$url] ephemeral fetch overflow")
                                 }

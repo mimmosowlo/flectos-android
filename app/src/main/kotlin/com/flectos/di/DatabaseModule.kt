@@ -44,6 +44,16 @@ private fun isPlaintextSqlite(file: File): Boolean {
     } catch (_: Exception) { false }
 }
 
+/**
+ * Il file del database esiste ed è cifrato, ma con questa passphrase non si apre.
+ *
+ * Volutamente NON un errore da "risolvere" cancellando: contiene lo storico dei
+ * messaggi e le `group_keys`, che dai relay non si ricostruiscono. Chi la riceve
+ * deve fermarsi e chiedere all'utente, non decidere per lui.
+ */
+class DbUnreadableException(dbName: String, cause: Throwable) :
+    IllegalStateException("Database '$dbName' non apribile con la passphrase corrente", cause)
+
 private val MIGRATION_1_2 = object : Migration(1, 2) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL(
@@ -252,7 +262,22 @@ object DatabaseModule {
      * combaciante emergono in un punto controllato e recuperabile, invece che più
      * tardi dentro un ViewModel (dove diventerebbe un crash non gestito).
      */
-    fun openDatabase(context: Context, passphrase: ByteArray, dbName: String = DB_NAME): AppDatabase {
+    /**
+     * @param allowRecreate se il file cifrato non si apre, ricrearlo da zero.
+     *   Default FALSE, e deve restare tale per ogni apertura ordinaria: "non si
+     *   apre" significa quasi sempre "passphrase sbagliata", non "file
+     *   corrotto", e i due casi sono indistinguibili dall'errore di SQLCipher.
+     *   Cancellare buttava via l'intero storico dei messaggi e — cosa che dai
+     *   relay NON si ricostruisce — le `group_keys`, che viaggiano solo negli
+     *   eventi di rotazione. Solo un chiamante che ha appena coniato una
+     *   passphrase NUOVA sa che sotto non c'è niente da perdere.
+     */
+    fun openDatabase(
+        context: Context,
+        passphrase: ByteArray,
+        dbName: String = DB_NAME,
+        allowRecreate: Boolean = false,
+    ): AppDatabase {
         try {
             SQLiteDatabase.loadLibs(context)
         } catch (t: Throwable) {
@@ -267,14 +292,22 @@ object DatabaseModule {
         return try {
             buildAndOpen(context, passphrase.copyOf(), dbName)
         } catch (e: android.database.SQLException) {
-            // File cifrato non apribile: corruzione o passphrase non combaciante.
-            // android.database.SQLException è la superclasse base da cui derivano le
-            // eccezioni SQLCipher di apertura (es. "file is not a database").
-            // NON è il caso "migrazione mancante" (quello è IllegalStateException e
-            // viene propagato, preservando la protezione anti-perdita dati).
-            // Qui il DB è comunque illeggibile: ricrearlo è l'unico recupero possibile.
-            // L'identità (chiavi) resta intatta; la cache messaggi si ri-sincronizza dai relay.
-            Log.e(TAG, "Apertura SQLCipher fallita (file corrotto o passphrase errata), ricreo il DB", e)
+            // File cifrato non apribile. android.database.SQLException è la
+            // superclasse da cui derivano le eccezioni SQLCipher di apertura
+            // (es. "file is not a database"). NON è il caso "migrazione
+            // mancante" (IllegalStateException, propagato a parte).
+            //
+            // Prima qui si cancellava il database e lo si ricreava, sempre. Ma
+            // le due cause — file corrotto e passphrase sbagliata — danno lo
+            // STESSO errore, e la seconda è di gran lunga la più probabile: un
+            // dato ancora perfettamente integro veniva distrutto perché non
+            // avevamo più la chiave per leggerlo. Con le `group_keys` dentro,
+            // che dai relay non tornano.
+            if (!allowRecreate) {
+                Log.e(TAG, "Apertura SQLCipher fallita: NON cancello, la causa più probabile è la passphrase", e)
+                throw DbUnreadableException(dbName, e)
+            }
+            Log.w(TAG, "Apertura SQLCipher fallita e ricreazione autorizzata dal chiamante", e)
             context.deleteDatabase(dbName)
             buildAndOpen(context, passphrase.copyOf(), dbName)
         }

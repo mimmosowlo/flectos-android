@@ -3,6 +3,7 @@ package com.flectos.data.remote
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import com.flectos.di.DatabaseModule
 import com.flectos.di.KeyManagerEntryPoint
 import dagger.hilt.android.EntryPointAccessors
@@ -10,6 +11,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+
+private const val TAG = "BootReceiver"
 
 /**
  * Riavvia il Foreground Service dopo il reboot, se l'utente è loggato
@@ -46,10 +49,20 @@ class BootReceiver : BroadcastReceiver() {
                 }
 
                 if (!databaseHolder.isReady()) {
-                    val passphrase = keyManager.getOrCreateDbPassphrase()
+                    // getDbPassphrase e NON getOrCreate: al boot non si conia mai
+                    // niente. Se la passphrase non c'è, il database non è nostro da
+                    // aprire — e coniarne una nuova lo renderebbe solo illeggibile.
+                    // Si lascia decidere all'utente al prossimo avvio dell'app.
+                    val passphrase = keyManager.getDbPassphrase()
+                    if (passphrase == null) {
+                        Log.w(TAG, "Passphrase DB assente al boot: il Service parte quando l'utente apre l'app")
+                        return@launch
+                    }
                     // DB dell'account attivo (fallback "flectos.db" se il registro è
                     // vuoto: utente single-account non ancora grandfatherato).
-                    databaseHolder.supply(DatabaseModule.openDatabase(context.applicationContext, passphrase, accountsRepo.activeDbName()))
+                    databaseHolder.supply(
+                        DatabaseModule.openDatabase(context.applicationContext, passphrase, accountsRepo.activeDbName())
+                    )
                 }
 
                 NostrWebSocketService.start(context.applicationContext)

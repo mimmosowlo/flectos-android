@@ -177,7 +177,15 @@ private fun ActiveCall(vm: CallViewModel, state: CallManager.UiState, peerName: 
     // `state.remoteVideo` e non la sola presenza della traccia: quando il peer
     // spegne la fotocamera la traccia resta, e senza questo il renderer
     // continuerebbe a mostrare l'ultimo fotogramma congelato.
-    val remoteVideo = if (state.remoteVideo) remoteTrack as? VideoTrack else null
+    //
+    // `videoCallsEnabled` è l'altra metà, e mancava. Chi ha spento le
+    // videochiamate non vede il pulsante video, ma il PEER può accenderla a
+    // metà chiamata con un 25055: la traccia arrivava e finiva a schermo intero.
+    // Cioè l'impostazione impediva di MANDARE video, non di riceverlo — che è
+    // metà del motivo per cui uno la spegne. Il web questo gate ce l'ha già
+    // (CallOverlay.tsx: `remoteVideoInArrivo && videoCallsEnabled`).
+    val remoteVideo =
+        if (state.remoteVideo && impostazioni.videoCallsEnabled) remoteTrack as? VideoTrack else null
 
     // Il video e' unilaterale: il peer accende, noi riceviamo, e senza un avviso
     // il layout cambierebbe da solo senza che nessuno abbia detto perche'. La
@@ -185,8 +193,12 @@ private fun ActiveCall(vm: CallViewModel, state: CallManager.UiState, peerName: 
     // sapere. Solo sul fronte di salita — allo spegnimento il layout torna
     // all'avatar e si spiega da se'.
     var avvisoVideo by remember { mutableStateOf(false) }
-    LaunchedEffect(state.remoteVideo) {
-        if (state.remoteVideo) {
+    // L'avviso segue ciò che si VEDE, non ciò che il peer ha acceso: senza
+    // questo, con le videochiamate spente comparirebbe "ha attivato il video"
+    // mentre a schermo non cambia nulla.
+    val videoPeerVisibile = state.remoteVideo && impostazioni.videoCallsEnabled
+    LaunchedEffect(videoPeerVisibile) {
+        if (videoPeerVisibile) {
             avvisoVideo = true
             kotlinx.coroutines.delay(4_000)
             avvisoVideo = false

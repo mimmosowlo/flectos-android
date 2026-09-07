@@ -75,6 +75,15 @@ class Nip46SignerManager @Inject constructor(
     // nostrconnect://: deferred che si risolve quando il signer invia `connect`
     @Volatile private var nostrConnectWaiter: CompletableDeferred<String>? = null
 
+    /**
+     * Secret del pairing nostrconnect:// in corso.
+     *
+     * Sta nell'URI che l'utente mostra al proprio signer, quindi solo quel
+     * signer lo conosce: è ciò che impedisce a un estraneo di vincere la corsa
+     * e presentarsi al posto suo. Non persistito, monouso.
+     */
+    @Volatile private var pairingSecret: String? = null
+
     /** Emette l'auth_url quando il signer chiede approvazione interattiva. */
     private val _authUrl = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val authUrl: SharedFlow<String> = _authUrl
@@ -114,6 +123,7 @@ class Nip46SignerManager @Inject constructor(
         clientSecretHex = sec
         clientPubHex = pub
         val secret = generateToken()
+        pairingSecret = secret
         val waiter = CompletableDeferred<String>()
         nostrConnectWaiter = waiter
         val uri = buildNostrConnectUri(pub, NOSTRCONNECT_RELAY, secret)
@@ -151,6 +161,7 @@ class Nip46SignerManager @Inject constructor(
         pending.clear()
         nostrConnectWaiter?.cancel(ex)
         nostrConnectWaiter = null
+        pairingSecret = null
         clientSecretHex = null
         clientPubHex = null
         bunkerPubHex = null
@@ -260,6 +271,25 @@ class Nip46SignerManager @Inject constructor(
             if (array[0].asString != "EVENT") return
             val event = gson.fromJson(array[2], NostrEvent::class.java)
             if (event.kind != 24133) return
+
+            // BINDING DEL MITTENTE.
+            //
+            // La conversation key veniva derivata da `event.pubkey`, cioè da
+            // CHIUNQUE avesse spedito l'evento. E `clientPubHex` non è un
+            // segreto: è la pubkey di ogni evento di trasporto che pubblichiamo
+            // ed è dentro l'URI nostrconnect://. Quindi bastava costruire un
+            // kind:24133 con `#p = clientPub` per farsi decifrare — e, da lì,
+            // farsi ascoltare come se si fosse il signer dell'utente.
+            //
+            // Con un bunker già stabilito la regola è secca: parla solo lui.
+            // Durante il pairing il bunker ancora non lo conosciamo, e lì a
+            // proteggere è il secret validato in `parseDecrypted`.
+            val bunker = bunkerPubHex
+            if (bunker != null && !event.pubkey.equals(bunker, ignoreCase = true)) {
+                Log.w(TAG, "NIP-46: evento da ${event.pubkey.take(8)} != bunker, ignorato")
+                return
+            }
+
             val sec = clientSecretHex ?: return
             val decrypted = try {
                 nip44.decrypt(event.content, sec, event.pubkey)
@@ -282,6 +312,28 @@ class Nip46SignerManager @Inject constructor(
                 val id     = obj.get("id")?.takeIf { !it.isJsonNull }?.asString ?: ""
                 val method = obj.get("method").asString
                 if (method == "connect") {
+                    // VALIDAZIONE DEL SECRET DI PAIRING.
+                    //
+                    // Prima il waiter veniva completato con la pubkey del
+                    // mittente senza mai leggere `params`. Durante un pairing
+                    // nostrconnect:// bastava quindi arrivare primi: il
+                    // successivo `get_public_key` tornava l'identità
+                    // dell'ATTACCANTE e l'utente si ritrovava loggato in un
+                    // account non suo, convinto del contrario — con tutti i
+                    // messaggi "sicuri" indirizzati altrove.
+                    //
+                    // Il secret sta nell'URI che l'utente ha appena mostrato al
+                    // proprio signer: chi non l'ha visto non può rispondere.
+                    // È il controllo che nostr-tools fa lato web.
+                    val atteso = pairingSecret
+                    val ricevuto = obj.getAsJsonArray("params")
+                        ?.takeIf { it.size() > 0 }
+                        ?.get(0)?.takeIf { !it.isJsonNull }?.asString
+                    if (atteso != null && ricevuto != atteso) {
+                        Log.w(TAG, "NIP-46: connect con secret errato da ${senderPubkey.take(8)}, ignorato")
+                        return
+                    }
+
                     // Invia ack e notifica il waiter
                     scope.launch {
                         val sec  = clientSecretHex ?: return@launch
@@ -291,6 +343,7 @@ class Nip46SignerManager @Inject constructor(
                         val ev   = buildTransportEvent(enc, cPub, senderPubkey, sec)
                         ws?.send(gson.toJson(listOf("EVENT", ev)))
                     }
+                    pairingSecret = null // monouso
                     nostrConnectWaiter?.complete(senderPubkey)
                     nostrConnectWaiter = null
                 }
@@ -303,9 +356,25 @@ class Nip46SignerManager @Inject constructor(
                 val result = obj.get("result")?.takeIf { !it.isJsonNull }?.asString
                 val error  = obj.get("error")?.takeIf { !it.isJsonNull }?.asString
 
-                // auth_url: callback UI, mantieni il deferred in attesa
+                // auth_url: callback UI, mantieni il deferred in attesa.
+                //
+                // L'URL arriva dal signer, che NON è fidato, e a valle finiva in
+                // uno startActivity(ACTION_VIEW) senza alcun controllo di schema.
+                // Bastava quindi far arrivare un auth_url per aprire sul telefono
+                // una pagina scelta da altri — nell'istante esatto in cui l'utente
+                // si aspetta la richiesta di approvazione del proprio signer, che
+                // è il momento perfetto per una pagina di phishing — o un deep
+                // link verso qualunque app che registri uno schema.
+                //
+                // Solo https://, come fa già il web (remoteSigner.ts).
                 if (result == "auth_url") {
-                    error?.let { url -> scope.launch { _authUrl.emit(url) } }
+                    val url = error
+                    if (url == null) return
+                    if (!url.startsWith("https://", ignoreCase = true)) {
+                        Log.w(TAG, "NIP-46: auth_url con schema non consentito, ignorato")
+                        return
+                    }
+                    scope.launch { _authUrl.emit(url) }
                     return
                 }
 

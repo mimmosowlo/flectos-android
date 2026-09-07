@@ -34,6 +34,9 @@ fun FlectosNavHost(
     onChatOpened: () -> Unit = {},
     onLoggedIn: () -> Unit = {},
     isLocked: StateFlow<Boolean> = MutableStateFlow(false),
+    /** Il DB non si apre con quello che abbiamo: LockScreen deve dirlo e offrire
+     *  l'unica uscita possibile come scelta esplicita, non come effetto laterale. */
+    dbUnreadable: StateFlow<Boolean> = MutableStateFlow(false),
     onUnlocked: (passphrase: ByteArray) -> Unit = {},
     onLockLogout: () -> Unit = {},
 ) {
@@ -41,6 +44,7 @@ fun FlectosNavHost(
     val isLoggedIn by loginViewModel.isLoggedIn.collectAsState()
     val chatToOpen by openChat.collectAsState()
     val isAppLocked by isLocked.collectAsState()
+    val dbNonApribile by dbUnreadable.collectAsState()
 
     // Deep-link da notifica: naviga alla chat/gruppo solo quando sbloccato.
     LaunchedEffect(chatToOpen, isLoggedIn, isAppLocked) {
@@ -172,6 +176,7 @@ fun FlectosNavHost(
 
         if (isAppLocked) {
             LockScreen(
+                dbUnreadable = dbNonApribile,
                 onUnlocked = onUnlocked,
                 onLogout = {
                     onLockLogout()

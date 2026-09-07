@@ -1,6 +1,7 @@
 package com.flectos.data.repository
 
 import android.util.Log
+import com.flectos.data.local.CallSettingsRepository
 import com.flectos.data.remote.NostrWebSocketClient
 import com.flectos.domain.calls.EphemeralWrap
 import com.flectos.domain.calls.NipAC
@@ -32,6 +33,7 @@ class CallSignalingRepository @Inject constructor(
     private val wsClient: NostrWebSocketClient,
     private val ephemeralWrap: EphemeralWrap,
     private val dmRelayRepository: DmRelayRepository,
+    private val callSettings: CallSettingsRepository,
 ) {
     // Come gli altri repository: lo scope se lo fa il repository, non c'è un
     // provider nel grafo Hilt.
@@ -108,6 +110,17 @@ class CallSignalingRepository @Inject constructor(
         // — REQ mai aperta, relay sbagliato, evento mai pubblicato — e non
         // nella decifratura.
         Log.i(TAG, "wrap 21059 ricevuto, id ${wrap.id.take(8)}")
+        // Chiamate spente: si scarta PRIMA di decifrare.
+        //
+        // Il controllo esisteva già, ma stava a valle — in CallManager, dopo che
+        // il wrap era stato aperto. Nel frattempo ogni 21059 in arrivo costava un
+        // ECDH più un decrypt NIP-44, e con Amber o un bunker NIP-46 anche un IPC
+        // Binder o un giro di rete per ogni evento. Cioè chiunque su Nostr poteva
+        // far lavorare il telefono di chi le chiamate non le ha nemmeno accese —
+        // che è l'impostazione di default. Il web questo gate ce l'ha già prima
+        // dell'unwrap.
+        if (!callSettings.current().callsEnabled) return
+
         val self = selfPubkey
         if (self == null) {
             // Successo silenzioso mancato: c'è una connessione che ci consegna

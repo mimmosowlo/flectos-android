@@ -49,6 +49,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.flectos.domain.crypto.AmberSignerUtil
 import com.flectos.ui.theme.FlectosBrand
 import com.flectos.ui.theme.FlectosLogoChip
+import android.util.Log
 
 @Composable
 fun LoginScreen(
@@ -76,11 +77,20 @@ fun LoginScreen(
         }
     }
 
-    // Apre il browser per auth_url NIP-46 (approvazione interattiva del signer)
+    // Apre il browser per auth_url NIP-46 (approvazione interattiva del signer).
+    //
+    // Il controllo di schema c'è già a monte, in Nip46SignerManager; è ripetuto
+    // qui perché questo è il punto in cui si lancia un intent verso il resto del
+    // sistema, e una difesa che vive solo in un altro file si perde alla prima
+    // rifattorizzazione. Il `catch` vuoto di prima nascondeva anche i rifiuti.
     LaunchedEffect(Unit) {
         viewModel.authUrlEvent.collect { url ->
-            try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-            catch (_: Exception) { }
+            if (!url.startsWith("https://", ignoreCase = true)) {
+                Log.w("LoginScreen", "auth_url con schema non consentito, non aperto")
+                return@collect
+            }
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                .onFailure { Log.w("LoginScreen", "Apertura auth_url fallita: ${it.message}") }
         }
     }
 

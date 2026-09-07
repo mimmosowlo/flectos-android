@@ -146,6 +146,19 @@ class KeyManager @Inject constructor(
      * NON deriva dalla privkey utente: così possiamo logout/re-login senza
      * dover re-cifrare l'intero DB (e logout cancella comunque il DB).
      */
+    /**
+     * Legge la passphrase del DB SENZA crearla. `null` = non c'è.
+     *
+     * Esiste perché [getOrCreateDbPassphrase] non sa distinguere "primo avvio,
+     * genera pure" da "la passphrase è sparita, e sotto c'è un database cifrato
+     * con quella vecchia". Nel secondo caso coniarne una nuova non recupera
+     * niente: fa fallire l'apertura SQLCipher, che a valle veniva scambiata per
+     * corruzione e risolta cancellando il database. Chi apre un DB esistente
+     * deve usare questa, e fermarsi se torna null.
+     */
+    fun getDbPassphrase(): ByteArray? =
+        prefs.getString(KEY_DB_PASSPHRASE, null)?.toByteArray(Charsets.UTF_8)
+
     fun getOrCreateDbPassphrase(): ByteArray {
         prefs.getString(KEY_DB_PASSPHRASE, null)?.let {
             return it.toByteArray(Charsets.UTF_8)

@@ -35,6 +35,15 @@ import javax.crypto.Cipher
 @Composable
 fun LockScreen(
     viewModel: LockScreenViewModel = hiltViewModel(),
+    /**
+     * Il database esiste ma non si apre con quello che abbiamo.
+     *
+     * Prima questa situazione veniva "risolta" dal codice cancellando il file:
+     * lo storico dei messaggi e le `group_keys` sparivano senza che nessuno lo
+     * chiedesse, e le chiavi di gruppo dai relay non tornano. Ora arriva fin
+     * qui e la decisione la prende l'utente, con scritto cosa comporta.
+     */
+    dbUnreadable: Boolean = false,
     onUnlocked: (passphrase: ByteArray) -> Unit,
     onLogout: () -> Unit,
 ) {
@@ -42,6 +51,9 @@ fun LockScreen(
     var authError by remember { mutableStateOf<String?>(null) }
     var keyInvalidated by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    // Se il DB non si apre, ritentare la biometrica non porta da nessuna parte:
+    // si mostra direttamente l'unica via d'uscita.
+    val soloRecupero = keyInvalidated || dbUnreadable
 
     fun launchBiometric() {
         scope.launch {
@@ -75,7 +87,9 @@ fun LockScreen(
         }
     }
 
-    LaunchedEffect(Unit) { launchBiometric() }
+    // Nessun prompt biometrico quando il problema è a valle dello sblocco: il
+    // sensore direbbe di sì e non cambierebbe niente.
+    LaunchedEffect(dbUnreadable) { if (!dbUnreadable) launchBiometric() }
 
     Box(
         modifier = Modifier
@@ -115,7 +129,7 @@ fun LockScreen(
                 }
             }
 
-            if (!keyInvalidated) {
+            if (!soloRecupero) {
                 Button(
                     onClick = {
                         authError = null
@@ -127,7 +141,12 @@ fun LockScreen(
                 }
             } else {
                 Text(
-                    "Impossibile sbloccare con la biometrica attuale.",
+                    if (dbUnreadable)
+                        "I dati di questo dispositivo non sono più apribili: la chiave che li protegge non è recuperabile.\n\n" +
+                            "Ricominciando si perdono i messaggi salvati qui e le chiavi dei gruppi (quelle NON si riscaricano dai relay). " +
+                            "La tua identità non viene toccata."
+                    else
+                        "Impossibile sbloccare con la biometrica attuale.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                 )

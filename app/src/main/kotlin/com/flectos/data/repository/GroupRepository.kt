@@ -598,8 +598,9 @@ class GroupRepository @Inject constructor(
                     addedAt = System.currentTimeMillis() / 1000
                 )
             }
-            groupDao.removeAllMembers(groupId)
-            groupDao.upsertMembers(members)
+            // Atomico: fra il DELETE e l'INSERT il gruppo resterebbe senza membri,
+            // e un crash lì in mezzo lascerebbe la lista vuota per sempre.
+            groupDao.replaceMembers(groupId, members)
             // Lista confermata da un admin noto: il gate puo' smettere di mettere in
             // attesa. PRIMA del flush, o i messaggi appena sbloccati verrebbero
             // rivalutati col flag ancora attivo e ri-differiti.
@@ -832,6 +833,38 @@ class GroupRepository @Inject constructor(
 
     suspend fun leaveGroup(groupId: String) {
         val myPubkey = keyManager.getPublicKeyHex() ?: return
+        val group = groupDao.getGroupById(groupId)
+        val admins = groupDao.getMembersForGroup(groupId)
+            .filter { it.role == "admin" && !it.pubkey.equals(myPubkey, ignoreCase = true) }
+            .map { it.pubkey }
+
+        // Avvisa gli admin PRIMA di cancellare tutto in locale: dopo non
+        // sapremmo più né chi sono né che il gruppo esisteva.
+        //
+        // Perché serve: uscire era un'operazione puramente locale. Nessuno veniva
+        // informato, e in un Tipo B la chiave del gruppo NON veniva ruotata —
+        // quindi chi se ne andava continuava a leggere ogni messaggio successivo,
+        // per sempre, semplicemente ascoltando i kind:1060 pubblici sui relay.
+        // Nessun segnale ai membri rimasti. Il meccanismo di rotazione esiste già
+        // ed è quello della rimozione da parte di un admin: mancava solo il filo
+        // che lo collega all'uscita volontaria.
+        //
+        // Best-effort: se la pubblicazione fallisce si esce comunque — restare
+        // dentro un gruppo che si è deciso di lasciare sarebbe peggio. La
+        // rotazione manuale resta disponibile in GroupInfoPanel.
+        if (group != null && admins.isNotEmpty()) {
+            runCatching {
+                val payload = gsonNulls.toJson(mapOf(
+                    "type" to "group_leave",
+                    "groupId" to groupId
+                ))
+                for (admin in admins) {
+                    val pair = nip17.createGiftWrapsAny(payload, myPubkey, admin)
+                    routeToRecipient(pair.toRecipient, admin)
+                }
+            }.onFailure { Log.w(TAG, "Avviso di uscita non inviato agli admin di $groupId: ${it.message}") }
+        }
+
         // Tombstone PRIMA della cancellazione locale: impedisce che il replay
         // dell'invito/chiave dai relay ricrei il gruppo al re-sync (vedi
         // LeftGroupsRepository). Si azzera solo con un re-join esplicito via link.
@@ -839,6 +872,45 @@ class GroupRepository @Inject constructor(
         groupDao.removeMember(groupId, myPubkey)
         groupDao.deleteGroup(groupId)
         messageDao.deleteConversation(groupId)
+    }
+
+    /**
+     * Un membro ci comunica che sta uscendo (`type = "group_leave"`).
+     *
+     * Lo gestisce solo l'admin, e la risposta è la stessa della rimozione: il
+     * membro esce dalla lista e, nel Tipo B, la chiave viene ruotata escludendolo.
+     * Senza rotazione l'ex membro continuerebbe a decifrare tutto il traffico
+     * successivo — è esattamente la proprietà (post-compromise security) che la
+     * rotazione serve a dare.
+     *
+     * Non serve verificare che il mittente sia admin: sta parlando di SE STESSO,
+     * e l'unica cosa che può ottenere è farsi togliere. Il controllo che conta è
+     * l'opposto — che non possa far uscire QUALCUN ALTRO — ed è garantito dal
+     * fatto che la pubkey usata è quella del seal verificato, non un campo del
+     * payload.
+     */
+    suspend fun handleGroupLeaveReceived(groupId: String, leaverPubkey: String) {
+        val group = groupDao.getGroupById(groupId) ?: return
+        if (group.myRole != "admin") return
+        val myPubkey = keyManager.getPublicKeyHex() ?: return
+        if (leaverPubkey.equals(myPubkey, ignoreCase = true)) return
+        if (groupDao.getMembersForGroup(groupId).none { it.pubkey.equals(leaverPubkey, ignoreCase = true) }) {
+            return // già fuori: eco di un relay o richiesta duplicata
+        }
+
+        groupDao.removeMember(groupId, leaverPubkey)
+        Log.d(TAG, "group_leave: ${leaverPubkey.take(8)} è uscito da $groupId")
+
+        val remaining = groupDao.getMembersForGroup(groupId).map { it.pubkey }
+        if (group.groupType == "large") {
+            runCatching { rotateGroupKey(groupId, group.name, remaining, myPubkey) }
+                .onFailure { Log.w(TAG, "Rotazione dopo group_leave fallita: ${it.message}") }
+        } else {
+            // Tipo A: nessuna chiave da ruotare, ma i restanti devono smettere di
+            // wrappare i messaggi anche per chi è uscito.
+            runCatching { notifyMembersJoined(groupId, group.name, remaining, myPubkey) }
+                .onFailure { Log.w(TAG, "Propagazione lista dopo group_leave fallita: ${it.message}") }
+        }
     }
 
     suspend fun markGroupRead(groupId: String) {
@@ -1260,8 +1332,9 @@ class GroupRepository @Inject constructor(
             // SOLO se il mittente è admin del gruppo (anti-spoofing).
             val isFromAdmin = groupDao.getMembersForGroup(groupId).any { it.pubkey == senderPubkey && it.role == "admin" }
             if (isFromAdmin) {
-                groupDao.removeAllMembers(groupId)
-                groupDao.upsertMembers(parsed)
+                // Atomico, come l'altro sito di sostituzione: fra DELETE e
+                // INSERT la lista è vuota, e un crash lì la lascia vuota.
+                groupDao.replaceMembers(groupId, parsed)
                 val name = groupName?.takeIf { it.isNotBlank() } ?: existing.name
                 // Lista confermata da un admin noto: da qui il gate puo' smettere di
                 // mettere in attesa e iniziare a rifiutare davvero chi non c'e'.
@@ -1441,26 +1514,23 @@ class GroupRepository @Inject constructor(
         // bloccherebbe (vedi LeftGroupsRepository).
         leftGroups.clearLeft(myPubkey, p.groupId)
 
-        // Gruppo aperto Tipo B: la chiave è nel link → adesione diretta.
-        if (p.key != null) {
-            if (groupDao.getGroupById(p.groupId) == null) {
-                groupDao.upsertGroup(GroupEntity(
-                    groupId = p.groupId,
-                    name = p.name,
-                    picture = null,
-                    groupType = "large",
-                    access = "open",
-                    myRole = "member",
-                    createdAt = now,
-                    // Entrati da link: conosciamo solo noi stessi.
-                    membersProvisional = true
-                ))
-                groupDao.upsertMember(GroupMemberEntity(p.groupId, myPubkey, "member", now))
-                groupDao.upsertGroupKey(GroupKeyEntity(p.groupId, 1, p.key, now))
-                subscribeToGroupMessages()
-                Log.d(TAG, "Aderito al gruppo aperto ${p.groupId} via link")
-            }
-            return JoinResult.Joined(p.groupId, p.name)
+        // I vecchi link portavano la chiave del gruppo nell'URL (`&key=`).
+        // Emetterli era già stato tolto; ACCETTARLI no, ed era il lato che
+        // contava: la chiave arrivava da chi aveva scritto il link, veniva
+        // scritta come versione 1 senza passare da `evaluateIncomingGroupKey`,
+        // senza verificare che il mittente fosse un admin e senza chiedere
+        // niente all'utente. Un tap su un link e ci si ritrovava dentro un
+        // "gruppo" di cui l'attaccante possiede la chiave: legge in chiaro
+        // tutto ciò che ci scrivi (i kind:1060 sono pubblici sui relay) e ci
+        // inietta messaggi che il client mostra come conversazione vera.
+        //
+        // Il flusso sostitutivo esiste ed è quello sotto: join_request →
+        // l'admin approva → la chiave arriva dentro un gift wrap.
+        if (p.key != null && p.admin == null) {
+            return JoinResult.Error(
+                "Questo invito usa un formato non più supportato: la chiave del gruppo " +
+                    "viaggiava dentro il link. Chiedi all'amministratore un invito nuovo."
+            )
         }
 
         // Gruppo chiuso: invia una join_request DM all'admin.
