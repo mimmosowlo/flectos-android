@@ -1,5 +1,6 @@
 package com.flectos.ui.auth
 
+import android.content.Context
 import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -9,6 +10,7 @@ import com.flectos.domain.crypto.KeyManager
 import com.flectos.domain.crypto.KeyPair
 import com.flectos.domain.crypto.Nip46SignerManager
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -31,6 +33,7 @@ sealed interface LoginUiState {
 
 @HiltViewModel
 class LoginViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val keyManager: KeyManager,
     private val nip46Signer: Nip46SignerManager,
     private val accountsRepository: AccountsRepository,
@@ -87,9 +90,18 @@ class LoginViewModel @Inject constructor(
     }
 
     fun requestAmberLogin() {
-        _uiState.value = LoginUiState.LaunchAmberIntent(
-            AmberSignerUtil.buildGetPublicKeyIntent()
-        )
+        // Intent EXPLICITO verso un signer fidato e installato: era l'unico dei
+        // quattro builder NIP-55 a partire implicito, quindi qualunque app che
+        // registri lo schema `nostrsigner:` poteva rispondere al posto di Amber
+        // proprio mentre l'utente sceglie la propria identità.
+        val intent = AmberSignerUtil.buildGetPublicKeyIntentFor(context)
+        if (intent == null) {
+            _uiState.value = LoginUiState.Error(
+                "Nessun signer NIP-55 riconosciuto è installato. Installa Amber per accedere così."
+            )
+            return
+        }
+        _uiState.value = LoginUiState.LaunchAmberIntent(intent)
     }
 
     fun onAmberResult(resultData: Intent?) {

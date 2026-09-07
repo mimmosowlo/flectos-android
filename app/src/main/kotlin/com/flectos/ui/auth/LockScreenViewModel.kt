@@ -49,7 +49,10 @@ class LockScreenViewModel @Inject constructor(
         withContext(Dispatchers.IO) {
             context.deleteDatabase("flectos.db")
             // Anche i media E2E decifrati in cache (plaintext su disco).
+            // Vedi SettingsViewModel.logout: `drive_preview` è l'altra cache di
+            // file decifrati in chiaro, e non la svuotava nessuno.
             runCatching { java.io.File(context.cacheDir, "enc_media").deleteRecursively() }
+            runCatching { java.io.File(context.cacheDir, "drive_preview").deleteRecursively() }
         }
     }
 }

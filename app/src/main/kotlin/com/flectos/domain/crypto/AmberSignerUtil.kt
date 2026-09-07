@@ -27,6 +27,16 @@ object AmberSignerUtil {
 
     const val PACKAGE_NAME = "com.greenart7c3.nostrsigner"
 
+    /**
+     * Signer NIP-55 fidati, nell'ordine in cui provarli. Deve restare allineata
+     * a KeyManager.TRUSTED_SIGNER_PACKAGES: è quella a decidere se un login
+     * viene accettato, questa a decidere a chi parliamo.
+     */
+    private val TRUSTED_PACKAGES = listOf(
+        "com.greenart7c3.nostrsigner",
+        "com.greenart7c3.nostrsigner.debug",
+    )
+
     fun isAmberInstalled(context: Context): Boolean {
         val intent = Intent().apply {
             action = Intent.ACTION_VIEW
@@ -74,10 +84,38 @@ object AmberSignerUtil {
             put(JSONObject().apply { put("type", "nip44_decrypt") })
         }
 
+        // `package` esplicito, come negli altri tre builder di questo file.
+        //
+        // Era l'unico intent implicito rimasto: qualunque app che registri lo
+        // schema `nostrsigner:` poteva presentarsi come signer e rispondere con
+        // una pubkey scelta da lei. Il danno è contenuto — `saveAmberLogin`
+        // rifiuta i pacchetti fuori da TRUSTED_SIGNER_PACKAGES e verifica che
+        // siano installati — ma il momento in cui l'utente sceglie la propria
+        // identità non è il posto in cui lasciare spazio a un'ambiguità.
+        //
+        // Pinniamo la build di release; se non c'è si ripiega su quella debug,
+        // che è l'altro pacchetto nell'allowlist. Non si torna mai all'implicito:
+        // senza signer fidato installato l'intent fallisce, ed è giusto così.
         return Intent(Intent.ACTION_VIEW, Uri.parse("nostrsigner:")).apply {
             putExtra("type", "get_public_key")
             putExtra("permissions", permissions.toString())
         }
+    }
+
+    /**
+     * Come [buildGetPublicKeyIntent] ma vincolato a un signer INSTALLATO e
+     * fidato. `null` se non ce n'è nessuno: il chiamante mostra "installa Amber"
+     * invece di aprire un selettore di app arbitrarie.
+     */
+    fun buildGetPublicKeyIntentFor(context: Context): Intent? {
+        val pm = context.packageManager
+        val pkg = TRUSTED_PACKAGES.firstOrNull { p ->
+            pm.queryIntentActivities(
+                Intent(Intent.ACTION_VIEW, Uri.parse("nostrsigner:")).apply { `package` = p },
+                0,
+            ).isNotEmpty()
+        } ?: return null
+        return buildGetPublicKeyIntent().apply { `package` = pkg }
     }
 
     /**

@@ -109,7 +109,36 @@ class RelayRepository @Inject constructor(
          * (AccountsRepository.activate), quindi azzerare il flag al logout non
          * sarebbe bastato.
          */
+        /**
+         * Le chiavi per-identità usano un'ETICHETTA derivata dalla pubkey, non la
+         * pubkey stessa.
+         *
+         * Il nome di una preferenza DataStore è in chiaro nel file: con la pubkey
+         * dentro, quel file elencava quali identità Nostr hanno usato questo
+         * dispositivo — lo stesso metadato che `allowBackup="false"` e gli store
+         * cifrati esistono per non far uscire. L'etichetta è i primi 16 byte di
+         * SHA-256(pubkey): sufficiente a separare le identità, inutile a
+         * identificarle senza sapere già quale pubkey cercare.
+         *
+         * NB: non è un segreto — chi conosce una pubkey può ricalcolarla. Toglie
+         * l'enumerazione, non la verifica mirata. Per quest'ultima servirebbe un
+         * salt persistito, che però va custodito e sarebbe un'altra cosa da
+         * perdere; qui il guadagno non lo giustifica.
+         */
+        internal fun etichettaIdentita(pubkeyHex: String): String {
+            val d = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(pubkeyHex.lowercase().toByteArray(Charsets.UTF_8))
+            return d.take(16).joinToString("") { "%02x".format(it) }
+        }
+
         private fun inboxEnabledKey(pubkeyHex: String) =
+            booleanPreferencesKey("inbox_enabled_${etichettaIdentita(pubkeyHex)}")
+
+        // Chiavi del formato precedente (pubkey in chiaro nel nome). Lette come
+        // fallback e riscritte nella forma nuova al primo aggiornamento: senza
+        // questo, aggiornare l'app avrebbe azzerato il flag dell'inbox e la
+        // soglia anti-rollback del kind:10050, che è una protezione vera.
+        private fun inboxEnabledKeyLegacy(pubkeyHex: String) =
             booleanPreferencesKey("inbox_enabled_${pubkeyHex.lowercase()}")
 
         /**
@@ -120,6 +149,9 @@ class RelayRepository @Inject constructor(
          * dell'utente. Così invece una versione più vecchia non può mai sovrascriverla.
          */
         private fun inboxDmRelayListAtKey(pubkeyHex: String) =
+            longPreferencesKey("inbox_10050_at_${etichettaIdentita(pubkeyHex)}")
+
+        private fun inboxDmRelayListAtKeyLegacy(pubkeyHex: String) =
             longPreferencesKey("inbox_10050_at_${pubkeyHex.lowercase()}")
 
         /**
@@ -131,6 +163,9 @@ class RelayRepository @Inject constructor(
          * aggiunti sul sito — e chi scrive smetteva di recapitare lì, in silenzio.
          */
         private fun knownDmRelaysKey(pubkeyHex: String) =
+            stringSetPreferencesKey("dm_relays_seen_${etichettaIdentita(pubkeyHex)}")
+
+        private fun knownDmRelaysKeyLegacy(pubkeyHex: String) =
             stringSetPreferencesKey("dm_relays_seen_${pubkeyHex.lowercase()}")
     }
 
@@ -262,32 +297,53 @@ class RelayRepository @Inject constructor(
     }
 
     // Fase 4 — attivazione dell'inbox relay personale, PER IDENTITÀ (default OFF).
+    // Fallback sulla chiave legacy (pubkey in chiaro nel nome): senza, aggiornare
+    // l'app spegneva l'inbox a chi l'aveva attiva, in silenzio.
     fun inboxEnabled(pubkeyHex: String): Flow<Boolean> = context.dataStore.data
-        .map { prefs -> prefs[inboxEnabledKey(pubkeyHex)] ?: false }
+        .map { prefs ->
+            prefs[inboxEnabledKey(pubkeyHex)] ?: prefs[inboxEnabledKeyLegacy(pubkeyHex)] ?: false
+        }
 
     val inboxHost: Flow<String> = context.dataStore.data
         .map { prefs -> prefs[INBOX_HOST_KEY] ?: DEFAULT_INBOX_HOST }
 
     suspend fun setInboxEnabled(pubkeyHex: String, enabled: Boolean) {
-        context.dataStore.edit { prefs -> prefs[inboxEnabledKey(pubkeyHex)] = enabled }
+        context.dataStore.edit { prefs ->
+            prefs[inboxEnabledKey(pubkeyHex)] = enabled
+            // Migrazione: il valore vive ora sotto la chiave nuova, e quella
+            // vecchia — che aveva la pubkey nel nome — va tolta dal file.
+            prefs.remove(inboxEnabledKeyLegacy(pubkeyHex))
+        }
     }
 
     /** created_at dell'ultimo kind:10050 applicato o pubblicato (0 se mai). */
     suspend fun inboxDmRelayListAt(pubkeyHex: String): Long =
-        context.dataStore.data.map { it[inboxDmRelayListAtKey(pubkeyHex)] ?: 0L }.first()
+        context.dataStore.data.map {
+            // Il fallback qui è la soglia anti-rollback: perderla farebbe vincere
+            // il primo kind:10050 che arriva, anche se più vecchio dell'ultima
+            // scelta dell'utente.
+            it[inboxDmRelayListAtKey(pubkeyHex)] ?: it[inboxDmRelayListAtKeyLegacy(pubkeyHex)] ?: 0L
+        }.first()
 
     /** Relay dell'ultimo kind:10050 proprio osservato (vuoto se mai visto). */
     suspend fun knownDmRelays(pubkeyHex: String): Set<String> =
-        context.dataStore.data.map { it[knownDmRelaysKey(pubkeyHex)] ?: emptySet() }.first()
+        context.dataStore.data.map {
+            it[knownDmRelaysKey(pubkeyHex)] ?: it[knownDmRelaysKeyLegacy(pubkeyHex)] ?: emptySet()
+        }.first()
 
     suspend fun setKnownDmRelays(pubkeyHex: String, urls: Set<String>) {
-        context.dataStore.edit { prefs -> prefs[knownDmRelaysKey(pubkeyHex)] = urls }
+        context.dataStore.edit { prefs ->
+            prefs[knownDmRelaysKey(pubkeyHex)] = urls
+            prefs.remove(knownDmRelaysKeyLegacy(pubkeyHex))
+        }
     }
 
     suspend fun setInboxDmRelayListAt(pubkeyHex: String, createdAt: Long) {
         context.dataStore.edit { prefs ->
-            val prev = prefs[inboxDmRelayListAtKey(pubkeyHex)] ?: 0L
+            val prev = prefs[inboxDmRelayListAtKey(pubkeyHex)]
+                ?: prefs[inboxDmRelayListAtKeyLegacy(pubkeyHex)] ?: 0L
             if (createdAt > prev) prefs[inboxDmRelayListAtKey(pubkeyHex)] = createdAt
+            prefs.remove(inboxDmRelayListAtKeyLegacy(pubkeyHex))
         }
     }
 

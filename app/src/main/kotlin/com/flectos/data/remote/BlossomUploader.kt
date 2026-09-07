@@ -33,6 +33,14 @@ class BlossomUploader @Inject constructor(
         // Allineato a RelayRepository.DEFAULT_BLOSSOM_SERVER e al sito: il Blossom di
         // Flectos. Un server di terzi non conosce l'utente e rifiuta l'upload.
         const val DEFAULT_SERVER = "https://flectos.com/blossom"
+
+        /**
+         * Tetto per un singolo media scaricato in memoria. Generoso rispetto a
+         * ciò che l'app carica davvero e comunque lontano dall'esaurire l'heap
+         * di un dispositivo moderno. Senza, `body.bytes()` leggeva qualunque
+         * cosa l'host indicato dal mittente decidesse di mandare.
+         */
+        const val MAX_MEDIA_BYTES: Long = 100L * 1024 * 1024
     }
 
     /** Carica il ciphertext (PUT <server>/upload) e restituisce l'URL https del blob. */
@@ -64,15 +72,55 @@ class BlossomUploader @Inject constructor(
         }
 
     /** Scarica il ciphertext dal blob URL. Nessun referrer (non leaka l'origine chat). */
-    suspend fun download(url: String): ByteArray = withContext(Dispatchers.IO) {
+    /**
+     * Scarica il ciphertext di un media.
+     *
+     * L'URL arriva dal `content` di un rumor, cioè da chi ha mandato il
+     * messaggio: input non fidato. Mancavano due cose.
+     *
+     * 1. Il controllo dello schema. `isValidUrl` esisteva in questa stessa
+     *    classe e veniva applicato solo alle RISPOSTE dell'upload, non a
+     *    questo. Un `file://` o un `content://` qui sono una lettura locale
+     *    fatta fare all'app; un http:// in chiaro è un downgrade.
+     * 2. Un tetto ai byte. `body.bytes()` carica tutto in memoria: un file da
+     *    qualche GB serviva un OutOfMemoryError, che il chiamante in ChatScreen
+     *    NON cattura (prende `Exception`, e OOM è un `Error`). Un tap su un
+     *    allegato dall'aria normale bastava a far sparire l'app.
+     *
+     * Resta vero che scaricare rivela il proprio IP all'host indicato dal
+     * mittente: per questo il download parte solo su consenso esplicito.
+     */
+    suspend fun download(url: String, maxBytes: Long = MAX_MEDIA_BYTES): ByteArray = withContext(Dispatchers.IO) {
+        if (!isValidUrl(url)) throw Exception("URL media non valido o non https")
         val request = Request.Builder()
             .url(url)
             .header("Referrer-Policy", "no-referrer")
             .get()
             .build()
         val response = okHttpClient.newCall(request).execute()
-        if (!response.isSuccessful) throw Exception("Download media fallito: ${response.code}")
-        response.body?.bytes() ?: throw Exception("Corpo download vuoto")
+        response.use { r ->
+            if (!r.isSuccessful) throw Exception("Download media fallito: ${r.code}")
+            val body = r.body ?: throw Exception("Corpo download vuoto")
+            // Fast-reject sulla lunghezza dichiarata, quando c'è.
+            if (body.contentLength() > maxBytes) {
+                throw Exception("Media troppo grande (${body.contentLength()} byte)")
+            }
+            // E comunque tetto sullo STREAM: la lunghezza dichiarata può mancare
+            // (chunked) o essere una bugia.
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(64 * 1024)
+            var totale = 0L
+            body.byteStream().use { input ->
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    totale += n
+                    if (totale > maxBytes) throw Exception("Media troppo grande (oltre $maxBytes byte)")
+                    out.write(buf, 0, n)
+                }
+            }
+            out.toByteArray()
+        }
     }
 
     private fun isValidUrl(url: String?): Boolean {

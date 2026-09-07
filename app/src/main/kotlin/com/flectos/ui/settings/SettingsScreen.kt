@@ -1,5 +1,8 @@
 package com.flectos.ui.settings
 
+import android.content.ClipDescription
+import android.os.Build
+import android.os.PersistableBundle
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -1288,7 +1291,9 @@ fun SettingsScreen(
                 LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
                     item {
                         Text(
-                            "Anche in: ${com.flectos.CrashLog.path(context)}",
+                            "Salvato nello spazio privato dell'app. I messaggi delle " +
+                                "eccezioni sono omessi: possono contenere frammenti dei " +
+                                "tuoi dati.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1299,7 +1304,22 @@ fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    clipboard.setPrimaryClip(ClipData.newPlainText("Crash Flectos", lastCrash))
+                    // Marcato sensibile e auto-cancellato, come la nsec in
+                    // LoginScreen: e' un diagnostico di un'app di messaggistica
+                    // cifrata, non un testo qualsiasi, e restava negli appunti a
+                    // disposizione di chiunque li legga.
+                    val clip = ClipData.newPlainText("Crash Flectos", lastCrash).apply {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            description.extras = PersistableBundle().apply {
+                                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                            }
+                        }
+                    }
+                    clipboard.setPrimaryClip(clip)
+                    scope.launch {
+                        delay(30_000)
+                        clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
+                    }
                     showCrashLog = false
                 }) { Text("Copia tutto") }
             },

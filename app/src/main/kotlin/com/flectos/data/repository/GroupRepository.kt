@@ -1382,7 +1382,7 @@ class GroupRepository @Inject constructor(
                 body = "Nuova richiesta di accesso"
             )
         }
-        Log.d(TAG, "join_request ricevuta per $groupId da $requesterPubkey")
+        Log.d(TAG, "join_request ricevuta per $groupId da ${requesterPubkey.take(8)}")
     }
 
     fun addJoinRequest(groupId: String, pubkey: String) {

@@ -24,8 +24,11 @@ private const val MAX_CHARS = 16_000
  * Volutamente NON usa il database (è cifrato e può essere proprio ciò che non si apre)
  * né Hilt: deve funzionare anche quando l'inizializzazione dell'app fallisce.
  *
- * Il file resta nello storage privato dell'app. Contiene tipi ed eccezioni, non
- * messaggi né chiavi; viene condiviso solo se l'utente lo copia esplicitamente.
+ * Contiene tipi di eccezione e stack trace. NON i messaggi delle eccezioni: quelli
+ * in questo progetto finiscono per contenere pezzi di payload — Gson ci mette
+ * dentro il frammento JSON malformato, gli uploader il corpo della risposta del
+ * server — e "contiene tipi, non messaggi" era un'affermazione che nessuna riga
+ * di codice faceva rispettare. Ora la fa rispettare [redigi].
  */
 object CrashLog {
 
@@ -40,14 +43,42 @@ object CrashLog {
     }
 
     /**
-     * Dove scrivere il file. Si preferisce lo storage esterno PRIVATO dell'app
-     * (`Android/data/<pkg>/files/`): è raggiungibile con un file manager senza root,
-     * quindi l'utente può leggere e inviare il crash anche quando l'app non si apre
-     * più — che è esattamente il caso in cui serve. Se non disponibile (storage non
-     * montato) si ripiega su filesDir, leggibile solo dall'app stessa.
+     * Dove scrivere il file: `filesDir`, cioè storage privato leggibile SOLO
+     * dall'app.
+     *
+     * Prima si preferiva `getExternalFilesDir(null)` — `Android/data/<pkg>/files/`
+     * — apposta perché fosse raggiungibile con un file manager senza root. Il
+     * ragionamento (l'utente deve poter recuperare il crash anche se l'app non
+     * si apre) è buono, ma il prezzo è che uno stack trace di un'app di
+     * messaggistica cifrata diventa un file che altro software sul dispositivo
+     * può leggere. Il recupero resta possibile: l'app lo mostra in Diagnostica e
+     * lo copia negli appunti su richiesta.
      */
-    private fun target(context: Context): File =
-        File(context.getExternalFilesDir(null) ?: context.filesDir, FILE_NAME)
+    private fun target(context: Context): File = File(context.filesDir, FILE_NAME)
+
+    /**
+     * Toglie dal testo i MESSAGGI delle eccezioni, tenendo tipi e stack trace.
+     *
+     * Un messaggio di eccezione qui dentro può contenere dati: Gson ci mette il
+     * frammento JSON che non è riuscito a leggere (cioè pezzi di ciphertext o,
+     * peggio, di plaintext appena decifrato), gli uploader ci mettono il corpo
+     * della risposta del server, SQLCipher il nome del file. Il tipo e la riga
+     * bastano a diagnosticare; il messaggio è quello che non deve uscire.
+     *
+     * Le righe di stack (`\tat pkg.Classe.metodo(File.kt:42)`) restano intatte.
+     */
+    internal fun redigi(testo: String): String = testo.lineSequence().joinToString("\n") { riga ->
+        if (riga.trimStart().startsWith("at ")) return@joinToString riga
+        // Forma tipica: "java.lang.IllegalStateException: <messaggio>" oppure
+        // "Caused by: com.x.Y: <messaggio>".
+        val i = riga.indexOf(": ")
+        if (i < 0) return@joinToString riga
+        val testa = riga.substring(0, i)
+        // Solo se la testa somiglia a un nome di classe pienamente qualificato:
+        // così non si mutila la riga di intestazione (data, thread, versione).
+        if (!testa.trimStart().removePrefix("Caused by: ").contains('.')) return@joinToString riga
+        "$testa: [messaggio omesso]"
+    }
 
     private fun write(context: Context, thread: Thread, error: Throwable) {
         val when_ = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
@@ -56,7 +87,7 @@ object CrashLog {
             appendLine("$when_  thread=${thread.name}")
             appendLine("versione=${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
             appendLine()
-            append(stack)
+            append(redigi(stack))
         }.take(MAX_CHARS)
         val file = target(context)
         file.writeText(text)

@@ -35,6 +35,29 @@ class Nip44PaddingTest {
         assertEquals(0xFF, padded[1].toInt() and 0xFF)
     }
 
+    // ── Lunghezza canonica (F-49) ────────────────────────────────────────────
+    // Senza questo controllo, lo stesso plaintext viaggiava dentro buffer con
+    // code di padding di lunghezze diverse: testo identico, evento diverso.
+    // nostr-tools il controllo lo fa, Android no.
+
+    @Test(expected = IllegalArgumentException::class)
+    fun padding_troppo_lungo_rifiutato() {
+        val padded = nip44.pad("ciao")
+        nip44.unpadOrThrow(padded + ByteArray(32)) // coda in piu'
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun padding_troppo_corto_rifiutato() {
+        val padded = nip44.pad("ciao")
+        nip44.unpadOrThrow(padded.copyOf(padded.size - 1))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun padding_esteso_non_canonico_rifiutato() {
+        val padded = nip44.pad("a".repeat(65536))
+        nip44.unpadOrThrow(padded + ByteArray(64))
+    }
+
     @Test fun prefisso_esteso_alla_soglia() {
         val padded = nip44.pad("a".repeat(65536))
         // esteso: [0x00,0x00] poi u32(65536)=0x00,0x01,0x00,0x00 big-endian

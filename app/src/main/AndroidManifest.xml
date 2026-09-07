@@ -38,6 +38,9 @@
          interrogare il suo ContentProvider (NIP-55 background signing) -->
     <queries>
         <package android:name="com.greenart7c3.nostrsigner" />
+        <!-- Variante debug del signer: sta gia' in KeyManager.TRUSTED_SIGNER_PACKAGES,
+             quindi deve essere VISIBILE perche' l'intent esplicito possa trovarla. -->
+        <package android:name="com.greenart7c3.nostrsigner.debug" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="nostrsigner" />

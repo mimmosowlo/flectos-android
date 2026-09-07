@@ -234,10 +234,20 @@ class Nip44 @Inject constructor() {
             if (len < EXTENDED_PREFIX_THRESHOLD || len + 6 > padded.size) {
                 throw IllegalArgumentException("decryption failed")
             }
+            // Lunghezza CANONICA: il buffer deve essere esattamente prefisso +
+            // padding previsto per quel `len`. Senza, lo stesso plaintext si può
+            // trasportare con code di padding di lunghezze diverse — la firma
+            // resta valida e il testo pure, ma l'evento non è più bit-identico:
+            // due wrap "diversi" con lo stesso contenuto. nostr-tools questo
+            // controllo lo fa, Android no.
+            if (padded.size != 6 + calcPaddedLen(len.toInt())) {
+                throw IllegalArgumentException("decryption failed")
+            }
             return String(padded, 6, len.toInt(), Charsets.UTF_8)
         }
         val len = first2
         if (len <= 0 || len + 2 > padded.size) throw IllegalArgumentException("decryption failed")
+        if (padded.size != 2 + calcPaddedLen(len)) throw IllegalArgumentException("decryption failed")
         return String(padded, 2, len, Charsets.UTF_8)
     }
 

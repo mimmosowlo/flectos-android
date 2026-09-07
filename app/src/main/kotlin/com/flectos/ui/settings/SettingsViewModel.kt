@@ -61,6 +61,7 @@ class SettingsViewModel @Inject constructor(
     private val biometricKeyManager: BiometricKeyManager,
     private val nip46Signer: Nip46SignerManager,
     private val accountsRepository: com.flectos.data.repository.AccountsRepository,
+    private val readStatusRepository: com.flectos.data.local.ReadStatusRepository,
     private val blockRepository: com.flectos.data.repository.BlockRepository,
     private val muteSyncRepository: com.flectos.data.repository.MuteSyncRepository,
     private val contactSyncRepository: com.flectos.data.repository.ContactSyncRepository,
@@ -551,7 +552,15 @@ class SettingsViewModel @Inject constructor(
                 // Media E2E decifrati in cache: sono plaintext su disco (il DB è
                 // cifrato da SQLCipher, questi file no) → non devono sopravvivere al
                 // logout. Parità col revokeAllDecryptedMedia del web.
+                // `drive_preview` insieme a `enc_media`: sono entrambe copie in
+                // CHIARO su disco di roba che il database tiene cifrata. La
+                // prima non veniva svuotata da nessuna parte — solo creata.
                 runCatching { java.io.File(context.cacheDir, "enc_media").deleteRecursively() }
+                runCatching { java.io.File(context.cacheDir, "drive_preview").deleteRecursively() }
+                // Timestamp di lettura per conversazione: sono il grafo sociale
+                // dell'identità che se ne va (con chi parla e quando ha letto), e
+                // sopravvivevano a tutto — anche al passaggio a un'altra identità.
+                runCatching { readStatusRepository.clear() }
             }
             // Chiudi la sessione NIP-46 prima di cancellare le chiavi.
             if (keyManager.isNip46Login()) nip46Signer.disconnect()

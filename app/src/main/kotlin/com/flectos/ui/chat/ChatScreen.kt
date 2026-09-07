@@ -1548,7 +1548,12 @@ internal fun DecryptedMediaContent(
         loading = true; error = null
         try {
             bytes = onDecryptMedia(message)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            // `Throwable` e non `Exception`: un media enorme fa OutOfMemoryError,
+            // che è un Error e non veniva catturato — l'app spariva al tap su un
+            // allegato dall'aria del tutto normale. Il tetto in
+            // BlossomUploader.download rende il caso raro, questo lo rende non
+            // fatale comunque.
             error = e.message ?: "Decrittazione media fallita"
         } finally {
             loading = false

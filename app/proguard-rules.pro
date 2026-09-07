@@ -112,3 +112,26 @@
 -keepclasseswithmembernames class * {
     @org.jni_zero.CalledByNative <methods>;
 }
+
+# ── Log ─────────────────────────────────────────────────────────────────────
+# In release i ~200 Log.* dell'app finivano in logcat. La disciplina sui
+# contenuti è buona (niente plaintext, niente chiavi, pubkey troncate), ma quel
+# che resta — URL di relay, domini NIP-05, id di gruppo, kind delle chiamate —
+# racconta comunque CON CHI si parla e QUANDO, che è esattamente ciò che questa
+# app esiste per non far sapere. Da Android 11 logcat non è più leggibile da
+# un'app qualsiasi senza permessi di sistema, ma resta accessibile via adb, nei
+# bug report e ai processi OEM privilegiati.
+#
+# `assumenosideeffects` dice a R8 che queste chiamate non hanno effetti
+# osservabili, quindi può eliminarle del tutto — argomenti compresi, incluse le
+# interpolazioni di stringa che li costruiscono. Vale SOLO per la build
+# minificata: in debug i log restano tutti.
+#
+# `Log.e` e `Log.wtf` NON sono qui: un crash o un guasto grave deve restare
+# diagnosticabile, ed è la categoria che l'utente ci riporta.
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+    public static int w(...);
+}

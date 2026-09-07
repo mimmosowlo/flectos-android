@@ -10,6 +10,13 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
+/**
+ * Tolleranza sul `created_at` di un rumor che guarda al futuro. Stesso valore
+ * del web (RUMOR_FUTURE_TOLERANCE_SEC in src/lib/nostr/nip17.ts): 15 minuti
+ * coprono l'orologio storto di un dispositivo, non un timestamp inventato.
+ */
+private const val RUMOR_FUTURE_TOLERANCE_SEC = 15L * 60
+
 class Nip17 @Inject constructor(
     private val nip44: Nip44,
     private val keyManager: KeyManager,
@@ -228,6 +235,24 @@ class Nip17 @Inject constructor(
      * Validazione + parsing condiviso del rumor decifrato (kind:14 testo, kind:15 file).
      * Usato dal percorso chiave locale e da quello signer esterno.
      */
+    /**
+     * Limita un `created_at` che guarda al futuro.
+     *
+     * Il rumor NON è firmato — è il seal a esserlo — quindi il suo `created_at`
+     * è un'affermazione del mittente e nient'altro. Con la lista ordinata per
+     * data, un peer che ci scrive con timestamp all'anno 2100 si incolla in
+     * cima alla conversazione e non se ne va più. Oltre la tolleranza si usa
+     * "adesso": parità con `clampRumorCreatedAt` del web.
+     */
+    internal fun clampRumorCreatedAt(
+        ts: Long,
+        nowSec: Long = System.currentTimeMillis() / 1000,
+    ): Long = when {
+        ts <= 0 -> nowSec
+        ts > nowSec + RUMOR_FUTURE_TOLERANCE_SEC -> nowSec
+        else -> ts
+    }
+
     private fun parseRumor(seal: NostrEvent, rumor: NostrEvent, giftWrap: NostrEvent): UnwrappedMessage {
         // kind:14 testo, 15 file, 7 reazione (NIP-25), 5 delete (NIP-09). Vedi wire-format.md.
         require(rumor.kind == 14 || rumor.kind == 15 || rumor.kind == 7 || rumor.kind == 5) { "decryption failed" }
@@ -253,7 +278,7 @@ class Nip17 @Inject constructor(
             kind = rumor.kind,
             content = rumor.content,
             senderPubkey = seal.pubkey,
-            createdAt = rumor.createdAt,
+            createdAt = clampRumorCreatedAt(rumor.createdAt),
             intendedRecipient = intendedRecipient,
             rumorId = rumor.id,
             replyToId = replyToId,

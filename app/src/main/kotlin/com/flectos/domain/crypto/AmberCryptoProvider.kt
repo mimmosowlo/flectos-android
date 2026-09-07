@@ -31,9 +31,32 @@ class AmberCryptoProvider @Inject constructor(
         Exception("Amber non ha risposto in background per $method " +
                 "(permesso 'ricorda la mia scelta' non concesso?)")
 
+    /**
+     * URI del ContentProvider del signer, DOPO aver verificato che quella
+     * authority appartenga davvero al pacchetto atteso.
+     *
+     * `ContentResolver.query` instrada sull'AUTHORITY, non sul pacchetto: la
+     * stringa `content://<pkg>.<metodo>` la può registrare chiunque, e non
+     * c'era alcun `resolveContentProvider` da nessuna parte nel progetto. La
+     * query trasporta plaintext o ciphertext e le due pubkey, quindi un
+     * provider che risponde al posto di Amber li vede tutti.
+     *
+     * Normalmente Android rifiuta l'installazione di due app con la stessa
+     * authority, il che rende l'attacco possibile solo se Amber NON è
+     * installato — ma quella è una difesa di piattaforma, non nostra, e non è
+     * dove va messo il controllo. Qui si chiede al sistema di chi è
+     * l'authority e si rifiuta se la risposta non è il pacchetto atteso.
+     */
     private fun signerAuthority(method: String): Uri {
         val pkg = keyManager.getSignerPackage()
-        return Uri.parse("content://$pkg.$method")
+        val authority = "$pkg.$method"
+        val info = context.packageManager.resolveContentProvider(authority, 0)
+            ?: throw AmberUnavailableException(method)
+        if (info.packageName != pkg) {
+            Log.e(TAG, "[$method] authority '$authority' appartiene a ${info.packageName}, non a $pkg")
+            throw AmberUnavailableException(method)
+        }
+        return Uri.parse("content://$authority")
     }
 
     /**
