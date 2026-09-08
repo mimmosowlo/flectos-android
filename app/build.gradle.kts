@@ -139,21 +139,6 @@ dependencies {
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)
     ksp(libs.room.compiler)
-    // Solo sul classpath del PROCESSORE, non nell'app.
-    //
-    // Room serializza i bundle di schema con kotlinx-serialization, e i suoi
-    // `$$serializer` sono generati da un plugin >= 1.7, dove
-    // `GeneratedSerializer.typeParametersSerializers()` ha un'implementazione di
-    // default e quindi le classi generate non la implementano piu'. Con una
-    // serialization-core <= 1.6 sul classpath quel metodo e' ancora astratto, e
-    // rileggere uno schema esportato muore cosi':
-    //
-    //     AbstractMethodError: androidx.room.migration.bundle.FieldBundle$$serializer
-    //     does not define or inherit 'typeParametersSerializers()'
-    //
-    // Dichiararla qui la porta nella configurazione `ksp`, che E' il classpath
-    // del processore: sui conflitti Gradle tiene la versione piu' alta.
-    ksp(libs.serialization.core)
 
     implementation(libs.okhttp)
     debugImplementation(libs.okhttp.logging)

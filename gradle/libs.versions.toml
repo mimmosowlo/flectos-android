@@ -5,9 +5,6 @@ ksp = "2.1.0-1.0.29"
 hilt = "2.57.2"
 compose-bom = "2024.12.01"
 room = "2.8.4"
-# Solo per il classpath del PROCESSORE (configurazione ksp), non per l'app.
-# Vedi il commento accanto alla dipendenza in app/build.gradle.kts.
-serialization = "1.8.0"
 lifecycle = "2.10.0"
 navigation = "2.9.8"
 okhttp = "4.12.0"
@@ -44,7 +41,6 @@ hilt-navigation-compose = { group = "androidx.hilt", name = "hilt-navigation-com
 room-runtime = { group = "androidx.room", name = "room-runtime", version.ref = "room" }
 room-ktx = { group = "androidx.room", name = "room-ktx", version.ref = "room" }
 room-compiler = { group = "androidx.room", name = "room-compiler", version.ref = "room" }
-serialization-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-core", version.ref = "serialization" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
 okhttp-logging = { group = "com.squareup.okhttp3", name = "logging-interceptor", version.ref = "okhttp" }
 retrofit = { group = "com.squareup.retrofit2", name = "retrofit", version.ref = "retrofit" }
