@@ -106,6 +106,10 @@ android {
 
     // Room schema export: genera un JSON della struttura DB ad ogni versione.
     // Utile per audit delle migrazioni e debugging.
+    //
+    // La cartella e' UNA SOLA per tutte le varianti, e non e' configurabile per
+    // variante con KSP. Vedi il vincolo di ordinamento in fondo al file: senza,
+    // kspDebugKotlin e kspReleaseKotlin ci scrivono dentro insieme.
     ksp {
         arg("room.schemaLocation", "$projectDir/schemas")
     }
@@ -171,4 +175,27 @@ dependencies {
     // anti-rollback) — l'integrazione con Room/Hilt/Compose richiede Robolectric,
     // non aggiunto qui per non allargare lo scope del task membership-trust.
     testImplementation("junit:junit:4.13.2")
+}
+
+// Room scrive lo schema in `$projectDir/schemas`, una cartella sola per TUTTE
+// le varianti — KSP non permette di darne una per variante.
+//
+// `Database.exportSchema` rilegge il file se esiste, per confrontarlo con quello
+// nuovo. Ma kspDebugKotlin e kspReleaseKotlin girano in PARALLELO e ci scrivono
+// dentro insieme: una task crea il file, e prima che ci abbia scritto l'altra lo
+// legge a zero byte. Il guasto e' questo, testualmente:
+//
+//     androidx.room.vo.Database.exportSchema
+//     JsonDecodingException: Expected start of the object '{', but had 'EOF'
+//     JSON input:
+//
+// Non si vedeva finche' nessun comando costruiva le due varianti insieme.
+// `./gradlew test` lo fa (compila i test unitari di debug E di release), ed e'
+// il primo che sia mai girato in CI. assembleDebug e assembleRelease sono
+// invocazioni separate e sequenziali, quindi non collidevano.
+//
+// Il vincolo e' d'ordine, non di dipendenza: non forza a eseguire l'altra task,
+// dice solo che se ci sono entrambe non devono sovrapporsi.
+tasks.matching { it.name == "kspReleaseKotlin" }.configureEach {
+    mustRunAfter("kspDebugKotlin")
 }
