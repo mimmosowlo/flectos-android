@@ -1,5 +1,6 @@
 package com.flectos.data.notifications
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -127,9 +128,13 @@ class CallNotifier @Inject constructor(
 
     // ── Interni ──────────────────────────────────────────────────────────────
 
+    // POST_NOTIFICATIONS è un permesso runtime (API 33+): lo si richiede al setup
+    // della chiamata. Qui il notify è già best-effort in runCatching — se negato,
+    // la SecurityException viene assorbita e la chiamata squilla comunque dentro
+    // l'app. Il check statico di lint non riconosce runCatching come gestione:
+    // sopprimiamo, il comportamento a runtime è già sicuro.
+    @SuppressLint("MissingPermission")
     private fun notifica(id: Int, n: Notification) {
-        // POST_NOTIFICATIONS negato: non è un errore da propagare, la chiamata
-        // squilla comunque dentro l'app.
         runCatching { NotificationManagerCompat.from(context).notify(id, n) }
     }
 

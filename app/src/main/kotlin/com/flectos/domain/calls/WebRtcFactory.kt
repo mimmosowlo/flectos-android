@@ -1,5 +1,6 @@
 package com.flectos.domain.calls
 
+import android.annotation.SuppressLint
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import org.webrtc.AudioSource
@@ -83,6 +84,12 @@ class WebRtcFactory @Inject constructor(
      * emulatori e su device senza camera, e deve degradare a chiamata vocale
      * invece di far fallire tutto.
      */
+    // CAMERA è un permesso runtime: richiesto prima di avviare una videochiamata
+    // (MainActivity/CallActions/CallOverlay). createCapturer è annotato
+    // @RequiresPermission(CAMERA) dalla lib WebRTC → lint lo flagga qui, ma al
+    // punto d'uso il permesso è già stato concesso; senza camera si degrada a
+    // null (vocale). Sopprimiamo il falso positivo statico.
+    @SuppressLint("MissingPermission")
     fun createVideoCapturer(): VideoCapturer? {
         val enumerator = Camera2Enumerator(context)
         val nomi = enumerator.deviceNames
