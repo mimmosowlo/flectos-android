@@ -1,0 +1,64 @@
+package com.flectos.domain.crypto
+
+import java.security.MessageDigest
+
+/**
+ * Numero di sicurezza: impronta condivisa di una conversazione fra due chiavi.
+ *
+ * Gemello di `src/lib/nostr/safetyNumber.ts`. DEVE produrre lo stesso valore:
+ * un utente Android e uno web che confrontano numeri diversi concluderebbero
+ * che qualcuno li sta intercettando, e smetterebbero di fidarsi di uno
+ * strumento che funziona. Il falso allarme costa quanto il falso negativo.
+ *
+ * ── Perché serve ─────────────────────────────────────────────────────────────
+ *
+ * Nome visualizzato e badge NIP-05 vengono entrambi da un `kind:0`, e il NIP-05
+ * lo verifica il dominio DICHIARATO dentro quell'evento: chi controlla
+ * `attacker.com` ottiene un badge verde per `alice@attacker.com`. Verificare gli
+ * eventi in arrivo — che ora si fa, vedi [NostrEventVerifier] — impedisce a un
+ * relay di manomettere il profilo di Alice, ma non aiuta se la pubkey che credi
+ * di Alice non è mai stata sua: lì non c'è niente di falsificato, l'evento è
+ * autentico e appartiene a un'altra persona.
+ *
+ * L'unica difesa contro quel caso è confrontare qualcosa FUORI BANDA.
+ *
+ * ── Cosa garantisce ──────────────────────────────────────────────────────────
+ *
+ * Numeri uguali = state usando la stessa coppia di chiavi. Numeri diversi =
+ * almeno uno dei due sta parlando con qualcun altro. Non dice nulla su CHI
+ * controlla la chiave: quello lo stabilisce il confronto umano.
+ */
+object SafetyNumber {
+
+    private val HEX64 = Regex("^[0-9a-fA-F]{64}$")
+
+    /** Byte dell'impronta. 80 bit: leggibile a voce, costoso da collidere. */
+    private const val BYTE_IMPRONTA = 10
+
+    /**
+     * Numero di sicurezza fra due pubkey, in gruppi di quattro cifre esadecimali.
+     *
+     * `null` se una delle due chiavi non è valida: mostrare un'impronta
+     * calcolata su spazzatura è peggio che non mostrarne nessuna, perché
+     * l'utente la confronterebbe in buona fede.
+     */
+    fun of(pubkeyA: String?, pubkeyB: String?): String? {
+        val a = pubkeyA?.lowercase() ?: return null
+        val b = pubkeyB?.lowercase() ?: return null
+        if (!HEX64.matches(a) || !HEX64.matches(b)) return null
+
+        // Ordine lessicografico: i due lati devono ottenere lo stesso valore
+        // senza doversi accordare su chi è "primo".
+        val (primo, secondo) = if (a <= b) a to b else b to a
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(hexToBytes(primo) + hexToBytes(secondo))
+
+        return digest.take(BYTE_IMPRONTA)
+            .joinToString("") { "%02X".format(it) }
+            .chunked(4)
+            .joinToString(" ")
+    }
+
+    private fun hexToBytes(hex: String): ByteArray =
+        ByteArray(hex.length / 2) { hex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+}
