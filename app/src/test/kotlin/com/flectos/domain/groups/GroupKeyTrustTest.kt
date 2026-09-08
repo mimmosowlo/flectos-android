@@ -172,14 +172,17 @@ class GroupKeyTrustTest {
     }
 
     @Test
-    fun `version equal to max known is rejected as downgrade`() {
-        // Stretta uguaglianza: solo strettamente > del massimo è OK.
+    fun `version equal to max known is rejected as duplicate`() {
+        // 5 è GIÀ in knownKeyVersions → duplicato. Spec web: una versione già nota
+        // è 'duplicate-version' (anche se coincide col massimo); il 'downgrade' è
+        // per una versione NON nota e <= max (vedi test sopra, payload 4 su [1,3,5]).
+        // In ogni caso 5 viene rifiutato: "solo strettamente > del massimo è nuovo".
         val v = evaluateIncomingGroupKey(
             payload(keyVersion = 5),
             senderPubkey = adminPubkey,
             state(groupExists = true, senderIsAdmin = true, knownKeyVersions = listOf(1, 3, 5)),
         )
-        assertEquals(GroupKeyVerdict.Reject(GroupKeyRejectReason.DOWNGRADE), v)
+        assertEquals(GroupKeyVerdict.Reject(GroupKeyRejectReason.DUPLICATE_VERSION), v)
     }
 
     @Test

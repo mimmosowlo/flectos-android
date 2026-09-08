@@ -76,11 +76,14 @@ class DrivePointerTest {
     }
 
     @Test
-    fun `parse rejects uppercase sha256`() {
-        // La serializzazione è lowercase; un sha256 uppercase è sospetto
-        // (probabilmente un client diverso) e va rifiutato per coerenza.
-        val bad = """{"sha256":"${sampleSha.uppercase()}","server":"$sampleServer"}"""
-        assertNull(parseDrivePointer(bad))
+    fun `parse lowercases uppercase sha256`() {
+        // Spec web ('sha256 lowercased'): un sha256 uppercase referenzia lo stesso
+        // blob (hex è case-insensitive) → accettato e normalizzato a lowercase,
+        // non rifiutato. Allineato a lib/drive/pointer.ts (HEX64 /i + toLowerCase).
+        val json = """{"sha256":"${sampleSha.uppercase()}","server":"$sampleServer"}"""
+        val p = parseDrivePointer(json)
+        assertNotNull(p)
+        assertEquals(sampleSha, p!!.sha256)
     }
 
     @Test
@@ -95,12 +98,16 @@ class DrivePointerTest {
     }
 
     @Test
-    fun `parse rejects prev with malformed sha256`() {
-        // prev è ignorato (non blocca il parse) se sha256 invalido? No:
-        // validiamo anche il prev per coerenza, altrimenti un client malevolo
-        // può iniettare un prev con sha256 arbitrario.
-        val bad = """{"sha256":"$sampleSha","server":"$sampleServer","prev":{"sha256":"xx","server":"$sampleServer"}}"""
-        assertNull(parseDrivePointer(bad))
+    fun `parse ignores malformed prev and keeps base`() {
+        // Spec web ('prev malformato viene ignorato, il base resta valido'):
+        // prev è una rete di rollback best-effort (self-healing) → un prev con
+        // sha256 invalido viene SCARTATO e il puntatore base resta valido, NON
+        // si rifiuta l'intero puntatore. Allineato a parseRef del web.
+        val json = """{"sha256":"$sampleSha","server":"$sampleServer","prev":{"sha256":"xx","server":"$sampleServer"}}"""
+        val p = parseDrivePointer(json)
+        assertNotNull(p)
+        assertEquals(sampleSha, p!!.sha256)
+        assertNull(p.prev)
     }
 
     @Test
