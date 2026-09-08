@@ -1,5 +1,6 @@
 package com.flectos.domain.crypto
 
+import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import java.security.KeyStore
@@ -47,7 +48,20 @@ class BiometricKeyManager @Inject constructor() {
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setKeySize(256)
             .setUserAuthenticationRequired(true)
-            .setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG)
+            // setUserAuthenticationParameters è API 30+ (minSdk qui è 26). Su 26-29
+            // l'equivalente "auth a ogni uso" è setUserAuthenticationValidityDurationSeconds(-1),
+            // che l'API 30 ha rimpiazzato con timeout=0. Stessa postura: la chiave è
+            // usabile solo dopo verifica utente per ogni operazione. Differenza nota su
+            // 26-29: non si può pinnare BIOMETRIC_STRONG (l'auth può essere anche
+            // credenziale del dispositivo); su 30+ resta biometrico forte.
+            .apply {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG)
+                } else {
+                    @Suppress("DEPRECATION")
+                    setUserAuthenticationValidityDurationSeconds(-1)
+                }
+            }
             .build()
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
             .apply { init(spec) }
