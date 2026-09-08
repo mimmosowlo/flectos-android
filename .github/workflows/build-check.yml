@@ -20,6 +20,13 @@ jobs:
   build:
     name: Build & test
     runs-on: ubuntu-latest
+    # Il `permissions: {}` in testa azzera il token per tutto il workflow, ed e'
+    # il default giusto. Ma il checkout di un repository PRIVATO ha comunque
+    # bisogno di leggerlo, e senza questa riga GitHub risponde 404 invece di
+    # 403 — "Repository not found", che sembra un repo cancellato e non un
+    # permesso mancante. E' l'unico scope di cui questo job ha bisogno.
+    permissions:
+      contents: read
 
     steps:
       # Pinnate al SHA, non al tag: vedi il commento in release.yml.
