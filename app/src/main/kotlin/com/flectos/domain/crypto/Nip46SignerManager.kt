@@ -301,6 +301,21 @@ class Nip46SignerManager @Inject constructor(
         } catch (_: Exception) { }
     }
 
+    /**
+     * Il secret di pairing compare fra i `params` di un `connect`?
+     *
+     * `true` anche quando non c'è un pairing in corso (`pairingSecret == null`):
+     * lì il secret non è la difesa — è il flusso bunker://, dove a proteggere è
+     * il binding sul mittente in [handleMessage].
+     */
+    private fun secretCombacia(params: com.google.gson.JsonArray?): Boolean {
+        val atteso = pairingSecret ?: return true
+        if (params == null) return false
+        return (0 until params.size()).any { i ->
+            params[i]?.takeIf { !it.isJsonNull }?.asString == atteso
+        }
+    }
+
     private fun parseDecrypted(raw: String, senderPubkey: String) {
         try {
             val obj = JsonParser.parseString(raw).asJsonObject
@@ -325,12 +340,14 @@ class Nip46SignerManager @Inject constructor(
                     // Il secret sta nell'URI che l'utente ha appena mostrato al
                     // proprio signer: chi non l'ha visto non può rispondere.
                     // È il controllo che nostr-tools fa lato web.
-                    val atteso = pairingSecret
-                    val ricevuto = obj.getAsJsonArray("params")
-                        ?.takeIf { it.size() > 0 }
-                        ?.get(0)?.takeIf { !it.isJsonNull }?.asString
-                    if (atteso != null && ricevuto != atteso) {
-                        Log.w(TAG, "NIP-46: connect con secret errato da ${senderPubkey.take(8)}, ignorato")
+                    // Il secret si cerca in QUALUNQUE posizione di `params`, non
+                    // solo nella prima: la convenzione varia. nostr-tools manda
+                    // `connect` con `[pubkey, secret]`, altri signer mandano il
+                    // solo `[secret]`. Fissare l'indice 0 avrebbe rifiutato un
+                    // signer legittimo che usa la prima forma — cioè avrebbe
+                    // rotto il login invece di proteggerlo.
+                    if (!secretCombacia(obj.getAsJsonArray("params"))) {
+                        Log.w(TAG, "NIP-46: connect senza il secret di pairing da ${senderPubkey.take(8)}, ignorato")
                         return
                     }
 
@@ -355,6 +372,24 @@ class Nip46SignerManager @Inject constructor(
                 val id     = obj.get("id")?.takeIf { !it.isJsonNull }?.asString ?: ""
                 val result = obj.get("result")?.takeIf { !it.isJsonNull }?.asString
                 val error  = obj.get("error")?.takeIf { !it.isJsonNull }?.asString
+
+                // Pairing nostrconnect:// nella forma prevista dalla SPEC: il
+                // signer non manda una richiesta `connect`, manda una RISPOSTA il
+                // cui `result` è il secret dell'URI. È quello che verifica
+                // nostr-tools (nip46.js: `response.result === secret`), e Android
+                // non lo gestiva affatto — un signer conforme alla spec restava
+                // appeso finché il pairing non andava in timeout.
+                //
+                // Vale solo mentre un pairing è davvero in corso, e il secret
+                // deve combaciare: è la stessa prova di "hai visto l'URI".
+                val inAttesaDiPairing = nostrConnectWaiter != null
+                if (inAttesaDiPairing && pairingSecret != null && result != null && result == pairingSecret) {
+                    Log.i(TAG, "NIP-46: pairing completato da ${senderPubkey.take(8)} (forma a risposta)")
+                    pairingSecret = null // monouso
+                    nostrConnectWaiter?.complete(senderPubkey)
+                    nostrConnectWaiter = null
+                    return
+                }
 
                 // auth_url: callback UI, mantieni il deferred in attesa.
                 //
