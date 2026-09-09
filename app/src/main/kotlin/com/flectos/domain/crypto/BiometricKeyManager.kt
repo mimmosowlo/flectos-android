@@ -48,12 +48,24 @@ class BiometricKeyManager @Inject constructor() {
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setKeySize(256)
             .setUserAuthenticationRequired(true)
+            // Invalidata al primo nuovo enrollment biometrico. È il DEFAULT per una
+            // chiave auth-per-uso, ma esplicitarlo toglie una dipendenza da un
+            // default: se cadesse, un dito aggiunto da qualcun altro sbloccherebbe
+            // una chiave creata prima che esistesse. LockScreen ci conta — è ciò
+            // che fa scattare KeyPermanentlyInvalidatedException e porta l'utente
+            // sull'azione esplicita di recupero.
+            .setInvalidatedByBiometricEnrollment(true)
             // setUserAuthenticationParameters è API 30+ (minSdk qui è 26). Su 26-29
             // l'equivalente "auth a ogni uso" è setUserAuthenticationValidityDurationSeconds(-1),
-            // che l'API 30 ha rimpiazzato con timeout=0. Stessa postura: la chiave è
-            // usabile solo dopo verifica utente per ogni operazione. Differenza nota su
-            // 26-29: non si può pinnare BIOMETRIC_STRONG (l'auth può essere anche
-            // credenziale del dispositivo); su 30+ resta biometrico forte.
+            // che l'API 30 ha rimpiazzato con timeout=0.
+            //
+            // La postura NON è degradata su 26-29, contrariamente a quanto diceva
+            // prima questo commento: Android consente solo ai biometrici Class 3
+            // (STRONG) di sbloccare una chiave Keystore legata a un CryptoObject, e
+            // con validità -1 la credenziale del dispositivo non la sblocca. Il
+            // vincolo "biometrico forte, a ogni uso" vale su tutta la fascia; su
+            // 30+ lo si dichiara esplicitamente invece di ereditarlo dalla
+            // piattaforma.
             .apply {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG)
