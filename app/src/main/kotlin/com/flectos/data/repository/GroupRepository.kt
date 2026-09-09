@@ -750,8 +750,36 @@ class GroupRepository @Inject constructor(
         groupDao.upsertMember(GroupMemberEntity(groupId, newPubkey, "member", now))
 
         if (group.groupType == "large") {
-            val key = groupDao.getCurrentGroupKey(groupId) ?: error("Nessuna group key")
-            distributeGroupKey(groupId, group.name, key.keyHex, key.keyVersion, listOf(newPubkey), myPubkey)
+            // F-14 — confine dello storico all'ingresso.
+            //
+            // Consegnare la chiave CORRENTE a chi entra gli dà, in un colpo solo,
+            // tutto ciò che è stato scritto dall'ultima rotazione: i kind:1060
+            // stanno sui relay pubblici e la sottoscrizione parte da `since: 0`.
+            // Con l'uscita che ora ruota (F-07), era il lato opposto rimasto
+            // scoperto — e non lo si diceva né a chi entra né a chi c'era già.
+            //
+            // Si ruota, così il nuovo arrivato riceve una chiave che non ha mai
+            // cifrato nulla. Non un filtro lato client: quello sarebbe cosmetico,
+            // perché con la chiave in mano si interrogano i relay per conto
+            // proprio. È un confine crittografico.
+            //
+            // MA SOLO PER I GRUPPI CHIUSI. In un gruppo aperto l'adesione è
+            // automatica (join_request → addMember senza intervento umano):
+            // ruotare a ogni ingresso significherebbe che N richieste da N chiavi
+            // usa-e-getta costano 2N² gift wrap all'admin. Chiuderei un problema
+            // di riservatezza aprendone uno di amplificazione, e dove entra
+            // chiunque lo storico non è comunque un segreto.
+            if (group.access != "open") {
+                // Il nuovo membro è già nella lista (upsertMember sopra), quindi
+                // la rotazione consegna la chiave nuova a lui e a tutti gli altri.
+                // Le versioni precedenti restano solo a chi le aveva: per loro lo
+                // storico non si perde.
+                val destinatari = groupDao.getMembersForGroup(groupId).map { it.pubkey }
+                rotateGroupKey(groupId, group.name, destinatari, myPubkey)
+            } else {
+                val key = groupDao.getCurrentGroupKey(groupId) ?: error("Nessuna group key")
+                distributeGroupKey(groupId, group.name, key.keyHex, key.keyVersion, listOf(newPubkey), myPubkey)
+            }
         } else {
             // Tipo A: re-notifica TUTTI i membri (esistenti + nuovo) con la lista
             // completa aggiornata, non solo il nuovo. Altrimenti i vecchi non
