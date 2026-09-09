@@ -472,6 +472,23 @@ class MessageRepository @Inject constructor(
                             return
                         }
                     }
+
+                    // Tipo di controllo SCONOSCIUTO: si scarta comunque.
+                    //
+                    // Senza questo `return`, un `when` senza ramo corrispondente
+                    // cadeva nel percorso dei messaggi normali e il JSON del
+                    // payload veniva salvato e MOSTRATO IN CHAT. Non è teorico:
+                    // `group_leave` è appena stato aggiunto, e ogni client non
+                    // ancora aggiornato che lo riceve vedrebbe comparire
+                    // `{"type":"group_leave",...}` in una conversazione. Lo stesso
+                    // varrà per qualunque tipo futuro.
+                    //
+                    // La forma `{type, groupId}` è l'involucro dei nostri payload
+                    // di controllo e non di un messaggio scritto da una persona:
+                    // scartarlo è la scelta giusta anche quando non sappiamo cosa
+                    // farne.
+                    Log.d(TAG, "payload di controllo sconosciuto '$type' per $groupId: ignorato")
+                    return
                 }
             } catch (_: Exception) { }
 
