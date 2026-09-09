@@ -1,0 +1,31 @@
+{
+  "nota": "Gift wrap NIP-17/59 prodotto dal client web Flectos e congelato. Web e Android DEVONO spacchettarlo con lo stesso esito.",
+  "mittente": {
+    "sec": "1111111111111111111111111111111111111111111111111111111111111111",
+    "pub": "4f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa"
+  },
+  "destinatario": {
+    "sec": "2222222222222222222222222222222222222222222222222222222222222222",
+    "pub": "466d7fcae563e5cb09a0d1870bb580344804617879a14949cf22285f1bae3f27"
+  },
+  "wrap": {
+    "kind": 1059,
+    "content": "AqnujXPS3K+H0oEVNLJ+nyA4W8UGwjoYGlcRkAcsndA+pOY/rjazXiqM2VSBJOB+T3u9v5iLqsjJZPqA+/BdGioZbBCC9zNN3F/eJusMayQ30jhgXuyOJqWQm+RFoaFIvhUOZ+PMXrwR802dpTF5NXJfi+0rKzERG8CtI1mYchIoNhBlZ2vmxILXBITV1O0IHmBN1TqN9JYqQvGNqmNNXWW0CtDU8zQfvcbQhULH3gnhWlW6zh6qFpmCdedFRdNjkKO7KTkzNdMTtnIF9FwMNjbge8pV7LtMmE1v42z2tdy6iXFkW5nCwx34+aSMyLik6ix8HP2QVnzG99XzyhJRaDa67cG+Vpoq4g7AYQYUqv52oz9RRbx19N7izmULzEdhOy9+lSslWkBWx3q9R8AUxtoqGY/ew0qTKFxCMI+307WyQow1z6AxyIrWfqTScZSduTAMH/ecyVfrmMSsocrCGWqqtDpFMw7RcATNDMT4xrTaXleJ04gBBtWzfZZRJL8WuHpckpKzT8Rz+doBEIjop5fxNur55jxI8C7Mvl83K0hLQzNtDW2k0O4cW/1/vpHKy9QeVMnXmtc9q6yeQHVhqJSOrtSo+htOCeWatNFS6A5KBExS/n2nzbAtasL/U3+tc0jyCdegGWnAS/90+QN9e2TVl81fE6Yf84AJr0uAK28yM4gUpz1O1yntjIfevw6cBaPkBpieKPVRYD+Di6RFnWgJ1xn2lCSXXSN42FEc5DWim92U1+6+ACf05aftCTje9gfxqLKGE0T+xcfztOOuRMHKM4ZOER8j8E7SVYkiXzBC4sZpS1miVPlzeK6/VujbSMbgj71seUY9GXDaaL5v6Nw4hIUjQywVe0fHFRz4llTGtl69UqRtiHAqccAY3QM6QVbIZDZfbtFnCEREwdcCPwoHNbTn64UTjgDFNfj954OIUgUhRIlXx9+kIFX3nG167tEcrjxUnVhOMjekYC5X5cqwnkJt1YdFkumu/Tv7+sj3dPNgVCk9soq4OU9MpGoQib04mH1mRGERrNN/ErmF8rpw+0b+ztn7cROTBxHQOl8DsjDzoso4wCHi+YdPOIflfdwOWB9UWw0SBqqxERcYKl6qFs9g+CE6yxpwa/4l7TyVybIyvBSOCRtS0VQD6eKSKpiZZCbcSIPP7YLgCTORUivOiY5GNZXeW61GEc0nwVRNVDXVUnqCM2AmO74d+CepJzOhd9uyliifWuHR83NhiHtxOMHbb0sRYQDEZAS8Cx3Su1TjcMYjo29iM6bxLxpXC1BtJDAjSGwfNFDkgzeGiriRWSWMzBAxAESHDVGE5xcsIRtuRjp+an+UYMs2qPmws30BpwFtpD8PdSfyZlovczw+CzJGP5KwrGR+TTuxNNTgZg2u19KV0UAj3DtZEYtmsOeFV6i1IEfbx9GwtcCbMVSW6ZXFiXFedK2bmQun+1dRg5c=",
+    "created_at": 1788916595,
+    "tags": [
+      [
+        "p",
+        "466d7fcae563e5cb09a0d1870bb580344804617879a14949cf22285f1bae3f27"
+      ]
+    ],
+    "pubkey": "cfc9cc33e66cf16931c7cb4d8e36dc11d8724b7c4cac08b386bc4b4cb8428028",
+    "id": "30c770b40b7416a2a1fd0be575b39b4f6fb6317e220d5c84eedd03287b03c85c",
+    "sig": "887768b8f9672dcc6459188a9da778e60943e74c202b8afb1f44c59da7b0c99e5b32df86e50ad7d3665a6b9593007577d72dce9684a635e3b47faaa9113d77fc"
+  },
+  "atteso": {
+    "kind": 14,
+    "content": "Vettore condiviso web↔Android — àccenti, 😀, \"virgolette\" e \\ backslash",
+    "senderPubkey": "4f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa",
+    "recipientPubkey": "466d7fcae563e5cb09a0d1870bb580344804617879a14949cf22285f1bae3f27"
+  }
+}

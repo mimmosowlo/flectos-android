@@ -114,6 +114,13 @@ android {
         arg("room.schemaLocation", "$projectDir/schemas")
     }
 
+    testOptions {
+        unitTests {
+            // Richiesto da Robolectric per caricare il pacchetto di risorse.
+            isIncludeAndroidResources = true
+        }
+    }
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -172,9 +179,18 @@ dependencies {
     implementation(libs.appcompat)
 
     // Test harness JVM-only (no instrumented). Per i moduli puri (logica di trust,
-    // anti-rollback) — l'integrazione con Room/Hilt/Compose richiede Robolectric,
-    // non aggiunto qui per non allargare lo scope del task membership-trust.
+    // anti-rollback) basta JUnit.
     testImplementation("junit:junit:4.13.2")
+    // Robolectric serve a UNA cosa sola: `android.util.Base64`, usata da Nip44 per
+    // il payload NIP-44. Senza, i vettori ufficiali di decifratura e il payload
+    // d'oro condiviso col web non sono eseguibili in JVM puro.
+    //
+    // L'alternativa era passare a java.util.Base64 (minSdk 26 lo permette), ma
+    // avrebbe cambiato il percorso di decifratura di OGNI messaggio per comodita'
+    // di test: un decoder anche solo piu' severo su padding o spazi renderebbe
+    // illeggibile cio' che oggi si legge. Robolectric esegue invece la VERA
+    // implementazione AOSP, quindi il comportamento spedito non cambia di una riga.
+    testImplementation("org.robolectric:robolectric:4.16.1")
 }
 
 // Room scrive lo schema in `$projectDir/schemas`, una cartella sola per TUTTE
