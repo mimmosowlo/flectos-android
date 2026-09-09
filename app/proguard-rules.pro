@@ -43,6 +43,11 @@
 -keep class com.flectos.data.repository.AccountsRepository$Account { *; }
 # Manifest del Drive e descrittori di condivisione.
 -keep class com.flectos.domain.drive.** { *; }
+# Budget degli squilli (F-20): serializzato in JSON nello store cifrato. Se R8
+# ne rinomina i campi, Gson non li ritrova e a ogni riavvio il budget riparte da
+# zero — cioe' il limite anti-molestia smette di essere persistente proprio nelle
+# build che gli utenti installano, e in silenzio.
+-keep class com.flectos.domain.calls.StatoSquilli { *; }
 
 # Preserva i campi annotati con @SerializedName anche se la classe viene obfuscata.
 -keepclassmembers,allowobfuscation class * {
