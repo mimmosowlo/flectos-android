@@ -487,7 +487,7 @@ class MessageRepository @Inject constructor(
                     // di controllo e non di un messaggio scritto da una persona:
                     // scartarlo è la scelta giusta anche quando non sappiamo cosa
                     // farne.
-                    Log.d(TAG, "payload di controllo sconosciuto '$type' per $groupId: ignorato")
+                    android.util.Log.d("MessageRepo", "payload di controllo sconosciuto '$type': ignorato")
                     return
                 }
             } catch (_: Exception) { }
