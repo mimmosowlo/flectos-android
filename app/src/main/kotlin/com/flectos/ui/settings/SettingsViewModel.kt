@@ -62,6 +62,7 @@ class SettingsViewModel @Inject constructor(
     private val nip46Signer: Nip46SignerManager,
     private val accountsRepository: com.flectos.data.repository.AccountsRepository,
     private val readStatusRepository: com.flectos.data.local.ReadStatusRepository,
+    private val ringBudgetRepository: com.flectos.data.repository.RingBudgetRepository,
     private val blockRepository: com.flectos.data.repository.BlockRepository,
     private val muteSyncRepository: com.flectos.data.repository.MuteSyncRepository,
     private val contactSyncRepository: com.flectos.data.repository.ContactSyncRepository,
@@ -561,6 +562,9 @@ class SettingsViewModel @Inject constructor(
                 // dell'identità che se ne va (con chi parla e quando ha letto), e
                 // sopravvivevano a tutto — anche al passaggio a un'altra identità.
                 runCatching { readStatusRepository.clear() }
+                // Il budget di squilli contiene "chi ti ha chiamato e quando":
+                // stesso metadato dei timestamp di lettura, stessa sorte.
+                runCatching { ringBudgetRepository.azzeraTutto() }
             }
             // Chiudi la sessione NIP-46 prima di cancellare le chiavi.
             if (keyManager.isNip46Login()) nip46Signer.disconnect()

@@ -50,6 +50,7 @@ class CallManager @Inject constructor(
     // partirebbe alla costruzione di questo singleton — cioè prima dello sblocco.
     private val blockedDao: dagger.Lazy<BlockedDao>,
     private val savedContactDao: dagger.Lazy<SavedContactDao>,
+    private val ringBudget: com.flectos.data.repository.RingBudgetRepository,
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -212,6 +213,10 @@ class CallManager @Inject constructor(
 
     suspend fun accept() = mutex.withLock {
         val s = session ?: return@withLock
+        // Rispondere azzera il budget di quel chiamante (F-20): una chiamata
+        // accettata dice che quella persona e' la benvenuta, e il conto non deve
+        // seguirla nella conversazione successiva.
+        runCatching { ringBudget.azzeraSquilli(s.peerPubkey) }
         // Prima si zittiscono gli altri device, poi si apre il microfono: al
         // contrario, il tempo del permesso sarebbe tutto tempo in cui il telefono
         // dell'altro dispositivo continua a suonare.
@@ -354,6 +359,21 @@ class CallManager @Inject constructor(
         if (settings.allowFrom == CallsAllowFrom.CONTACTS && !inRubrica(signal.senderPubkey)) return@withLock
 
         if (signal.kind == NipAC.KIND_OFFER) {
+            // F-20 — budget di squilli per chiamante.
+            //
+            // Senza, bastava richiamare con un callId nuovo per far ripartire
+            // suoneria in loop, vibrazione e notifica a schermo intero, senza
+            // limite. "Solo contatti" non protegge da questo: chi molesta di
+            // solito e' gia' in rubrica.
+            //
+            // Si consuma SOLO sulle offer, non sui candidate o sugli hangup: e'
+            // lo squillo a essere limitato, non il protocollo. E oltre il budget
+            // si ignora in silenzio, come per le chiamate spente e per "solo
+            // contatti" — un 25054 direbbe a chi chiama che siamo online.
+            if (!ringBudget.consumaSquillo(signal.senderPubkey)) {
+                Log.i(TAG, "squillo soppresso: budget esaurito per ${signal.senderPubkey.take(8)}")
+                return@withLock
+            }
             handleForeignOffer(signal, current, self, settings.videoCallsEnabled)
             return@withLock
         }
