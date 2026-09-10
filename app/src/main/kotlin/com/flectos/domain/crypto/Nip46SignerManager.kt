@@ -27,12 +27,10 @@ private const val REQUEST_TIMEOUT_MS = 30_000L
 private const val CONNECT_TIMEOUT_MS = 120_000L
 private const val NOSTRCONNECT_RELAY = "wss://relay.nsec.app"
 
-// Permessi dichiarati al connect: il signer li approva una volta sola.
-private val NIP46_PERMS = listOf(
-    "nip44_encrypt", "nip44_decrypt",
-    "sign_event:1059", "sign_event:13", "sign_event:1060",
-    "sign_event:10050", "sign_event:27235", "sign_event:22242"
-)
+// Permessi dichiarati al connect: il signer li approva UNA volta sola.
+// L'elenco vive in [SignerPermissions], condiviso col percorso Amber (NIP-55):
+// erano due copie scritte a mano in due file, e infatti divergevano.
+private val NIP46_PERMS = SignerPermissions.NIP46
 
 /**
  * Client NIP-46 (Nostr Connect / remote signer / bunker).

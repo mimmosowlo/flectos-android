@@ -52,34 +52,16 @@ object AmberSignerUtil {
      * una volta, abilitando il path background (ContentResolver) per la messaggistica.
      */
     fun buildGetPublicKeyIntent(): Intent {
+        // I kind vengono da [SignerPermissions], la stessa lista che dichiara il
+        // percorso NIP-46. Erano due elenchi scritti a mano in due file diversi,
+        // e infatti erano diversi fra loro: quello di Amber non aveva profilo,
+        // gruppi, Blossom ne' i puntatori NIP-78, quello del bunker nemmeno le
+        // chiamate. Ogni voce mancante e' una funzione che, per chi firma da
+        // fuori, non va — o una modale per ogni singola firma.
         val permissions = JSONArray().apply {
-            put(JSONObject().apply { put("type", "sign_event"); put("kind", 1059) })
-            put(JSONObject().apply { put("type", "sign_event"); put("kind", 13) })     // Seal NIP-17
-            put(JSONObject().apply { put("type", "sign_event"); put("kind", 22242) })  // NIP-42 AUTH
-            put(JSONObject().apply { put("type", "sign_event"); put("kind", 10050) })  // DM relay list
-            put(JSONObject().apply { put("type", "sign_event"); put("kind", 10000) })  // mute list NIP-51
-            put(JSONObject().apply { put("type", "sign_event"); put("kind", 30000) })  // rubrica NIP-51
-            // NIP-98 (kind:27235): autorizza le chiamate /api/entitlement/* (stato del
-            // piano inbox e Blossom). Senza il permesso qui, Amber apre una modale la
-            // prima volta che si aprono le Impostazioni. Vale per i login NUOVI: chi è
-            // già loggato concede al primo prompt e poi Amber ricorda.
-            put(JSONObject().apply { put("type", "sign_event"); put("kind", 27235) })
-            // Chiamate NIP-AC (25050-25055). Senza questi permessi ogni singolo
-            // segnale — offer, answer, OGNI candidate ICE, hangup — cade sul
-            // percorso foreground: Amber apre una modale per ciascuno, e le
-            // richieste concorrenti si rifiutano a vicenda. In pratica, con
-            // Amber le chiamate non funzionano affatto.
-            //
-            // Sono sei kind espliciti e non un `sign_event` senza `kind`, che
-            // vorrebbe dire chiedere il permesso di firmare QUALUNQUE cosa:
-            // l'elenco puntuale e' verificabile dall'utente nella modale di
-            // Amber, la delega in bianco no.
-            put(JSONObject().apply { put("type", "sign_event"); put("kind", 25050) })  // offer
-            put(JSONObject().apply { put("type", "sign_event"); put("kind", 25051) })  // answer
-            put(JSONObject().apply { put("type", "sign_event"); put("kind", 25052) })  // ICE candidate
-            put(JSONObject().apply { put("type", "sign_event"); put("kind", 25053) })  // hangup
-            put(JSONObject().apply { put("type", "sign_event"); put("kind", 25054) })  // reject
-            put(JSONObject().apply { put("type", "sign_event"); put("kind", 25055) })  // renegotiate
+            for (kind in SignerPermissions.KINDS) {
+                put(JSONObject().apply { put("type", "sign_event"); put("kind", kind) })
+            }
             put(JSONObject().apply { put("type", "nip44_encrypt") })
             put(JSONObject().apply { put("type", "nip44_decrypt") })
         }
