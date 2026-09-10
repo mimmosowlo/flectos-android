@@ -38,6 +38,9 @@ class GroupViewModel @Inject constructor(
     private val ephemeralTimerRepository: com.flectos.data.repository.EphemeralTimerRepository,
 ) : ViewModel() {
 
+    /** Pubkey dell'identità attiva. Serve al numero di sicurezza nel dialog profilo. */
+    val myPublicKey: String? get() = keyManager.getPublicKeyHex()
+
     // ── Lista gruppi ─────────────────────────────────────────────────────────────
 
     val groups: StateFlow<List<GroupEntity>> = groupRepository.getGroups()

@@ -609,6 +609,12 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                     )
                 }
             },
+            selfPubkey = viewModel.myPublicKey,
+            onCopySafetyNumber = { numero ->
+                scope.launch {
+                    clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("flectos", numero)))
+                }
+            },
             onDismiss = { showProfile = false },
             isBlocked = isContactBlocked,
             onToggleBlock = { viewModel.toggleBlock() },

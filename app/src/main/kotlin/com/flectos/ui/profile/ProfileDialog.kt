@@ -15,12 +15,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.flectos.data.local.entities.ProfileEntity
 import com.flectos.domain.DisplayNameResolver
 import com.flectos.domain.crypto.NpubUtils
+import com.flectos.domain.crypto.SafetyNumber
 import com.flectos.ui.conversations.ProfileAvatar
 
 /**
@@ -37,6 +39,9 @@ fun ProfileDialog(
     nickname: String?,
     showExternalAvatars: Boolean,
     onCopyNpub: () -> Unit,
+    /** Pubkey dell'identità attiva: serve a calcolare il numero di sicurezza. */
+    selfPubkey: String? = null,
+    onCopySafetyNumber: ((String) -> Unit)? = null,
     onDismiss: () -> Unit,
     isBlocked: Boolean = false,
     onToggleBlock: (() -> Unit)? = null,
@@ -46,6 +51,11 @@ fun ProfileDialog(
     val name = DisplayNameResolver.resolve(nickname, profile, pubkey)
     val npub = NpubUtils.npub(pubkey)
     val nip05 = profile?.nip05?.takeIf { it.isNotBlank() }
+    // null se una delle due chiavi manca: meglio non mostrare niente che
+    // un'impronta calcolata su spazzatura, che l'utente confronterebbe in
+    // buona fede.
+    val impronta = SafetyNumber.of(selfPubkey, pubkey)
+    val seStesso = selfPubkey != null && selfPubkey.equals(pubkey, ignoreCase = true)
     val about = profile?.about?.takeIf { it.isNotBlank() }
     val verified = profile?.nip05Verified
 
@@ -90,6 +100,48 @@ fun ProfileDialog(
                         style = MaterialTheme.typography.bodyMedium,
                         textAlign = TextAlign.Center
                     )
+                }
+                // Numero di sicurezza (F-19). Nome visualizzato, avatar e badge
+                // NIP-05 vengono tutti da un kind:0, cioè da un dato che un relay
+                // può manomettere e che chi controlla un dominio può far
+                // verificare: erano gli unici appigli umani per riconoscere una
+                // persona, e non reggono. Questa impronta si confronta FUORI
+                // BANDA — a voce, di persona — ed è l'unica cosa che un relay non
+                // può falsificare senza che ve ne accorgiate entrambi.
+                //
+                // Il web lo mostra da tempo (ProfileModal). Qui la funzione
+                // esisteva già, coi suoi test e gli stessi vettori del web, e non
+                // la chiamava nessuno.
+                if (impronta != null) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        "Numero di sicurezza",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        impronta,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontFamily = FontFamily.Monospace,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        if (seStesso)
+                            "Ogni conversazione ha un numero diverso: confrontalo con chi ti scrive, non con te stesso."
+                        else
+                            "Leggetelo a voce o confrontatelo di persona: se combacia state usando le chiavi giuste. Se no, uno dei due sta parlando con qualcun altro.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                    val copia = onCopySafetyNumber
+                    if (copia != null) {
+                        TextButton(onClick = { copia(impronta) }) {
+                            Text("Copia il numero", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
                 }
                 Spacer(Modifier.height(12.dp))
                 OutlinedButton(onClick = onCopyNpub, modifier = Modifier.fillMaxWidth()) {

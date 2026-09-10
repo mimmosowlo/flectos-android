@@ -394,6 +394,12 @@ fun GroupChatScreen(
                     )
                 }
             },
+            selfPubkey = groupViewModel.myPublicKey,
+            onCopySafetyNumber = { numero ->
+                scope.launch {
+                    clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("flectos", numero)))
+                }
+            },
             onDismiss = { profilePubkey = null },
             isBlocked = pk in blockedPubkeys,
             onToggleBlock = { groupViewModel.toggleBlock(pk) },
