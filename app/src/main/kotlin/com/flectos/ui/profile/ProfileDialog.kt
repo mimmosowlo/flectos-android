@@ -39,14 +39,14 @@ fun ProfileDialog(
     nickname: String?,
     showExternalAvatars: Boolean,
     onCopyNpub: () -> Unit,
-    /** Pubkey dell'identità attiva: serve a calcolare il numero di sicurezza. */
-    selfPubkey: String? = null,
-    onCopySafetyNumber: ((String) -> Unit)? = null,
     onDismiss: () -> Unit,
     isBlocked: Boolean = false,
     onToggleBlock: (() -> Unit)? = null,
     isContact: Boolean = false,
     onToggleContact: (() -> Unit)? = null,
+    /** Pubkey dell'identità attiva: serve a calcolare il numero di sicurezza. */
+    selfPubkey: String? = null,
+    onCopySafetyNumber: ((String) -> Unit)? = null,
 ) {
     val name = DisplayNameResolver.resolve(nickname, profile, pubkey)
     val npub = NpubUtils.npub(pubkey)
