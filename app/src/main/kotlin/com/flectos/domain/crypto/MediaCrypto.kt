@@ -28,12 +28,18 @@ class MediaCrypto @Inject constructor() {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
         val ciphertext = cipher.doFinal(plain)
+        // F-67: gli array chiave/nonce non servono più una volta estratti gli
+        // hex per il FileMeta — si azzerano subito, non alla GC.
+        val keyHex = key.toHex()
+        val nonceHex = nonce.toHex()
+        key.fill(0)
+        nonce.fill(0)
         return EncryptedUpload(
             ciphertext = ciphertext,
             meta = Nip17.FileMeta(
                 fileType = mimeType.ifBlank { "application/octet-stream" },
-                decryptionKey = key.toHex(),
-                decryptionNonce = nonce.toHex(),
+                decryptionKey = keyHex,
+                decryptionNonce = nonceHex,
                 hash = sha256Hex(ciphertext),
                 size = plain.size.toLong(),
                 dim = imageDim(plain, mimeType)
@@ -51,8 +57,13 @@ class MediaCrypto @Inject constructor() {
                 "Integrità media non valida: il file non corrisponde all'hash del messaggio"
             }
         }
+        // F-67: la chiave arriva come hex e non serve ad altro che a questo
+        // Cipher: l'array si azzera appena init l'ha copiata.
+        val keyBytes = keyHex.hexToBytes()
+        val nonceBytes = nonceHex.hexToBytes()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(keyHex.hexToBytes(), "AES"), GCMParameterSpec(128, nonceHex.hexToBytes()))
+        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(keyBytes, "AES"), GCMParameterSpec(128, nonceBytes))
+        keyBytes.fill(0)
         return cipher.doFinal(ciphertext)
     }
 

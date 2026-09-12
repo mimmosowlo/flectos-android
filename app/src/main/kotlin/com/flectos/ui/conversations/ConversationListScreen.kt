@@ -1073,6 +1073,16 @@ private fun PendingInviteItem(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            // F-44: la lista membri dichiarata nell'invito è accettata per intero,
+            // ruoli admin compresi. Dirlo solo per l'invitante era una mezza
+            // verità; non elenchiamo i nomi perché l'invito non li porta in forma
+            // verificabile. Parità con ConversationList.tsx.
+            Text(
+                "L'invito dichiara anche gli altri membri, eventuali altri admin inclusi: " +
+                    "accettare significa fidarsi di quella lista così com'è.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
                 TextButton(onClick = { confirming = false }) {

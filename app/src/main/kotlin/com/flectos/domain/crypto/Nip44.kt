@@ -37,23 +37,38 @@ class Nip44 @Inject constructor() {
         private const val EXTENDED_PREFIX_THRESHOLD = 65536
     }
 
+
+    // F-67: azzera i ByteArray nel finally, anche se il blocco lancia. Le chiavi
+    // derivate e il plaintext "padded" non servono più dopo l'uso: lasciarli in
+    // memoria allunga la finestra in cui un dump dell'heap li contiene. Le
+    // String JVM restano irrecuperabili senza cambiare tutto il codice attorno —
+    // qui si fa ciò che costa poco e rende.
+    private inline fun <T> withZeroing(vararg arrays: ByteArray, block: () -> T): T {
+        try {
+            return block()
+        } finally {
+            arrays.forEach { it.fill(0) }
+        }
+    }
+
     fun encrypt(plaintext: String, senderPrivkeyHex: String, recipientPubkeyHex: String): String {
         val convKey = getConversationKey(senderPrivkeyHex, recipientPubkeyHex)
         val nonce = ByteArray(32).also { random.nextBytes(it) }
         val (cipherKey, nonce12, hmacKey) = deriveMessageKeys(convKey, nonce)
+        return withZeroing(convKey, cipherKey, nonce12, hmacKey) {
+            val padded = pad(plaintext)
+            val ciphertext = chaCha20(padded, cipherKey, nonce12)
+            val mac = hmacSha256(hmacKey, nonce + ciphertext)
 
-        val padded = pad(plaintext)
-        val ciphertext = chaCha20(padded, cipherKey, nonce12)
-        val mac = hmacSha256(hmacKey, nonce + ciphertext)
+            val payload = ByteBuffer.allocate(1 + 32 + ciphertext.size + 32)
+                .put(VERSION)
+                .put(nonce)
+                .put(ciphertext)
+                .put(mac)
+                .array()
 
-        val payload = ByteBuffer.allocate(1 + 32 + ciphertext.size + 32)
-            .put(VERSION)
-            .put(nonce)
-            .put(ciphertext)
-            .put(mac)
-            .array()
-
-        return Base64.encodeToString(payload, Base64.NO_WRAP)
+            Base64.encodeToString(payload, Base64.NO_WRAP)
+        }
     }
 
     /**
@@ -76,11 +91,13 @@ class Nip44 @Inject constructor() {
         val convKey = getConversationKey(recipientPrivkeyHex, senderPubkeyHex)
         val (cipherKey, nonce12, hmacKey) = deriveMessageKeys(convKey, nonce)
 
-        val expectedMac = hmacSha256(hmacKey, nonce + ciphertext)
-        if (!MessageDigest.isEqual(expectedMac, mac)) throw IllegalArgumentException("decryption failed")
+        return withZeroing(convKey, cipherKey, nonce12, hmacKey) {
+            val expectedMac = hmacSha256(hmacKey, nonce + ciphertext)
+            if (!MessageDigest.isEqual(expectedMac, mac)) throw IllegalArgumentException("decryption failed")
 
-        val padded = chaCha20(ciphertext, cipherKey, nonce12)
-        return unpadOrThrow(padded)
+            val padded = chaCha20(ciphertext, cipherKey, nonce12)
+            unpadOrThrow(padded)
+        }
     }
 
     // Cifra/decifra direttamente con una conversation key pre-calcolata (es. group key Tipo B),
@@ -89,16 +106,19 @@ class Nip44 @Inject constructor() {
     fun encryptWithConvKey(plaintext: String, convKey: ByteArray): String {
         val nonce = ByteArray(32).also { random.nextBytes(it) }
         val (cipherKey, nonce12, hmacKey) = deriveMessageKeys(convKey, nonce)
-        val padded = pad(plaintext)
-        val ciphertext = chaCha20(padded, cipherKey, nonce12)
-        val mac = hmacSha256(hmacKey, nonce + ciphertext)
-        val payload = ByteBuffer.allocate(1 + 32 + ciphertext.size + 32)
-            .put(VERSION)
-            .put(nonce)
-            .put(ciphertext)
-            .put(mac)
-            .array()
-        return Base64.encodeToString(payload, Base64.NO_WRAP)
+        // convKey è del CHIAMANTE (group key in cache): non si azzera qui.
+        return withZeroing(cipherKey, nonce12, hmacKey) {
+            val padded = pad(plaintext)
+            val ciphertext = chaCha20(padded, cipherKey, nonce12)
+            val mac = hmacSha256(hmacKey, nonce + ciphertext)
+            val payload = ByteBuffer.allocate(1 + 32 + ciphertext.size + 32)
+                .put(VERSION)
+                .put(nonce)
+                .put(ciphertext)
+                .put(mac)
+                .array()
+            Base64.encodeToString(payload, Base64.NO_WRAP)
+        }
     }
 
     fun decryptWithConvKey(payload: String, convKey: ByteArray): String {
@@ -110,10 +130,12 @@ class Nip44 @Inject constructor() {
         val mac = bytes.copyOfRange(bytes.size - 32, bytes.size)
         val ciphertext = bytes.copyOfRange(33, bytes.size - 32)
         val (cipherKey, nonce12, hmacKey) = deriveMessageKeys(convKey, nonce)
-        val expectedMac = hmacSha256(hmacKey, nonce + ciphertext)
-        if (!MessageDigest.isEqual(expectedMac, mac)) throw IllegalArgumentException("decryption failed")
-        val padded = chaCha20(ciphertext, cipherKey, nonce12)
-        return unpadOrThrow(padded)
+        return withZeroing(cipherKey, nonce12, hmacKey) {
+            val expectedMac = hmacSha256(hmacKey, nonce + ciphertext)
+            if (!MessageDigest.isEqual(expectedMac, mac)) throw IllegalArgumentException("decryption failed")
+            val padded = chaCha20(ciphertext, cipherKey, nonce12)
+            unpadOrThrow(padded)
+        }
     }
 
     fun getConversationKey(privkeyHex: String, pubkeyHex: String): ByteArray {
