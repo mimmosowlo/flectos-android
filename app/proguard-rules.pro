@@ -1,5 +1,10 @@
-# Bouncy Castle
--keep class org.bouncycastle.** { *; }
+# Bouncy Castle (F-64): lo usiamo SOLO via import diretti (KeyManager, DriveCrypto,
+# NostrCurveParams...), mai come provider JCE né via riflessione. I riferimenti
+# diretti bastano a R8 per tenere ciò che serve: il blanket keep de-obfuscava
+# l'intera superficie crypto nell'APK di release, regalando una mappa pronta
+# del codice che questa app protegge. Se un domani si registrasse BC come
+# provider (Security.addProvider) servirebbe di nuovo un keep — e andrebbe
+# scritto qui perché il motivo si dimentica.
 -dontwarn org.bouncycastle.**
 
 # Gson
@@ -65,10 +70,13 @@
 # Hilt
 -keep class dagger.hilt.** { *; }
 
-# SQLCipher (native library + JNI)
--keep class net.sqlcipher.** { *; }
--keep class net.sqlcipher.database.* { *; }
--dontwarn net.sqlcipher.**
+# SQLCipher (native library + JNI) — coordinate net.zetetic dal F-38.
+# I metodi nativi si conservano per nome (il .so li risolve a runtime); le
+# classi Java non servono interamente in chiaro, non sono riflessive.
+-keepclasseswithmembernames class net.zetetic.database.** {
+    native <methods>;
+}
+-dontwarn net.zetetic.**
 
 # Biometric (androidx.biometric): FragmentActivity cast e callback interni
 -keep class androidx.biometric.** { *; }

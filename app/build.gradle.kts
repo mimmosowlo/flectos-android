@@ -71,6 +71,9 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = true
+            // F-64: senza shrink delle risorse, l'APK di release si portava
+            // dietro tutto ciò che R8 aveva già sganciato dal codice.
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -173,7 +176,7 @@ dependencies {
     implementation(libs.sqlite)
 
     // QR Code (S49)
-    implementation("com.google.zxing:core:3.5.3")
+    implementation(libs.zxing)
 
     implementation(libs.biometric)
     implementation(libs.appcompat)

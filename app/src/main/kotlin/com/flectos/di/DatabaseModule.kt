@@ -22,8 +22,10 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
-import net.sqlcipher.database.SQLiteDatabase
-import net.sqlcipher.database.SupportFactory
+// F-38: coordinate attuali di SQLCipher (net.zetetic:sqlcipher-android). Quelle
+// legacy (net.sqlcipher:android-database-sqlcipher) non ricevono più fix: il
+// formato del DB non cambia, cambia dove l'upstream vive.
+import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import java.io.File
 import javax.inject.Singleton
 
@@ -279,9 +281,11 @@ object DatabaseModule {
         allowRecreate: Boolean = false,
     ): AppDatabase {
         try {
-            SQLiteDatabase.loadLibs(context)
+            // Il caricamento della libreria nativa, nell'artifact nuovo, non passa
+            // più da SQLiteDatabase.loadLibs(context): si carica il .so per nome.
+            System.loadLibrary("sqlcipher")
         } catch (t: Throwable) {
-            Log.e(TAG, "SQLCipher loadLibs fallito: ${t.message}", t)
+            Log.e(TAG, "SQLCipher loadLibrary fallito: ${t.message}", t)
             throw t
         }
         val dbFile = context.getDatabasePath(dbName)
@@ -320,7 +324,17 @@ object DatabaseModule {
      * troverebbe la passphrase già cancellata.
      */
     private fun buildAndOpen(context: Context, passphrase: ByteArray, dbName: String = DB_NAME): AppDatabase {
-        val factory = SupportFactory(passphrase, null, true)
+        // Nell'artifact nuovo il terzo parametro del factory è WAL, NON
+        // clearPassphrase. NON azzerare qui l'array per conto proprio: il
+        // factory ne tiene un RIFERIMENTO e lo usa per ogni connessione che
+        // Room apre oltre alla prima (query concorrenti in WAL) — azzerarlo
+        // dopo la prima apertura fa morire l'app con
+        // SQLiteNotADatabaseException alla prima query in parallelo.
+        // Verificato su emulatore il 2026-09-12: crash riprodotto e rimosso.
+        // La passphrase vive quindi in memoria Java per la durata del DB,
+        // come in qualunque app SQLCipher; i chiamanti passano già una copia
+        // (copyOf) che protegge il loro esemplare dal riuso dopo l'apertura.
+        val factory = SupportOpenHelperFactory(passphrase, null, false)
         val db = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
             .openHelperFactory(factory)
             .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16)
