@@ -49,6 +49,18 @@ object NipAC {
      * i 10 KB anche con molti candidate in-band.
      */
     const val MAX_SDP_BYTES = 32 * 1024
+
+    // Tetto sui candidate ICE infilati dentro l'SDP invece che via trickle: un
+    // SDP pieno di vanilla-ICE ne ha poche decine; centinaia sono spazzatura.
+    private const val MAX_INBAND_CANDIDATES = 50
+
+    // Forma di una riga a=candidate: (foundation, component, protocol,
+    // priority, address, port, typ) — la stessa famiglia di controlli di
+    // parseCandidate, applicata ai candidate che arrivano dentro l'SDP.
+    private val CANDIDATE_RIGA = Regex(
+        """^a=candidate:\S+ \d+ (?:udp|tcp) \d+ \S+ \d+ typ [a-z]+""",
+        RegexOption.IGNORE_CASE,
+    )
     const val MAX_CANDIDATE_BYTES = 2 * 1024
 
     private val CALL_ID_RE = Regex("^[A-Za-z0-9._-]{8,64}$")
@@ -194,6 +206,35 @@ object NipAC {
         // Ogni SDP valido inizia con la riga di versione "v=0". Controllo da due
         // soldi che scarta il grosso della spazzatura prima di WebRTC.
         if (!content.startsWith("v=0")) throw InvalidSignal("$what: contenuto non è un SDP")
+        // F-47 (parità con assertSdp del web): pinning delle m-line e validazione
+        // dei candidate in-band. L'SDP è firmato dal peer autenticato e il
+        // fingerprint DTLS viaggia dentro di lui, quindi il media non si può
+        // dirottare: ma un peer ostile può farci negoziare media che non
+        // aspettavamo (m=application, o una terza m-line) o infilare candidate
+        // nell'SDP, dietro il percorso trickle dove vengono controllati uno per
+        // uno. Accettiamo solo audio e al più un video — ciò che NIP-AC produce —
+        // e i candidate in-band (che un client ICE "vanilla" può legittimamente
+        // usare) passano lo stesso controllo di forma del trickle.
+        val visti = mutableSetOf<String>()
+        var inBand = 0
+        for (riga in content.split(Regex("\r?\n"))) {
+            if (riga.startsWith("a=candidate:")) {
+                if (++inBand > MAX_INBAND_CANDIDATES) {
+                    throw InvalidSignal("$what: troppi candidate in-band")
+                }
+                if (!CANDIDATE_RIGA.containsMatchIn(riga)) {
+                    throw InvalidSignal("$what: candidate in-band malformato")
+                }
+                continue
+            }
+            if (!riga.startsWith("m=")) continue
+            val media = riga.removePrefix("m=").split(" ").first()
+            if (media != "audio" && media != "video") {
+                throw InvalidSignal("$what: m-line non ammessa \"$media\"")
+            }
+            if (!visti.add(media)) throw InvalidSignal("$what: m-line \"$media\" duplicata")
+        }
+        if (visti.isEmpty()) throw InvalidSignal("$what: nessuna m-line nell'SDP")
         return content
     }
 
