@@ -85,14 +85,32 @@ class InboxRepository @Inject constructor(
         return RelayRepository.inboxRelayUrl(host, pub)
     }
 
-    suspend fun activate() {
+    /**
+     * Accende l'inbox.
+     *
+     * `perVolontaDellUtente` distingue le due chiamate che prima erano
+     * indistinguibili: l'utente che accende lo switch (o compra il piano), e la
+     * riconciliazione automatica dell'avvio. Solo la prima cancella l'opt-out;
+     * la seconda si ferma se l'utente aveva spento, invece di scavalcarlo.
+     */
+    suspend fun activate(perVolontaDellUtente: Boolean = true) {
         val pub = keyManager.getPublicKeyHex() ?: return
+        if (!perVolontaDellUtente && relayRepository.inboxOptOut(pub).first()) {
+            Log.d(TAG, "Inbox spenta dall'utente: la riconciliazione NON la riaccende")
+            return
+        }
+        if (perVolontaDellUtente) relayRepository.setInboxOptOut(pub, false)
         relayRepository.setInboxEnabled(pub, true)
         publishDmRelayList(includeInbox = true)
     }
 
     suspend fun deactivate() {
         val pub = keyManager.getPublicKeyHex() ?: return
+        // L'opt-out PRIMA di tutto il resto: se qualcosa piu' sotto fallisce
+        // (rete assente al momento di ripubblicare il 10050), la volontà
+        // dell'utente resta comunque registrata e nessuna riconciliazione la
+        // scavalca al prossimo avvio.
+        relayRepository.setInboxOptOut(pub, true)
         relayRepository.setInboxEnabled(pub, false)
         // Ripubblica senza inbox: i mittenti smettono di recapitare lì.
         publishDmRelayList(includeInbox = false)
@@ -197,6 +215,15 @@ class InboxRepository @Inject constructor(
             return
         }
         if (relayRepository.inboxEnabled(pub).first()) return
+        // L'utente l'ha spenta di proposito: un 10050 che elenca ancora l'inbox
+        // NON è una prova che la voglia. È anzi il caso normale subito dopo lo
+        // spegnimento, perché i relay servono copie stantie della replaceable —
+        // e riaccendere qui rendeva lo spegnimento inutile.
+        if (relayRepository.inboxOptOut(pub).first()) {
+            Log.d(TAG, "10050 elenca l'inbox ma l'utente l'ha spenta: NON la riaccendo")
+            wsClient.logRelay(mine, "idratazione: inbox spenta dall'utente → ignoro")
+            return
+        }
         Log.d(TAG, "Idratazione dal proprio kind:10050: inbox ATTIVA")
         wsClient.logRelay(mine, "idratazione: 10050 elenca l'inbox → ATTIVATA")
         relayRepository.setInboxEnabled(pub, true)

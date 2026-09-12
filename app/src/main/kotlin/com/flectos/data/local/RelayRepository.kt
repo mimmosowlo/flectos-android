@@ -142,6 +142,26 @@ class RelayRepository @Inject constructor(
             booleanPreferencesKey("inbox_enabled_${pubkeyHex.lowercase()}")
 
         /**
+         * L'utente ha spento l'inbox DI PROPOSITO.
+         *
+         * Separata da `inbox_enabled` perché le due cose rispondono a domande
+         * diverse: `inbox_enabled` dice se l'inbox è attiva ADESSO, questa dice
+         * che l'utente ha scelto di non volerla. Senza la distinzione, spegnere
+         * l'inbox non serviva a niente: `reconcileInbox()` la riaccendeva al
+         * primo avvio vedendo l'entitlement attivo, e l'idratazione dal proprio
+         * kind:10050 faceva lo stesso trovando l'inbox in una copia che
+         * `activate()` aveva appena ripubblicato. Cioè lo switch nelle
+         * impostazioni tornava indietro da solo, e i messaggi continuavano a
+         * passare da un relay dell'operatore.
+         *
+         * Un entitlement attivo dice che l'utente PUÒ usare l'inbox, non che la
+         * VUOLE. Questa chiave è l'unica che porta la sua volontà, e vince su
+         * tutto il resto finché non la cambia lui.
+         */
+        private fun inboxOptOutKey(pubkeyHex: String) =
+            booleanPreferencesKey("inbox_opt_out_${etichettaIdentita(pubkeyHex)}")
+
+        /**
          * created_at del kind:10050 più recente che abbiamo applicato o pubblicato.
          * Persistito perché kind:10050 è replaceable e i relay servono copie stantie:
          * tenendo la soglia solo in memoria, a ogni riavvio riparte da zero e il primo
@@ -314,6 +334,19 @@ class RelayRepository @Inject constructor(
             // vecchia — che aveva la pubkey nel nome — va tolta dal file.
             prefs.remove(inboxEnabledKeyLegacy(pubkeyHex))
         }
+    }
+
+    /** L'utente ha spento l'inbox di proposito? Vedi inboxOptOutKey. */
+    fun inboxOptOut(pubkeyHex: String): Flow<Boolean> = context.dataStore.data
+        .map { prefs -> prefs[inboxOptOutKey(pubkeyHex)] ?: false }
+
+    /**
+     * Registra la volontà dell'utente. Da chiamare SOLO da un'azione esplicita
+     * (lo switch nelle impostazioni, l'acquisto del piano): mai dalle
+     * riconciliazioni automatiche, che è il punto di avere questa chiave.
+     */
+    suspend fun setInboxOptOut(pubkeyHex: String, optOut: Boolean) {
+        context.dataStore.edit { prefs -> prefs[inboxOptOutKey(pubkeyHex)] = optOut }
     }
 
     /** created_at dell'ultimo kind:10050 applicato o pubblicato (0 se mai). */

@@ -211,7 +211,12 @@ class ConversationViewModel @Inject constructor(
     private fun reconcileInbox() {
         viewModelScope.launch {
             val active = runCatching { entitlementRepository.status("inbox").active }.getOrNull() ?: return@launch
-            if (active) runCatching { inboxRepository.activate() }
+            // perVolontaDellUtente = false: questa e' la riconciliazione
+            // automatica dell'avvio, non una scelta. Se l'utente aveva spento
+            // l'inbox, activate() si ferma invece di riaccenderla -- prima
+            // invece la riaccendeva a OGNI avvio e lo switch tornava indietro
+            // da solo.
+            if (active) runCatching { inboxRepository.activate(perVolontaDellUtente = false) }
         }
     }
 
