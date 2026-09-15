@@ -1,5 +1,6 @@
 package com.flectos.domain.calls
 
+import com.flectos.data.repository.IceServersRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -198,6 +199,34 @@ class CallSession private constructor(
     private var relayWatchJob: Job? = null
     @Volatile private var iceRestartTried = false
 
+    /** La configurazione ICE risolta, prima che la scala STUN la riscriva. */
+    @Volatile private var iceBase: IceConfig? = null
+    /** Il gradino in uso. Vedi IceServersRepository.STUN_LADDER. */
+    @Volatile private var stunRung = 0
+    private var stunJob: Job? = null
+    /** C'e' un gradino nuovo in configurazione che aspetta di poter ripartire. */
+    @Volatile private var pendingStunRestart = false
+    /**
+     * Nel giro di gathering corrente e' uscito almeno un candidate di cui si
+     * conosce il tipo, e almeno uno raggiungibile da fuori dalla LAN.
+     *
+     * Due bandiere e non un insieme: le scrive il thread di segnalazione di
+     * WebRTC e le legge il watchdog, e @Volatile su un Boolean costa zero.
+     */
+    @Volatile private var sawTypedCandidate = false
+    @Volatile private var sawReachableCandidate = false
+    /**
+     * La raccolta e' finita e non e' uscito nulla che il peer possa raggiungere
+     * da fuori dalla nostra LAN.
+     *
+     * Non e' una curiosita' diagnostica, e' la fine della chiamata: il TURN del
+     * peer non ci salva. Per accettare il nostro traffico deve installare una
+     * permission sull'IP da cui arriva, e l'unico IP che conosce e' quello nei
+     * nostri candidate — un indirizzo privato, che non combaciera' mai con l'IP
+     * pubblico da cui i pacchetti escono davvero.
+     */
+    @Volatile private var noPublicPath = false
+
     /** Il sender della nostra traccia video. Tenuto per RIUSARLO allo
      *  spegnimento e alla riaccensione: un secondo addTrack creerebbe un
      *  transceiver in più, e con lui una m-line in più a ogni ciclo. */
@@ -235,6 +264,35 @@ class CallSession private constructor(
         const val CONNECT_RECOVERY_MS = 8_000L
         /** Dopo il tentativo col relay, quanto ancora prima di arrendersi. */
         const val CONNECT_GIVEUP_MS = 25_000L
+
+        /**
+         * Esaurita la scala STUN senza un candidate con indirizzo pubblico —
+         * niente srflx, niente relay — non c'è più niente da aspettare: il peer
+         * non ha un solo posto dove risponderci, a meno che non sia sulla nostra
+         * stessa LAN. Non si chiude all'istante proprio per quel caso: i
+         * candidate del restart devono ancora fare il giro dei relay Nostr, e
+         * una coppia host-host si aggancia subito dopo.
+         */
+        const val CONNECT_NO_PATH_GIVEUP_MS = 6_000L
+
+        /**
+         * Quanto si aspetta un indirizzo pubblico prima di passare al gradino
+         * STUN successivo.
+         *
+         * Uno STUN che risponde lo fa in poche decine di millisecondi; tre
+         * secondi sono già una rete pessima. Uno che NON risponde ci mette 39,5
+         * secondi a dirlo (la ritrasmissione completa di RFC 5389), quindi non
+         * si può aspettare la fine della raccolta per accorgersene: a quel punto
+         * la chiamata è morta da un pezzo.
+         */
+        const val STUN_ESCALATION_MS = 3_000L
+
+        /** Quello che l'utente deve leggere quando la rete non gli ha dato un
+         *  indirizzo pubblico. "Connessione non stabilita" lo lasciava a
+         *  indovinare. */
+        const val NO_PATH_MESSAGE =
+            "Rete non compatibile: il server STUN non risponde, quindi non c'è nessun indirizzo pubblico " +
+                "da dare all'altro. Di solito è un blocco della rete o del firewall."
 
         // Ogni quanto si ricontrolla che l'indicatore di relay dica ancora il
         // vero. ICE può cambiare la coppia selezionata in qualsiasi momento.
@@ -717,8 +775,13 @@ class CallSession private constructor(
         val serveRelay = direction == Direction.OUT || relayForced
         val servers = if (serveRelay) risolta.iceServers else risolta.iceServers.filterNot { it.isTurn() }
         relayInConfig = servers.any { it.isTurn() }
+        // Si tiene la configurazione risolta perche' ogni gradino della scala la
+        // riscrive: withStunRung lascia i TURN dove sono e sostituisce l'unico STUN.
+        iceBase = IceConfig(iceServers = servers, hasRelay = relayInConfig)
 
-        val config = PeerConnection.RTCConfiguration(servers).apply {
+        val config = PeerConnection.RTCConfiguration(
+            IceServersRepository.withStunRung(servers, stunRung)
+        ).apply {
             iceTransportsType =
                 if (relayForced) PeerConnection.IceTransportsType.RELAY
                 else PeerConnection.IceTransportsType.ALL
@@ -728,6 +791,7 @@ class CallSession private constructor(
         val connection = deps.webrtc.createPeerConnection(config, observer)
             ?: error("PeerConnection non creata")
         pc = connection
+        armStunEscalation()
 
         val (aSource, aTrack) = deps.webrtc.createAudioTrack()
         audioSource = aSource
@@ -789,6 +853,16 @@ class CallSession private constructor(
 
     private val observer = object : PeerConnection.Observer {
         override fun onIceCandidate(candidate: IceCandidate) {
+            val tipo = tipoCandidate(candidate.sdp)
+            if (tipo != null) {
+                sawTypedCandidate = true
+                if (tipo != "host") {
+                    // Un indirizzo raggiungibile e' uscito: lo STUN in uso ha
+                    // fatto il suo lavoro, non c'e' nessun gradino da salire.
+                    sawReachableCandidate = true
+                    clearStunEscalation()
+                }
+            }
             // Spedirlo significa consegnare l'indirizzo al peer, e non si può
             // richiamare indietro: da qui in poi nessun indicatore può dire
             // "non rivelato".
@@ -825,7 +899,9 @@ class CallSession private constructor(
         }
 
         // Non usati, ma l'interfaccia li richiede.
-        override fun onSignalingChange(state: PeerConnection.SignalingState) {}
+        override fun onSignalingChange(state: PeerConnection.SignalingState) {
+            if (state == PeerConnection.SignalingState.STABLE) flushPendingStunRestart()
+        }
         override fun onIceConnectionReceivingChange(receiving: Boolean) {}
         override fun onIceGatheringChange(state: PeerConnection.IceGatheringState) {
             // "Ho finito di raccogliere" va SPEDITO. Per spec l'ICE agent del peer
@@ -835,11 +911,18 @@ class CallSession private constructor(
             // sempre. Su Android non arriva come candidate nullo (onIceCandidate
             // non è mai chiamato con null) ma solo di qui.
             if (state != PeerConnection.IceGatheringState.COMPLETE) return
+            // La diagnosi e l'eventuale cambio di gradino toccano la
+            // PeerConnection: vanno fatti FUORI dal thread di segnalazione di
+            // WebRTC, come tutto il resto in questo observer.
             if (!localDescriptionSent) {
                 synchronized(outgoingQueue) { outgoingQueue += END_OF_CANDIDATES }
+                scope.launch { onGatheringComplete() }
                 return
             }
-            scope.launch { send(NipAC.buildCandidate(callId, peerPubkey, END_OF_CANDIDATES)) }
+            scope.launch {
+                send(NipAC.buildCandidate(callId, peerPubkey, END_OF_CANDIDATES))
+                onGatheringComplete()
+            }
         }
         override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>) {}
         override fun onAddStream(stream: org.webrtc.MediaStream) {}
@@ -874,7 +957,7 @@ class CallSession private constructor(
             }
             PeerConnection.IceConnectionState.FAILED -> {
                 clearDisconnectTimer()
-                if (!iceRestartTried) attemptRecovery() else fail("Connessione non stabilita")
+                if (!iceRestartTried) attemptRecovery() else fail(connectFailureMessage())
             }
             else -> Unit
         }
@@ -891,6 +974,11 @@ class CallSession private constructor(
     private fun attemptRecovery() {
         if (iceRestartTried) return
         iceRestartTried = true
+        // Il restart raccoglie da capo: la diagnosi va rifatta sui candidate
+        // nuovi, che col TURN appena messo in configurazione possono essere
+        // tutt'altri.
+        resetGatheringDiagnostics()
+        armStunEscalation()
         // Il restart richiede tempo suo: si riapre la finestra prima di arrendersi.
         if (state == State.CONNECTING) armConnectTimeout(CONNECT_GIVEUP_MS)
         scope.launch { if (relayInConfig) renegotiate(iceRestart = true) else addRelayAndRestart() }
@@ -972,6 +1060,122 @@ class CallSession private constructor(
      * assumendo l'esposizione: sbagliare in eccesso costa un avviso di troppo,
      * sbagliare in difetto costa una promessa di privacy falsa.
      */
+    /**
+     * Il tipo di un candidate (host/srflx/prflx/relay), o null se non si riesce
+     * a stabilirlo.
+     *
+     * La differenza fra "non e' di quel tipo" e "non lo so" conta: su un tipo
+     * ignoto non si diagnostica niente e non si sale di gradino, altrimenti si
+     * chiuderebbero chiamate sane per una riga SDP non prevista.
+     */
+    private fun tipoCandidate(sdp: String): String? {
+        val i = sdp.indexOf(" typ ")
+        if (i < 0) return null
+        return sdp.substring(i + 5).substringBefore(' ').ifEmpty { null }
+    }
+
+    private fun resetGatheringDiagnostics() {
+        sawTypedCandidate = false
+        sawReachableCandidate = false
+        noPublicPath = false
+    }
+
+    /**
+     * Arma l'attesa di un indirizzo pubblico per il gathering appena iniziato.
+     *
+     * Non serve con IceTransportsType.RELAY: li' di STUN non se ne usa, i
+     * candidate sono solo relay e arrivano dal TURN.
+     */
+    private fun armStunEscalation() {
+        clearStunEscalation()
+        if (relayForced || ended) return
+        if (stunRung >= IceServersRepository.STUN_LADDER.size - 1) return
+        stunJob = scope.launch {
+            delay(STUN_ESCALATION_MS)
+            escalateStun()
+        }
+    }
+
+    private fun clearStunEscalation() {
+        stunJob?.cancel()
+        stunJob = null
+    }
+
+    /**
+     * Il gradino corrente non ha prodotto un indirizzo pubblico: si passa al
+     * successivo, DA SOLO.
+     *
+     * "Da solo" e' il punto: withStunRung lascia in configurazione un unico
+     * STUN, perche' e' la convivenza a fare danno — un server che risponde male
+     * si porta dietro le risposte degli altri, che passano tutte dallo stesso
+     * socket (vedi FILTERED_NET_STUN). Il socket nuovo arriva dal restart.
+     */
+    private fun escalateStun() {
+        stunJob = null
+        val connection = pc ?: return
+        val base = iceBase ?: return
+        if (ended || state == State.CONNECTED) return
+        if (stunRung >= IceServersRepository.STUN_LADDER.size - 1) return
+
+        stunRung += 1
+        connection.setConfiguration(
+            PeerConnection.RTCConfiguration(
+                IceServersRepository.withStunRung(base.iceServers, stunRung)
+            ).apply {
+                iceTransportsType =
+                    if (relayForced) PeerConnection.IceTransportsType.RELAY
+                    else PeerConnection.IceTransportsType.ALL
+                sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+            }
+        )
+        resetGatheringDiagnostics()
+
+        // Un ICE restart in mezzo a una offer non ancora risposta non si puo'
+        // fare: createOffer vuole lo stato STABLE. Capita spesso, perche' lo
+        // STUN muto lo si scopre in tre secondi e il peer puo' squillare per un
+        // minuto. La configurazione e' gia' applicata; il restart parte appena
+        // c'e' una risposta.
+        if (connection.signalingState() != PeerConnection.SignalingState.STABLE) {
+            pendingStunRestart = true
+            return
+        }
+        armStunEscalation()
+        scope.launch { renegotiate(iceRestart = true) }
+    }
+
+    /** Il restart rimandato perche' la sessione non era stabile. */
+    private fun flushPendingStunRestart() {
+        if (!pendingStunRestart || ended) return
+        pendingStunRestart = false
+        armStunEscalation()
+        scope.launch { renegotiate(iceRestart = true) }
+    }
+
+    /**
+     * La raccolta ICE e' finita: si guarda cosa e' uscito davvero.
+     *
+     * Solo candidate host significa che nessuno, fuori dalla nostra LAN, ha un
+     * indirizzo a cui risponderci. Se restano gradini si sale subito — il
+     * gradino ha gia' detto tutto quello che aveva da dire — altrimenti si
+     * accorcia l'attesa invece di far scadere i 25 secondi buoni davanti a uno
+     * schermo fermo su "Connessione...".
+     */
+    private fun onGatheringComplete() {
+        // Nessun candidate di cui si conosca il tipo: non si conclude niente.
+        if (!sawTypedCandidate) return
+        noPublicPath = !sawReachableCandidate
+        if (!noPublicPath) return
+        if (stunRung < IceServersRepository.STUN_LADDER.size - 1) {
+            escalateStun()
+            return
+        }
+        if (state == State.CONNECTING && iceRestartTried) armConnectTimeout(CONNECT_NO_PATH_GIVEUP_MS)
+    }
+
+    /** Perche' la chiamata non si e' agganciata, per quel poco che se ne sa. */
+    private fun connectFailureMessage(): String =
+        if (noPublicPath) NO_PATH_MESSAGE else "Connessione non stabilita"
+
     private fun portaIndirizzo(sdp: String): Boolean {
         val i = sdp.indexOf(" typ ")
         if (i < 0) return true
@@ -1010,8 +1214,13 @@ class CallSession private constructor(
         try {
             val ice = deps.resolveIce()
             if (ice.hasRelay) {
+                // Il gradino STUN raggiunto finora si tiene: la configurazione
+                // nuova porta il TURN, non riporta indietro gli STUN scartati.
+                iceBase = ice
                 connection.setConfiguration(
-                    PeerConnection.RTCConfiguration(ice.iceServers).apply {
+                    PeerConnection.RTCConfiguration(
+                        IceServersRepository.withStunRung(ice.iceServers, stunRung)
+                    ).apply {
                         iceTransportsType = PeerConnection.IceTransportsType.ALL
                         sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
                     }
@@ -1102,7 +1311,7 @@ class CallSession private constructor(
             delay(ms)
             if (state != State.CONNECTING) return@launch
             // attemptRecovery riapre da sé la finestra: qui non si riarma nulla.
-            if (!iceRestartTried) attemptRecovery() else fail("Connessione non stabilita")
+            if (!iceRestartTried) attemptRecovery() else fail(connectFailureMessage())
         }
     }
 
@@ -1154,6 +1363,7 @@ class CallSession private constructor(
         clearRingTimeout()
         clearDisconnectTimer()
         clearConnectTimeout()
+        clearStunEscalation()
         clearRelayWatch()
 
         val answered = connectedAtMs > 0L

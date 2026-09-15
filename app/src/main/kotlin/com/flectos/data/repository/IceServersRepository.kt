@@ -197,7 +197,9 @@ class IceServersRepository @Inject constructor(
     }
 
     private fun stunOnly(reason: Reason): IceConfig = IceConfig(
-        iceServers = listOf(PeerConnection.IceServer.builder(listOf(FALLBACK_STUN, FLECTOS_STUN)).createIceServer()),
+        // Uno solo: i gradini successivi li mette CallSession, uno alla volta e
+        // solo se questo non ha prodotto un indirizzo pubblico.
+        iceServers = listOf(PeerConnection.IceServer.builder(STUN_LADDER[0]).createIceServer()),
         hasRelay = false,
         source = Source.STUN_ONLY,
         reason = reason,
@@ -226,8 +228,35 @@ class IceServersRepository @Inject constructor(
         // le parla già — nessun osservatore nuovo. Ogni server STUN impara il tuo
         // IP, quindi la lista si tiene corta di proposito.
         const val FALLBACK_STUN = "stun:stun.cloudflare.com:3478"
-        /** Porta 53: passa dove la 3478 è filtrata. Stesso host, nessun osservatore in più. */
-        const val FLECTOS_STUN = "stun:stun.cloudflare.com:53"
+
+        /**
+         * Porta 53: passa dove la 3478 è filtrata, ed è l'ULTIMA da provare.
+         *
+         * Non è il gradino innocuo che sembrava. Le reti che intercettano il DNS
+         * — router domestici, hotel, quasi tutti gli operatori mobili —
+         * dirottano al proprio resolver ogni pacchetto UDP verso la 53,
+         * guardando solo il numero di porta. WebRTC interroga TUTTI i server
+         * STUN dallo stesso socket, quindi la risposta fasulla del resolver
+         * rompe quel socket e fa sparire anche le risposte degli altri server:
+         * da candidate srflx in 65 ms si passa a nessun srflx, e la chiamata non
+         * si aggancia più.
+         *
+         * Misurato il 2026-09-14 su rete reale, riproducibile: `3478+53` non
+         * produce mai un srflx, `3478` da solo sempre, e la `53` accanto a un
+         * altro server sano uccide anche quello. Un server semplicemente morto
+         * NON fa danno: il guaio è specifico di chi risponde al posto tuo sullo
+         * stesso socket.
+         *
+         * Quindi va usata da sola, su un gathering tutto suo. Mai in lista.
+         */
+        const val FILTERED_NET_STUN = "stun:stun.cloudflare.com:53"
+
+        /**
+         * I gradini, in ordine. Uno alla volta, MAI insieme: vedi
+         * FILTERED_NET_STUN. Si sale solo quando il gradino corrente non ha
+         * prodotto un indirizzo pubblico.
+         */
+        val STUN_LADDER = listOf(FALLBACK_STUN, FILTERED_NET_STUN)
 
         // Le credenziali effimere si rinnovano un minuto prima della scadenza
         // reale, così una chiamata che parte sul filo non nasce già scaduta.
@@ -259,5 +288,32 @@ class IceServersRepository @Inject constructor(
                 val urls = s.urls.filterNot(::isRelayUrl)
                 if (urls.isEmpty()) null else PeerConnection.IceServer.builder(urls).createIceServer()
             }
+
+        /**
+         * Gli stessi server con UN SOLO STUN, quello del gradino chiesto.
+         *
+         * Tiene l'invariante che rende sicuro l'uso della porta 53: in una
+         * configurazione ICE non c'è mai più di uno STUN, quindi un server che
+         * risponde male non può portarsi dietro gli altri. I TURN restano dove
+         * sono, credenziali comprese: fanno anche da STUN per conto loro.
+         *
+         * Oltre l'ultimo gradino restituisce i soli TURN: non è un errore, è la
+         * constatazione che non resta nessuno STUN da provare.
+         */
+        fun withStunRung(servers: List<PeerConnection.IceServer>, rung: Int): List<PeerConnection.IceServer> {
+            val soloTurn = servers.mapNotNull { s ->
+                val urls = s.urls.filter(::isRelayUrl)
+                if (urls.isEmpty()) {
+                    null
+                } else {
+                    PeerConnection.IceServer.builder(urls)
+                        .setUsername(s.username.orEmpty())
+                        .setPassword(s.password.orEmpty())
+                        .createIceServer()
+                }
+            }
+            val scelto = STUN_LADDER.getOrNull(rung) ?: return soloTurn
+            return listOf(PeerConnection.IceServer.builder(scelto).createIceServer()) + soloTurn
+        }
     }
 }
