@@ -137,6 +137,19 @@ jobs:
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3
         with:
           name: "FLECTOS ${{ github.ref_name }}"
+          # Upload SEQUENZIALE, uno alla volta.
+          #
+          # Per default l'action carica gli asset in parallelo, e l'API di GitHub
+          # su due upload concorrenti alla stessa release ogni tanto risponde
+          #   Error: Error creating asset temp dir
+          # (il messaggio arriva da GitHub, non dall'action: non compare nel suo
+          # bundle). Il risultato e' una release PUBBLICATA e INCOMPLETA -- il
+          # 2026-09-17 su v0.1.4.z l'APK e' salito e SHA256SUMS no, cioe' proprio
+          # il file che serve a verificare l'APK. Il job e' rosso ma la release
+          # resta li', scaricabile e non verificabile.
+          #
+          # In serie i due upload non si pestano i piedi. Costa qualche secondo.
+          preserve_order: true
           files: |
             app/build/outputs/apk/release/flectos-${{ github.ref_name }}.apk
             app/build/outputs/apk/release/SHA256SUMS
