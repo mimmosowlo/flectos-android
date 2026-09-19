@@ -19,6 +19,23 @@ android {
     namespace = "com.flectos"
     compileSdk = 36
 
+    // Le anteprime Compose chiedono QUESTA riga E quella in `gradle.properties`:
+    // il plugin controlla due volte, e i due messaggi d'errore dicono quale manca.
+    //
+    // Senza la property in `gradle.properties` (verificato togliendola):
+    //   Please enable screenshotTest source set first to apply the screenshot test
+    //   plugin. Add "android.experimental.enableScreenshotTest=true" to gradle.properties
+    // — fallisce all'APPLICAZIONE del plugin, prima che `android {}` esista.
+    //
+    // Senza questa riga (verificato commentandola):
+    //   Please enable screenshotTest source set in module first to apply the
+    //   screenshot test plugin. Add "experimentalProperties[...] = true" to the
+    //   android block of the module's build file
+    // — la property di progetto c'e' gia', ma la source set del modulo no.
+    //
+    // Nessuna delle due e' ridondante: non toglietene una "per pulizia".
+    // Il warning "option setting ... is experimental" che la property si porta
+    // dietro e' silenziato in `gradle.properties`; vedi li' per il perche'.
     experimentalProperties["android.experimental.enableScreenshotTest"] = true
 
     defaultConfig {
@@ -148,6 +165,29 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
             excludes += "/META-INF/versions/9/OSGI-INF/MANIFEST.MF"
         }
+        jniLibs {
+            // Queste quattro librerie arrivano precompilate (AndroidX, DataStore,
+            // libwebrtc, SQLCipher) senza le sezioni di debug che `llvm-strip` si
+            // aspetta. AGP tentava di stripparle a ogni build, falliva e lo diceva
+            // ad alta voce:
+            //
+            //   Unable to strip the following libraries, packaging them as they are:
+            //   libandroidx.graphics.path.so, libdatastore_shared_counter.so,
+            //   libjingle_peerconnection_so.so, libsqlcipher.so
+            //
+            // Il messaggio "packaging them as they are" e' la descrizione esatta di
+            // cio' che succedeva: l'APK conteneva il file originale. Dichiararle qui
+            // non cambia un byte dell'output — dice ad AGP di non provarci, che e'
+            // l'unica cosa che il warning chiedeva. Il peso non aumenta: era gia'
+            // quello. Se un domani servisse stripparle davvero, la strada e' il
+            // `debugSymbolLevel` in `ndk {}`, non un tentativo a ogni build.
+            keepDebugSymbols += listOf(
+                "**/libandroidx.graphics.path.so",
+                "**/libdatastore_shared_counter.so",
+                "**/libjingle_peerconnection_so.so",
+                "**/libsqlcipher.so",
+            )
+        }
     }
 }
 
@@ -184,7 +224,6 @@ dependencies {
     // Coil 3 esternalizza il network fetcher: senza questo modulo AsyncImage
     // non scarica HTTPS — l'avatar resta vuoto anche con flag attivo.
     implementation(libs.coil.network.okhttp)
-    implementation(libs.security.crypto)
     implementation(libs.gson)
     // Chiamate voce/video (NIP-AC): libwebrtc precompilata.
     implementation(libs.webrtc)

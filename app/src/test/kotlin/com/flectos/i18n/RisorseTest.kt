@@ -277,7 +277,11 @@ class RisorseTest {
     /** Un `Context` con la lingua chiesta, come lo costruisce Android. */
     private fun contestoIn(lingua: String): Context {
         val config = android.content.res.Configuration(contesto.resources.configuration)
-        config.setLocale(java.util.Locale(lingua))
+        // `Locale(String)` e' deprecato da Java 19: interpreta la stringa come
+        // codice lingua nudo, senza normalizzare ne' validare. `forLanguageTag`
+        // applica le regole BCP 47, e sulle lingue di questo test ("en", "it")
+        // produce lo stesso Locale.
+        config.setLocale(java.util.Locale.forLanguageTag(lingua))
         return contesto.createConfigurationContext(config)
     }
 

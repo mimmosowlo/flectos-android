@@ -2,15 +2,12 @@ package com.flectos.domain.crypto
 
 import android.content.Context
 import android.util.Log
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKeys
 import com.flectos.data.local.SecurePreferences
 import dagger.hilt.android.qualifiers.ApplicationContext
 import org.bouncycastle.crypto.generators.ECKeyPairGenerator
 import org.bouncycastle.crypto.params.ECKeyGenerationParameters
 import org.bouncycastle.crypto.params.ECPrivateKeyParameters
 import org.bouncycastle.crypto.params.ECPublicKeyParameters
-import java.io.File
 import java.math.BigInteger
 import java.security.SecureRandom
 import javax.inject.Inject
@@ -29,61 +26,16 @@ class KeyManager @Inject constructor(
      * Storage cifrato delle credenziali, basato su AndroidKeyStore + SharedPreferences
      * normale (vedi [SecurePreferences]). Sostituisce `EncryptedSharedPreferences`
      * (Tink/security-crypto, deprecata) che causava crash loop all'avvio per corruzione
-     * del keyset. Alla prima costruzione migra i dati dal vecchio store e azzera lo stato
-     * se non è decifrabile (chiave Keystore persa).
+     * del keyset. Alla prima costruzione azzera lo stato se non è decifrabile
+     * (chiave Keystore persa).
+     *
+     * Il vecchio store "flectos_keys" (EncryptedSharedPreferences) non viene piu'
+     * migrato: la conversione era rimasta l'unico uso di
+     * `androidx.security:security-crypto`, che e' deprecata. Un installato
+     * precedente al 2026-06-22 riparte dal login.
      */
     private val prefs = SecurePreferences(context, PREFS_NAME, keystoreCrypto).also { store ->
-        migrateFromLegacyIfNeeded(store)
         resetIfUndecryptable(store)
-    }
-
-    /**
-     * Migrazione one-time dal vecchio EncryptedSharedPreferences ("flectos_keys") al
-     * nuovo store ("flectos_keys_v2"). Best-effort: la LETTURA del vecchio store è
-     * l'unico punto in cui tocchiamo ancora security-crypto, ed è proprio quello che
-     * poteva lanciare — quindi è in try/catch. Se fallisce, si salta la migrazione e
-     * l'utente rifà login una volta (stesso esito del rimedio manuale "Cancella dati").
-     *
-     * TODO(next release): una volta che tutti gli installati sono migrati, rimuovere
-     * la dipendenza androidx.security:security-crypto e questo metodo.
-     */
-    private fun migrateFromLegacyIfNeeded(target: SecurePreferences) {
-        // Già migrato (o fresh install che scriverà direttamente nel nuovo store)?
-        if (target.contains(KEY_PUBLIC) || target.contains(KEY_DB_PASSPHRASE)) return
-        val legacyFile = File(context.applicationInfo.dataDir, "shared_prefs/$LEGACY_PREFS_NAME.xml")
-        if (!legacyFile.exists()) return
-
-        val legacy = try {
-            val alias = MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC)
-            EncryptedSharedPreferences.create(
-                LEGACY_PREFS_NAME,
-                alias,
-                context,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-            )
-        } catch (e: Throwable) {
-            Log.e(TAG, "Lettura legacy EncryptedSharedPreferences fallita, salto migrazione", e)
-            return
-        }
-
-        try {
-            val editor = target.edit()
-            var migrated = 0
-            for (key in ALL_KEYS) {
-                legacy.getString(key, null)?.let { editor.putString(key, it); migrated++ }
-            }
-            if (migrated > 0 && !editor.commit()) {
-                Log.e(TAG, "Commit migrazione fallito, riprovo al prossimo avvio")
-                return
-            }
-            // Migrazione riuscita: rimuovi definitivamente il vecchio store fragile.
-            runCatching { legacy.edit().clear().commit() }
-            runCatching { context.deleteSharedPreferences(LEGACY_PREFS_NAME) }
-            Log.i(TAG, "Migrazione credenziali completata ($migrated valori)")
-        } catch (e: Throwable) {
-            Log.e(TAG, "Migrazione credenziali fallita", e)
-        }
     }
 
     /**
@@ -101,7 +53,6 @@ class KeyManager @Inject constructor(
     companion object {
         private const val TAG                      = "KeyManager"
         private const val PREFS_NAME               = "flectos_keys_v2"
-        private const val LEGACY_PREFS_NAME        = "flectos_keys"
         private const val KEY_PRIVATE              = "private_key_hex"
         private const val KEY_PUBLIC               = "public_key_hex"
         private const val KEY_METHOD               = "login_method"
@@ -113,12 +64,6 @@ class KeyManager @Inject constructor(
         private const val KEY_NIP46_RELAY_URL      = "nip46_relay_url"
         private const val KEY_NIP46_BUNKER_SECRET  = "nip46_bunker_secret"
         private val HEX_64_REGEX                   = Regex("^[0-9a-fA-F]{64}$")
-        /** Tutte le chiavi persistite — usate dalla migrazione legacy → nuovo store. */
-        private val ALL_KEYS = listOf(
-            KEY_PRIVATE, KEY_PUBLIC, KEY_METHOD, KEY_SIGNER_PACKAGE, KEY_DB_PASSPHRASE,
-            KEY_NIP46_CLIENT_SECRET, KEY_NIP46_BUNKER_PUBKEY, KEY_NIP46_RELAY_URL,
-            KEY_NIP46_BUNKER_SECRET,
-        )
         /** Allowlist di signer NIP-55 considerati fidati. */
         private val TRUSTED_SIGNER_PACKAGES = setOf(
             "com.greenart7c3.nostrsigner",
@@ -139,7 +84,7 @@ class KeyManager @Inject constructor(
      * - 32 byte di entropia da SecureRandom, codificati in hex (64 char ASCII)
      *   per garantire un input PBKDF2 ben definito (no problemi UTF-8 con
      *   binary bytes random).
-     * - Persistita in EncryptedSharedPreferences (Android Keystore-backed,
+     * - Persistita in [SecurePreferences] (Android Keystore-backed,
      *   AES-256 GCM, hardware-backed dove disponibile).
      * - Cancellata su clear() (logout) insieme alle chiavi.
      * - Generata UNA volta sola: dopo, lo stesso DB si apre con la stessa key.
@@ -314,7 +259,7 @@ class KeyManager @Inject constructor(
     }
 
     /**
-     * Rimuove la passphrase del DB da EncryptedSharedPreferences.
+     * Rimuove la passphrase del DB dallo store cifrato.
      * Chiamato quando si abilita il blocco biometrico: la passphrase viene
      * conservata SOLO nella forma cifrata biometricamente in BiometricRepository,
      * così non è accessibile senza verifica biometrica hardware.
@@ -324,7 +269,7 @@ class KeyManager @Inject constructor(
     }
 
     /**
-     * Ripristina la passphrase del DB in EncryptedSharedPreferences.
+     * Ripristina la passphrase del DB nello store cifrato.
      * Chiamato quando si disabilita il blocco biometrico: la passphrase torna
      * accessibile normalmente (protetta solo dall'AndroidKeyStore key standard).
      *
@@ -402,8 +347,8 @@ class KeyManager @Inject constructor(
      * Scrittura SINCRONA delle credenziali di login.
      *
      * `apply()` è asincrono: se il processo viene ucciso prima del flush su disco,
-     * il file EncryptedSharedPreferences resta scritto a metà e i blob AES-GCM/SIV
-     * non sono più decifrabili → crash loop all'avvio (vedi openOrRecoverPrefs).
+     * il file di [SecurePreferences] resta scritto a metà e i blob non sono più
+     * decifrabili → credenziali perse o stato incoerente all'avvio.
      * `commit()` garantisce che le chiavi siano su disco prima di proseguire, e
      * fallisce in modo esplicito invece di lasciare uno stato corrotto silenzioso.
      */

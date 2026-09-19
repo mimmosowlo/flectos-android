@@ -68,9 +68,22 @@ jobs:
 
       - name: Upload debug APK
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        # Non-fatale: se la quota storage artifact è piena, il build resta verde
-        # (ciò che conta è la compilazione). L'APK viene caricato quando c'è spazio.
-        continue-on-error: true
+        # SOLO su richiesta manuale, non a ogni push.
+        #
+        # Questo step caricava l'APK debug a ogni push e a ogni PR, e l'APK pesa
+        # 43 MB (libwebrtc da sola ne fa 12). La quota artifact di GitHub e' un
+        # tetto cumulativo dello storage dell'account, non del singolo workflow:
+        # con retention 3 giorni bastavano pochi push per saturarla, e da li' in
+        # poi OGNI run finiva con
+        #
+        #   Error: Failed to CreateArtifact: Artifact storage quota has been hit.
+        #
+        # `continue-on-error` lo rendeva non-fatale ma non lo rendeva raro: il
+        # rumore restava, e la quota restava piena. Il build-check serve a
+        # compilare e testare: l'APK lo si scarica quando serve davvero, con un
+        # workflow_dispatch. La release continua a pubblicare i suoi su Releases,
+        # che non passano da questo limite.
+        if: github.event_name == 'workflow_dispatch'
         with:
           name: flectos-debug
           path: app/build/outputs/apk/debug/app-debug.apk
