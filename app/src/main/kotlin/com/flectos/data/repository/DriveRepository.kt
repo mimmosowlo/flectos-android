@@ -659,9 +659,11 @@ class DriveRepository @Inject constructor(
     /**
      * Sha dei primi 64 KiB, letti e "rimessi" nello stream (mark/reset).
      *
-     * Se lo stream non torna indietro non si può verificare l'impronta: si
-     * prosegue senza, e la ripresa resta possibile solo per la geometria. Meglio
-     * che perdere 64 KiB di file.
+     * Se lo stream non torna indietro si restituisce stringa vuota: l'upload
+     * prosegue (meglio che perdere 64 KiB di file), ma la RIPRESA si disabilita —
+     * `DriveUploadResume.riprendibile` rifiuta una testa non verificata. Fidarsi
+     * della sola geometria in quel caso significherebbe poter incrociare due file
+     * con lo stesso nome, dimensione e data.
      */
     private fun testaDi(ins: InputStream, fileSize: Long): String {
         val quanti = minOf(DriveUploadResume.TESTA_BYTE.toLong(), fileSize).toInt()

@@ -111,5 +111,35 @@ class DriveUploadResumeTest {
         assertEquals(a.hashCode(), b.hashCode())
     }
 
+    /**
+     * Una testa NON verificata non vale come verifica.
+     *
+     * `testaDi` restituisce stringa vuota quando lo stream non sa tornare
+     * indietro, cioe' quando i primi byte non si sono potuti leggere. Se il
+     * confronto accettasse due stringhe vuote come uguali, la verifica
+     * passerebbe proprio nel caso in cui non e' stata fatta: due file con lo
+     * stesso nome, la stessa dimensione e la stessa data si scambierebbero i
+     * chunk, e il risultato sarebbe un file corrotto scoperto solo al download.
+     *
+     * Costa una ricarica da capo. Costa banda, non dati.
+     */
+    @Test
+    fun `senza la testa verificata non si riprende`() {
+        val stato = UploadResume(fileKey = ByteArray(32), total = 4, chunks = listOf(chunkDi(1)), testaSha = "")
+        assertFalse(
+            "due teste non verificate non sono 'uguali': sono entrambe ignote",
+            DriveUploadResume.riprendibile(stato, total = 4, testaSha = "")
+        )
+        assertFalse(
+            "lo stato salvato senza testa non si puo' usare",
+            DriveUploadResume.riprendibile(stato, total = 4, testaSha = "abc")
+        )
+        val salvato = UploadResume(fileKey = ByteArray(32), total = 4, chunks = listOf(chunkDi(1)), testaSha = "abc")
+        assertFalse(
+            "la testa di adesso non verificata non basta, nemmeno con uno stato buono",
+            DriveUploadResume.riprendibile(salvato, total = 4, testaSha = "")
+        )
+    }
+
     private fun chunkDi(n: Int) = DriveChunk(sha256 = "a".repeat(64), size = n.toLong())
 }

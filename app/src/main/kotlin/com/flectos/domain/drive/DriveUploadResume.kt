@@ -83,16 +83,30 @@ object DriveUploadResume {
     /**
      * Lo stato salvato si può usare per QUESTO upload?
      *
-     * Tre condizioni, tutte necessarie:
+     * Quattro condizioni, tutte necessarie:
      *  - la geometria combacia: stesso numero di chunk TOTALI, non di chunk
      *    caricati (vedi [UploadResume.total]);
-     *  - almeno un chunk è già su Blossom (con zero non c'è niente da riprendere,
-     *    e la chiave vecchia servirebbe solo a confondere);
+     *  - almeno un chunk è già su Blossom, e non tutti (con zero non c'è niente
+     *    da riprendere, con tutti non c'è niente da fare);
      *  - i primi byte sono gli stessi (l'impronta da sola può combaciare per due
-     *    file diversi: vedi sopra).
+     *    file diversi: vedi sopra);
+     *  - quei primi byte si sono POTUTI leggere.
+     *
+     * L'ultima condizione è la meno ovvia e la più importante. `testaDi`
+     * restituisce stringa vuota quando lo stream non sa tornare indietro, cioè
+     * quando il contenuto NON è stato verificato. Accettare due stringhe vuote
+     * come «uguali» farebbe passare la verifica proprio nel caso in cui non è
+     * stata fatta, e due file con lo stesso nome, la stessa dimensione e la
+     * stessa data si scambierebbero i chunk — il file corrotto che tutta questa
+     * classe esiste per impedire, ricomparso dalla porta di servizio.
+     *
+     * Senza verifica non si riprende: si ricarica da capo. Costa banda, non
+     * dati.
      */
     fun riprendibile(stato: UploadResume?, total: Int, testaSha: String): Boolean =
         stato != null &&
+            testaSha.isNotEmpty() &&
+            stato.testaSha.isNotEmpty() &&
             stato.total == total &&
             stato.chunks.isNotEmpty() &&
             stato.chunks.size < total &&

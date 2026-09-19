@@ -156,12 +156,19 @@ class CallForegroundService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
-        scope.cancel()
-        videoJob = null
-        audioRouter.stop()
-        // Sempre, anche se qualcosa sopra ha lanciato: un wake lock dimenticato
-        // non si nota e consuma la batteria di chi lo lascia in giro.
-        deviceLocks.release()
+        // `finally` e non l'ultima riga: il commento diceva «sempre», il codice
+        // no. Se una delle chiamate sopra lancia — `audioRouter.stop()` tocca
+        // AudioManager, e su alcuni OEM `setMode`/`abandonAudioFocus` lanciano —
+        // i due lock resterebbero presi per la vita del processo. Un wake lock
+        // dimenticato non si nota: nessuna spia dice «CPU bloccata», si vede
+        // solo come batteria che sparisce.
+        try {
+            scope.cancel()
+            videoJob = null
+            audioRouter.stop()
+        } finally {
+            deviceLocks.release()
+        }
     }
 
     companion object {
