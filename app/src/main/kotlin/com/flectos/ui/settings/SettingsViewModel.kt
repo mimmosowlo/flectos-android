@@ -18,6 +18,8 @@ import com.flectos.data.local.ThemeRepository
 import com.flectos.data.remote.NostrWebSocketClient
 import com.flectos.data.remote.NostrWebSocketService
 import com.flectos.data.remote.RelayStatus
+import android.net.Uri
+import androidx.annotation.StringRes
 import com.flectos.R
 import com.flectos.util.ErroreUi
 import com.flectos.data.repository.ProfileRepository
@@ -75,6 +77,7 @@ class SettingsViewModel @Inject constructor(
     private val callManager: com.flectos.domain.calls.CallManager,
     private val callSettingsRepository: com.flectos.data.local.CallSettingsRepository,
     private val iceServersRepository: com.flectos.data.repository.IceServersRepository,
+    private val accountDataRepository: com.flectos.data.repository.AccountDataRepository,
 ) : ViewModel() {
 
     // ── Multi-account ──────────────────────────────────────────────────────────
@@ -593,5 +596,120 @@ class SettingsViewModel @Inject constructor(
                 .cancelAll()
             onDone()
         }
+    }
+
+    // ── I dati che l'operatore conserva (GDPR art. 15, 17, 20) ─────────────────
+    //
+    // L'informativa promette che export e cancellazione si fanno «dalla
+    // schermata impostazioni». Era vero sul web e non qui: una promessa
+    // mantenuta su un client solo e' una promessa non mantenuta.
+
+    /** Lo stato dei due comandi. Uno alla volta: sono entrambi lenti e firmati. */
+    sealed interface DatiAccount {
+        data object Fermo : DatiAccount
+        data object InCorso : DatiAccount
+
+        /**
+         * C'e' un documento da consegnare all'utente.
+         *
+         * Il JSON resta QUI finche' non viene scritto: la scelta della
+         * destinazione e' un giro nel selettore di sistema, e nel frattempo il
+         * processo puo' essere ricreato. Tenerlo nel ViewModel e non in una
+         * variabile della schermata significa che una rotazione non perde
+         * l'unico export che l'utente ha in mano — e nel caso della
+         * cancellazione quell'export non si puo' richiedere di nuovo.
+         */
+        data class DaSalvare(
+            val json: String,
+            val nomeFile: String,
+            @StringRes val messaggio: Int,
+            /** Quante righe sono state rimosse, solo dopo una cancellazione. */
+            val riepilogo: Map<String, Int>?,
+        ) : DatiAccount
+
+        /** Il motivo arriva gia' tradotto dal repository (`CodiciApi`). */
+        data class Errore(val motivo: String) : DatiAccount
+    }
+
+    private val _datiAccount = MutableStateFlow<DatiAccount>(DatiAccount.Fermo)
+    val datiAccount: StateFlow<DatiAccount> = _datiAccount
+
+    fun esportaDatiAccount() {
+        if (_datiAccount.value is DatiAccount.InCorso) return
+        _datiAccount.value = DatiAccount.InCorso
+        viewModelScope.launch {
+            runCatching { accountDataRepository.esporta() }
+                .onSuccess {
+                    _datiAccount.value = DatiAccount.DaSalvare(
+                        json = it,
+                        nomeFile = nomeFile("flectos-export"),
+                        messaggio = R.string.settings_data_export_saved,
+                        riepilogo = null,
+                    )
+                }
+                .onFailure { _datiAccount.value = DatiAccount.Errore(motivoDi(it)) }
+        }
+    }
+
+    fun eliminaAccountSulServer() {
+        if (_datiAccount.value is DatiAccount.InCorso) return
+        _datiAccount.value = DatiAccount.InCorso
+        viewModelScope.launch {
+            runCatching { accountDataRepository.elimina() }
+                .onSuccess {
+                    _datiAccount.value = DatiAccount.DaSalvare(
+                        json = it.copiaFinale,
+                        nomeFile = nomeFile("flectos-cancellazione"),
+                        messaggio = R.string.settings_data_deleted,
+                        riepilogo = it.cancellato,
+                    )
+                }
+                .onFailure { _datiAccount.value = DatiAccount.Errore(motivoDi(it)) }
+        }
+    }
+
+    /**
+     * Scrive il documento dove l'utente ha scelto.
+     *
+     * Lo stato torna a `Fermo` SOLO se la scrittura riesce: se fallisce resta
+     * `DaSalvare`, cosi' il pulsante «Salva il file» e' ancora li' e l'utente
+     * puo' riprovare con un'altra destinazione. Dopo una cancellazione quel
+     * documento non e' richiedibile una seconda volta.
+     */
+    fun salvaDatiAccount(uri: Uri): Boolean {
+        val stato = _datiAccount.value as? DatiAccount.DaSalvare ?: return false
+        return runCatching {
+            context.contentResolver.openOutputStream(uri)?.use { flusso ->
+                flusso.write(stato.json.toByteArray(Charsets.UTF_8))
+            } ?: error("openOutputStream returned null for $uri")
+            _datiAccount.value = DatiAccount.Fermo
+            true
+        }.getOrElse {
+            android.util.Log.w("SettingsVM", "Scrittura export fallita: ${it.message}")
+            false
+        }
+    }
+
+    fun chiudiDatiAccount() {
+        _datiAccount.value = DatiAccount.Fermo
+    }
+
+    /**
+     * Il motivo da mostrare.
+     *
+     * `AccountDataException` porta gia' la frase tradotta (il repository la
+     * risolve con `CodiciApi`); qualunque altra eccezione e' un guasto di
+     * trasporto, e li' il messaggio di sistema e' inglese e tecnico: meglio la
+     * nostra frase sulla rete.
+     */
+    private fun motivoDi(e: Throwable): String =
+        (e as? com.flectos.data.repository.AccountDataException)?.message
+            ?: context.getString(R.string.nip05_error_network)
+
+    /** `flectos-export-2026-09-19.json`: la data serve a non sovrascrivere il precedente. */
+    private fun nomeFile(prefisso: String): String {
+        val giorno = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+            .format(java.util.Date())
+        return "$prefisso-$giorno.json"
     }
 }

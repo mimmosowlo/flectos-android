@@ -183,6 +183,19 @@ class StringheHardcodedTest {
             "addRelay ignorato: connessione già presente",
             "Profile fetch completato",
         ),
+        // Nomi di campi JSON e la stringa di conferma del protocollo. Nessuno dei
+        // quattro e' una frase: sono i nomi con cui il corpo della richiesta e
+        // della risposta viaggiano verso `functions/api/account/*`. `ELIMINA IL
+        // MIO ACCOUNT` in particolare il server la confronta con `===`, quindi
+        // tradurla renderebbe la cancellazione impossibile dall'app italiana e
+        // possibile da quella inglese. L'utente non la digita: la scrive il
+        // client dopo una conferma esplicita a schermo.
+        "com/flectos/data/repository/AccountDataRepository.kt" to setOf(
+            "conferma",
+            "cancellato",
+            "note",
+            "ELIMINA IL MIO ACCOUNT",
+        ),
         // Errori del catalogo piani: `InboxPlanViewModel` e `BlossomPlanViewModel` mostrano `settings_plans_unavailable` e SCARTANO il dettaglio.
         "com/flectos/data/repository/EntitlementRepository.kt" to setOf(
             "Catalogo non disponibile (HTTP",
@@ -573,6 +586,45 @@ class StringheHardcodedTest {
      * informazione. `NON_TRADURRE` invece esonera il file INTERO: insieme a
      * «qui resta lavoro da fare» e' una contraddizione vera.
      */
+    /**
+     * L'intestazione di una sezione delle Impostazioni e' sempre una RISORSA.
+     *
+     * E' la regola che `SettingsSectionHeader("Spazio", ...)` violava, ed e'
+     * sfuggita al rilevatore per la ragione peggiore: una parola sola, senza
+     * accenti e fuori dal vocabolario, sta sotto ogni soglia. Il rilevatore
+     * generico non puo' prenderla senza diventare rumoroso; questa regola
+     * invece e' esatta, perche' non guarda il TESTO ma la FORMA della
+     * chiamata — e una forma si verifica senza euristiche.
+     *
+     * Vale solo per questa funzione, e va bene cosi': non serve una regola
+     * universale, serve che i titoli visibili di una schermata che ne ha dodici
+     * non possano tornare a essere letterali.
+     */
+    @Test
+    fun `ogni intestazione di sezione passa da una risorsa`() {
+        val chiamata = Regex("""SettingsSectionHeader\(\s*([^,\n]+)""")
+        val violazioni = ArrayList<String>()
+        for (rel in fileDaControllare()) {
+            val testo = File(radice, rel).readText()
+            for (trovato in chiamata.findAll(testo)) {
+                val argomento = trovato.groupValues[1].trim()
+                // La DICHIARAZIONE della funzione combacia con la stessa regex:
+                // si riconosce dal parametro tipizzato, non e' una chiamata.
+                if (argomento.startsWith("title:")) continue
+                if (argomento.startsWith("stringResource(")) continue
+                val riga = testo.take(trovato.range.first).count { it == '\n' } + 1
+                violazioni.add("$rel:$riga: $argomento")
+            }
+        }
+        assertEquals(
+            "Un'intestazione di sezione scritta come letterale resta nella lingua " +
+                "in cui e' stata digitata, e nessuna soglia del rilevatore la prende: " +
+                "una parola sola senza accenti sta sotto tutte.",
+            "",
+            violazioni.joinToString("\n")
+        )
+    }
+
     @Test
     fun `NON_TRADURRE non si sovrappone alle altre categorie`() {
         val doppie = NON_TRADURRE.keys.filter { it in DA_TRADURRE || it in ECCEZIONI }

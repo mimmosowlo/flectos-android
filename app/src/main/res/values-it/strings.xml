@@ -798,6 +798,32 @@
     <string name="api_request_name_and_pubkey_required">Campi \"name\" e \"pubkey_hex\" obbligatori.</string>
     <string name="api_request_name_required">Campo \"name\" obbligatorio.</string>
     <string name="api_turn_credentials_rate_limited">Troppe richieste di credenziali, riprova più tardi.</string>
+
+    <!-- ══ Spazio, sezione delle Impostazioni ══════════════════════════════ -->
+    <string name="settings_section_storage">Spazio</string>
+
+    <!-- ══ I tuoi dati sui nostri server (GDPR art. 15, 17, 20) ═══════════ -->
+    <string name="settings_data_title">I tuoi dati sui nostri server</string>
+    <string name="settings_data_hint">Nomi, abbonamenti, riferimenti di pagamento e dispositivi registrati. Non i tuoi messaggi: quelli sui nostri server non ci sono mai stati.</string>
+    <string name="settings_data_export">Esporta i miei dati</string>
+    <string name="settings_data_export_hint">Scarica tutto quello che conserviamo sulla tua chiave, in un file JSON (art. 15 e 20).</string>
+    <string name="settings_data_export_saved">Export salvato.</string>
+    <string name="settings_data_delete">Elimina account</string>
+    <string name="settings_data_delete_hint">Rimuove tutto quello che conserviamo. Irreversibile, e i servizi pagati si perdono senza rimborso (art. 17).</string>
+    <string name="settings_data_delete_title">Eliminare il tuo account?</string>
+    <string name="settings_data_delete_body">Nomi revocati, abbonamenti, file, notifiche e log vengono rimossi. I servizi che hai già pagato si perdono, senza rimborso. I tuoi messaggi non sono coinvolti: sui nostri server non ci sono mai stati.\n\nTi verrà restituita una copia finale di quello che è stato cancellato, da salvare.</string>
+    <string name="settings_data_delete_confirm">Elimina tutto</string>
+    <string name="settings_data_deleted">Account eliminato. Salva la copia finale.</string>
+    <string name="settings_data_save_file">Salva il file</string>
+    <string name="settings_data_working">Attendi…</string>
+
+    <!-- ══ Le pagine legali: vedi il commento in `values/strings.xml`. ═════ -->
+    <string name="settings_legal">Note legali</string>
+    <string name="settings_legal_hint">Queste pagine vivono su flectos.com e si aprono nel browser, così leggi sempre la versione in vigore.</string>
+    <string name="settings_legal_privacy">Informativa privacy</string>
+    <string name="settings_legal_terms">Termini di servizio</string>
+    <string name="settings_legal_security">Segnala una vulnerabilità</string>
+    <string name="settings_legal_no_browser">Nessun browser disponibile per aprire la pagina.</string>
 </resources>
 
 

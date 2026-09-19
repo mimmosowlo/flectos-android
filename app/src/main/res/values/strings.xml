@@ -855,6 +855,38 @@
     <string name="api_request_name_and_pubkey_required">Required fields: \"name\" and \"pubkey_hex\".</string>
     <string name="api_request_name_required">Required field: \"name\".</string>
     <string name="api_turn_credentials_rate_limited">Too many credential requests, try again later.</string>
+
+    <!-- ══ Spazio, sezione delle Impostazioni ══════════════════════════════ -->
+    <string name="settings_section_storage">Storage</string>
+
+    <!-- ══ I tuoi dati sui nostri server (GDPR art. 15, 17, 20) ════════════
+         Non è il backup: quello esporta i dati LOCALI ed è cifrato con la tua
+         chiave. Qui ci sono i dati che l'operatore conserva e che non puoi
+         vedere da nessun'altra parte. Le stesse parole del sito. -->
+    <string name="settings_data_title">Your data on our servers</string>
+    <string name="settings_data_hint">Names, subscriptions, payment references and registered devices. Not your messages: those have never been on our servers.</string>
+    <string name="settings_data_export">Export my data</string>
+    <string name="settings_data_export_hint">Downloads everything we hold about your key, as a JSON file (art. 15 and 20).</string>
+    <string name="settings_data_export_saved">Export saved.</string>
+    <string name="settings_data_delete">Delete account</string>
+    <string name="settings_data_delete_hint">Removes everything we hold. Irreversible, and paid services are lost with no refund (art. 17).</string>
+    <string name="settings_data_delete_title">Delete your account?</string>
+    <string name="settings_data_delete_body">Revoked names, subscriptions, files, notifications and logs are removed. Services you have already paid for are lost, with no refund. Your messages are not involved: they have never been on our servers.\n\nYou will be given a final copy of what was deleted, to save.</string>
+    <string name="settings_data_delete_confirm">Delete everything</string>
+    <string name="settings_data_deleted">Account deleted. Save the final copy.</string>
+    <string name="settings_data_save_file">Save file</string>
+    <string name="settings_data_working">Working…</string>
+
+    <!-- ══ Le pagine legali ═════════════════════════════════════════════════
+         Vivono sul sito: l'app le APRE, non le duplica. Due copie dello stesso
+         testo legale divergono alla prima revisione, e quella vecchia resta
+         nelle mani di chi non aggiorna l'app. -->
+    <string name="settings_legal">Legal</string>
+    <string name="settings_legal_hint">These pages live on flectos.com and open in your browser, so you always read the current version.</string>
+    <string name="settings_legal_privacy">Privacy policy</string>
+    <string name="settings_legal_terms">Terms of service</string>
+    <string name="settings_legal_security">Report a vulnerability</string>
+    <string name="settings_legal_no_browser">No browser available to open the page.</string>
 </resources>
 
 

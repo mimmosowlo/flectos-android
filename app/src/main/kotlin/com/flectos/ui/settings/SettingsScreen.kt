@@ -6,7 +6,9 @@ import android.os.PersistableBundle
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.net.Uri
 import android.graphics.Bitmap
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import androidx.biometric.BiometricManager
@@ -47,6 +49,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -153,6 +157,8 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val accounts by viewModel.accounts.collectAsState()
+    val datiAccount by viewModel.datiAccount.collectAsState()
+    var mostraConfermaEliminazione by remember { mutableStateOf(false) }
     val relays by viewModel.relays.collectAsState()
     val relayStatuses by viewModel.relayStatuses.collectAsState()
     val themePreference by viewModel.themePreference.collectAsState()
@@ -672,7 +678,7 @@ fun SettingsScreen(
             // ── Sezione Spazio (storage Blossom) ─────────────────────
             item {
                 Spacer(Modifier.height(8.dp))
-                SettingsSectionHeader("Spazio", Icons.Default.Storage)
+                SettingsSectionHeader(stringResource(R.string.settings_section_storage), Icons.Default.Storage)
             }
             item {
                 Row(
@@ -1392,7 +1398,40 @@ fun SettingsScreen(
                 ) { Text(stringResource(R.string.settings_sign_out)) }
                 Spacer(Modifier.height(16.dp))
             }
+
+            // ── I dati sui nostri server (GDPR art. 15, 17, 20) ────────────
+            // Sono i dati dell'OPERATORE, non quelli locali: il backup sta
+            // altrove ed e' un'altra cosa. L'informativa promette che si fanno
+            // da qui, e fino a ieri era vero solo sul web.
+            item { DatiAccountSezione(datiAccount, viewModel) { mostraConfermaEliminazione = true } }
+
+            // ── Note legali ────────────────────────────────────────────────
+            item { NoteLegaliSezione() }
         }
+    }
+
+    if (mostraConfermaEliminazione) {
+        AlertDialog(
+            onDismissRequest = { mostraConfermaEliminazione = false },
+            title = { Text(stringResource(R.string.settings_data_delete_title)) },
+            text = { Text(stringResource(R.string.settings_data_delete_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    mostraConfermaEliminazione = false
+                    viewModel.eliminaAccountSulServer()
+                }) {
+                    Text(
+                        stringResource(R.string.settings_data_delete_confirm),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { mostraConfermaEliminazione = false }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
+        )
     }
 
     if (showCrashLog && lastCrash != null) {
@@ -1550,6 +1589,160 @@ fun SettingsScreen(
 }
 
 // ─── Header di sezione (stile mockup: icona + maiuscoletto spaziato in primary) ─
+/**
+ * I dati che l'operatore conserva: esportarli e cancellarli.
+ *
+ * Il salvataggio passa dal selettore di sistema (`CreateDocument`) e non da una
+ * cartella nostra: l'utente sceglie dove finisce un documento che parla di lui,
+ * e l'app non chiede il permesso di scrivere ovunque per farlo.
+ *
+ * Il pulsante «Salva il file» resta finche' la scrittura non riesce. Dopo una
+ * cancellazione quella copia e' l'unica che esiste, e non si puo' richiedere.
+ */
+@Composable
+private fun DatiAccountSezione(
+    stato: SettingsViewModel.DatiAccount,
+    viewModel: SettingsViewModel,
+    onChiediEliminazione: () -> Unit,
+) {
+    val context = LocalContext.current
+    val daSalvare = stato as? SettingsViewModel.DatiAccount.DaSalvare
+    val salva = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri: Uri? ->
+        if (uri != null) viewModel.salvaDatiAccount(uri)
+    }
+
+    Spacer(Modifier.height(8.dp))
+    SettingsSectionHeader(stringResource(R.string.settings_data_title), Icons.Default.CloudUpload)
+    Text(
+        stringResource(R.string.settings_data_hint),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(Modifier.height(12.dp))
+
+    val occupato = stato is SettingsViewModel.DatiAccount.InCorso
+    OutlinedButton(
+        onClick = { viewModel.esportaDatiAccount() },
+        enabled = !occupato,
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text(stringResource(R.string.settings_data_export)) }
+    Text(
+        stringResource(R.string.settings_data_export_hint),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+
+    Spacer(Modifier.height(12.dp))
+    OutlinedButton(
+        onClick = onChiediEliminazione,
+        enabled = !occupato,
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text(stringResource(R.string.settings_data_delete)) }
+    Text(
+        stringResource(R.string.settings_data_delete_hint),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+
+    if (occupato) {
+        Spacer(Modifier.height(12.dp))
+        Text(stringResource(R.string.settings_data_working), style = MaterialTheme.typography.bodySmall)
+    }
+
+    if (daSalvare != null) {
+        Spacer(Modifier.height(12.dp))
+        Text(stringResource(daSalvare.messaggio), style = MaterialTheme.typography.bodyMedium)
+        // Il riepilogo c'e' solo dopo una cancellazione: «ho cancellato tutto»
+        // senza dire cosa non e' una risposta utile.
+        daSalvare.riepilogo?.forEach { (voce, quante) ->
+            Text(
+                "$voce: $quante",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Button(
+            onClick = { salva.launch(daSalvare.nomeFile) },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(stringResource(R.string.settings_data_save_file)) }
+    }
+
+    if (stato is SettingsViewModel.DatiAccount.Errore) {
+        Spacer(Modifier.height(12.dp))
+        Text(
+            stato.motivo,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+        )
+        TextButton(onClick = { viewModel.chiudiDatiAccount() }) {
+            Text(stringResource(R.string.common_close))
+        }
+    }
+    Spacer(Modifier.height(16.dp))
+}
+
+/**
+ * Le tre pagine legali, aperte nel browser.
+ *
+ * Non si duplicano dentro l'app, e non e' pigrizia: due copie dello stesso
+ * testo legale divergono alla prima revisione, e la copia vecchia resta nelle
+ * mani di chi non aggiorna. Il sito e' l'originale, l'app ci manda.
+ *
+ * Erano IRRAGGIUNGIBILI da qui: l'informativa e i termini esistevano solo per
+ * chi apriva flectos.com da un browser, e un utente dell'app non aveva modo di
+ * leggere le condizioni del servizio che stava usando.
+ */
+@Composable
+private fun NoteLegaliSezione() {
+    val context = LocalContext.current
+    var senzaBrowser by remember { mutableStateOf(false) }
+
+    fun apri(percorso: String) {
+        // Router a frammento: le pagine vivono dietro `#`. La forma con path
+        // funziona (il sito la riscrive), ma qui si scrive quella canonica.
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://flectos.com/#/$percorso"))
+        try {
+            context.startActivity(intent)
+            senzaBrowser = false
+        } catch (e: ActivityNotFoundException) {
+            // Succede davvero su dispositivi senza browser installato: meglio
+            // dirlo che lasciare un tocco senza effetto.
+            android.util.Log.w("Settings", "Nessun browser per $percorso", e)
+            senzaBrowser = true
+        }
+    }
+
+    Spacer(Modifier.height(8.dp))
+    SettingsSectionHeader(stringResource(R.string.settings_legal), Icons.Default.Lock)
+    Text(
+        stringResource(R.string.settings_legal_hint),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(Modifier.height(8.dp))
+    TextButton(onClick = { apri("privacy") }, modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.settings_legal_privacy), modifier = Modifier.weight(1f))
+    }
+    TextButton(onClick = { apri("terms") }, modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.settings_legal_terms), modifier = Modifier.weight(1f))
+    }
+    TextButton(onClick = { apri("security") }, modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.settings_legal_security), modifier = Modifier.weight(1f))
+    }
+    if (senzaBrowser) {
+        Text(
+            stringResource(R.string.settings_legal_no_browser),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.error,
+        )
+    }
+    Spacer(Modifier.height(16.dp))
+}
+
 @Composable
 private fun SettingsSectionHeader(title: String, icon: ImageVector) {
     Row(
