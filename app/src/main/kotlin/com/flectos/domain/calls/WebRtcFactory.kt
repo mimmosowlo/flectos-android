@@ -2,6 +2,7 @@ package com.flectos.domain.calls
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
 import org.webrtc.AudioSource
 import org.webrtc.AudioTrack
@@ -44,15 +45,7 @@ class WebRtcFactory @Inject constructor(
                 .createInitializationOptions()
         )
         PeerConnectionFactory.builder()
-            .setAudioDeviceModule(
-                JavaAudioDeviceModule.builder(context)
-                    // Cancellazione d'eco e soppressione del rumore hardware,
-                    // quando il device le offre: senza, in vivavoce si sente
-                    // l'eco della propria voce.
-                    .setUseHardwareAcousticEchoCanceler(true)
-                    .setUseHardwareNoiseSuppressor(true)
-                    .createAudioDeviceModule()
-            )
+            .setAudioDeviceModule(audioDeviceModule)
             .setVideoEncoderFactory(
                 // `true` sul primo parametro: preferisce l'encoder hardware
                 // quando c'è. Su un telefono, codificare video in software
@@ -61,6 +54,88 @@ class WebRtcFactory @Inject constructor(
             )
             .setVideoDecoderFactory(DefaultVideoDecoderFactory(eglBase.eglBaseContext))
             .createPeerConnectionFactory()
+    }
+
+    /**
+     * Il modulo audio del processo, tenuto in mano per una ragione sola: poterlo
+     * RIAVVIARE quando la registrazione cade.
+     *
+     * Le due callback non sono decorazione. A schermo spento, o quando un'altra
+     * app prende il microfono, `AudioRecord` può morire: libwebrtc lo segnala qui
+     * e da quel momento il sender spedisce silenzio, senza che nulla nell'app se
+     * ne accorga. `onWebRtcAudioRecordStop` è il segnale più importante dei due —
+     * è quello che arriva quando la registrazione si ferma, comunque sia andata.
+     *
+     * Chi ascolta è la sessione in corso ([osservaCadutaMicrofono]): il modulo è
+     * uno per processo, la sessione è una per chiamata.
+     */
+    private val audioDeviceModule: JavaAudioDeviceModule by lazy {
+        JavaAudioDeviceModule.builder(context)
+            // Cancellazione d'eco e soppressione del rumore hardware, quando il
+            // device le offre: senza, in vivavoce si sente l'eco della propria
+            // voce.
+            .setUseHardwareAcousticEchoCanceler(true)
+            .setUseHardwareNoiseSuppressor(true)
+            .setAudioRecordErrorCallback(object : JavaAudioDeviceModule.AudioRecordErrorCallback {
+                override fun onWebRtcAudioRecordInitError(errorMessage: String) =
+                    notificaCadutaMicrofono("inizializzazione: $errorMessage")
+
+                override fun onWebRtcAudioRecordStartError(
+                    errorCode: JavaAudioDeviceModule.AudioRecordStartErrorCode,
+                    errorMessage: String,
+                ) = notificaCadutaMicrofono("avvio ($errorCode): $errorMessage")
+
+                override fun onWebRtcAudioRecordError(errorMessage: String) =
+                    notificaCadutaMicrofono("in corso: $errorMessage")
+            })
+            .setAudioRecordStateCallback(object : JavaAudioDeviceModule.AudioRecordStateCallback {
+                override fun onWebRtcAudioRecordStart() {
+                    // Stato normale: la registrazione è partita.
+                }
+
+                override fun onWebRtcAudioRecordStop() =
+                    notificaCadutaMicrofono("registrazione fermata dal sistema")
+            })
+            .createAudioDeviceModule()
+    }
+
+    // ── Microfono caduto ─────────────────────────────────────────────────────
+
+    /** Chi vuole sapere che la registrazione è caduta. Uno per processo. */
+    private val spettatoriMicrofono = java.util.concurrent.CopyOnWriteArrayList<(String) -> Unit>()
+
+    /**
+     * Registra un ascoltatore della caduta del microfono e restituisce la funzione
+     * che lo toglie. Va chiamata alla fine della sessione: una sessione chiusa che
+     * resta in ascolto riavvierebbe la registrazione di una chiamata che non c'è.
+     */
+    fun osservaCadutaMicrofono(ascoltatore: (String) -> Unit): () -> Unit {
+        spettatoriMicrofono.add(ascoltatore)
+        return { spettatoriMicrofono.remove(ascoltatore) }
+    }
+
+    /**
+     * Riavvio forzato della registrazione.
+     *
+     * `stop` + `start` è il modo di far ricreare l'oggetto `AudioRecord` a
+     * libwebrtc: senza il passaggio da fermo, una sessione di registrazione morta
+     * resterebbe morta e ogni tentativo successivo non cambierebbe niente.
+     */
+    fun riavviaRegistrazione() {
+        runCatching {
+            audioDeviceModule.requestStopRecording()
+            audioDeviceModule.requestStartRecording()
+        }.onFailure {
+            Log.w(TAG, "riavvio della registrazione non riuscito: ${it.message}")
+        }
+    }
+
+    private fun notificaCadutaMicrofono(motivo: String) {
+        for (a in spettatoriMicrofono) {
+            // Una callback che lancia non deve fermare le altre né propagarsi
+            // dentro libwebrtc: lì diventerebbe un crash nativo.
+            runCatching { a(motivo) }
+        }
     }
 
     fun createPeerConnection(
@@ -141,6 +216,8 @@ class WebRtcFactory @Inject constructor(
     }
 
     companion object {
+        private const val TAG = "WebRtcFactory"
+
         const val AUDIO_TRACK_ID = "flectos-audio"
         const val VIDEO_TRACK_ID = "flectos-video"
         const val STREAM_ID = "flectos-stream"

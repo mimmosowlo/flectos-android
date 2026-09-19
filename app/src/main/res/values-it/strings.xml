@@ -530,6 +530,7 @@
     <string name="drive_tap_to_play">Tocca per riprodurre</string>
     <string name="drive_preview_failed">Anteprima non riuscita.</string>
     <string name="drive_upload_failed">Upload non riuscito.</string>
+    <string name="drive_upload_failed_resumable">Upload interrotto. Il prossimo tentativo riprende da dove era, senza ricaricare i pezzi già inviati.</string>
     <string name="drive_share_failed">Condivisione non riuscita.</string>
     <string name="drive_invalid_recipient">Destinatario non valido: usa npub… oppure nome@dominio.</string>
     <string name="drive_shared_file_message">📎 File condiviso dal Drive:</string>
@@ -542,6 +543,7 @@
     <!-- Etichette di avanzamento del Drive (il secondo pezzo e' "3/10"). -->
     <string name="drive_busy_upload">Carico… %1$s</string>
     <string name="drive_busy_upload_short">Carico…</string>
+    <string name="drive_busy_upload_waiting">In attesa: il server chiede di riprovare fra %1$s s</string>
     <string name="drive_busy_download">Scarico… %1$s</string>
     <string name="drive_busy_download_short">Scarico…</string>
     <string name="drive_busy_deleting">Elimino…</string>

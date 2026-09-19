@@ -452,7 +452,13 @@ class MainActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         val elapsed = if (backgroundedAt > 0) System.currentTimeMillis() - backgroundedAt else 0L
-        if (elapsed > LOCK_AFTER_BG_MS) {
+        // Durante una chiamata NON si blocca. In una chiamata vocale il telefono
+        // sta in tasca con lo schermo spento per minuti — è la norma, non il caso
+        // limite — e al ritorno l'utente deve trovare i comandi della chiamata
+        // (muto, vivavoce, riaggancia), non una richiesta di impronta. La
+        // chiamata È l'interazione in corso: chiedere di autenticarsi per
+        // riagganciare sarebbe un ostacolo messo in mezzo a una conversazione.
+        if (elapsed > LOCK_AFTER_BG_MS && !callManager.chiamataInCorso()) {
             val shouldLock = runBlocking {
                 biometricRepository.isEnabled.first() && keyManager.hasKeys() &&
                 biometricRepository.getEncryptedPassphrase() != null

@@ -570,6 +570,10 @@
     <string name="drive_tap_to_play">Tap to play</string>
     <string name="drive_preview_failed">Preview failed.</string>
     <string name="drive_upload_failed">Upload failed.</string>
+    <!-- Riprendibile: il prossimo tentativo salta i pezzi gia' caricati. Va detto
+         PRIMA che l'utente scelga se riprovare: «riprova» e «riprova e ricarica
+         1,5 GB» sono due cose diverse. -->
+    <string name="drive_upload_failed_resumable">Upload interrupted. The next attempt resumes where it stopped, without re-uploading the parts already sent.</string>
     <string name="drive_share_failed">Sharing failed.</string>
     <string name="drive_invalid_recipient">Invalid recipient: use npub… or name@domain.</string>
     <string name="drive_shared_file_message">📎 File shared from Drive:</string>
@@ -582,6 +586,9 @@
     <!-- Etichette di avanzamento del Drive (il secondo pezzo e' "3/10"). -->
     <string name="drive_busy_upload">Uploading… %1$s</string>
     <string name="drive_busy_upload_short">Uploading…</string>
+    <!-- Il server ha chiesto di aspettare (429 con Retry-After): senza dirlo, una
+         barra ferma sembra un'app bloccata. Il segnaposto sono i secondi. -->
+    <string name="drive_busy_upload_waiting">Waiting: the server asks to retry in %1$s s</string>
     <string name="drive_busy_download">Downloading… %1$s</string>
     <string name="drive_busy_download_short">Downloading…</string>
     <string name="drive_busy_deleting">Deleting…</string>

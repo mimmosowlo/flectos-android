@@ -10,10 +10,34 @@ import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import org.json.JSONObject
+import java.io.IOException
 import java.net.URI
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import javax.inject.Inject
 import javax.inject.Singleton
+
+/**
+ * Un upload Blossom non riuscito, con la CAUSA separata dal messaggio.
+ *
+ * Il messaggio è per l'utente; [status] è per il codice che deve DECIDERE. La
+ * differenza conta: il Drive carica un file da GB in decine di chunk, e un guasto
+ * transitorio (rete che cade, 5xx, 429) va ritentato, mentre un 402 o un 413 no —
+ * ripetere la stessa richiesta darebbe lo stesso esito bruciando centinaia di MB.
+ * Portare la causa nel testo del messaggio significherebbe deciderlo con una
+ * `contains("402")`, cioè nel posto sbagliato.
+ *
+ * `status == null` significa che la richiesta non è nemmeno partita (`IOException`:
+ * rete assente, DNS, timeout): è il caso più ritentabile di tutti.
+ */
+class BlossomUploadException(
+    message: String,
+    val status: Int?,
+    /** Solo sul 429: secondi chiesti dal server prima di riprovare. */
+    val retryAfterSec: Long? = null,
+) : Exception(message)
 
 /**
  * Upload/Download di blob su un server Blossom (BUD-01/02). Usato per i MEDIA
@@ -58,18 +82,75 @@ class BlossomUploader @Inject constructor(
                 .put(reqBody)
                 .build()
 
-            val response = okHttpClient.newCall(request).execute()
-            if (!response.isSuccessful) {
-                val body = response.body?.string()?.take(200) ?: ""
-                throw Exception("Blossom upload failed: ${response.code} — $body")
+            // `execute()` può fallire SENZA risposta (rete assente, DNS, timeout):
+            // è il guasto più ritentabile di tutti, e va distinto da un rifiuto
+            // del server. Un `IOException` grezzo lo confonderebbe con il resto.
+            val response = try {
+                okHttpClient.newCall(request).execute()
+            } catch (e: IOException) {
+                throw BlossomUploadException(e.message ?: "rete non raggiungibile", status = null)
             }
-            val bodyStr = response.body?.string()
-                ?: throw Exception("Empty Blossom response after HTTP ${response.code}")
-            // BUD-02: blob descriptor { url, sha256, size, type, ... }
-            val url = JSONObject(bodyStr).optString("url")
-            if (!isValidUrl(url)) throw Exception("Blossom response without a valid URL: ${bodyStr.take(200)}")
-            url
+
+            response.use { res ->
+                if (!res.isSuccessful) {
+                    val body = res.body?.string()?.take(200) ?: ""
+                    throw BlossomUploadException(
+                        "Blossom upload failed: ${res.code} — $body",
+                        status = res.code,
+                        retryAfterSec = if (res.code == 429) retryAfterSecondi(res) else null,
+                    )
+                }
+                val bodyStr = res.body?.string()
+                    ?: throw BlossomUploadException("Empty Blossom response after HTTP ${res.code}", status = res.code)
+                // BUD-02: blob descriptor { url, sha256, size, type, ... }
+                val url = JSONObject(bodyStr).optString("url")
+                if (!isValidUrl(url)) {
+                    throw BlossomUploadException("Blossom response without a valid URL: ${bodyStr.take(200)}", status = res.code)
+                }
+                url
+            }
         }
+
+    /**
+     * Elimina un blob (BUD-02, `DELETE /<sha256>`) con auth firmata.
+     *
+     * Serve a liberare i chunk di un upload fallito in modo DEFINITIVO: senza,
+     * restano su R2 a consumare la quota dell'utente per un file che non esiste.
+     * 404 è tollerato (già assente = l'obiettivo è raggiunto), e il fallimento
+     * non è mai un errore da propagare: chi chiama sta già gestendo un guasto
+     * più grave, e una cancellazione mancata non deve nasconderlo.
+     */
+    suspend fun delete(sha256: String, serverUrl: String = DEFAULT_SERVER): Boolean = withContext(Dispatchers.IO) {
+        val authEvent = nip17.createBlossomVerbAuthAny("delete", sha256)
+        val authB64 = Base64.encodeToString(gson.toJson(authEvent).toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+        val request = Request.Builder()
+            .url(serverUrl.trimEnd('/') + "/" + sha256)
+            .header("Authorization", "Nostr $authB64")
+            .delete()
+            .build()
+        runCatching { okHttpClient.newCall(request).execute().use { it.isSuccessful || it.code == 404 } }
+            .getOrDefault(false)
+    }
+
+    /**
+     * Secondi da aspettare secondo `Retry-After`.
+     *
+     * L'header ammette due forme — secondi (`Retry-After: 120`) o data HTTP — e i
+     * server di terzi usano l'una o l'altra: leggerne solo una significherebbe
+     * interpretare una data come un numero e rinunciare ad aspettare proprio
+     * quando il server ha detto quanto. Senza header si ripiega su un valore
+     * breve: un 429 esiste, e trattarlo come "riprova subito" è la cosa peggiore.
+     */
+    private fun retryAfterSecondi(res: Response, def: Long = 60L): Long {
+        val raw = res.header("Retry-After")?.trim().orEmpty()
+        if (raw.isEmpty()) return def
+        raw.toLongOrNull()?.let { return maxOf(1L, it) }
+        val quando = runCatching {
+            ZonedDateTime.parse(raw, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli()
+        }.getOrNull() ?: return def
+        val mancantiMs = quando - System.currentTimeMillis()
+        return maxOf(1L, (mancantiMs + 999) / 1000)
+    }
 
     /** Scarica il ciphertext dal blob URL. Nessun referrer (non leaka l'origine chat). */
     /**

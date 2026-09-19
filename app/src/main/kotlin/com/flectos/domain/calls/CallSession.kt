@@ -178,6 +178,21 @@ class CallSession private constructor(
     @Volatile private var pc: PeerConnection? = null
     private var audioSource: AudioSource? = null
     private var audioTrack: AudioTrack? = null
+    /**
+     * Il sender della nostra traccia audio.
+     *
+     * Non serve a sostituire la traccia (qui la registrazione si riavvia, non si
+     * cambia traccia), ma a sapere se il microfono è ancora nostro: `audioSender`
+     * nullo significa che la sessione non ha più un uplink, e la sorveglianza deve
+     * tacere invece di combattere con la chiusura della chiamata.
+     */
+    private var audioSender: org.webrtc.RtpSender? = null
+    /** L'utente ha zittito il microfono: la registrazione che si ferma è voluta. */
+    @Volatile private var microfonoMutato = false
+    /** Stato della raffica di tentativi di ripresa. Vedi [MicRecoveryPolicy]. */
+    @Volatile private var micStato = MicRecoveryPolicy.Stato()
+    /** Toglie l'ascoltatore della caduta del microfono alla fine della sessione. */
+    private var fermaAscoltoMicrofono: (() -> Unit)? = null
     private var video: WebRtcFactory.VideoBundle? = null
 
     /** SDP dell'offer entrante, in attesa dell'accept. */
@@ -492,6 +507,10 @@ class CallSession private constructor(
     }
 
     fun setMicMuted(muted: Boolean) {
+        // Lo stato si ricorda: serve alla sorveglianza del microfono, che non
+        // deve riavviare la registrazione di chi si è zittito. Sarebbe il
+        // pulsante del muto che smette di funzionare proprio quando serve.
+        microfonoMutato = muted
         audioTrack?.setEnabled(!muted)
     }
 
@@ -799,7 +818,13 @@ class CallSession private constructor(
         val (aSource, aTrack) = deps.webrtc.createAudioTrack()
         audioSource = aSource
         audioTrack = aTrack
-        connection.addTrack(aTrack, listOf(WebRtcFactory.STREAM_ID))
+        audioSender = connection.addTrack(aTrack, listOf(WebRtcFactory.STREAM_ID))
+        // Il microfono può morire a chiamata in corso — a schermo spento, o se
+        // un'altra app se lo prende — e libwebrtc lo sa prima di noi: da qui in
+        // poi il sender spedisce silenzio e l'altra persona non sente più niente.
+        // Ci si mette in ascolto subito, prima che la chiamata parta: una caduta
+        // durante lo squillo è già una caduta.
+        fermaAscoltoMicrofono = deps.webrtc.osservaCadutaMicrofono { motivo -> onMicrofonoCaduto(motivo) }
 
         if (callType == NipAC.CallType.VIDEO) {
             val capturer = deps.webrtc.createVideoCapturer()
@@ -841,6 +866,13 @@ class CallSession private constructor(
         // una traccia che una PeerConnection viva sta ancora leggendo e' un uso
         // dopo la liberazione, e fuori dallo heap gestito non produce
         // un'eccezione Kotlin ma un crash nativo.
+        //
+        // L'ascolto del microfono si toglie PRIMA di tutto: la chiusura della
+        // PeerConnection fa fermare la registrazione, e quella callback non deve
+        // trovare una sessione ancora convinta di dover riavviare qualcosa.
+        fermaAscoltoMicrofono?.invoke()
+        fermaAscoltoMicrofono = null
+
         runCatching { pc?.close() }
         runCatching { pc?.dispose() }
         pc = null
@@ -848,10 +880,34 @@ class CallSession private constructor(
         video?.release()
         video = null
         videoSender = null
+        audioSender = null
         runCatching { audioTrack?.dispose() }
         runCatching { audioSource?.dispose() }
         audioTrack = null
         audioSource = null
+        microfonoMutato = false
+        micStato = MicRecoveryPolicy.Stato()
+    }
+
+    /**
+     * La registrazione è caduta: si prova a riavviarla, secondo [MicRecoveryPolicy].
+     *
+     * Arriva sul thread di libwebrtc, quindi qui non si tocca altro che lo stato
+     * della raffica (volatile) e la chiamata al modulo audio, che è thread-safe.
+     * Si logga il motivo: senza, un "non ti sentivo più" a metà chiamata non
+     * lascerebbe alcuna traccia da confrontare con un log di sistema.
+     */
+    private fun onMicrofonoCaduto(motivo: String) {
+        val decisione = MicRecoveryPolicy.decidi(
+            chiamataAttiva = !ended && audioSender != null,
+            mutato = microfonoMutato,
+            ora = deps.nowMs(),
+            stato = micStato,
+        )
+        micStato = decisione.nuovoStato
+        if (!decisione.riparti) return
+        android.util.Log.w(LOG_TAG, "microfono caduto ($motivo): riavvio la registrazione")
+        deps.webrtc.riavviaRegistrazione()
     }
 
     private val observer = object : PeerConnection.Observer {

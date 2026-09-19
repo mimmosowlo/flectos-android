@@ -112,6 +112,14 @@ class StringheHardcodedTest {
         "com/flectos/data/repository/DriveRepository.kt" to setOf(
             "Il Drive richiede il login a chiave.",
             "Salvataggio del Drive non confermato: il puntatore non e' propagato ai relay. Riprova quando la connessione e' stabile.",
+            // Stesso caso dei due sopra: sono la coda tecnica di un messaggio
+            // gia' tradotto (`drive_upload_failed` / `drive_upload_failed_resumable`).
+            // Il primo e il terzo dicono che lo stream non corrisponde piu' a
+            // quello che il manifest dichiara, e servono a chi legge una
+            // segnalazione: tradurli non aiuterebbe nessuno.
+            "File cambiato o troncato durante il caricamento (",
+            "caricamento non riuscito",
+            "File più corto del previsto: ripresa non possibile",
             "video",
             "video/mp4",
         ),
@@ -140,8 +148,14 @@ class StringheHardcodedTest {
             "Nessuna pubkey",
             "Nessuna chiave privata",
         ),
-        // Nome della sorgente video in WebRTC: un identificatore di stream.
-        "com/flectos/domain/calls/WebRtcFactory.kt" to setOf("flectos-video"),
+        // Nome della sorgente video in WebRTC: un identificatore di stream. E la
+        // riga con cui la sorveglianza del microfono descrive la caduta della
+        // registrazione: un dato diagnostico che finisce nel log, mai a schermo.
+        "com/flectos/domain/calls/WebRtcFactory.kt" to setOf("flectos-video", "registrazione fermata dal sistema"),
+        // Etichette del fuoco audio perso/riottenuto: righe di log per chi
+        // indaga su un "l'audio si è abbassato a metà chiamata". L'utente non le
+        // vede, e chi legge un log confronta testi, non lingue.
+        "com/flectos/data/calls/CallAudioRouter.kt" to setOf("perso", "perso temporaneamente"),
         "com/flectos/data/calls/CallForegroundService.kt" to setOf("video"),
         // Dato diagnostico: la riga finisce nel testo del crash log salvato sul dispositivo, che l'utente copia in una segnalazione. Se cambiasse con la lingua, due report dello stesso guasto avrebbero testi diversi e non si potrebbero confrontare.
         "com/flectos/CrashLog.kt" to setOf(

@@ -1,5 +1,6 @@
 package com.flectos.data.repository
 
+import com.flectos.data.remote.BlossomUploadException
 import com.flectos.data.remote.BlossomUploader
 import com.flectos.data.remote.NostrWebSocketClient
 import com.flectos.data.remote.RelayStatus
@@ -8,14 +9,18 @@ import com.flectos.domain.crypto.KeyManager
 import com.flectos.domain.crypto.MediaCrypto
 import com.flectos.domain.crypto.Nip17
 import com.flectos.domain.drive.ATTACHMENTS_FOLDER
+import com.flectos.domain.drive.BlossomRetryPolicy
 import com.flectos.domain.drive.ChatBlobRef
 import com.flectos.domain.drive.DriveChunk
 import com.flectos.domain.drive.DriveEntry
 import com.flectos.domain.drive.DriveManifest
 import com.flectos.domain.drive.DrivePointer
+import com.flectos.domain.drive.DriveUploadException
+import com.flectos.domain.drive.DriveUploadResume
 import com.flectos.domain.drive.ManifestRef
 import com.flectos.domain.drive.ShareDescriptor
 import com.flectos.domain.drive.ShareRef
+import com.flectos.domain.drive.UploadResume
 import com.flectos.domain.drive.parseDrivePointer
 import com.flectos.domain.drive.serializeDrivePointer
 import com.flectos.domain.drive.addAttachmentEntries
@@ -120,6 +125,23 @@ class DriveRepository @Inject constructor(
     private val messageDao: MessageDao,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * Upload interrotti e riprendibili, per impronta del file.
+     *
+     * In memoria e per la sessione dell'app: la chiave del file è ciò che rende
+     * riusabili i chunk già caricati, e persisterla vorrebbe dire tenere una
+     * chiave di decifratura su disco e gestirne la pulizia. Chi chiude l'app
+     * riparte da capo, ed è una scelta dichiarata.
+     *
+     * CONSEGUENZA DA CONOSCERE: se l'utente abbandona un upload riprendibile, i
+     * chunk già caricati restano su Blossom senza che nessuno li riferisca, e
+     * consumano quota. Non è un buco silenzioso — sono visibili e cancellabili da
+     * Impostazioni → Libera spazio — e un guasto DEFINITIVO li elimina subito. Il
+     * caso che resta è «rete caduta e app chiusa», che è esattamente quello in cui
+     * l'utente vuole riprovare quando torna.
+     */
+    private val resumeByFile = java.util.concurrent.ConcurrentHashMap<String, UploadResume>()
 
     // DB-key risolta (per non ri-prompt il signer): valida per la pubkey corrente.
     @Volatile private var cachedKey: ByteArray? = null
@@ -504,6 +526,29 @@ class DriveRepository @Inject constructor(
     /**
      * Carica un file spezzandolo in chunk (memoria ~ un chunk alla volta): ogni chunk
      * è cifrato con la chiave per-file e caricato su Blossom. Poi salva il manifest.
+     *
+     * ── Attesa, ritentativi e ripresa ────────────────────────────────────────
+     *
+     * Un file da 1,55 GB sono ~50 chunk: un guasto di rete al trentesimo non deve
+     * buttare via i primi ventinove. Quindi:
+     *
+     *  - un guasto transitorio (rete caduta, 5xx, 429) si ritenta sullo STESSO
+     *    chunk, aspettando quanto chiede il server (`Retry-After`) — vedi
+     *    [BlossomRetryPolicy];
+     *  - se l'attesa è troppo lunga, o i tentativi finiscono, l'errore esce
+     *    marcato [DriveUploadException.riprendibile] e lo stato resta in memoria:
+     *    il prossimo tentativo riusa la STESSA chiave e salta i chunk già
+     *    caricati. Rigenerare la chiave renderebbe i chunk vecchi illeggibili,
+     *    che è il difetto che la ripresa esiste per non avere;
+     *  - un guasto definitivo (402 quota, 413 troppo grande, stream troncato) non
+     *    si ritenta e i chunk caricati in questo tentativo si ELIMINANO. È
+     *    un'eccezione voluta alla regola «gli orfani si liberano con Libera
+     *    spazio»: qui il file non è mai esistito, e lasciare 1 GB di blob
+     *    silenziosamente a consumare quota è il tipo di difetto che l'utente
+     *    scopre solo quando lo spazio finisce.
+     *
+     * [lastModified] entra nell'impronta della ripresa: due file con lo stesso
+     * nome e la stessa dimensione devono potersi distinguere.
      */
     suspend fun uploadFile(
         input: InputStream,
@@ -512,27 +557,82 @@ class DriveRepository @Inject constructor(
         mime: String,
         folder: String,
         current: DriveManifest,
-        onProgress: (done: Int, total: Int) -> Unit,
+        lastModified: Long = 0L,
+        onProgress: (done: Int, total: Int, attesaSec: Long?) -> Unit,
     ): DriveManifest = withContext(Dispatchers.IO) {
         driveDbKey() ?: throw IllegalStateException("Il Drive richiede il login a chiave.")
-        val fileKey = driveCrypto.generateFileKey()
+        val impronta = DriveUploadResume.impronta(name, fileSize, lastModified)
         val total = maxOf(1, ((fileSize + CHUNK_SIZE - 1) / CHUNK_SIZE).toInt())
-        val chunks = ArrayList<DriveChunk>(total)
-        input.use { ins ->
-            val buf = ByteArray(CHUNK_SIZE)
-            var idx = 0
-            while (true) {
-                val n = readFully(ins, buf)
-                if (n <= 0) break
-                val slice = if (n == buf.size) buf else buf.copyOf(n)
-                val enc = driveCrypto.encryptBytes(slice, fileKey)
-                blossomUploader.upload(enc, DRIVE_BLOSSOM_SERVER)
-                chunks.add(DriveChunk(mediaCrypto.sha256Hex(enc), enc.size.toLong()))
-                idx++
-                onProgress(idx, total)
-                if (n < buf.size) break
-            }
+        // mark/reset serve a leggere la testa del file SENZA consumarla: senza,
+        // verificare l'impronta sposterebbe lo stream e il primo chunk perderebbe
+        // i primi 64 KiB. Non tutti gli stream di ContentResolver supportano mark:
+        // il BufferedInputStream lo aggiunge.
+        val ins = if (input.markSupported()) input else java.io.BufferedInputStream(input, DriveUploadResume.TESTA_BYTE * 2)
+
+        val testaSha: String
+        var ripresa: UploadResume? = null
+        try {
+            testaSha = testaDi(ins, fileSize)
+            ripresa = resumeSalvato(impronta, total, testaSha)
+        } catch (e: Throwable) {
+            ins.close()
+            throw e
         }
+        if (ripresa == null) resumeByFile.remove(impronta)
+
+        val fileKey = ripresa?.fileKey ?: driveCrypto.generateFileKey()
+        val chunks = ArrayList<DriveChunk>(total)
+        // Sha caricati in QUESTO tentativo: se il guasto è definitivo vanno
+        // eliminati, e i chunk ripresi da un tentativo precedente no (quelli li
+        // tiene in vita lo stato di ripresa, o sono già nel manifest).
+        val nuovi = mutableListOf<String>()
+
+        try {
+            ins.use { stream ->
+                if (ripresa != null) {
+                    chunks.addAll(ripresa.chunks)
+                    saltaEsattamente(stream, DriveUploadResume.byteDaSaltare(CHUNK_SIZE, chunks.size))
+                }
+                var idx = chunks.size
+                onProgress(idx, total, null)
+                while (idx < total) {
+                    val atteso = DriveUploadResume.dimensioneChunk(idx, fileSize, CHUNK_SIZE)
+                    val buf = ByteArray(atteso)
+                    val n = readFully(stream, buf)
+                    // Un file troncato o sostituito a metà: prima si usciva dal
+                    // ciclo e si salvava un manifest che dichiarava la dimensione
+                    // piena con meno chunk, cioè un file che al download risulta
+                    // corrotto. Meglio un errore chiaro adesso.
+                    if (n != atteso) {
+                        throw DriveUploadException(
+                            "File cambiato o troncato durante il caricamento ($n byte invece di $atteso)",
+                            riprendibile = false,
+                        )
+                    }
+                    val enc = driveCrypto.encryptBytes(buf, fileKey)
+                    val sha = mediaCrypto.sha256Hex(enc)
+                    caricaChunkConAttesa(enc) { attesaSec -> onProgress(idx, total, attesaSec) }
+                    nuovi.add(sha)
+                    chunks.add(DriveChunk(sha, enc.size.toLong()))
+                    idx++
+                    onProgress(idx, total, null)
+                }
+            }
+        } catch (e: Throwable) {
+            val transitorio = e is BlossomUploadException && (e.status == null || e.status == 429 || e.status >= 500)
+            if (transitorio) {
+                // La chiave e i chunk restano: il prossimo tentativo riprende da qui.
+                resumeByFile[impronta] = UploadResume(fileKey, total, chunks.toList(), testaSha)
+                throw DriveUploadException(e.message ?: "rete non raggiungibile", riprendibile = true)
+            }
+            resumeByFile.remove(impronta)
+            // Best-effort: chi legge sta già gestendo un guasto più grave, e una
+            // cancellazione mancata non deve nasconderlo.
+            nuovi.forEach { sha -> runCatching { blossomUploader.delete(sha, DRIVE_BLOSSOM_SERVER) } }
+            if (e is DriveUploadException) throw e
+            throw DriveUploadException(e.message ?: "caricamento non riuscito", riprendibile = false)
+        }
+
         val entry = DriveEntry(
             id = UUID.randomUUID().toString(),
             name = name,
@@ -545,7 +645,73 @@ class DriveRepository @Inject constructor(
         )
         val updated = current.addEntry(entry)
         saveManifest(updated)
+        // Solo ORA lo stato di ripresa non serve più: i chunk sono nel manifest.
+        resumeByFile.remove(impronta)
         updated
+    }
+
+    /** Lo stato di ripresa salvato, se è utilizzabile per questo upload. */
+    private fun resumeSalvato(impronta: String, total: Int, testaSha: String): UploadResume? {
+        val salvato = resumeByFile[impronta] ?: return null
+        return if (DriveUploadResume.riprendibile(salvato, total, testaSha)) salvato else null
+    }
+
+    /**
+     * Sha dei primi 64 KiB, letti e "rimessi" nello stream (mark/reset).
+     *
+     * Se lo stream non torna indietro non si può verificare l'impronta: si
+     * prosegue senza, e la ripresa resta possibile solo per la geometria. Meglio
+     * che perdere 64 KiB di file.
+     */
+    private fun testaDi(ins: InputStream, fileSize: Long): String {
+        val quanti = minOf(DriveUploadResume.TESTA_BYTE.toLong(), fileSize).toInt()
+        if (quanti <= 0) return mediaCrypto.sha256Hex(ByteArray(0))
+        if (!ins.markSupported()) return ""
+        ins.mark(quanti)
+        val buf = ByteArray(quanti)
+        val n = readFully(ins, buf)
+        ins.reset()
+        return mediaCrypto.sha256Hex(if (n == quanti) buf else buf.copyOf(n))
+    }
+
+    /** Salta [quanti] byte, o lancia: uno stream corto qui significa file cambiato. */
+    private fun saltaEsattamente(ins: InputStream, quanti: Long) {
+        var rimasti = quanti
+        while (rimasti > 0) {
+            val saltati = ins.skip(rimasti)
+            if (saltati <= 0) {
+                // `skip` può restituire 0 anche senza EOF: si prova a leggere un
+                // byte, e solo il -1 dice che il file è finito prima del previsto.
+                if (ins.read() < 0) {
+                    throw DriveUploadException("File più corto del previsto: ripresa non possibile", riprendibile = false)
+                }
+                rimasti--
+                continue
+            }
+            rimasti -= saltati
+        }
+    }
+
+    /**
+     * Carica un chunk, aspettando quando il guasto è transitorio.
+     *
+     * L'attesa è quella decisa da [BlossomRetryPolicy], e viene riportata alla UI
+     * mentre è in corso: una barra ferma senza spiegazione è la cosa che fa
+     * sembrare rotta un'app che sta solo aspettando.
+     */
+    private suspend fun caricaChunkConAttesa(enc: ByteArray, onAttesa: (Long) -> Unit) {
+        var tentativo = 1
+        while (true) {
+            try {
+                blossomUploader.upload(enc, DRIVE_BLOSSOM_SERVER)
+                return
+            } catch (e: Throwable) {
+                val attesaMs = BlossomRetryPolicy.attesaMs(e, tentativo) ?: throw e
+                onAttesa((attesaMs + 999) / 1000)
+                delay(attesaMs)
+                tentativo++
+            }
+        }
     }
 
     /** Scarica un file streammando i chunk decifrati su `out` (niente file intero in RAM). */

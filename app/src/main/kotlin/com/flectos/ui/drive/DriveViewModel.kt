@@ -6,6 +6,7 @@ import com.flectos.data.repository.DriveRepository
 import com.flectos.data.repository.ManifestLoad
 import com.flectos.domain.drive.DriveEntry
 import com.flectos.domain.drive.DriveManifest
+import com.flectos.domain.drive.DriveUploadException
 import com.flectos.domain.drive.allFolders
 import com.flectos.domain.drive.filesIn
 import com.flectos.domain.drive.normFolder
@@ -191,18 +192,32 @@ class DriveViewModel @Inject constructor(
 
     // --- Operazioni sui file --------------------------------------------------
 
-    fun upload(input: InputStream, size: Long, name: String, mime: String) {
+    fun upload(input: InputStream, size: Long, name: String, mime: String, lastModified: Long = 0L) {
         val cur = manifest ?: return
         val folder = currentFolder
         viewModelScope.launch {
             _busy.value = Avanzamento(R.string.drive_busy_upload_short)
             runCatching {
-                driveRepository.uploadFile(input, size, name, mime, folder, cur) { done, total ->
-                    _busy.value = Avanzamento(R.string.drive_busy_upload, "$done/$total")
+                driveRepository.uploadFile(input, size, name, mime, folder, cur, lastModified) { done, total, attesaSec ->
+                    // L'attesa la chiede il server (429 con Retry-After): senza
+                    // dirla, la barra ferma sembra un'app bloccata.
+                    _busy.value = if (attesaSec != null) {
+                        Avanzamento(R.string.drive_busy_upload_waiting, attesaSec.toString())
+                    } else {
+                        Avanzamento(R.string.drive_busy_upload, "$done/$total")
+                    }
                 }
             }.onSuccess { m -> manifest = m; publishReady() }
-                .onFailure {
-                    _state.value = DriveUiState.Error(ErroreUi(R.string.drive_upload_failed, it.message))
+                .onFailure { e ->
+                    // «Riprova» e «riprova e ricarica 1,5 GB» sono due cose
+                    // diverse, e l'utente deve saperlo PRIMA di decidere.
+                    val riprendibile = (e as? DriveUploadException)?.riprendibile == true
+                    _state.value = DriveUiState.Error(
+                        ErroreUi(
+                            if (riprendibile) R.string.drive_upload_failed_resumable else R.string.drive_upload_failed,
+                            e.message,
+                        )
+                    )
                 }
             _busy.value = null
         }

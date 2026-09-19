@@ -42,6 +42,7 @@ class CallForegroundService : Service() {
     @Inject lateinit var notifier: CallNotifier
     @Inject lateinit var audioRouter: CallAudioRouter
     @Inject lateinit var calls: CallManager
+    @Inject lateinit var deviceLocks: CallDeviceLocks
 
     private var audioConfigurato = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -76,6 +77,12 @@ class CallForegroundService : Service() {
 
         nomePeer = nome
         videoDichiarato = video
+        // Da qui alla fine della chiamata: CPU sveglia e radio Wi-Fi a piena
+        // velocità. Il foreground service tiene vivo il PROCESSO, questi due
+        // tengono vivo il flusso audio quando lo schermo è spento — vedi
+        // CallDeviceLocks. Si prendono DOPO il foreground: se il sistema rifiuta
+        // quello, non c'è niente da tenere sveglio.
+        deviceLocks.acquire()
         configuraAudio(video)
         osservaVideo()
         // START_NOT_STICKY: una chiamata non ha senso di essere resuscitata dal
@@ -152,6 +159,9 @@ class CallForegroundService : Service() {
         scope.cancel()
         videoJob = null
         audioRouter.stop()
+        // Sempre, anche se qualcosa sopra ha lanciato: un wake lock dimenticato
+        // non si nota e consuma la batteria di chi lo lascia in giro.
+        deviceLocks.release()
     }
 
     companion object {

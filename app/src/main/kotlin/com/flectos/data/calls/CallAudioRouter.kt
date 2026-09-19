@@ -1,7 +1,9 @@
 package com.flectos.data.calls
 
 import android.content.Context
+import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
 import android.util.Log
@@ -45,6 +47,38 @@ class CallAudioRouter @Inject constructor(
 
     private val audio = context.getSystemService(AudioManager::class.java)
 
+    /**
+     * La richiesta di fuoco audio, costruita una volta.
+     *
+     * `AUDIOFOCUS_GAIN_TRANSIENT` è quello che si chiede per una conversazione:
+     * temporaneo (chi ascoltava musica la riprende quando la chiamata finisce) e
+     * con `setWillPauseWhenDucked`, cioè se qualcuno vuole abbassarci preferiamo
+     * che si fermi — una voce abbassata a metà è incomprensibile.
+     *
+     * `USAGE_VOICE_COMMUNICATION` non è decorativo: è l'attributo che il sistema
+     * legge per instradare la voce sulla capsula invece che sull'altoparlante
+     * multimediale.
+     */
+    private val focusRequest: AudioFocusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+        .setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build()
+        )
+        .setWillPauseWhenDucked(true)
+        .setOnAudioFocusChangeListener { stato ->
+            val nome = when (stato) {
+                AudioManager.AUDIOFOCUS_LOSS -> "perso"
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> "perso temporaneamente"
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> "da abbassare"
+                AudioManager.AUDIOFOCUS_GAIN -> "riottenuto"
+                else -> "stato $stato"
+            }
+            Log.i(TAG, "audio focus $nome (la chiamata continua)")
+        }
+        .build()
+
     private val _devices = MutableStateFlow<List<AudioOut>>(emptyList())
     /** Uscite disponibili adesso. Vuota fuori dalla chiamata. */
     val devices: StateFlow<List<AudioOut>> = _devices.asStateFlow()
@@ -67,12 +101,33 @@ class CallAudioRouter @Inject constructor(
      * MODE_IN_COMMUNICATION è il presupposto di tutto il resto: senza, la voce
      * esce a volume media invece che a volume chiamata e la cancellazione d'eco
      * hardware non entra mai in funzione — in vivavoce l'altro sente sé stesso.
+     *
+     * L'AUDIO FOCUS va chiesto nello stesso momento, e non era mai stato chiesto.
+     * Non è una formalità: è il modo con cui si dice al sistema (e alle altre app)
+     * che l'audio in corso è una conversazione. Senza, una notifica sonora o una
+     * app musicale che riprende non hanno motivo di abbassarsi né di fermarsi, e
+     * su alcuni dispositivi il modo `IN_COMMUNICATION` viene riportato a `NORMAL`
+     * da chi arriva dopo — con la conseguenza che l'instradamento su capsula e la
+     * cancellazione d'eco decadono a metà chiamata.
+     *
+     * Sul fuoco perso non si fa nulla, ed è una scelta: una chiamata non si mette
+     * in pausa. Lo si annota soltanto, perché se qualcuno segnala "l'audio si è
+     * abbassato a metà conversazione" la causa è quasi sempre questa, e senza una
+     * riga di log non ci sarebbe modo di saperlo.
      */
     fun start(video: Boolean) {
         runCatching { audio?.mode = AudioManager.MODE_IN_COMMUNICATION }
+        richiediFuoco()
         sceltaManuale = false
         aggiornaDispositivi()
         applica(video)
+    }
+
+    private fun richiediFuoco() {
+        val am = audio ?: return
+        runCatching { am.requestAudioFocus(focusRequest) }.onFailure {
+            Log.w(TAG, "audio focus non concesso: ${it.message}")
+        }
     }
 
     /**
@@ -164,6 +219,9 @@ class CallAudioRouter @Inject constructor(
                 audio?.isSpeakerphoneOn = false
             }
             audio?.mode = AudioManager.MODE_NORMAL
+            // Restituire il fuoco e' cio' che fa ripartire la musica di chi
+            // l'aveva messa in pausa accettando la chiamata.
+            audio?.abandonAudioFocusRequest(focusRequest)
         }
         _devices.value = emptyList()
         _selected.value = null

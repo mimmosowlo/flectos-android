@@ -109,9 +109,19 @@ fun DriveScreen(
                     if (!c.isNull(1)) size = c.getLong(1)
                 }
             }
+            // Data di modifica: entra nell'impronta della RIPRESA, e serve a
+            // distinguere due file con lo stesso nome e la stessa dimensione.
+            // Non tutti i provider la espongono: senza, l'impronta resta
+            // nome+dimensione, che è quello che c'era prima di questo campo.
+            var lastModified = 0L
+            runCatching {
+                resolver.query(uri, arrayOf(android.provider.DocumentsContract.Document.COLUMN_LAST_MODIFIED), null, null, null)?.use { c ->
+                    if (c.moveToFirst() && !c.isNull(0)) lastModified = c.getLong(0)
+                }
+            }
             val mime = resolver.getType(uri) ?: "application/octet-stream"
             val input = resolver.openInputStream(uri)
-            if (input != null) viewModel.upload(input, size, name, mime)
+            if (input != null) viewModel.upload(input, size, name, mime, lastModified)
             else Toast.makeText(
                 context,
                 context.getString(R.string.drive_file_unreadable),

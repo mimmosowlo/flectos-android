@@ -23,6 +23,14 @@
          chiamata muore a meta' frase. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <!-- Chiamate: il servizio in foreground impedisce al sistema di sospendere il
+         PROCESSO, ma non che il SoC vada in sospensione profonda e che la radio
+         Wi-Fi entri in risparmio energetico. Con lo schermo spento e il telefono
+         fermo i pacchetti RTP accumulano ritardo, e la chiamata si sente a
+         scatti. Durante la chiamata si tengono PARTIAL_WAKE_LOCK (NON un lock
+         sullo schermo: il display deve potersi spegnere) e un WifiLock, che
+         richiedono entrambi questo permesso. Vedi CallDeviceLocks. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Porta in primo piano la schermata di chiamata a telefono bloccato. Se il
          sistema non lo concede (dall'API 34 e' riservato a chiamate e sveglie)
          la notifica degrada da sola a heads-up: si vede comunque. -->
