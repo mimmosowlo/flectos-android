@@ -21,6 +21,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import com.flectos.domain.settings.BloccoAppPolicy
 import com.flectos.data.local.BiometricRepository
 import com.flectos.data.local.DatabaseHolder
 import com.flectos.data.local.ThemePreference
@@ -452,20 +453,20 @@ class MainActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         val elapsed = if (backgroundedAt > 0) System.currentTimeMillis() - backgroundedAt else 0L
-        // Durante una chiamata NON si blocca. In una chiamata vocale il telefono
-        // sta in tasca con lo schermo spento per minuti — è la norma, non il caso
-        // limite — e al ritorno l'utente deve trovare i comandi della chiamata
-        // (muto, vivavoce, riaggancia), non una richiesta di impronta. La
-        // chiamata È l'interazione in corso: chiedere di autenticarsi per
-        // riagganciare sarebbe un ostacolo messo in mezzo a una conversazione.
-        if (elapsed > LOCK_AFTER_BG_MS && !callManager.chiamataInCorso()) {
+        // La regola sta in `BloccoAppPolicy`, che è pura e verificata: qui resta
+        // solo l'effetto. Durante una chiamata il blocco si RIMANDA e non si
+        // cancella — vedi il commento lì, è la differenza che conta.
+        val esito = BloccoAppPolicy.valuta(elapsed, LOCK_AFTER_BG_MS, callManager.chiamataInCorso())
+        if (esito == BloccoAppPolicy.Esito.BLOCCA) {
             val shouldLock = runBlocking {
                 biometricRepository.isEnabled.first() && keyManager.hasKeys() &&
                 biometricRepository.getEncryptedPassphrase() != null
             }
             if (shouldLock) _isLocked.value = true
         }
-        backgroundedAt = 0L
+        // Rimandato = il debito resta: il cronometro NON si azzera, e il primo
+        // ritorno in primo piano dopo la chiamata riscuote il blocco dovuto.
+        if (BloccoAppPolicy.azzeraCronometro(esito)) backgroundedAt = 0L
     }
 
     override fun onStop() {
