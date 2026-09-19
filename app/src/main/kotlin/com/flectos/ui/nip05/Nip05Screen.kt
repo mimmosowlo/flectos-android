@@ -68,6 +68,8 @@ import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import androidx.compose.ui.res.stringResource
+import com.flectos.R
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -80,10 +82,13 @@ fun Nip05Screen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Il mio NIP-05") },
+                title = { Text(stringResource(R.string.nip05_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Indietro")
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.common_back)
+                        )
                     }
                 },
             )
@@ -102,7 +107,11 @@ fun Nip05Screen(
                     Spacer(Modifier.height(16.dp))
                     HorizontalDivider()
                     Spacer(Modifier.height(16.dp))
-                    Text("Registra un nuovo nome", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        stringResource(R.string.nip05_register_new),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
                     Spacer(Modifier.height(12.dp))
                     RegistrationForm(ui, viewModel)
                     Spacer(Modifier.height(20.dp))
@@ -119,8 +128,7 @@ fun Nip05Screen(
 @Composable
 private fun RegistrationForm(ui: Nip05UiState, viewModel: Nip05ViewModel) {
     Text(
-        "Scegli un indirizzo @flectos.com verificabile da qualsiasi client Nostr. " +
-            "Il pagamento in sat serve solo da freno allo spam.",
+        stringResource(R.string.nip05_choose_hint),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -129,22 +137,33 @@ private fun RegistrationForm(ui: Nip05UiState, viewModel: Nip05ViewModel) {
     OutlinedTextField(
         value = ui.name,
         onValueChange = viewModel::onNameChange,
-        label = { Text("Nome") },
+        label = { Text(stringResource(R.string.nip05_name_label)) },
         singleLine = true,
         isError = ui.nameError != null || ui.availability == Availability.TAKEN,
         trailingIcon = {
             when (ui.availability) {
                 Availability.CHECKING -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                Availability.AVAILABLE -> Icon(Icons.Filled.Check, "Disponibile", tint = MaterialTheme.colorScheme.primary)
-                Availability.TAKEN -> Icon(Icons.Filled.Close, "Non disponibile", tint = MaterialTheme.colorScheme.error)
+                Availability.AVAILABLE -> Icon(
+                    Icons.Filled.Check,
+                    stringResource(R.string.nip05_available),
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Availability.TAKEN -> Icon(
+                    Icons.Filled.Close,
+                    stringResource(R.string.nip05_unavailable),
+                    tint = MaterialTheme.colorScheme.error
+                )
                 Availability.IDLE -> {}
             }
         },
         supportingText = {
-            val msg: String? = ui.nameError ?: when (ui.availability) {
-                Availability.CHECKING -> "Controllo disponibilità…"
-                Availability.AVAILABLE -> "${ui.name}@flectos.com · disponibile"
-                Availability.TAKEN -> "Già in uso, prova un altro nome."
+            val msg: String? = ui.nameError?.let {
+                stringResource(it.messageRes, it.argomento ?: 0)
+            } ?: when (ui.availability) {
+                Availability.CHECKING -> stringResource(R.string.nip05_checking)
+                Availability.AVAILABLE ->
+                    stringResource(R.string.nip05_available_long, ui.name)
+                Availability.TAKEN -> stringResource(R.string.nip05_taken)
                 Availability.IDLE -> null
             }
             if (msg != null) {
@@ -160,7 +179,11 @@ private fun RegistrationForm(ui: Nip05UiState, viewModel: Nip05ViewModel) {
     )
 
     Spacer(Modifier.height(20.dp))
-    Text("Durata", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+    Text(
+        stringResource(R.string.nip05_duration),
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.SemiBold
+    )
     Spacer(Modifier.height(8.dp))
     TIERS.forEach { tier ->
         TierOption(tier = tier, selected = ui.tier == tier, onClick = { viewModel.selectTier(tier) })
@@ -169,7 +192,11 @@ private fun RegistrationForm(ui: Nip05UiState, viewModel: Nip05ViewModel) {
 
     if (ui.actionError != null) {
         Spacer(Modifier.height(8.dp))
-        Text(ui.actionError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        Text(
+            stringResource(ui.actionError.messaggio, ui.actionError.dettaglio.orEmpty()),
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodySmall
+        )
     }
 
     Spacer(Modifier.height(16.dp))
@@ -182,9 +209,9 @@ private fun RegistrationForm(ui: Nip05UiState, viewModel: Nip05ViewModel) {
         if (reserving) {
             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
             Spacer(Modifier.size(8.dp))
-            Text("Creo l'invoice…")
+            Text(stringResource(R.string.nip05_creating_invoice))
         } else {
-            Text("Registra · ${ui.tier.priceSat} sat")
+            Text(stringResource(R.string.nip05_register_amount, ui.tier.priceSat))
         }
     }
 }
@@ -206,10 +233,14 @@ private fun TierOption(tier: Tier, selected: Boolean, onClick: () -> Unit) {
         ) {
             RadioButton(selected = selected, onClick = onClick)
             Column(Modifier.weight(1f)) {
-                Text(tier.label, fontWeight = FontWeight.SemiBold)
-                Text(tier.hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(tier.labelRes), fontWeight = FontWeight.SemiBold)
+                Text(
+                    stringResource(tier.hintRes),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
-            Text("${tier.priceSat} sat", fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.sat_amount, tier.priceSat), fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -224,7 +255,10 @@ private fun InvoiceSection(ui: Nip05UiState) = Column(modifier = Modifier.fillMa
 
     Text("${ui.invoiceName}@flectos.com", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
     Spacer(Modifier.height(4.dp))
-    Text("Paga $amount sat per attivarlo.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(
+        stringResource(R.string.nip05_pay_amount, amount?.toInt() ?: 0),
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
     Spacer(Modifier.height(16.dp))
 
     if (bolt11 != null) {
@@ -239,7 +273,7 @@ private fun InvoiceSection(ui: Nip05UiState) = Column(modifier = Modifier.fillMa
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
                     .padding(8.dp),
             ) {
-                Image(bitmap = qr!!.asImageBitmap(), contentDescription = "QR dell'invoice Lightning", modifier = Modifier.fillMaxSize())
+                Image(bitmap = qr!!.asImageBitmap(), contentDescription = stringResource(R.string.nip05_qr_content_description), modifier = Modifier.fillMaxSize())
             }
             Spacer(Modifier.height(16.dp))
         }
@@ -249,11 +283,15 @@ private fun InvoiceSection(ui: Nip05UiState) = Column(modifier = Modifier.fillMa
                 runCatching {
                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("lightning:$bolt11")))
                 }.onFailure {
-                    Toast.makeText(context, "Nessun wallet Lightning installato", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.nip05_no_wallet),
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
             },
             modifier = Modifier.fillMaxWidth(),
-        ) { Text("Apri nel wallet") }
+        ) { Text(stringResource(R.string.settings_open_in_wallet)) }
 
         Spacer(Modifier.height(8.dp))
         OutlinedButton(
@@ -263,13 +301,18 @@ private fun InvoiceSection(ui: Nip05UiState) = Column(modifier = Modifier.fillMa
                 copied = true
             },
             modifier = Modifier.fillMaxWidth(),
-        ) { Text(if (copied) "✓ Invoice copiata" else "Copia invoice") }
+        ) {
+            Text(
+                if (copied) stringResource(R.string.nip05_invoice_copied)
+                else stringResource(R.string.settings_copy_invoice)
+            )
+        }
         if (copied) {
             LaunchedEffect(Unit) { delay(2000); copied = false }
         }
     } else {
         Text(
-            "Invoice non disponibile. Riprova più tardi.",
+            stringResource(R.string.nip05_invoice_unavailable),
             color = MaterialTheme.colorScheme.error,
         )
     }
@@ -278,7 +321,10 @@ private fun InvoiceSection(ui: Nip05UiState) = Column(modifier = Modifier.fillMa
     Row(verticalAlignment = Alignment.CenterVertically) {
         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
         Spacer(Modifier.size(10.dp))
-        Text("In attesa del pagamento…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            stringResource(R.string.settings_waiting_payment),
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
@@ -296,17 +342,25 @@ private fun ActivatedSection(ui: Nip05UiState, onDone: () -> Unit, onAnother: ()
             modifier = Modifier.size(64.dp),
         )
         Spacer(Modifier.height(16.dp))
-        Text("${ui.invoiceName}@flectos.com è attivo!", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text(
+            stringResource(R.string.nip05_activated, ui.invoiceName),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold
+        )
         Spacer(Modifier.height(8.dp))
         Text(
-            "È già verificabile da qualsiasi client Nostr.",
+            stringResource(R.string.nip05_activated_body),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(24.dp))
-        Button(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text("Fine") }
+        Button(onClick = onDone, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.common_done))
+        }
         Spacer(Modifier.height(8.dp))
-        OutlinedButton(onClick = onAnother, modifier = Modifier.fillMaxWidth()) { Text("Registra un altro nome") }
+        OutlinedButton(onClick = onAnother, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.nip05_register_new))
+        }
     }
 }
 
@@ -316,19 +370,19 @@ private fun HowItWorksSection() {
     var expanded by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
         TextButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth()) {
-            Text("Come funziona e termini", modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.nip05_how_it_works), modifier = Modifier.weight(1f))
             Text(if (expanded) "▲" else "▼")
         }
         if (expanded) {
             Column(Modifier.padding(horizontal = 4.dp)) {
-                Bullet("È un identificativo @flectos.com verificabile da qualsiasi client Nostr; non è un account, la tua chiave resta tua.")
-                Bullet("Il pagamento in sat è un freno allo spam: non è rimborsabile.")
-                Bullet("Ogni nome ha una durata (1 o 5 anni, oppure a vita); prima della scadenza ricevi un promemoria via messaggio cifrato.")
-                Bullet("Puoi revocare un nome e ripristinarlo gratis entro 7 giorni; dopo torna libero per tutti.")
-                Bullet("Privacy: nessuna email, nessun dato personale.")
+                Bullet(stringResource(R.string.nip05_help_identifier))
+                Bullet(stringResource(R.string.nip05_help_spam))
+                Bullet(stringResource(R.string.nip05_help_duration))
+                Bullet(stringResource(R.string.nip05_help_revoke))
+                Bullet(stringResource(R.string.nip05_help_privacy))
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "I promemoria arrivano SOLO dall'account di servizio Flectos:",
+                    stringResource(R.string.nip05_help_reminders),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -338,7 +392,7 @@ private fun HowItWorksSection() {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    "Diffida di messaggi simili da altri mittenti.",
+                    stringResource(R.string.nip05_help_beware),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

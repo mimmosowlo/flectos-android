@@ -41,6 +41,8 @@ import com.flectos.data.repository.BlossomBlob
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import androidx.compose.ui.res.stringResource
+import com.flectos.R
 
 private enum class SortMode { SIZE, DATE }
 
@@ -65,36 +67,50 @@ fun StorageCleanupModal(
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.padding(20.dp).widthIn(max = 400.dp)) {
-                Text("Libera spazio", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(
+                    stringResource(R.string.settings_storage_free),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
                 Spacer(Modifier.height(10.dp))
                 when (val s = state) {
                     is StorageCleanupState.Loading -> PurchaseLoading()
                     is StorageCleanupState.Error ->
-                        Text(s.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        Text(
+                            stringResource(s.errore.messaggio, s.errore.dettaglio.orEmpty()),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
                     is StorageCleanupState.Ready -> {
                         if (s.orphans.isEmpty()) {
                             Text(
-                                "Niente da liberare: tutti i blob sono in uso.",
+                                stringResource(R.string.settings_cleanup_nothing),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         } else {
                             Text(
-                                "${s.orphans.size} blob orfani · ${fmtBytes(s.reclaimable)} recuperabili",
+                                "${s.orphans.size} " +
+                                    stringResource(R.string.settings_cleanup_orphans) +
+                                    " (${fmtBytes(s.reclaimable)})",
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                "Chunk di file eliminati o vecchie versioni dell'indice. I file in uso e l'indice corrente sono protetti.",
+                                stringResource(R.string.settings_cleanup_hint),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Spacer(Modifier.height(10.dp))
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Ordina:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                FilterChip(selected = sort == SortMode.SIZE, onClick = { sort = SortMode.SIZE }, label = { Text("Dimensione") })
-                                FilterChip(selected = sort == SortMode.DATE, onClick = { sort = SortMode.DATE }, label = { Text("Data") })
+                                Text(
+                                    stringResource(R.string.settings_cleanup_sort),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                FilterChip(selected = sort == SortMode.SIZE, onClick = { sort = SortMode.SIZE }, label = { Text(stringResource(R.string.settings_cleanup_size)) })
+                                FilterChip(selected = sort == SortMode.DATE, onClick = { sort = SortMode.DATE }, label = { Text(stringResource(R.string.settings_cleanup_date)) })
                             }
                             Spacer(Modifier.height(8.dp))
                             val sorted = remember(s.orphans, sort) {
@@ -124,9 +140,13 @@ fun StorageCleanupModal(
                             ) {
                                 Text(
                                     when {
-                                        busy -> "Elimino…"
-                                        selBlobs.isEmpty() -> "Seleziona elementi da eliminare"
-                                        else -> "Elimina ${selBlobs.size} · libera ${fmtBytes(selSize)}"
+                                        busy -> stringResource(R.string.settings_cleanup_deleting)
+                                        selBlobs.isEmpty() ->
+                                            stringResource(R.string.settings_cleanup_select)
+                                        else -> stringResource(
+                                            R.string.settings_cleanup_delete,
+                                            fmtBytes(selSize)
+                                        )
                                     }
                                 )
                             }
@@ -136,14 +156,21 @@ fun StorageCleanupModal(
                                 enabled = !busy,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Text("Elimina tutto · ${fmtBytes(s.reclaimable)}")
+                                Text(
+                                    stringResource(
+                                        R.string.settings_cleanup_delete_all,
+                                        fmtBytes(s.reclaimable)
+                                    )
+                                )
                             }
                         }
                     }
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDismiss) { Text("Chiudi") }
+                    TextButton(onClick = onDismiss) {
+                        Text(stringResource(R.string.common_close))
+                    }
                 }
             }
         }
@@ -161,7 +188,7 @@ private fun BlobRow(blob: BlossomBlob, checked: Boolean, onToggle: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Text(typeLabel(blob.type), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                blob.sha256.take(10) + "… · " + (if (blob.uploaded > 0) DATE_FMT.format(Date(blob.uploaded * 1000)) else "—"),
+                blob.sha256.take(10) + "… · " + (if (blob.uploaded > 0) dataBlob(blob.uploaded) else "—"),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -173,13 +200,17 @@ private fun BlobRow(blob: BlossomBlob, checked: Boolean, onToggle: () -> Unit) {
     }
 }
 
-private val DATE_FMT = SimpleDateFormat("d MMM yyyy", Locale.getDefault())
+// Formato di sistema per la lingua in uso (GLOSSARIO §4.4).
+private fun dataBlob(secondi: Long): String =
+    java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
+        .format(Date(secondi * 1000))
 
+@Composable
 private fun typeLabel(type: String?): String = when (type) {
-    "application/vnd.flectos.backup" -> "Backup"
-    "application/vnd.flectos.drive-manifest" -> "Indice Drive"
-    "application/vnd.flectos.drive-share" -> "Condivisione"
-    else -> "File / allegato"
+    "application/vnd.flectos.backup" -> stringResource(R.string.settings_backup)
+    "application/vnd.flectos.drive-manifest" -> stringResource(R.string.settings_cleanup_drive_index)
+    "application/vnd.flectos.drive-share" -> stringResource(R.string.settings_cleanup_share)
+    else -> stringResource(R.string.settings_cleanup_file)
 }
 
 private fun fmtBytes(n: Long): String = when {

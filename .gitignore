@@ -19,3 +19,11 @@ local.properties
 # OS
 .DS_Store
 Thumbs.db
+
+# Cache del compilatore Kotlin 2.x (sessioni e log del daemon): si rigenera a
+# ogni build ed e' locale alla macchina.
+.kotlin/
+
+# Bytecode Python degli script di verifica in scripts/.
+__pycache__/
+*.pyc

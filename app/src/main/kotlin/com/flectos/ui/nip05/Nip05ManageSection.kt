@@ -36,6 +36,8 @@ import com.flectos.domain.model.Tier
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import androidx.compose.ui.res.stringResource
+import com.flectos.R
 
 /** Pannello "I miei nomi": lista delle entry possedute + azioni (Fase 3a). */
 @Composable
@@ -43,14 +45,17 @@ fun MyNamesSection(ui: Nip05UiState, viewModel: Nip05ViewModel) {
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "I miei nomi",
+                stringResource(R.string.nip05_my_names),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f),
             )
             if (ui.namesLoaded) {
                 IconButton(onClick = viewModel::loadMyNames, enabled = !ui.namesLoading) {
-                    Icon(Icons.Filled.Refresh, contentDescription = "Aggiorna")
+                    Icon(
+                        Icons.Filled.Refresh,
+                        contentDescription = stringResource(R.string.nip05_refresh)
+                    )
                 }
             }
         }
@@ -59,16 +64,19 @@ fun MyNamesSection(ui: Nip05UiState, viewModel: Nip05ViewModel) {
             ui.namesLoading -> Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 Spacer(Modifier.size(10.dp))
-                Text("Carico…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    stringResource(R.string.nip05_loading),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             !ui.namesLoaded -> OutlinedButton(
                 onClick = viewModel::loadMyNames,
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("Carica i miei nomi") }
+            ) { Text(stringResource(R.string.nip05_load_names)) }
 
             ui.myNames.isEmpty() -> Text(
-                "Non hai ancora registrato nomi.",
+                stringResource(R.string.nip05_no_names),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -86,7 +94,11 @@ fun MyNamesSection(ui: Nip05UiState, viewModel: Nip05ViewModel) {
 
         if (ui.rowError != null) {
             Spacer(Modifier.height(4.dp))
-            Text(ui.rowError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            Text(
+                stringResource(ui.rowError),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall
+            )
         }
     }
 }
@@ -114,7 +126,7 @@ private fun MyNameRow(n: MyName, busy: Boolean, currentNip05: String?, viewModel
             if (isCurrent) {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "● È il tuo NIP-05 attuale",
+                    stringResource(R.string.nip05_current),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -124,7 +136,7 @@ private fun MyNameRow(n: MyName, busy: Boolean, currentNip05: String?, viewModel
                     onClick = { viewModel.useAsMyNip05(n.name) },
                     enabled = !busy,
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("Usa come mio NIP-05") }
+                ) { Text(stringResource(R.string.nip05_use_as_mine)) }
             }
 
             if (canRenew || isActive || canRestore) {
@@ -132,14 +144,18 @@ private fun MyNameRow(n: MyName, busy: Boolean, currentNip05: String?, viewModel
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (canRenew) {
                         Button(onClick = { viewModel.renew(n.name, n.tier ?: Tier.ONE_YEAR) }, enabled = !busy) {
-                            Text("Rinnova")
+                            Text(stringResource(R.string.nip05_renew))
                         }
                     }
                     if (isActive) {
-                        OutlinedButton(onClick = { confirmRevoke = true }, enabled = !busy) { Text("Revoca") }
+                        OutlinedButton(onClick = { confirmRevoke = true }, enabled = !busy) {
+                            Text(stringResource(R.string.nip05_revoke))
+                        }
                     }
                     if (canRestore) {
-                        Button(onClick = { viewModel.restore(n.name) }, enabled = !busy) { Text("Ripristina") }
+                        Button(onClick = { viewModel.restore(n.name) }, enabled = !busy) {
+                            Text(stringResource(R.string.nip05_restore))
+                        }
                     }
                     if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 }
@@ -150,29 +166,49 @@ private fun MyNameRow(n: MyName, busy: Boolean, currentNip05: String?, viewModel
     if (confirmRevoke) {
         AlertDialog(
             onDismissRequest = { confirmRevoke = false },
-            title = { Text("Revocare ${n.name}@flectos.com?") },
-            text = { Text("Smetterà di risolvere. Potrai ripristinarlo gratis entro 7 giorni, poi tornerà libero.") },
+            title = {
+                Text(stringResource(R.string.nip05_revoke_title, "${n.name}@flectos.com"))
+            },
+            text = { Text(stringResource(R.string.nip05_revoke_body)) },
             confirmButton = {
-                TextButton(onClick = { confirmRevoke = false; viewModel.revoke(n.name) }) { Text("Revoca") }
+                TextButton(onClick = { confirmRevoke = false; viewModel.revoke(n.name) }) {
+                    Text(stringResource(R.string.nip05_revoke))
+                }
             },
             dismissButton = {
-                TextButton(onClick = { confirmRevoke = false }) { Text("Annulla") }
+                TextButton(onClick = { confirmRevoke = false }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
             },
         )
     }
 }
 
+/**
+ * La riga di stato di un nome.
+ *
+ * La data la formatta il sistema per la lingua in uso (GLOSSARIO §4.4):
+ * `dd/MM/yyyy` e' un formato italiano, e in inglese avrebbe comunque scritto
+ * giorno-prima-del-mese.
+ */
+@Composable
 private fun statusLine(n: MyName, now: Long): String {
-    val sdf = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault())
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    val sdf = java.text.DateFormat.getDateInstance(java.text.DateFormat.SHORT, locale)
     fun fmt(ts: Long?): String = ts?.let { sdf.format(Date(it * 1000)) } ?: ""
     return when (n.status) {
         EntryStatus.ACTIVE ->
-            if (n.expiresAt == null) "Attivo · a vita" else "Attivo · scade il ${fmt(n.expiresAt)}"
-        EntryStatus.GRACE -> "In scadenza · rinnova entro il ${fmt(n.graceUntil)}"
-        EntryStatus.PENDING -> "In attesa di pagamento"
+            if (n.expiresAt == null) stringResource(R.string.nip05_state_lifetime)
+            else stringResource(R.string.nip05_state_expires, fmt(n.expiresAt))
+        EntryStatus.GRACE ->
+            stringResource(R.string.nip05_state_grace, fmt(n.graceUntil))
+        EntryStatus.PENDING -> stringResource(R.string.nip05_state_pending)
         EntryStatus.REVOKED ->
-            if (n.graceUntil != null && n.graceUntil > now) "Revocato · ripristinabile fino al ${fmt(n.graceUntil)}"
-            else "Revocato"
-        EntryStatus.FREE -> "Libero"
+            if (n.graceUntil != null && n.graceUntil > now) {
+                stringResource(R.string.nip05_state_revoked_until, fmt(n.graceUntil))
+            } else {
+                stringResource(R.string.nip05_state_revoked)
+            }
+        EntryStatus.FREE -> stringResource(R.string.nip05_state_free)
     }
 }

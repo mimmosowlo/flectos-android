@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.flectos.R
 
 /** Un'uscita audio selezionabile durante la chiamata. */
 data class AudioOut(
@@ -227,7 +228,7 @@ class CallAudioRouter @Inject constructor(
         // molto più utile della parola "Bluetooth".
         AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
         AudioDeviceInfo.TYPE_BLE_HEADSET -> nome?.takeIf { it.isNotBlank() } ?: "Bluetooth"
-        else -> nome?.takeIf { it.isNotBlank() } ?: "Altro dispositivo"
+        else -> nome?.takeIf { it.isNotBlank() } ?: context.getString(R.string.call_other_device)
     }
 
     private companion object {

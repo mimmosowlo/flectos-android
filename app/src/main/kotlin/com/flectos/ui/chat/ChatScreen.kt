@@ -51,6 +51,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import com.flectos.R
+import com.flectos.util.ErroreUi
 import com.flectos.ui.calls.CallActions
 import com.flectos.ui.theme.FlectosBrand
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -59,11 +61,13 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -89,7 +93,6 @@ import com.flectos.ui.profile.ProfileDialog
 import com.flectos.domain.crypto.NpubUtils
 import com.flectos.util.SafeMime
 import java.io.File
-import java.text.SimpleDateFormat
 import java.util.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -108,8 +111,15 @@ private sealed interface ChatListItem {
 // separatore "N non letti" subito prima del primo messaggio RICEVUTO dopo il confine
 // (unreadBoundary = più recente tra ultima apertura e ultimo inviato). N = ricevuti
 // dopo il confine, coerente col badge nella lista conversazioni.
-private fun List<MessageEntity>.toChatListItems(unreadBoundary: Long): List<ChatListItem> {
-    val formatter = SimpleDateFormat("d MMMM yyyy", Locale.getDefault())
+private fun List<MessageEntity>.toChatListItems(
+    unreadBoundary: Long,
+    locale: Locale
+): List<ChatListItem> {
+    // Il formato lo decide il sistema per la lingua in uso (GLOSSARIO §4.4):
+    // «5 marzo 2026» in italiano, «March 5, 2026» in inglese. Il pattern
+    // `d MMMM yyyy` era italiano per costruzione, e in inglese avrebbe prodotto
+    // comunque «March 5 2026» con l'ordine sbagliato.
+    val formatter = java.text.DateFormat.getDateInstance(java.text.DateFormat.LONG, locale)
     var lastDate = ""
     val unreadCount = if (unreadBoundary > 0L)
         count { !it.isOwn && it.createdAt > unreadBoundary } else 0
@@ -189,7 +199,12 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
         val lastOwnTs = messages.lastOrNull { it.isOwn }?.createdAt ?: 0L
         maxOf(snapshot, lastOwnTs)
     }
-    val chatItems = remember(messages, unreadBoundary) { messages.toChatListItems(unreadBoundary) }
+    // La lingua entra fra le chiavi del `remember`: senza, cambiando lingua le
+    // date gia' calcolate resterebbero nella lingua di prima.
+    val locale = LocalConfiguration.current.locales[0]
+    val chatItems = remember(messages, unreadBoundary, locale) {
+        messages.toChatListItems(unreadBoundary, locale)
+    }
     var initialScrollDone by remember { mutableStateOf(false) }
 
     // Primo scroll: al messaggio target dalla ricerca, o al primo non letto, o all'ultimo.
@@ -259,10 +274,10 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
             if (selectedMessage != null) {
                 // Barra di selezione
                 TopAppBar(
-                    title = { Text("1 selezionato") },
+                    title = { Text(stringResource(R.string.chat_selected_one)) },
                     navigationIcon = {
                         IconButton(onClick = { selectedMessage = null }) {
-                            Icon(Icons.Default.Close, "Annulla selezione")
+                            Icon(Icons.Default.Close, stringResource(R.string.chat_clear_selection))
                         }
                     },
                     actions = {
@@ -288,22 +303,22 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                                 clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("", "")))
                             }
                             selectedMessage = null
-                        }) { Icon(Icons.Default.ContentCopy, "Copia") }
+                        }) { Icon(Icons.Default.ContentCopy, stringResource(R.string.common_copy)) }
 
                         IconButton(onClick = {
                             forwardContent = selectedMessage!!.content
                             selectedMessage = null
-                        }) { Icon(Icons.AutoMirrored.Filled.Forward, "Inoltra") }
+                        }) { Icon(Icons.AutoMirrored.Filled.Forward, stringResource(R.string.common_forward)) }
 
                         IconButton(onClick = {
                             viewModel.setReplyTo(selectedMessage)
                             selectedMessage = null
-                        }) { Icon(Icons.AutoMirrored.Filled.Reply, "Rispondi") }
+                        }) { Icon(Icons.AutoMirrored.Filled.Reply, stringResource(R.string.common_reply)) }
 
                         IconButton(onClick = {
                             deliveryFor = selectedMessage
                             selectedMessage = null
-                        }) { Icon(Icons.Default.Hub, "Dettagli consegna") }
+                        }) { Icon(Icons.Default.Hub, stringResource(R.string.chat_delivery_details)) }
 
                         IconButton(onClick = {
                             val sel = selectedMessage!!
@@ -316,7 +331,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                             }
                             selectedMessage = null
                         }) {
-                            Icon(Icons.Default.Delete, "Elimina",
+                            Icon(Icons.Default.Delete, stringResource(R.string.common_delete),
                                 tint = MaterialTheme.colorScheme.error)
                         }
                     },
@@ -356,7 +371,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                     },
                     navigationIcon = {
                         IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Indietro")
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.common_back))
                         }
                     },
                     actions = {
@@ -373,7 +388,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                             DropdownMenu(expanded = showTimerMenu, onDismissRequest = { showTimerMenu = false }) {
                                 EPHEMERAL_OPTIONS.forEach { (label, secs) ->
                                     DropdownMenuItem(
-                                        text = { Text((if (ephemeralSeconds == secs) "✓ " else "") + label) },
+                                        text = { Text((if (ephemeralSeconds == secs) "✓ " else "") + stringResource(label)) },
                                         onClick = { viewModel.setEphemeralTimer(secs); showTimerMenu = false }
                                     )
                                 }
@@ -381,7 +396,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                         }
                         CallActions(peerPubkey = viewModel.contactPubkey)
                         IconButton(onClick = { showNicknameDialog = true }) {
-                            Icon(Icons.Default.Edit, "Modifica nickname")
+                            Icon(Icons.Default.Edit, stringResource(R.string.chat_edit_nickname))
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -399,7 +414,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                "Usa la barra in alto per copiare, inoltrare o eliminare",
+                                stringResource(R.string.chat_selection_hint),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -418,10 +433,13 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(Modifier.width(8.dp))
-                            Text(error, color = MaterialTheme.colorScheme.onErrorContainer,
+                            Text(
+                                stringResource(error.messaggio, error.dettaglio.orEmpty()),
+                                color = MaterialTheme.colorScheme.onErrorContainer,
                                 style = MaterialTheme.typography.labelMedium,
-                                modifier = Modifier.weight(1f))
-                            TextButton(onClick = viewModel::clearError) { Text("OK") }
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = viewModel::clearError) { Text(stringResource(R.string.common_ok)) }
                         }
                     }
                 }
@@ -435,10 +453,13 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                                 tint = MaterialTheme.colorScheme.onErrorContainer,
                                 modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(error, color = MaterialTheme.colorScheme.onErrorContainer,
+                            Text(
+                                stringResource(error.messaggio, error.dettaglio.orEmpty()),
+                                color = MaterialTheme.colorScheme.onErrorContainer,
                                 style = MaterialTheme.typography.labelMedium,
-                                modifier = Modifier.weight(1f))
-                            TextButton(onClick = viewModel::clearUploadError) { Text("OK") }
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = viewModel::clearUploadError) { Text(stringResource(R.string.common_ok)) }
                         }
                     }
                 }
@@ -468,7 +489,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                     typingEnabled = selectedMessage == null,
                     replyTo = replyTo,
                     replyToSenderLabel = when {
-                        replyTo?.isOwn == true -> "Tu"
+                        replyTo?.isOwn == true -> stringResource(R.string.chat_you)
                         replyTo != null -> title
                         else -> null
                     },
@@ -512,7 +533,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                                 isSelected = selectedMessage?.id == msg.id,
                                 isHighlighted = highlightedMessageId == msg.id,
                                 replyToSenderLabel = when (msg.replyToIsOwn) {
-                                    true -> "Tu"
+                                    true -> stringResource(R.string.chat_you)
                                     false -> title
                                     null -> null
                                 },
@@ -585,7 +606,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     // Dialog modifica nickname
     if (showNicknameDialog) {
         NicknameDialog(
-            title = "Nickname contatto",
+            title = stringResource(R.string.chat_contact_nickname),
             currentNickname = nickname ?: "",
             onDismiss = { showNicknameDialog = false },
             onConfirm = { nick ->
@@ -628,7 +649,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
         AlertDialog(
             onDismissRequest = { reactingTo = null },
             confirmButton = {},
-            title = { Text("Reagisci") },
+            title = { Text(stringResource(R.string.chat_react)) },
             text = {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -667,19 +688,19 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     deleteDialogFor?.let { target ->
         AlertDialog(
             onDismissRequest = { deleteDialogFor = null },
-            title = { Text("Elimina messaggio") },
-            text = { Text("«Per tutti» chiede al destinatario di eliminare la sua copia. Non è garantito.") },
+            title = { Text(stringResource(R.string.chat_delete_message)) },
+            text = { Text(stringResource(R.string.chat_delete_for_everyone_body)) },
             confirmButton = {
                 TextButton(onClick = {
                     viewModel.deleteForEveryone(target)
                     deleteDialogFor = null
-                }) { Text("Per tutti", color = MaterialTheme.colorScheme.error) }
+                }) { Text(stringResource(R.string.chat_delete_for_everyone), color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
                 TextButton(onClick = {
                     viewModel.deleteMessage(target.id)
                     deleteDialogFor = null
-                }) { Text("Solo per me") }
+                }) { Text(stringResource(R.string.chat_delete_for_me)) }
             }
         )
     }
@@ -689,11 +710,16 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
 private val QUICK_REACTIONS = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
 
 // Durate del timer messaggi effimeri (NIP-40). 0 = disattivato.
+//
+// L'etichetta e' una RISORSA e non una stringa: la lista e' costruita una volta
+// sola, all'avvio del processo, e una frase risolta li' dentro resterebbe nella
+// lingua di partenza per tutta la vita dell'app — cambiare lingua non la
+// toccherebbe, perche' non c'e' nessuna ricomposizione che la rilegga.
 private val EPHEMERAL_OPTIONS = listOf(
-    "Disattivato" to 0,
-    "1 ora" to 3600,
-    "1 giorno" to 86400,
-    "1 settimana" to 604800,
+    R.string.chat_ephemeral_off to 0,
+    R.string.chat_ephemeral_1h to 3600,
+    R.string.chat_ephemeral_1d to 86400,
+    R.string.chat_ephemeral_1w to 604800,
 )
 
 // Riga di pill delle reazioni sotto una bolla.
@@ -891,7 +917,7 @@ private fun MessageBubble(
                         if (isOwn) {
                             AsyncImage(
                                 model = url,
-                                contentDescription = "Immagine",
+                                contentDescription = stringResource(R.string.chat_image),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(8.dp))
@@ -903,7 +929,7 @@ private fun MessageBubble(
                             if (showImage) {
                                 AsyncImage(
                                     model = url,
-                                    contentDescription = "Immagine",
+                                    contentDescription = stringResource(R.string.chat_image),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(8.dp))
@@ -915,7 +941,7 @@ private fun MessageBubble(
                                     onClick = { showImage = true },
                                     modifier = Modifier.padding(bottom = 4.dp)
                                 ) {
-                                    Text("Mostra immagine", color = MaterialTheme.colorScheme.primary)
+                                    Text(stringResource(R.string.chat_show_image), color = MaterialTheme.colorScheme.primary)
                                 }
                             }
                         }
@@ -933,7 +959,7 @@ private fun MessageBubble(
                                     onClick = { showAudio = true },
                                     modifier = Modifier.padding(bottom = 4.dp)
                                 ) {
-                                    Text("Riproduci audio", color = MaterialTheme.colorScheme.primary)
+                                    Text(stringResource(R.string.chat_play_audio), color = MaterialTheme.colorScheme.primary)
                                 }
                             }
                         }
@@ -943,7 +969,7 @@ private fun MessageBubble(
                         val url = message.mediaUrl!!
                         val uriHandler = LocalUriHandler.current
                         val icon = if (message.mediaType == "video") "🎬" else "📎"
-                        val label = if (message.mediaType == "video") "Video" else fileNameFromUrl(url)
+                        val label = if (message.mediaType == "video") stringResource(R.string.chat_video) else fileNameFromUrl(url)
                         Surface(
                             shape = RoundedCornerShape(8.dp),
                             color = if (isOwn) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
@@ -1048,7 +1074,7 @@ private fun UnreadSeparator(count: Int) {
             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
         )
         Text(
-            text = "$count non letti",
+            text = stringResource(R.string.chat_unread_count, count),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.primary
         )
@@ -1069,11 +1095,11 @@ private fun ForwardDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Inoltra a…") },
+        title = { Text(stringResource(R.string.chat_forward_to)) },
         text = {
             if (conversations.isEmpty()) {
                 Text(
-                    "Nessuna conversazione disponibile",
+                    stringResource(R.string.chat_no_conversations),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
@@ -1096,7 +1122,7 @@ private fun ForwardDialog(
         },
         confirmButton = {},
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Annulla") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
         }
     )
 }
@@ -1127,7 +1153,7 @@ private fun ReplyPreviewBanner(senderLabel: String, previewText: String, onDismi
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    previewText.ifBlank { "Allegato" },
+                    previewText.ifBlank { stringResource(R.string.chat_attachment) },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                     maxLines = 1,
@@ -1137,7 +1163,7 @@ private fun ReplyPreviewBanner(senderLabel: String, previewText: String, onDismi
             IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
                 Icon(
                     Icons.Default.Close,
-                    contentDescription = "Annulla risposta",
+                    contentDescription = stringResource(R.string.chat_cancel_reply),
                     modifier = Modifier.size(18.dp),
                     tint = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f)
                 )
@@ -1226,7 +1252,7 @@ private fun MessageInputBar(
                 enabled = enabled,
                 modifier = Modifier.size(40.dp)
             ) {
-                Icon(Icons.Default.AttachFile, "Allega file",
+                Icon(Icons.Default.AttachFile, stringResource(R.string.chat_attach_file),
                     tint = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
                            else MaterialTheme.colorScheme.outline)
             }
@@ -1249,7 +1275,7 @@ private fun MessageInputBar(
                 // scartato. Il limite reale è NIP-44 (65535 byte) lato invio, non
                 // qui sull'input.
                 onValueChange = { onTextChange(it) },
-                placeholder = { Text("Scrivi un messaggio…") },
+                placeholder = { Text(stringResource(R.string.chat_input_placeholder)) },
                 modifier = Modifier.weight(1f).focusRequester(focusRequester), enabled = typingEnabled,
                 maxLines = 5, shape = RoundedCornerShape(24.dp),
                 // Pill "filled" senza bordo: sfondo surfaceVariant, look di brand.
@@ -1297,7 +1323,7 @@ private fun MessageInputBar(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        Icons.AutoMirrored.Filled.Send, "Invia",
+                        Icons.AutoMirrored.Filled.Send, stringResource(R.string.common_send),
                         tint = if (canSend) FlectosBrand.onGradient()
                                else MaterialTheme.colorScheme.outline
                     )
@@ -1488,7 +1514,8 @@ private fun VoiceRecorderButton(
     ) {
         Icon(
             if (isRecording) Icons.Default.MicOff else Icons.Default.Mic,
-            contentDescription = if (isRecording) "Ferma registrazione" else "Registra audio",
+            contentDescription = if (isRecording) stringResource(R.string.chat_stop_recording)
+                else stringResource(R.string.chat_start_recording),
             tint = if (isRecording) MaterialTheme.colorScheme.error
                    else if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
                    else MaterialTheme.colorScheme.outline
@@ -1546,12 +1573,12 @@ internal fun DecryptedMediaContent(
     val context = LocalContext.current
     var consented by remember(message.id) { mutableStateOf(isOwn) }
     var bytes by remember(message.id) { mutableStateOf<ByteArray?>(null) }
-    var error by remember(message.id) { mutableStateOf<String?>(null) }
+    var errore by remember(message.id) { mutableStateOf<ErroreUi?>(null) }
     var loading by remember(message.id) { mutableStateOf(false) }
 
     LaunchedEffect(message.id, consented) {
         if (!consented || bytes != null) return@LaunchedEffect
-        loading = true; error = null
+        loading = true; errore = null
         try {
             bytes = onDecryptMedia(message)
         } catch (e: Throwable) {
@@ -1560,32 +1587,42 @@ internal fun DecryptedMediaContent(
             // allegato dall'aria del tutto normale. Il tetto in
             // BlossomUploader.download rende il caso raro, questo lo rende non
             // fatale comunque.
-            error = e.message ?: "Decrittazione media fallita"
+            // Il dettaglio tecnico, quando c'e', si mostra cosi' com'e': e' cio'
+            // che distingue un media corrotto da un file mancante. Solo se manca
+            // si ripiega sulla frase tradotta.
+            errore = when (e) {
+                is MediaDecryptException -> ErroreUi(e.messaggio)
+                else -> ErroreUi(R.string.chat_media_decrypt_failed, e.message)
+            }
         } finally {
             loading = false
         }
     }
 
+    val erroreCorrente = errore
     when {
-        error != null -> Text(
-            "⚠️ $error",
+        erroreCorrente != null -> Text(
+            "⚠️ " + (erroreCorrente.dettaglio ?: stringResource(erroreCorrente.messaggio)),
             color = MaterialTheme.colorScheme.error,
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(bottom = 4.dp)
         )
         !consented -> {
             val label = when (message.mediaType) {
-                "image" -> "Carica immagine"
-                "audio" -> "Riproduci audio"
-                "video" -> "Carica video"
-                else -> "Scarica allegato"
+                "image" -> stringResource(R.string.chat_load_image)
+                "audio" -> stringResource(R.string.chat_play_audio)
+                "video" -> stringResource(R.string.chat_load_video)
+                else -> stringResource(R.string.chat_download_attachment)
             }
             TextButton(onClick = { consented = true }, modifier = Modifier.padding(bottom = 4.dp)) {
-                Text("🔐 $label (cifrato)", color = MaterialTheme.colorScheme.primary)
+                Text(
+                    "🔐 " + stringResource(R.string.chat_encrypted_label, label),
+                    color = MaterialTheme.colorScheme.primary
+                )
             }
         }
         loading || bytes == null -> Text(
-            "🔐 Decifro l'allegato…",
+            "🔐 " + stringResource(R.string.chat_decrypting),
             color = textColor.copy(alpha = 0.7f),
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(bottom = 4.dp)
@@ -1598,10 +1635,14 @@ internal fun DecryptedMediaContent(
             val ext = when (message.mediaType) { "image" -> "img"; "audio" -> "m4a"; "video" -> "mp4"; else -> "bin" }
             val path = remember(message.id) { writeEncryptedMediaCache(context, message.id, data, ext) }
             when {
-                path == null -> Text("⚠️ Media non disponibile", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                path == null -> Text(
+                    "⚠️ " + stringResource(R.string.chat_media_unavailable),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
                 message.mediaType == "image" -> AsyncImage(
                     model = java.io.File(path),
-                    contentDescription = "Immagine",
+                    contentDescription = stringResource(R.string.chat_image),
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
@@ -1631,7 +1672,15 @@ internal fun DecryptedMediaContent(
                                         setDataAndType(uri, SafeMime.sanitize(message.mediaMime))
                                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                     }
-                                    context.startActivity(Intent.createChooser(intent, "Apri con"))
+                                    context.startActivity(
+                                        Intent.createChooser(
+                                            intent,
+                                            // `getString` e non `stringResource`: qui siamo
+                                            // dentro un `clickable`, che non e' un contesto
+                                            // di composizione.
+                                            context.getString(R.string.chat_open_with)
+                                        )
+                                    )
                                 }
                             }
                             .padding(bottom = 4.dp)
@@ -1643,7 +1692,8 @@ internal fun DecryptedMediaContent(
                         ) {
                             Text(icon)
                             Text(
-                                if (message.mediaType == "video") "Apri video" else "Apri allegato",
+                                if (message.mediaType == "video") stringResource(R.string.chat_open_video)
+                                else stringResource(R.string.chat_open_attachment),
                                 color = textColor,
                                 style = MaterialTheme.typography.bodyMedium
                             )
@@ -1717,19 +1767,27 @@ private fun AudioPlayerBubble(url: String, textColor: Color) {
             ) {
                 Icon(
                     if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = if (isPlaying) "Pausa" else "Riproduci",
+                    contentDescription = if (isPlaying) stringResource(R.string.chat_pause)
+                    else stringResource(R.string.chat_play),
                     tint = textColor,
                     modifier = Modifier.size(20.dp)
                 )
             }
         }
         Icon(Icons.Default.Mic, null, tint = textColor.copy(alpha = 0.7f), modifier = Modifier.size(14.dp))
-        Text("Messaggio vocale", color = textColor.copy(alpha = 0.85f),
+        Text(stringResource(R.string.chat_voice_message), color = textColor.copy(alpha = 0.85f),
             style = MaterialTheme.typography.bodySmall)
     }
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-private fun formatMessageTime(epochSeconds: Long): String =
-    SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(epochSeconds * 1000))
+@Composable
+private fun formatMessageTime(epochSeconds: Long): String {
+    // 24 ore in italiano, 12 con AM/PM in inglese americano: e' la differenza che
+    // il GLOSSARIO §4.4 mette in tabella, e a decidere e' il sistema.
+    val locale = LocalConfiguration.current.locales[0]
+    return java.text.DateFormat
+        .getTimeInstance(java.text.DateFormat.SHORT, locale)
+        .format(Date(epochSeconds * 1000))
+}

@@ -13,13 +13,16 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import androidx.annotation.StringRes
+import com.flectos.R
 
 sealed interface InboxPlanState {
     object Loading : InboxPlanState
     data class Plans(val tiers: List<EntitlementTier>) : InboxPlanState
     data class Invoice(val bolt11: String, val amountSat: Long?, val tier: String) : InboxPlanState
     object Success : InboxPlanState
-    data class Error(val message: String) : InboxPlanState
+    /** Il motivo, come RISORSA: il testo si risolve dove c'e' un `Context`. */
+    data class Error(@StringRes val messageRes: Int) : InboxPlanState
 }
 
 /**
@@ -44,7 +47,7 @@ class InboxPlanViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching { entitlementRepository.fetchCatalog("inbox") }
                 .onSuccess { _state.value = InboxPlanState.Plans(it) }
-                .onFailure { _state.value = InboxPlanState.Error(it.message ?: "Impossibile leggere i piani.") }
+                .onFailure { _state.value = InboxPlanState.Error(R.string.settings_plans_unavailable) }
         }
     }
 
@@ -61,10 +64,10 @@ class InboxPlanViewModel @Inject constructor(
                             startPolling(tier)
                         }
                         res.status == "active" -> _state.value = InboxPlanState.Success
-                        else -> _state.value = InboxPlanState.Error("Invoice non disponibile.")
+                        else -> _state.value = InboxPlanState.Error(R.string.settings_invoice_unavailable)
                     }
                 }
-                .onFailure { _state.value = InboxPlanState.Error(it.message ?: "Acquisto non riuscito.") }
+                .onFailure { _state.value = InboxPlanState.Error(R.string.settings_purchase_failed_short) }
         }
     }
 

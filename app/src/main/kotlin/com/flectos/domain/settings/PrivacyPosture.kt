@@ -1,5 +1,8 @@
 package com.flectos.domain.settings
 
+import androidx.annotation.StringRes
+import com.flectos.R
+
 /**
  * Quali impostazioni, COM'È CONFIGURATA ADESSO l'app, espongono qualcosa.
  *
@@ -37,7 +40,7 @@ object PrivacyPosture {
     data class Exposure(
         val id: String,
         /** Testo breve, mostrato nell'elenco del riepilogo. */
-        val label: String,
+        @StringRes val labelRes: Int,
     )
 
     /**
@@ -61,16 +64,16 @@ object PrivacyPosture {
         val out = mutableListOf<Exposure>()
 
         if (s.showExternalAvatars) {
-            out += Exposure("avatar-esterni", "Avatar caricati da server esterni")
+            out += Exposure("avatar-esterni", R.string.settings_posture_avatars)
         }
         if (s.relayDiscovery) {
-            out += Exposure("relay-discovery", "Ricerca profili sui relay altrui")
+            out += Exposure("relay-discovery", R.string.settings_posture_relay_discovery)
         }
         if (s.showConversationPreview) {
-            out += Exposure("anteprima-elenco", "Anteprima dei messaggi in elenco")
+            out += Exposure("anteprima-elenco", R.string.settings_privacy_preview)
         }
         if (isThirdPartyUpload(s.uploadServer, s.ownHost)) {
-            out += Exposure("media-terzi", "Media pubblici su un server di terzi")
+            out += Exposure("media-terzi", R.string.settings_posture_third_party)
         }
 
         // NOTA — voci presenti sul web e non ancora qui, da aggiungere INSIEME
@@ -85,9 +88,12 @@ object PrivacyPosture {
     }
 
     /** Testo del riepilogo. Vuoto = niente da segnalare. */
-    fun summary(exposures: List<Exposure>): String = when (exposures.size) {
-        0 -> ""
-        1 -> "1 impostazione ti espone."
-        else -> "${exposures.size} impostazioni ti espongono."
-    }
+    /**
+     * Quante impostazioni espongono, non la frase che lo dice.
+     *
+     * La frase e' un `<plurals>` e si risolve dove c'e' un `Context`: qui no, e
+     * un `if (n == 1)` scritto a mano e' proprio cio' che il GLOSSARIO §3
+     * vieta. Il caso zero lo gestisce gia' il banner, che ha un testo suo.
+     */
+    fun exposureCount(exposures: List<Exposure>): Int = exposures.size
 }

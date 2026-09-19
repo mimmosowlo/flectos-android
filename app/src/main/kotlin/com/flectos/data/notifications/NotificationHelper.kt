@@ -4,6 +4,7 @@ import com.flectos.R
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import androidx.annotation.StringRes
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -37,10 +38,10 @@ class NotificationHelper @Inject constructor(
     fun ensureChannels() {
         val messages = NotificationChannel(
             CHANNEL_MESSAGES,
-            "Messaggi",
+            context.getString(R.string.conv_messages_header),
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Notifiche per i nuovi messaggi ricevuti"
+            description = context.getString(R.string.notif_channel_messages_desc)
             enableVibration(true)
             enableLights(true)
             // SECURITY: contenuto messaggio MAI mostrato sulla lock screen.
@@ -49,10 +50,10 @@ class NotificationHelper @Inject constructor(
         }
         val service = NotificationChannel(
             CHANNEL_SERVICE,
-            "Servizio in background",
+            context.getString(R.string.notif_channel_service),
             NotificationManager.IMPORTANCE_LOW   // silenzioso, nessun suono
         ).apply {
-            description = "Mantiene FLECTOS connesso per ricevere i messaggi"
+            description = context.getString(R.string.notif_channel_service_desc)
             setShowBadge(false)
             lockscreenVisibility = Notification.VISIBILITY_SECRET
         }
@@ -63,8 +64,8 @@ class NotificationHelper @Inject constructor(
     /** Notifica persistente richiesta dal Foreground Service. */
     fun buildServiceNotification(): Notification =
         NotificationCompat.Builder(context, CHANNEL_SERVICE)
-            .setContentTitle("FLECTOS attivo")
-            .setContentText("In ascolto di nuovi messaggi")
+            .setContentTitle(context.getString(R.string.notif_service_title))
+            .setContentText(context.getString(R.string.notif_service_text))
             .setSmallIcon(R.drawable.ic_notification)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -82,15 +83,43 @@ class NotificationHelper @Inject constructor(
      * App con BIND_NOTIFICATION_LISTENER_SERVICE potrebbero leggere il body;
      * mostriamo solo "Nuovo messaggio" per non vanificare la cifratura E2E.
      */
+    /**
+     * Overload per chi il corpo lo ha come RISORSA e non come frase.
+     *
+     * Un repository non ha un `Context` e non deve averlo, ma sa quale frase
+     * vuole mostrare: passando l'id, la frase si risolve qui — con la lingua
+     * giusta al momento della notifica — senza dare al livello dati una
+     * dipendenza dalle risorse.
+     */
     fun showMessageNotification(
         conversationId: String,
         senderName: String,
-        body: String = "Nuovo messaggio"
+        @StringRes bodyRes: Int
+    ) = showMessageNotification(conversationId, senderName, context.getString(bodyRes))
+
+    /** Overload per chi ha come risorsa ANCHE il titolo (es. "Nuovo messaggio"). */
+    fun showMessageNotification(
+        conversationId: String,
+        @StringRes senderNameRes: Int,
+        @StringRes bodyRes: Int
+    ) = showMessageNotification(
+        conversationId,
+        context.getString(senderNameRes),
+        context.getString(bodyRes)
+    )
+
+    fun showMessageNotification(
+        conversationId: String,
+        senderName: String,
+        body: String = context.getString(R.string.notif_new_message)
     ) {
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
 
         val notification = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
-            .setContentTitle(senderName)
+            // Un gruppo senza nome (invito arrivato senza `&name=`) arriva qui
+            // con la stringa vuota: un titolo vuoto in una notifica e' peggio di
+            // un titolo generico, perche' non si capisce nemmeno da cosa arriva.
+            .setContentTitle(senderName.ifBlank { context.getString(R.string.app_name) })
             .setContentText(body)
             .setSmallIcon(R.drawable.ic_notification)
             .setAutoCancel(true)
@@ -119,8 +148,14 @@ class NotificationHelper @Inject constructor(
         }
         val summary = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Flectos")
-            .setContentText("${messageNotifs.size} nuovi messaggi")
+            .setContentTitle(context.getString(R.string.app_name))
+            .setContentText(
+                context.resources.getQuantityString(
+                    R.plurals.notif_summary,
+                    messageNotifs.size,
+                    messageNotifs.size
+                )
+            )
             .setGroup(GROUP_KEY_MESSAGES)
             .setGroupSummary(true)
             .setAutoCancel(true)

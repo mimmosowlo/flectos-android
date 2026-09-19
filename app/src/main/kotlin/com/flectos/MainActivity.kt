@@ -494,14 +494,9 @@ class MainActivity : AppCompatActivity() {
         val prefs = getSharedPreferences("flectos_ui", MODE_PRIVATE)
         if (prefs.getBoolean("battery_opt_asked", false)) return
         android.app.AlertDialog.Builder(this)
-            .setTitle("Ricezione messaggi in background")
-            .setMessage(
-                "Per ricevere i messaggi anche quando l'app è in background, " +
-                "Flectos deve essere esente dall'ottimizzazione batteria.\n\n" +
-                "Nella schermata successiva, seleziona \"Non ottimizzare\" per garantire " +
-                "la ricezione continua."
-            )
-            .setPositiveButton("Continua") { _, _ ->
+            .setTitle(getString(R.string.notif_battery_title))
+            .setMessage(getString(R.string.notif_battery_message))
+            .setPositiveButton(getString(R.string.common_continue)) { _, _ ->
                 prefs.edit().putBoolean("battery_opt_asked", true).apply()
                 try {
                     startActivity(Intent(
@@ -510,7 +505,7 @@ class MainActivity : AppCompatActivity() {
                     ))
                 } catch (_: Exception) { }
             }
-            .setNegativeButton("Non ora") { _, _ ->
+            .setNegativeButton(getString(R.string.common_not_now)) { _, _ ->
                 prefs.edit().putBoolean("battery_opt_asked", true).apply()
             }
             .show()

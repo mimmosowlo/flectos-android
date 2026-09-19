@@ -47,6 +47,9 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
+import androidx.annotation.StringRes
+import com.flectos.R
+import dagger.hilt.android.qualifiers.ApplicationContext
 
 private const val DRIVE_BLOSSOM_SERVER = "https://flectos.com/blossom"
 private const val CHUNK_SIZE = 32 * 1024 * 1024 // 32 MiB (< cap per-blob 100 MiB del server)
@@ -77,7 +80,12 @@ sealed interface ManifestLoad {
     data object Absent : ManifestLoad
     data object Unreadable : ManifestLoad
     data object Offline : ManifestLoad
-    data class Error(val message: String) : ManifestLoad
+    /**
+     * Il motivo, come RISORSA: lo mostrano la schermata Drive e la pulizia
+     * dello storage, e il livello dati non ha un `Context` per risolverlo.
+     * Vedi `JoinResult.Error`, dove la stessa scelta e' stata presa prima.
+     */
+    data class Error(@StringRes val messageRes: Int) : ManifestLoad
 }
 
 /** Esito della sola fetch del puntatore (prima del download/decrypt del blob). */
@@ -99,6 +107,9 @@ sealed interface PointerFetch {
  */
 @Singleton
 class DriveRepository @Inject constructor(
+    // Serve a UNA cosa: comporre il nome di un allegato indicizzato. Vedi
+    // `attachmentName` per il perche' quella frase non puo' stare qui.
+    @ApplicationContext private val context: android.content.Context,
     private val wsClient: NostrWebSocketClient,
     private val nip17: Nip17,
     private val keyManager: KeyManager,
@@ -398,8 +409,8 @@ class DriveRepository @Inject constructor(
     suspend fun loadManifest(): ManifestLoad = withContext(Dispatchers.IO) {
         // DB-key CANONICA (escrow-first, tutti i login) — non la dbKey() legacy
         // che diverge tra metodi di login (vedi resolveConvergedDbKey).
-        val key = driveDbKey() ?: return@withContext ManifestLoad.Error("Impossibile ottenere la chiave del Drive.")
-        val pub = keyManager.getPublicKeyHex() ?: return@withContext ManifestLoad.Error("Nessuna pubkey attiva.")
+        val key = driveDbKey() ?: return@withContext ManifestLoad.Error(R.string.drive_error_no_key)
+        val pub = keyManager.getPublicKeyHex() ?: return@withContext ManifestLoad.Error(R.string.drive_error_no_pubkey)
         // La fetch del puntatore distingue 4 stati (anti-clobber L4): se il
         // puntatore è presente ma non decifrabile, NON partiamo da vuoto.
         when (val pf = fetchPointer()) {
@@ -412,19 +423,19 @@ class DriveRepository @Inject constructor(
             is PointerFetch.Ok -> {
                 val ptr = pf.pointer
                 val blob = runCatching { blossomUploader.download("${ptr.server.trimEnd('/')}/${ptr.sha256}") }.getOrNull()
-                    ?: return@withContext ManifestLoad.Error("Manifest non scaricabile.")
+                    ?: return@withContext ManifestLoad.Error(R.string.drive_error_download)
                 val plain = runCatching { driveCrypto.decryptBytes(blob, key) }.getOrNull()
                     ?: run {
                         // Decrypt fallito con la DB-key corrente. Probabile cambio
                         // di metodo di login: prova le DB-key passate (blob at-rest
                         // locale + escrow sui relay). Se trovata, cacha e ritorna.
                         val recovered = recoverManifest(pub)
-                            ?: return@withContext ManifestLoad.Error("Manifest non decifrabile.")
+                            ?: return@withContext ManifestLoad.Error(R.string.drive_error_decrypt)
                         // Recupero OK: recuperiamo sha/prev dal puntatore (già Ok).
                         return@withContext ManifestLoad.Ok(recovered, ptr.sha256, ptr.prev)
                     }
                 val m = runCatching { gson.fromJson(String(plain, Charsets.UTF_8), DriveManifest::class.java) }.getOrNull()
-                    ?: return@withContext ManifestLoad.Error("Manifest corrotto.")
+                    ?: return@withContext ManifestLoad.Error(R.string.drive_error_corrupt)
                 ManifestLoad.Ok(m, ptr.sha256, ptr.prev)
             }
         }
@@ -630,7 +641,19 @@ class DriveRepository @Inject constructor(
 
     private fun attachmentName(msg: com.flectos.data.local.entities.MessageEntity, mime: String): String {
         val date = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(msg.createdAt * 1000))
-        val label = when (msg.mediaType) { "image" -> "Immagine"; "video" -> "Video"; "audio" -> "Audio"; else -> "File" }
+        // Il nome dell'allegato indicizzato nel Drive. Le etichette sono
+        // risorse: il nome lo legge l'utente nella lista, e un allegato
+        // indicizzato oggi con l'app in inglese si chiama «Image 2026-03-05.jpg».
+        // Il nome non e' una chiave di niente (l'identita' dell'elemento e'
+        // il suo id), quindi tradurlo non rompe i collegamenti.
+        val label = context.getString(
+            when (msg.mediaType) {
+                "image" -> R.string.drive_attachment_image
+                "video" -> R.string.drive_attachment_video
+                "audio" -> R.string.drive_attachment_audio
+                else -> R.string.drive_attachment_file
+            }
+        )
         val ext = mime.substringAfterLast('/', "bin").substringBefore(';').substringBefore('+').let {
             if (Regex("^[a-z0-9]{1,6}$", RegexOption.IGNORE_CASE).matches(it)) it.lowercase() else "bin"
         }

@@ -21,8 +21,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.flectos.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -66,7 +68,7 @@ fun GroupPicturePicker(
                 uploading -> CircularProgressIndicator(modifier = Modifier.size(24.dp), color = Color.White)
                 picture != null -> AsyncImage(
                     model = picture,
-                    contentDescription = "Foto del gruppo",
+                    contentDescription = stringResource(R.string.group_picture),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -79,7 +81,7 @@ fun GroupPicturePicker(
         }
         if (picture != null && !uploading) {
             TextButton(onClick = onRemove) {
-                Text("Rimuovi foto", style = MaterialTheme.typography.labelSmall)
+                Text(stringResource(R.string.group_remove_picture), style = MaterialTheme.typography.labelSmall)
             }
         }
     }

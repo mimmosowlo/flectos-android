@@ -22,6 +22,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import com.flectos.R
 
 // Primitivi condivisi delle Impostazioni, gemelli di
 // `src/components/settings/SettingControls.tsx` sul web.
@@ -105,7 +107,7 @@ fun SettingToggleRow(
                 )
                 if (exposes) {
                     Text(
-                        "  ·  ti espone",
+                        "  ·  " + stringResource(R.string.settings_exposes),
                         style = MaterialTheme.typography.labelSmall,
                         color = PostureColors.bar(),
                         fontWeight = FontWeight.SemiBold,

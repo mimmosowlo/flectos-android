@@ -39,6 +39,8 @@ import com.flectos.domain.geo.GeoPoint
 import com.flectos.domain.geo.Geohash
 import com.flectos.domain.geo.Precision
 import java.util.Locale
+import androidx.compose.ui.res.stringResource
+import com.flectos.R
 
 private fun formatRadius(m: Int): String =
     if (m >= 1000) "~${Math.round(m / 1000.0)} km" else "~$m m"
@@ -79,18 +81,26 @@ fun LocationShareSheet(
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.padding(20.dp).widthIn(min = 280.dp)) {
-                Text("Condividi posizione", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(
+                    stringResource(R.string.location_share),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
                 Spacer(Modifier.height(16.dp))
 
                 when (status) {
-                    Status.LOCATING -> Text("Ottengo la posizione…", style = MaterialTheme.typography.bodyMedium,
+                    Status.LOCATING -> Text(
+                        stringResource(R.string.location_getting),
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Status.ERROR -> Text(
-                        "Impossibile ottenere la posizione. Controlla il permesso e che il GPS sia attivo.",
+                        stringResource(R.string.location_error),
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error
                     )
                     Status.LOCATED -> {
-                        Text("Precisione", style = MaterialTheme.typography.labelMedium,
+                        Text(
+                            stringResource(R.string.location_accuracy),
+                            style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -98,15 +108,19 @@ fun LocationShareSheet(
                                 FilterChip(
                                     selected = precision == p,
                                     onClick = { precision = p },
-                                    label = { Text(p.label) }
+                                    label = { Text(stringResource(p.labelRes)) }
                                 )
                             }
                         }
                         Spacer(Modifier.height(8.dp))
                         preview?.let { pr ->
-                            val note = if (precision != Precision.EXACT) " — la posizione precisa non viene inviata." else ""
+                            val nota = if (precision != Precision.EXACT)
+                                " " + stringResource(R.string.location_not_precise) else ""
                             Text(
-                                "Area condivisa: ${formatRadius(pr.uncertainty ?: 0)}$note",
+                                stringResource(
+                                    R.string.location_shared_area,
+                                    formatRadius(pr.uncertainty ?: 0)
+                                ) + nota,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -115,7 +129,7 @@ fun LocationShareSheet(
                         OutlinedTextField(
                             value = label,
                             onValueChange = { if (it.length <= 80) label = it },
-                            label = { Text("Etichetta (opzionale)") },
+                            label = { Text(stringResource(R.string.location_label)) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -124,7 +138,9 @@ fun LocationShareSheet(
 
                 Spacer(Modifier.height(20.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDismiss) { Text("Annulla") }
+                    TextButton(onClick = onDismiss) {
+                        Text(stringResource(R.string.common_cancel))
+                    }
                     Spacer(Modifier.width(8.dp))
                     Button(
                         enabled = status == Status.LOCATED && raw != null,
@@ -136,7 +152,7 @@ fun LocationShareSheet(
                             onConfirm(if (l.isNotBlank()) "$l\n$uri" else uri)
                             onDismiss()
                         }
-                    ) { Text("Invia") }
+                    ) { Text(stringResource(R.string.common_send)) }
                 }
             }
         }
@@ -192,7 +208,7 @@ fun LocationCard(content: String, isOwn: Boolean, textColor: Color) {
             }
             Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                 Text(
-                    "📍 " + (label ?: "Posizione condivisa"),
+                    "📍 " + (label ?: stringResource(R.string.location_shared)),
                     color = textColor,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium,
@@ -200,13 +216,15 @@ fun LocationCard(content: String, isOwn: Boolean, textColor: Color) {
                 )
                 Text(
                     "${String.format(Locale.US, "%.4f", geo.lat)}, ${String.format(Locale.US, "%.4f", geo.lon)}" +
-                        (radiusLabel?.let { " · precisione $it" } ?: ""),
+                        (radiusLabel?.let {
+                            " · " + stringResource(R.string.location_accuracy).lowercase() + " $it"
+                        } ?: ""),
                     color = textColor.copy(alpha = 0.75f),
                     style = MaterialTheme.typography.labelSmall
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    "Apri in mappe →",
+                    stringResource(R.string.location_open_in_maps),
                     color = if (isOwn) textColor else MaterialTheme.colorScheme.primary,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Medium

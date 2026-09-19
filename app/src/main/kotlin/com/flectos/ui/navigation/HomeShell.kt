@@ -1,6 +1,7 @@
 package com.flectos.ui.navigation
 
 import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -23,6 +24,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import com.flectos.R
 import com.flectos.ui.contacts.ContactsScreen
 import com.flectos.ui.conversations.ConversationListScreen
 import com.flectos.ui.settings.SettingsScreen
@@ -32,10 +35,27 @@ import com.flectos.ui.settings.SettingsScreen
 // unico Scaffold; chat, gruppi e le sotto-pagine (NIP-05, profilo, login/aggiungi
 // account) restano push a schermo pieno gestite da FlectosNavHost.
 
-private enum class HomeTab(val label: String, val filled: ImageVector, val outlined: ImageVector) {
-    CHAT("Chat", Icons.AutoMirrored.Filled.Chat, Icons.AutoMirrored.Outlined.Chat),
-    CONTACTS("Rubrica", Icons.Filled.Contacts, Icons.Outlined.Contacts),
-    SETTINGS("Impostazioni", Icons.Filled.Settings, Icons.Outlined.Settings),
+/**
+ * L'etichetta di una tab e' una RISORSA, non una stringa.
+ *
+ * Il testo si legge in due posti — sotto l'icona e come descrizione per lo
+ * screen reader — e con una stringa hardcoded quei due posti resterebbero
+ * l'unico angolo dell'interfaccia a non cambiare lingua. `@StringRes` rende
+ * impossibile dimenticarsene: un id che non esiste non compila.
+ *
+ * Nota per il guardiano: «Chat» non compare nelle sue segnalazioni, perche' la
+ * parola e' identica in inglese. Il guardiano vede l'italiano, non l'hardcoded:
+ * le stringhe che l'inglese e l'italiano scrivono uguale le prende solo la
+ * rilettura a occhio.
+ */
+private enum class HomeTab(
+    @StringRes val labelRes: Int,
+    val filled: ImageVector,
+    val outlined: ImageVector,
+) {
+    CHAT(R.string.nav_chat, Icons.AutoMirrored.Filled.Chat, Icons.AutoMirrored.Outlined.Chat),
+    CONTACTS(R.string.nav_contacts, Icons.Filled.Contacts, Icons.Outlined.Contacts),
+    SETTINGS(R.string.nav_settings, Icons.Filled.Settings, Icons.Outlined.Settings),
 }
 
 @Composable
@@ -59,11 +79,15 @@ fun HomeShell(
             NavigationBar {
                 HomeTab.entries.forEach { t ->
                     val selected = t == tab
+                    // Si risolve UNA volta per voce: la stessa frase serve
+                    // all'etichetta e alla descrizione dell'icona, e leggerla
+                    // due volte vorrebbe dire poterla cambiare in un posto solo.
+                    val etichetta = stringResource(t.labelRes)
                     NavigationBarItem(
                         selected = selected,
                         onClick = { tab = t },
-                        icon = { Icon(if (selected) t.filled else t.outlined, t.label) },
-                        label = { Text(t.label) },
+                        icon = { Icon(if (selected) t.filled else t.outlined, etichetta) },
+                        label = { Text(etichetta) },
                     )
                 }
             }

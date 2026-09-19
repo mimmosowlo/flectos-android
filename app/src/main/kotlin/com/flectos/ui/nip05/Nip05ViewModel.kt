@@ -2,6 +2,7 @@ package com.flectos.ui.nip05
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.flectos.data.repository.Nip05Exception
 import com.flectos.data.repository.Nip05Repository
 import com.flectos.data.repository.ProfileRepository
 import com.flectos.domain.crypto.KeyManager
@@ -21,6 +22,9 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import com.flectos.R
+import com.flectos.util.ErroreUi
+import androidx.annotation.StringRes
 
 /** Esito del check di disponibilità del nome. */
 enum class Availability { IDLE, CHECKING, AVAILABLE, TAKEN }
@@ -31,11 +35,11 @@ enum class RegPhase { FORM, RESERVING, INVOICE, ACTIVATED }
 data class Nip05UiState(
     // --- Registrazione ---
     val name: String = "",
-    val nameError: String? = null,
+    val nameError: Nip05Names.Validation.Error? = null,
     val availability: Availability = Availability.IDLE,
     val tier: Tier = Tier.ONE_YEAR,
     val phase: RegPhase = RegPhase.FORM,
-    val actionError: String? = null,
+    val actionError: ErroreUi? = null,
     // --- Invoice (condiviso reserve/renew) ---
     val invoiceName: String = "",            // local-part, senza @flectos.com
     val invoicePayment: ReservePayment? = null,
@@ -46,7 +50,7 @@ data class Nip05UiState(
     val namesLoaded: Boolean = false,
     val autoLoadNames: Boolean = true,
     val busyName: String? = null,            // nome con un'azione in corso
-    val rowError: String? = null,
+    val rowError: Int? = null,
     val currentNip05: String? = null,        // nip05 dichiarato nel proprio kind:0
 )
 
@@ -95,7 +99,7 @@ class Nip05ViewModel @Inject constructor(
             runCatching { profileRepo.setProfileNip05("$name@flectos.com") }
                 .onSuccess { _ui.update { it.copy(busyName = null) } }
                 .onFailure { e ->
-                    _ui.update { it.copy(busyName = null, rowError = e.message ?: "Impossibile impostare il NIP-05.") }
+                    _ui.update { it.copy(busyName = null, rowError = R.string.nip05_error_set) }
                 }
         }
     }
@@ -105,14 +109,20 @@ class Nip05ViewModel @Inject constructor(
     fun onNameChange(raw: String) {
         val name = Nip05Names.normalize(raw)
         availabilityJob?.cancel()
-        val formatError = Nip05Names.validate(name)
+        val formatError = Nip05Names.validate(name).takeIf { it is Nip05Names.Validation.Error }
         when {
             name.isEmpty() ->
                 _ui.update { it.copy(name = name, nameError = null, availability = Availability.IDLE) }
-            formatError != null ->
+            formatError is Nip05Names.Validation.Error ->
                 _ui.update { it.copy(name = name, nameError = formatError, availability = Availability.IDLE) }
             Nip05Names.isReserved(name) ->
-                _ui.update { it.copy(name = name, nameError = "Nome riservato.", availability = Availability.IDLE) }
+                _ui.update {
+                    it.copy(
+                        name = name,
+                        nameError = Nip05Names.Validation.Error(R.string.nip05_reserved),
+                        availability = Availability.IDLE
+                    )
+                }
             else -> {
                 _ui.update { it.copy(name = name, nameError = null, availability = Availability.CHECKING) }
                 availabilityJob = viewModelScope.launch {
@@ -149,7 +159,9 @@ class Nip05ViewModel @Inject constructor(
                     enterInvoice(res.name, res.payment, res.payment.amountSat ?: s.tier.priceSat.toLong())
                 }
                 .onFailure { e ->
-                    _ui.update { it.copy(phase = RegPhase.FORM, actionError = e.message ?: "Errore di rete.") }
+                    _ui.update {
+                        it.copy(phase = RegPhase.FORM, actionError = erroreDiPrenotazione(e))
+                    }
                 }
         }
     }
@@ -168,7 +180,7 @@ class Nip05ViewModel @Inject constructor(
                 }
                 .onFailure { e ->
                     _ui.update {
-                        it.copy(namesLoading = false, namesLoaded = true, rowError = e.message ?: "Impossibile caricare i nomi.")
+                        it.copy(namesLoading = false, namesLoaded = true, rowError = R.string.nip05_error_load)
                     }
                 }
         }
@@ -185,16 +197,36 @@ class Nip05ViewModel @Inject constructor(
                     enterInvoice(res.name, res.payment, res.payment.amountSat ?: tier.priceSat.toLong())
                 }
                 .onFailure { e ->
-                    _ui.update { it.copy(busyName = null, rowError = e.message ?: "Rinnovo non riuscito.") }
+                    _ui.update { it.copy(busyName = null, rowError = R.string.nip05_error_renew) }
                 }
         }
     }
 
-    fun revoke(name: String) = rowAction(name, "Revoca non riuscita.") { repo.revoke(name) }
+    /**
+     * Distingue «il server ha risposto e ha detto perche'» da «non ci siamo
+     * arrivati».
+     *
+     * Prima era sempre `nip05_error_network`, e un 409 «nome gia' preso» si
+     * leggeva «Errore di rete»: l'utente andava a cercare un problema di
+     * connessione che non c'era, invece di cambiare nome. Il motivo del server
+     * arriva gia' tradotto da `CodiciApi`, quindi qui basta mostrarlo.
+     *
+     * `code != null` e' il discrimine giusto: lo imposta solo il ramo che ha
+     * letto una RISPOSTA HTTP. Un timeout o un DNS che non risolve lanciano
+     * un'altra eccezione, senza codice, e restano «errore di rete» — che li'
+     * e' la verita'.
+     */
+    private fun erroreDiPrenotazione(e: Throwable): ErroreUi {
+        val motivo = (e as? Nip05Exception)?.takeIf { it.code != null }?.message
+        return if (motivo.isNullOrBlank()) ErroreUi(R.string.nip05_error_network)
+        else ErroreUi(R.string.nip05_error_reason, motivo)
+    }
 
-    fun restore(name: String) = rowAction(name, "Ripristino non riuscito.") { repo.restore(name) }
+    fun revoke(name: String) = rowAction(name, R.string.nip05_error_revoke) { repo.revoke(name) }
 
-    private fun rowAction(name: String, errMsg: String, block: suspend () -> Unit) {
+    fun restore(name: String) = rowAction(name, R.string.nip05_error_restore) { repo.restore(name) }
+
+    private fun rowAction(name: String, @StringRes errMsg: Int, block: suspend () -> Unit) {
         if (_ui.value.busyName != null) return
         _ui.update { it.copy(busyName = name, rowError = null) }
         viewModelScope.launch {
@@ -204,7 +236,7 @@ class Nip05ViewModel @Inject constructor(
                     loadMyNames()
                 }
                 .onFailure { e ->
-                    _ui.update { it.copy(busyName = null, rowError = e.message ?: errMsg) }
+                    _ui.update { it.copy(busyName = null, rowError = errMsg) }
                 }
         }
     }
@@ -235,7 +267,10 @@ class Nip05ViewModel @Inject constructor(
                 }
                 if (st.status == EntryStatus.FREE || st.status == EntryStatus.REVOKED) {
                     _ui.update {
-                        it.copy(phase = RegPhase.FORM, actionError = "Operazione scaduta senza pagamento. Riprova.")
+                        it.copy(
+                            phase = RegPhase.FORM,
+                            actionError = ErroreUi(R.string.nip05_error_expired)
+                        )
                     }
                     return@launch
                 }

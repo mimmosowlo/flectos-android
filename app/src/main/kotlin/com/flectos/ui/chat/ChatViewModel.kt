@@ -1,7 +1,10 @@
 package com.flectos.ui.chat
 
 import androidx.lifecycle.SavedStateHandle
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
+import com.flectos.R
+import com.flectos.util.ErroreUi
 import androidx.lifecycle.viewModelScope
 import com.flectos.data.local.ReadStatusRepository
 import com.flectos.data.local.RelayRepository
@@ -21,6 +24,18 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 // Sentinel: null = non ancora caricato (attendi prima di scrollare)
+
+/**
+ * Un media che non si puo' decifrare, con la ragione in forma di RISORSA.
+ *
+ * Prima erano tre `error("frase italiana")`: un'eccezione di programmazione con
+ * dentro del testo utente, che arrivava a schermo perche' il chiamante fa
+ * `e.message`. Stessa scelta di `LoginUiState.Error`, e stessa ragione: una
+ * frase scritta nel punto in cui il guasto viene scoperto non segue la lingua
+ * dell'interfaccia, e quei tre casi sono raggiungibili (un media ricevuto senza
+ * chiave, o con il tag nonce mancante perche' l'altro client non l'ha scritto).
+ */
+class MediaDecryptException(@StringRes val messaggio: Int) : IllegalStateException()
 
 @HiltViewModel
 class ChatViewModel @Inject constructor(
@@ -170,8 +185,16 @@ class ChatViewModel @Inject constructor(
     private val _sending = MutableStateFlow(false)
     val sending: StateFlow<Boolean> = _sending
 
-    private val _sendError = MutableStateFlow<String?>(null)
-    val sendError: StateFlow<String?> = _sendError
+    /**
+     * Un errore da MOSTRARE: un template di risorsa, piu' il dettaglio se ce n'e' uno.
+     *
+     * `String` non basta, e non e' una questione di forma: una frase risolta qui
+     * resta nella lingua di quando e' stata prodotta, e con l'app aperta in
+     * un'altra lingua l'errore resterebbe indietro. Vedi `LoginUiState.Error`,
+     * dove la stessa scelta e' stata presa la prima volta.
+     */
+    private val _sendError = MutableStateFlow<ErroreUi?>(null)
+    val sendError: StateFlow<ErroreUi?> = _sendError
 
     fun sendMessage(content: String, replyToMessage: MessageEntity? = null) {
         if (content.isBlank() || _sending.value) return
@@ -190,7 +213,7 @@ class ChatViewModel @Inject constructor(
                 )
             } catch (e: Exception) {
                 android.util.Log.e("ChatVM", "sendMessage error", e)
-                _sendError.value = "Invio fallito. Controlla la connessione ai relay."
+                _sendError.value = ErroreUi(R.string.chat_error_send)
             }
             finally { _sending.value = false }
         }
@@ -209,7 +232,7 @@ class ChatViewModel @Inject constructor(
             try { repository.sendMessage(content, targetPubkey) }
             catch (e: Exception) {
                 android.util.Log.e("ChatVM", "forwardMessage error", e)
-                _sendError.value = "Inoltro fallito. Controlla la connessione ai relay."
+                _sendError.value = ErroreUi(R.string.chat_error_forward)
             }
         }
     }
@@ -222,8 +245,8 @@ class ChatViewModel @Inject constructor(
     private val _uploading = MutableStateFlow(false)
     val uploading: StateFlow<Boolean> = _uploading
 
-    private val _uploadError = MutableStateFlow<String?>(null)
-    val uploadError: StateFlow<String?> = _uploadError
+    private val _uploadError = MutableStateFlow<ErroreUi?>(null)
+    val uploadError: StateFlow<ErroreUi?> = _uploadError
 
     fun sendMedia(bytes: ByteArray, mimeType: String, fileName: String) {
         if (_uploading.value) return
@@ -249,7 +272,17 @@ class ChatViewModel @Inject constructor(
                 // quel messaggio ha nascosto per giorni un 401 del server Blossom
                 // (default sbagliato), mandando l'utente a cercare un problema di
                 // rete che non c'era. Troncato: e' un messaggio d'errore, non un log.
-                _uploadError.value = "Upload fallito: " + (e.message?.take(140) ?: "errore sconosciuto")
+                // Il dettaglio del server si incolla nel template, non si traduce:
+                // e' cio' che permette di riconoscere un 401 di Blossom invece di
+                // cercare un problema di rete che non c'e'. Se non c'e' dettaglio,
+                // la frase resta intera (e tradotta) invece di finire con i due punti
+                // sospesi nel vuoto.
+                val dettaglio = e.message?.take(140)?.takeIf { it.isNotBlank() }
+                _uploadError.value = if (dettaglio != null) {
+                    ErroreUi(R.string.chat_upload_failed, dettaglio)
+                } else {
+                    ErroreUi(R.string.chat_upload_failed_unknown)
+                }
             } finally {
                 _uploading.value = false
             }
@@ -271,9 +304,9 @@ class ChatViewModel @Inject constructor(
      * (messaggi ricevuti) o subito (propri). Lancia se hash/decrypt falliscono.
      */
     suspend fun decryptMediaBytes(message: com.flectos.data.local.entities.MessageEntity): ByteArray {
-        val url = message.mediaUrl ?: error("Nessun media")
-        val key = message.mediaKey ?: error("Media non cifrato")
-        val nonce = message.mediaNonce ?: error("Nonce mancante")
+        val url = message.mediaUrl ?: throw MediaDecryptException(R.string.chat_media_missing)
+        val key = message.mediaKey ?: throw MediaDecryptException(R.string.chat_media_not_encrypted)
+        val nonce = message.mediaNonce ?: throw MediaDecryptException(R.string.chat_media_nonce_missing)
         val ciphertext = blossom.download(url)
         return mediaCrypto.decrypt(ciphertext, key, nonce, message.mediaHash)
     }

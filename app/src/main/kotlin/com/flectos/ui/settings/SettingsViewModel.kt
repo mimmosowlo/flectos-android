@@ -18,6 +18,8 @@ import com.flectos.data.local.ThemeRepository
 import com.flectos.data.remote.NostrWebSocketClient
 import com.flectos.data.remote.NostrWebSocketService
 import com.flectos.data.remote.RelayStatus
+import com.flectos.R
+import com.flectos.util.ErroreUi
 import com.flectos.data.repository.ProfileRepository
 import com.flectos.domain.crypto.Bech32
 import com.flectos.domain.crypto.BiometricKeyManager
@@ -461,8 +463,9 @@ class SettingsViewModel @Inject constructor(
     val backupBusy: StateFlow<Boolean> = _backupBusy.asStateFlow()
 
     // Messaggio di errore dell'ultima operazione (mostrato nella UI).
-    private val _backupError = MutableStateFlow<String?>(null)
-    val backupError: StateFlow<String?> = _backupError.asStateFlow()
+    // Descrittore, non frase: vedi `ErroreUi`.
+    private val _backupError = MutableStateFlow<ErroreUi?>(null)
+    val backupError: StateFlow<ErroreUi?> = _backupError.asStateFlow()
 
     private val _autoBackupOn: StateFlow<Boolean> = relayRepository.autoBackupOn
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
@@ -479,7 +482,7 @@ class SettingsViewModel @Inject constructor(
                 _lastBackup.value = backupRepository.lastBackupInfo()
                 _backupError.value = null
             } catch (e: Exception) {
-                _backupError.value = "Lettura ultimo backup: ${e.message}"
+                _backupError.value = ErroreUi(R.string.settings_backup_read_error, e.message)
             }
         }
     }
@@ -493,7 +496,7 @@ class SettingsViewModel @Inject constructor(
                 backupRepository.doBackup()
                 _lastBackup.value = backupRepository.lastBackupInfo()
             } catch (e: Exception) {
-                _backupError.value = "Backup: ${e.message}"
+                _backupError.value = ErroreUi(R.string.settings_backup_run_error, e.message)
             } finally {
                 _backupBusy.value = false
             }
@@ -507,9 +510,9 @@ class SettingsViewModel @Inject constructor(
             _backupError.value = null
             try {
                 backupRepository.doRestore()
-                _backupError.value = "Restore completato. Riavvia l'app per ricaricare i dati."
+                _backupError.value = ErroreUi(R.string.settings_backup_restore_done)
             } catch (e: Exception) {
-                _backupError.value = "Restore: ${e.message}"
+                _backupError.value = ErroreUi(R.string.settings_backup_restore_error, e.message)
             } finally {
                 _backupBusy.value = false
             }

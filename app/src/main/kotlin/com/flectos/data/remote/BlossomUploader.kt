@@ -61,13 +61,13 @@ class BlossomUploader @Inject constructor(
             val response = okHttpClient.newCall(request).execute()
             if (!response.isSuccessful) {
                 val body = response.body?.string()?.take(200) ?: ""
-                throw Exception("Upload Blossom fallito: ${response.code} — $body")
+                throw Exception("Blossom upload failed: ${response.code} — $body")
             }
             val bodyStr = response.body?.string()
-                ?: throw Exception("Risposta Blossom vuota dopo HTTP ${response.code}")
+                ?: throw Exception("Empty Blossom response after HTTP ${response.code}")
             // BUD-02: blob descriptor { url, sha256, size, type, ... }
             val url = JSONObject(bodyStr).optString("url")
-            if (!isValidUrl(url)) throw Exception("Risposta Blossom senza URL valido: ${bodyStr.take(200)}")
+            if (!isValidUrl(url)) throw Exception("Blossom response without a valid URL: ${bodyStr.take(200)}")
             url
         }
 
@@ -91,7 +91,7 @@ class BlossomUploader @Inject constructor(
      * mittente: per questo il download parte solo su consenso esplicito.
      */
     suspend fun download(url: String, maxBytes: Long = MAX_MEDIA_BYTES): ByteArray = withContext(Dispatchers.IO) {
-        if (!isValidUrl(url)) throw Exception("URL media non valido o non https")
+        if (!isValidUrl(url)) throw Exception("Media URL not valid or not https")
         val request = Request.Builder()
             .url(url)
             .header("Referrer-Policy", "no-referrer")
@@ -99,11 +99,11 @@ class BlossomUploader @Inject constructor(
             .build()
         val response = okHttpClient.newCall(request).execute()
         response.use { r ->
-            if (!r.isSuccessful) throw Exception("Download media fallito: ${r.code}")
-            val body = r.body ?: throw Exception("Corpo download vuoto")
+            if (!r.isSuccessful) throw Exception("Media download failed: ${r.code}")
+            val body = r.body ?: throw Exception("Empty download body")
             // Fast-reject sulla lunghezza dichiarata, quando c'è.
             if (body.contentLength() > maxBytes) {
-                throw Exception("Media troppo grande (${body.contentLength()} byte)")
+                throw Exception("Media too large (${body.contentLength()} bytes)")
             }
             // E comunque tetto sullo STREAM: la lunghezza dichiarata può mancare
             // (chunked) o essere una bugia.
@@ -115,7 +115,7 @@ class BlossomUploader @Inject constructor(
                     val n = input.read(buf)
                     if (n < 0) break
                     totale += n
-                    if (totale > maxBytes) throw Exception("Media troppo grande (oltre $maxBytes byte)")
+                    if (totale > maxBytes) throw Exception("Media too large (over $maxBytes bytes)")
                     out.write(buf, 0, n)
                 }
             }

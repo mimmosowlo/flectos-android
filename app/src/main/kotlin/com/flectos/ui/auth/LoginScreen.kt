@@ -40,12 +40,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.flectos.R
 import com.flectos.domain.crypto.AmberSignerUtil
 import com.flectos.ui.theme.FlectosBrand
 import com.flectos.ui.theme.FlectosLogoChip
@@ -131,13 +133,13 @@ fun LoginScreen(
         ) {
             FlectosLogoChip(size = 72.dp, corner = 22.dp)
             Text(
-                text = "FLECTOS",
+                text = stringResource(R.string.app_name),
                 style = MaterialTheme.typography.headlineLarge,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary
             )
             Text(
-                text = "Messaggistica Nostr privata",
+                text = stringResource(R.string.auth_subtitle),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
             )
@@ -152,14 +154,17 @@ fun LoginScreen(
                 modifier = Modifier.fillMaxWidth(),
                 enabled = uiState !is LoginUiState.Loading
             ) {
-                Text("Genera nuova identità")
+                Text(stringResource(R.string.auth_generate_new))
             }
 
             OutlinedButton(
                 onClick = { showImportField = !showImportField },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(if (showImportField) "Annulla" else "Importa nsec / chiave hex")
+                Text(
+                    if (showImportField) stringResource(R.string.common_cancel)
+                    else stringResource(R.string.auth_import_toggle)
+                )
             }
 
             AnimatedVisibility(visible = showImportField) {
@@ -168,7 +173,7 @@ fun LoginScreen(
                         value = nsecInput,
                         onValueChange = { nsecInput = it },
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text("nsec1... oppure chiave hex (64 car.)") },
+                        label = { Text(stringResource(R.string.auth_import_label)) },
                         visualTransformation = if (nsecVisible)
                             VisualTransformation.None
                         else
@@ -180,7 +185,10 @@ fun LoginScreen(
                                         Icons.Default.VisibilityOff
                                     else
                                         Icons.Default.Visibility,
-                                    contentDescription = if (nsecVisible) "Nascondi chiave" else "Mostra chiave"
+                                    contentDescription = if (nsecVisible)
+                                        stringResource(R.string.auth_key_hide)
+                                    else
+                                        stringResource(R.string.auth_key_show)
                                 )
                             }
                         },
@@ -204,7 +212,7 @@ fun LoginScreen(
                         modifier = Modifier.fillMaxWidth(),
                         enabled = nsecInput.isNotBlank() && uiState !is LoginUiState.Loading
                     ) {
-                        Text("Accedi")
+                        Text(stringResource(R.string.common_sign_in))
                     }
                 }
             }
@@ -215,7 +223,7 @@ fun LoginScreen(
                     modifier = Modifier.fillMaxWidth(),
                     enabled = uiState !is LoginUiState.Loading
                 ) {
-                    Text("Accedi con Amber")
+                    Text(stringResource(R.string.auth_amber))
                 }
             }
 
@@ -225,7 +233,10 @@ fun LoginScreen(
                 modifier = Modifier.fillMaxWidth(),
                 enabled = uiState !is LoginUiState.Loading
             ) {
-                Text(if (showRemoteSigner) "Nascondi signer remoto" else "Accedi con signer remoto (NIP-46)")
+                Text(
+                    if (showRemoteSigner) stringResource(R.string.auth_remote_hide)
+                    else stringResource(R.string.auth_remote_show)
+                )
             }
 
             AnimatedVisibility(visible = showRemoteSigner) {
@@ -254,7 +265,7 @@ fun LoginScreen(
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = (uiState as LoginUiState.Error).message,
+                            text = stringResource((uiState as LoginUiState.Error).messageRes),
                             color = MaterialTheme.colorScheme.onErrorContainer,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -269,7 +280,7 @@ fun LoginScreen(
                 ) {
                     CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
                     Text(
-                        "Accesso in corso…",
+                        stringResource(R.string.auth_signing_in),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                     )
@@ -300,7 +311,7 @@ private fun RemoteSignerPanel(
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
-                "Signer remoto — la chiave privata resta nel signer.",
+                stringResource(R.string.auth_remote_hint),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -337,7 +348,7 @@ private fun BunkerTab(
     var input by remember { mutableStateOf("") }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            "Incolla l'URI del tuo signer (es. nsec.app → «Connetti» → copia il bunker://).",
+            stringResource(R.string.auth_bunker_hint),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -353,7 +364,7 @@ private fun BunkerTab(
             onClick = { if (input.isNotBlank()) onConnect(input.trim()) },
             modifier = Modifier.fillMaxWidth(),
             enabled = input.isNotBlank() && uiState !is LoginUiState.Loading
-        ) { Text("Connetti") }
+        ) { Text(stringResource(R.string.auth_bunker_connect)) }
     }
 }
 
@@ -370,7 +381,7 @@ private fun NostrConnectTab(
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
-            "Genera un codice QR da scansionare con il tuo signer (es. nsec.app).",
+            stringResource(R.string.auth_nostrconnect_hint),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -380,14 +391,14 @@ private fun NostrConnectTab(
                 onClick = onStart,
                 modifier = Modifier.fillMaxWidth(),
                 enabled = uiState !is LoginUiState.Loading
-            ) { Text("Genera codice nostrconnect://") }
+            ) { Text(stringResource(R.string.auth_nostrconnect_generate)) }
         } else {
             // QR code
             val qrBitmap = remember(ncUri) { generateQrBitmap(ncUri, 512) }
             if (qrBitmap != null) {
                 Image(
                     bitmap = qrBitmap.asImageBitmap(),
-                    contentDescription = "QR nostrconnect",
+                    contentDescription = stringResource(R.string.auth_nostrconnect_qr),
                     modifier = Modifier
                         .size(200.dp)
                         .align(Alignment.CenterHorizontally)
@@ -395,7 +406,7 @@ private fun NostrConnectTab(
             }
 
             Text(
-                "In attesa del signer…",
+                stringResource(R.string.auth_waiting_signer),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -411,12 +422,17 @@ private fun NostrConnectTab(
                     scope.launch { delay(2000); copiedFeedback = false }
                 },
                 modifier = Modifier.fillMaxWidth()
-            ) { Text(if (copiedFeedback) "✓ Copiato" else "Copia codice") }
+            ) {
+                Text(
+                    if (copiedFeedback) stringResource(R.string.auth_copied)
+                    else stringResource(R.string.auth_copy_code)
+                )
+            }
 
             OutlinedButton(
                 onClick = onCancel,
                 modifier = Modifier.fillMaxWidth()
-            ) { Text("Annulla") }
+            ) { Text(stringResource(R.string.common_cancel)) }
         }
     }
 }
@@ -459,14 +475,12 @@ private fun NewIdentityBackupScreen(
                 modifier = Modifier.size(48.dp)
             )
             Text(
-                text = "Salva la tua chiave privata",
+                text = stringResource(R.string.auth_backup_title),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "Questa è l'unica volta in cui potrai vedere la tua nsec. " +
-                        "Non esiste un recupero password. " +
-                        "Salvala in un posto sicuro ora.",
+                text = stringResource(R.string.auth_backup_warning),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
             )
@@ -507,14 +521,17 @@ private fun NewIdentityBackupScreen(
                             clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
                         }
                     }) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = "Copia nsec")
+                        Icon(
+                            Icons.Default.ContentCopy,
+                            contentDescription = stringResource(R.string.auth_backup_copy)
+                        )
                     }
                 }
             }
 
             if (copied) {
                 Text(
-                    "✓ Copiata negli appunti",
+                    stringResource(R.string.auth_backup_copied),
                     color = MaterialTheme.colorScheme.primary,
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -529,7 +546,7 @@ private fun NewIdentityBackupScreen(
                     onCheckedChange = { confirmed = it }
                 )
                 Text(
-                    "Ho salvato la mia chiave privata in modo sicuro",
+                    stringResource(R.string.auth_backup_confirm),
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
@@ -539,7 +556,7 @@ private fun NewIdentityBackupScreen(
                 modifier = Modifier.fillMaxWidth(),
                 enabled = confirmed
             ) {
-                Text("Entra in FLECTOS")
+                Text(stringResource(R.string.auth_backup_enter))
             }
         }
     }
@@ -561,7 +578,7 @@ private fun LoginHelp() {
         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Nuovo su Flectos? Come funziona l'accesso",
+                    stringResource(R.string.auth_help_summary),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
@@ -578,29 +595,24 @@ private fun LoginHelp() {
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     HelpRow(
-                        "La tua identità è una chiave",
-                        "Su Nostr non esistono email o password: sei una coppia di chiavi. " +
-                            "La chiave privata (nsec) sei tu — non condividerla con nessuno."
+                        stringResource(R.string.auth_help_identity_title),
+                        stringResource(R.string.auth_help_identity_body)
                     )
                     HelpRow(
-                        "Genera nuova identità",
-                        "Crea al volo una nuova chiave. Flectos te la mostra una volta sola: " +
-                            "salvala in un posto sicuro, è l'unico modo per rientrare."
+                        stringResource(R.string.auth_help_generate_title),
+                        stringResource(R.string.auth_help_generate_body)
                     )
                     HelpRow(
-                        "Importa nsec / chiave hex",
-                        "Hai già un'identità Nostr? Incolla la tua nsec per accedere. " +
-                            "Resta cifrata sul dispositivo, non lascia mai il telefono."
+                        stringResource(R.string.auth_help_import_title),
+                        stringResource(R.string.auth_help_import_body)
                     )
                     HelpRow(
-                        "Accedi con Amber",
-                        "Amber è un'app separata che custodisce la chiave e firma per Flectos. " +
-                            "La chiave privata non entra mai in Flectos: l'opzione più sicura."
+                        stringResource(R.string.auth_help_amber_title),
+                        stringResource(R.string.auth_help_amber_body)
                     )
                     HelpRow(
-                        "Signer remoto (bunker)",
-                        "Collega un signer NIP-46 esterno via bunker://. Firma da remoto " +
-                            "senza esporre la chiave all'app."
+                        stringResource(R.string.auth_help_remote_title),
+                        stringResource(R.string.auth_help_remote_body)
                     )
                 }
             }

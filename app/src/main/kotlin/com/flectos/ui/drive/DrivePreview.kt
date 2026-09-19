@@ -54,6 +54,8 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import coil3.compose.AsyncImage
 import java.io.File
+import androidx.compose.ui.res.stringResource
+import com.flectos.R
 
 /**
  * Anteprima in-app di un file del Drive (già decifrato in cache): immagine, video,
@@ -71,7 +73,7 @@ fun DrivePreviewDialog(data: PreviewData, onDismiss: () -> Unit) {
                     Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, "Chiudi") }
+                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, stringResource(R.string.common_close)) }
                     Text(
                         data.name,
                         style = MaterialTheme.typography.titleMedium,
@@ -79,7 +81,10 @@ fun DrivePreviewDialog(data: PreviewData, onDismiss: () -> Unit) {
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    IconButton(onClick = { openExternally(context, data) }) { Icon(Icons.AutoMirrored.Filled.OpenInNew, "Apri con app esterna") }
+                    IconButton(onClick = { openExternally(context, data) }) { Icon(
+                        Icons.AutoMirrored.Filled.OpenInNew,
+                        stringResource(R.string.drive_open_external)
+                    ) }
                 }
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                     when (data.category) {
@@ -111,8 +116,11 @@ fun DrivePreviewDialog(data: PreviewData, onDismiss: () -> Unit) {
 
 @Composable
 private fun TextPreview(file: File) {
-    val text = remember(file) {
-        runCatching { file.readText().take(500_000) }.getOrDefault("⚠️ Impossibile leggere il testo.")
+    // Risolto fuori dal `remember`: dentro non c'e' un contesto di
+    // composizione, e `stringResource` li' non si puo' chiamare.
+    val previewTextUnreadable = stringResource(R.string.drive_text_unreadable)
+    val text = remember(file, previewTextUnreadable) {
+        runCatching { file.readText().take(500_000) }.getOrDefault(previewTextUnreadable)
     }
     Text(
         text,
@@ -126,7 +134,7 @@ private fun TextPreview(file: File) {
 private fun ExternalOnly(onOpen: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
         Text(
-            "Anteprima non disponibile per questo tipo di file.",
+            stringResource(R.string.drive_preview_unavailable),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -134,7 +142,7 @@ private fun ExternalOnly(onOpen: () -> Unit) {
         androidx.compose.material3.Button(onClick = onOpen) {
             Icon(Icons.AutoMirrored.Filled.OpenInNew, null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.size(8.dp))
-            Text("Apri con app esterna")
+            Text(stringResource(R.string.drive_open_external))
         }
     }
 }
@@ -212,12 +220,17 @@ private fun DriveAudioPlayer(path: String) {
             ) {
                 Icon(
                     if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = if (isPlaying) "Pausa" else "Riproduci",
+                    contentDescription = if (isPlaying) stringResource(R.string.chat_pause)
+                    else stringResource(R.string.chat_play),
                     modifier = Modifier.size(40.dp),
                 )
             }
         }
-        Text(if (isPlaying) "In riproduzione…" else "Tocca per riprodurre", style = MaterialTheme.typography.bodyMedium)
+        Text(
+            if (isPlaying) stringResource(R.string.drive_playing)
+            else stringResource(R.string.drive_tap_to_play),
+            style = MaterialTheme.typography.bodyMedium
+        )
     }
 }
 
@@ -232,6 +245,8 @@ private fun openExternally(context: android.content.Context, data: PreviewData) 
             setDataAndType(uri, SafeMime.sanitize(data.mime))
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(intent, "Apri con"))
+        context.startActivity(
+            Intent.createChooser(intent, context.getString(R.string.chat_open_with))
+        )
     }
 }

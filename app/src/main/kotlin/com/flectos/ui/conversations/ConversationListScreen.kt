@@ -29,7 +29,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.activity.compose.BackHandler
@@ -43,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import coil3.compose.AsyncImage
+import com.flectos.R
 import com.flectos.data.local.entities.GroupEntity
 import com.flectos.data.local.entities.PendingGroupInviteEntity
 import com.flectos.data.local.entities.ProfileEntity
@@ -56,7 +59,6 @@ import android.widget.Toast
 import com.flectos.ui.chat.GroupViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
 import java.util.*
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -124,7 +126,7 @@ fun ConversationListScreen(
                         TextField(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
-                            placeholder = { Text("Cerca conversazioni…") },
+                            placeholder = { Text(stringResource(R.string.conv_search_placeholder)) },
                             singleLine = true,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -140,7 +142,7 @@ fun ConversationListScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             FlectosLogoChip(size = 30.dp, corner = 15.dp)
                             Spacer(Modifier.width(10.dp))
-                            Text("Flectos", fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.app_name), fontWeight = FontWeight.Bold)
                         }
                     }
                 },
@@ -151,14 +153,14 @@ fun ConversationListScreen(
                             searchQuery = ""
                             viewModel.clearMessageSearch()
                         }) {
-                            Icon(Icons.Default.Close, "Chiudi ricerca")
+                            Icon(Icons.Default.Close, stringResource(R.string.conv_close_search))
                         }
                     }
                 },
                 actions = {
                     if (!searchActive) {
                         IconButton(onClick = { searchActive = true }) {
-                            Icon(Icons.Default.Search, "Cerca")
+                            Icon(Icons.Default.Search, stringResource(R.string.conv_search))
                         }
                         RelayStatusBar(relayStatuses)
                         Spacer(Modifier.width(4.dp))
@@ -187,7 +189,11 @@ fun ConversationListScreen(
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null, tint = FlectosBrand.onGradient())
                     Spacer(Modifier.width(10.dp))
-                    Text("Nuova chat", color = FlectosBrand.onGradient(), fontWeight = FontWeight.SemiBold)
+                    Text(
+                        stringResource(R.string.conv_new_chat),
+                        color = FlectosBrand.onGradient(),
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
         },
@@ -203,11 +209,11 @@ fun ConversationListScreen(
                     if (searchActive && conversations.isNotEmpty()) {
                         Text("🔍", fontSize = 40.sp)
                         Spacer(Modifier.height(16.dp))
-                        Text("Nessun risultato", style = MaterialTheme.typography.titleMedium,
+                        Text(stringResource(R.string.conv_no_results), style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            "Nessuna conversazione o messaggio corrisponde a \"$searchQuery\"",
+                            stringResource(R.string.conv_no_results_query, searchQuery),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.outline,
                             textAlign = TextAlign.Center
@@ -215,11 +221,11 @@ fun ConversationListScreen(
                     } else {
                         Text("⚡", fontSize = 48.sp)
                         Spacer(Modifier.height(16.dp))
-                        Text("Nessuna conversazione", style = MaterialTheme.typography.titleMedium,
+                        Text(stringResource(R.string.conv_empty_title), style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            "Condividi il tuo QR o scrivi la npub di un contatto",
+                            stringResource(R.string.conv_empty_body),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.outline,
                             textAlign = TextAlign.Center
@@ -228,7 +234,7 @@ fun ConversationListScreen(
                         Button(onClick = { showNewChatDialog = true }) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Inizia una chat")
+                            Text(stringResource(R.string.conv_start_chat))
                         }
                     }
                 }
@@ -241,7 +247,7 @@ fun ConversationListScreen(
                 if (pendingInvites.isNotEmpty() && !searchActive) {
                     item(key = "invites_header") {
                         Text(
-                            "Inviti ai gruppi",
+                            stringResource(R.string.conv_invites_header),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary,
@@ -270,7 +276,7 @@ fun ConversationListScreen(
                 if (searchActive && messageSearchResults.isNotEmpty()) {
                     item(key = "msg_header") {
                         Text(
-                            "Messaggi",
+                            stringResource(R.string.conv_messages_header),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary,
@@ -295,7 +301,7 @@ fun ConversationListScreen(
                     item(key = "conv_header") {
                         if (filteredConversations.isNotEmpty()) {
                             Text(
-                                "Conversazioni",
+                                stringResource(R.string.conv_conversations_header),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.primary,
@@ -340,7 +346,7 @@ fun ConversationListScreen(
                                         tint = MaterialTheme.colorScheme.onErrorContainer
                                     )
                                     Text(
-                                        "Elimina",
+                                        stringResource(R.string.common_delete),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onErrorContainer
                                     )
@@ -373,21 +379,21 @@ fun ConversationListScreen(
                                 showDeleteConfirm = false
                                 scope.launch { dismissState.reset() }
                             },
-                            title = { Text("Rimuovi chat") },
-                            text = { Text("I messaggi verranno eliminati dal dispositivo. La conversazione è recuperabile riaprendo la chat.") },
+                            title = { Text(stringResource(R.string.conv_remove_chat_title)) },
+                            text = { Text(stringResource(R.string.conv_remove_chat_body)) },
                             confirmButton = {
                                 TextButton(onClick = {
                                     showDeleteConfirm = false
                                     viewModel.deleteConversation(conv.contactPubkey)
                                 }) {
-                                    Text("Rimuovi", color = MaterialTheme.colorScheme.error)
+                                    Text(stringResource(R.string.common_remove), color = MaterialTheme.colorScheme.error)
                                 }
                             },
                             dismissButton = {
                                 TextButton(onClick = {
                                     showDeleteConfirm = false
                                     scope.launch { dismissState.reset() }
-                                }) { Text("Annulla") }
+                                }) { Text(stringResource(R.string.common_cancel)) }
                             }
                         )
                     }
@@ -397,7 +403,7 @@ fun ConversationListScreen(
                 if (groups.isNotEmpty() && !searchActive) {
                     item(key = "groups_header") {
                         Text(
-                            "Gruppi",
+                            stringResource(R.string.conv_groups_header),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary,
@@ -429,8 +435,15 @@ fun ConversationListScreen(
         val scope = rememberCoroutineScope()
         AlertDialog(
             onDismissRequest = { showLeaveGroupConfirmFor = null },
-            title = { Text("Esci dal gruppo") },
-            text = { Text("Vuoi davvero uscire da \"${group.name}\"?") },
+            title = { Text(stringResource(R.string.conv_leave_group_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.conv_leave_group_body,
+                        group.name.ifBlank { stringResource(R.string.conv_group_fallback) }
+                    )
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
                     // openGroup è necessario affinché leaveGroup conosca l'id attivo
@@ -438,11 +451,11 @@ fun ConversationListScreen(
                     groupViewModel.leaveGroup()
                     showLeaveGroupConfirmFor = null
                 }) {
-                    Text("Esci", color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.conv_leave), color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showLeaveGroupConfirmFor = null }) { Text("Annulla") }
+                TextButton(onClick = { showLeaveGroupConfirmFor = null }) { Text(stringResource(R.string.common_cancel)) }
             }
         )
     }
@@ -459,14 +472,18 @@ fun ConversationListScreen(
                 showNewChatDialog = false
                 groupViewModel.joinViaLink(url) { res ->
                     when (res) {
-                        is GroupRepository.JoinResult.Joined -> {
-                            Toast.makeText(context, "Sei entrato in \"${res.name}\"", Toast.LENGTH_SHORT).show()
-                            onOpenGroup(res.groupId)
-                        }
                         is GroupRepository.JoinResult.RequestSent ->
-                            Toast.makeText(context, "Richiesta inviata all'admin di \"${res.name}\"", Toast.LENGTH_LONG).show()
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.conv_request_sent, res.name),
+                                Toast.LENGTH_LONG
+                            ).show()
                         is GroupRepository.JoinResult.Error ->
-                            Toast.makeText(context, res.message, Toast.LENGTH_LONG).show()
+                            Toast.makeText(
+                                context,
+                                context.getString(res.messageRes),
+                                Toast.LENGTH_LONG
+                            ).show()
                     }
                 }
             }
@@ -475,7 +492,7 @@ fun ConversationListScreen(
 
     showNicknameDialogFor?.let { pubkey ->
         NicknameDialog(
-            title = "Imposta nickname",
+            title = stringResource(R.string.conv_set_nickname),
             currentNickname = nicknames[pubkey] ?: "",
             onDismiss = { showNicknameDialogFor = null },
             onConfirm = { nick ->
@@ -495,6 +512,11 @@ private fun GroupConversationItem(
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
+    // Il nome di ripiego NON sta piu' nel database: un gruppo senza nome ci
+    // finiva come «Gruppo», e da li' restava italiano per sempre, anche in
+    // un'app in inglese. Ora il database conserva la stringa vuota e la frase
+    // si risolve qui, dove la lingua e' quella corrente.
+    val nome = group.name.ifBlank { stringResource(R.string.conv_group_fallback) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -512,7 +534,7 @@ private fun GroupConversationItem(
             contentAlignment = Alignment.Center
         ) {
             Text(
-                group.name.take(1).uppercase(),
+                nome.take(1).uppercase(),
                 color = MaterialTheme.colorScheme.onPrimary,
                 fontWeight = FontWeight.Bold,
                 fontSize = 18.sp
@@ -522,7 +544,7 @@ private fun GroupConversationItem(
         Column(Modifier.weight(1f)) {
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
                 Text(
-                    group.name,
+                    nome,
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -617,7 +639,7 @@ fun RelayStatusBar(statuses: Map<String, RelayStatus>) {
             )
             Spacer(Modifier.width(4.dp))
             Text(
-                text = if (allDown) "Offline" else "$connected/$total",
+                text = if (allDown) stringResource(R.string.conv_offline) else "$connected/$total",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -629,7 +651,7 @@ fun RelayStatusBar(statuses: Map<String, RelayStatus>) {
             modifier = Modifier.widthIn(min = 220.dp)
         ) {
             Text(
-                text = "Relay",
+                text = stringResource(R.string.conv_relay),
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary,
@@ -646,9 +668,9 @@ fun RelayStatusBar(statuses: Map<String, RelayStatus>) {
                         RelayStatus.ERROR      -> Color(0xFFEF4444)
                     }
                     val statusLabel = when (status) {
-                        RelayStatus.CONNECTED  -> "connesso"
-                        RelayStatus.CONNECTING -> "connessione…"
-                        RelayStatus.ERROR      -> "errore"
+                        RelayStatus.CONNECTED  -> stringResource(R.string.conv_relay_connected)
+                        RelayStatus.CONNECTING -> stringResource(R.string.conv_relay_connecting)
+                        RelayStatus.ERROR      -> stringResource(R.string.conv_relay_error)
                     }
                     DropdownMenuItem(
                         leadingIcon = {
@@ -729,7 +751,7 @@ private fun ConversationItem(
                 Text(
                     text = when {
                         !showConversationPreview -> ""
-                        item.isOwn -> "Tu: ${item.lastMessage}"
+                        item.isOwn -> stringResource(R.string.conv_own_prefix, item.lastMessage)
                         else -> item.lastMessage
                     },
                     style = MaterialTheme.typography.bodyMedium,
@@ -786,7 +808,7 @@ fun ProfileAvatar(
         if (pictureUrl != null && showExternalAvatars && !imgError) {
             AsyncImage(
                 model = pictureUrl,
-                contentDescription = "Avatar di $displayName",
+                contentDescription = stringResource(R.string.conv_avatar_of, displayName),
                 modifier = Modifier.size(size).clip(CircleShape),
                 onError = { imgError = true }
             )
@@ -820,16 +842,16 @@ fun NicknameDialog(
             OutlinedTextField(
                 value = input,
                 onValueChange = { input = it },
-                label = { Text("Nickname (vuoto per rimuovere)") },
+                label = { Text(stringResource(R.string.conv_nickname_label)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().focusRequester(focusRequester)
             )
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(input) }) { Text("Salva") }
+            TextButton(onClick = { onConfirm(input) }) { Text(stringResource(R.string.common_save)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Annulla") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
         }
     )
 }
@@ -845,25 +867,27 @@ private fun NewChatDialog(
     onNewGroup: () -> Unit
 ) {
     var input by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
+    // L'errore e' un ID di risorsa, non una frase gia' scritta: una frase
+    // risolta non si rilegge al cambio di lingua (vedi `LoginUiState.Error`).
+    var error by remember { mutableStateOf<Int?>(null) }
     var resolving by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Nuova chat o gruppo") },
+        title = { Text(stringResource(R.string.conv_new_chat_or_group)) },
         text = {
             Column {
                 OutlinedTextField(
                     value = input, onValueChange = { input = it; error = null },
-                    label = { Text("npub, hex, nome@dominio o link d'invito") },
+                    label = { Text(stringResource(R.string.conv_input_label)) },
                     isError = error != null,
-                    supportingText = error?.let { { Text(it) } },
+                    supportingText = error?.let { id -> { Text(stringResource(id)) } },
                     singleLine = true, modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(8.dp))
                 TextButton(onClick = onNewGroup, modifier = Modifier.align(Alignment.Start)) {
                     Icon(Icons.Default.Group, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Crea un nuovo gruppo")
+                    Text(stringResource(R.string.conv_new_group))
                 }
             }
         },
@@ -880,14 +904,19 @@ private fun NewChatDialog(
                         error = null
                         onResolve(t) { hex ->
                             resolving = false
-                            if (hex == null) error = "npub1…, hex o NIP-05 (nome@dominio) non valido"
+                            if (hex == null) error = R.string.conv_input_invalid
                             else onConfirm(hex)
                         }
                     }
                 }
-            }) { Text(if (resolving) "Risolvo…" else "Apri") }
+            }) {
+            Text(
+                if (resolving) stringResource(R.string.conv_resolving)
+                else stringResource(R.string.common_open)
+            )
+        }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } }
     )
 }
 
@@ -991,13 +1020,31 @@ private fun avatarColor(pubkey: String): Color {
     return Color(colors[index])
 }
 
+/**
+ * Orario relativo per l'elenco, in forma compatta.
+ *
+ * Era l'unico punto dell'app con le unita' di misura italiane cablate
+ * («5min», «3h») e una data forzata a `Locale.ITALIAN`: con l'app in inglese
+ * avrebbe continuato a scrivere in italiano, ed e' il tipo di difetto che non
+ * si vede finche' non lo vede un utente straniero.
+ *
+ * La data NON si compone a mano (GLOSSARIO §4.4: la formattano le API di
+ * sistema): si chiede al sistema il formato medio per la lingua in uso, che in
+ * italiano e' «5 mar 2026» e in inglese «Mar 5, 2026». La lingua si legge
+ * dalla CONFIGURAZIONE delle risorse, non da `Locale.getDefault()`: la prima
+ * segue la lingua scelta dall'utente per l'app, la seconda no.
+ */
+@Composable
 private fun formatTimestamp(epochSeconds: Long): String {
+    val locale = LocalConfiguration.current.locales[0]
     val diff = System.currentTimeMillis() / 1000 - epochSeconds
     return when {
-        diff < 60 -> "adesso"
-        diff < 3600 -> "${diff / 60}min"
-        diff < 86400 -> "${diff / 3600}h"
-        else -> SimpleDateFormat("d MMM", Locale.ITALIAN).format(Date(epochSeconds * 1000))
+        diff < 60 -> stringResource(R.string.conv_now)
+        diff < 3600 -> stringResource(R.string.conv_time_minutes, (diff / 60).toInt())
+        diff < 86400 -> stringResource(R.string.conv_time_hours, (diff / 3600).toInt())
+        else -> java.text.DateFormat
+            .getDateInstance(java.text.DateFormat.MEDIUM, locale)
+            .format(Date(epochSeconds * 1000))
     }
 }
 
@@ -1020,7 +1067,7 @@ private fun PendingInviteItem(
     onDecline: () -> Unit,
 ) {
     var confirming by remember { mutableStateOf(false) }
-    val groupName = invite.groupName ?: "Gruppo"
+    val groupName = invite.groupName ?: stringResource(R.string.conv_group_fallback)
 
     Column(
         modifier = Modifier
@@ -1054,7 +1101,7 @@ private fun PendingInviteItem(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    "Invito da $inviterName",
+                    stringResource(R.string.conv_invite_from, inviterName),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -1069,7 +1116,7 @@ private fun PendingInviteItem(
             // "membro non-admin crafta invito" in kimi_fix.md) e scoprirlo solo
             // quando gli update del vero admin non si applicano.
             Text(
-                "Accettando, $inviterName sarà l'admin nella tua vista del gruppo.",
+                stringResource(R.string.conv_accept_admin, inviterName),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1078,33 +1125,32 @@ private fun PendingInviteItem(
             // verità; non elenchiamo i nomi perché l'invito non li porta in forma
             // verificabile. Parità con ConversationList.tsx.
             Text(
-                "L'invito dichiara anche gli altri membri, eventuali altri admin inclusi: " +
-                    "accettare significa fidarsi di quella lista così com'è.",
+                stringResource(R.string.conv_accept_members),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
                 TextButton(onClick = { confirming = false }) {
-                    Text("Annulla")
+                    Text(stringResource(R.string.common_cancel))
                 }
                 Spacer(Modifier.width(8.dp))
                 TextButton(onClick = { confirming = false; onDecline() }) {
-                    Text("Rifiuta", color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.common_decline), color = MaterialTheme.colorScheme.error)
                 }
                 Spacer(Modifier.width(8.dp))
                 Button(onClick = { onAccept() }) {
-                    Text("Accetta")
+                    Text(stringResource(R.string.common_accept))
                 }
             }
         } else {
             Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
                 TextButton(onClick = { onDecline() }) {
-                    Text("Rifiuta", color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.common_decline), color = MaterialTheme.colorScheme.error)
                 }
                 Spacer(Modifier.width(8.dp))
                 Button(onClick = { confirming = true }) {
-                    Text("Accetta")
+                    Text(stringResource(R.string.common_accept))
                 }
             }
         }

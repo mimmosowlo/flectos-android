@@ -31,6 +31,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.flectos.data.repository.BlossomPricing
+import androidx.compose.ui.res.stringResource
+import com.flectos.R
 
 /**
  * Dialog d'acquisto dello storage Blossom: scelta periodo (annuale/mensile) + GB
@@ -56,8 +58,9 @@ fun BlossomPlanModal(
                     is BlossomPlanState.Loading -> PurchaseLoading()
                     is BlossomPlanState.Choose -> ChoosePane(s.pricing, onBuy = { gb, period -> viewModel.purchase(gb, period) }, onDismiss = onDismiss)
                     is BlossomPlanState.Invoice -> InvoicePane(s.bolt11, s.amountSat, context, onDismiss)
-                    is BlossomPlanState.Success -> PurchaseSuccess("Spazio attivato!")
-                    is BlossomPlanState.Error -> PurchaseError(s.message, onRetry = { viewModel.load() }, onDismiss = onDismiss)
+                    is BlossomPlanState.Success -> PurchaseSuccess(R.string.settings_space_activated)
+                    is BlossomPlanState.Error ->
+                        PurchaseError(s.messageRes, onRetry = { viewModel.load() }, onDismiss = onDismiss)
                 }
             }
         }
@@ -73,22 +76,30 @@ private fun ChoosePane(pricing: BlossomPricing, onBuy: (Int, String) -> Unit, on
     val rate = if (period == "1y") pricing.satPerGbYear else pricing.satPerGbMonth
     val price = gb * rate
 
-    Text("Aumenta lo spazio", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+    Text(
+        stringResource(R.string.settings_storage_expand),
+        style = MaterialTheme.typography.titleLarge,
+        fontWeight = FontWeight.Bold
+    )
     Spacer(Modifier.height(6.dp))
     Text(
-        "Storage cifrato per Drive e allegati. Prezzo lineare per GB.",
+        stringResource(R.string.settings_space_hint),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     Spacer(Modifier.height(14.dp))
 
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(selected = period == "1y", onClick = { period = "1y" }, label = { Text("Annuale") })
-        FilterChip(selected = period == "1m", onClick = { period = "1m" }, label = { Text("Mensile") })
+        FilterChip(selected = period == "1y", onClick = { period = "1y" }, label = { Text(stringResource(R.string.settings_space_yearly)) })
+        FilterChip(selected = period == "1m", onClick = { period = "1m" }, label = { Text(stringResource(R.string.settings_space_monthly)) })
     }
     Spacer(Modifier.height(12.dp))
 
-    Text("Spazio", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(
+        stringResource(R.string.settings_space_label),
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
     Spacer(Modifier.height(6.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         presets.forEach { p ->
@@ -98,17 +109,18 @@ private fun ChoosePane(pricing: BlossomPricing, onBuy: (Int, String) -> Unit, on
     Spacer(Modifier.height(14.dp))
 
     Text(
-        "$price sat / ${if (period == "1y") "anno" else "mese"}",
+        if (period == "1y") stringResource(R.string.settings_space_price_year, price)
+        else stringResource(R.string.settings_space_price_month, price),
         style = MaterialTheme.typography.titleMedium,
         fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.primary,
     )
     Spacer(Modifier.height(12.dp))
     Button(onClick = { onBuy(gb, period) }, modifier = Modifier.fillMaxWidth()) {
-        Text("Acquista $gb GB")
+        Text(stringResource(R.string.settings_space_buy, gb))
     }
     Spacer(Modifier.height(4.dp))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-        TextButton(onClick = onDismiss) { Text("Annulla") }
+        TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
     }
 }

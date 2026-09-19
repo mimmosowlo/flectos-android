@@ -12,9 +12,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.flectos.R
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -28,7 +30,8 @@ fun NewGroupScreen(
     var memberPubkeys by remember { mutableStateOf<List<String>>(emptyList()) }
     var isLarge by remember { mutableStateOf(false) }
     var isOpen by remember { mutableStateOf(false) }
-    var memberError by remember { mutableStateOf<String?>(null) }
+    // Id di risorsa, non frase: vedi `LoginUiState.Error`.
+    var memberError by remember { mutableStateOf<Int?>(null) }
     var resolving by remember { mutableStateOf(false) }
     var picture by remember { mutableStateOf<String?>(null) }
     val uploadingPicture by groupViewModel.uploadingPicture.collectAsState()
@@ -40,10 +43,10 @@ fun NewGroupScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Crea gruppo") },
+                title = { Text(stringResource(R.string.group_create_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Indietro")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.common_back))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -76,14 +79,14 @@ fun NewGroupScreen(
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text("Nome gruppo") },
+                label = { Text(stringResource(R.string.group_name_label)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
 
             // Tipo: piccolo / grande
             Text(
-                "Tipo",
+                stringResource(R.string.group_type),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary
@@ -95,20 +98,20 @@ fun NewGroupScreen(
                 FilterChip(
                     selected = !isLarge,
                     onClick = { isLarge = false },
-                    label = { Text("Piccolo (≤10, NIP-17)") },
+                    label = { Text(stringResource(R.string.group_kind_small_hint)) },
                     modifier = Modifier.weight(1f)
                 )
                 FilterChip(
                     selected = isLarge,
                     onClick = { isLarge = true },
-                    label = { Text("Grande (>10, chiave simmetrica)") },
+                    label = { Text(stringResource(R.string.group_kind_large_hint)) },
                     modifier = Modifier.weight(1f)
                 )
             }
 
             // Accesso: chiuso / aperto
             Text(
-                "Accesso",
+                stringResource(R.string.group_access),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary
@@ -120,20 +123,20 @@ fun NewGroupScreen(
                 FilterChip(
                     selected = !isOpen,
                     onClick = { isOpen = false },
-                    label = { Text("Chiuso") },
+                    label = { Text(stringResource(R.string.group_closed)) },
                     modifier = Modifier.weight(1f)
                 )
                 FilterChip(
                     selected = isOpen,
                     onClick = { isOpen = true },
-                    label = { Text("Aperto") },
+                    label = { Text(stringResource(R.string.group_open)) },
                     modifier = Modifier.weight(1f)
                 )
             }
 
             // Campo aggiunta membri
             Text(
-                "Membri (${memberPubkeys.size})",
+                stringResource(R.string.group_members_header, memberPubkeys.size),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary
@@ -146,9 +149,9 @@ fun NewGroupScreen(
                 OutlinedTextField(
                     value = memberInput,
                     onValueChange = { memberInput = it; memberError = null },
-                    label = { Text("npub, hex o nome@dominio") },
+                    label = { Text(stringResource(R.string.contacts_add_hint)) },
                     isError = memberError != null,
-                    supportingText = memberError?.let { { Text(it) } },
+                    supportingText = memberError?.let { id -> { Text(stringResource(id)) } },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
@@ -162,8 +165,8 @@ fun NewGroupScreen(
                             groupViewModel.resolveMember(trimmed) { hex ->
                                 resolving = false
                                 when {
-                                    hex == null -> memberError = "npub, hex o NIP-05 (nome@dominio) non valido"
-                                    hex in memberPubkeys -> memberError = "Membro già aggiunto"
+                                    hex == null -> memberError = R.string.conv_input_invalid
+                                    hex in memberPubkeys -> memberError = R.string.group_member_already_added
                                     else -> {
                                         memberPubkeys = memberPubkeys + hex
                                         memberInput = ""
@@ -175,7 +178,7 @@ fun NewGroupScreen(
                 ) {
                     Icon(
                         Icons.Default.Add,
-                        contentDescription = "Aggiungi membro",
+                        contentDescription = stringResource(R.string.group_add_member),
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }
@@ -213,7 +216,7 @@ fun NewGroupScreen(
                                 ) {
                                     Icon(
                                         Icons.Default.Close,
-                                        contentDescription = "Rimuovi",
+                                        contentDescription = stringResource(R.string.common_remove),
                                         modifier = Modifier.size(16.dp),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -237,7 +240,7 @@ fun NewGroupScreen(
                     .navigationBarsPadding()
                     .padding(bottom = 16.dp)
             ) {
-                Text("Crea")
+                Text(stringResource(R.string.group_create_action))
             }
         }
     }

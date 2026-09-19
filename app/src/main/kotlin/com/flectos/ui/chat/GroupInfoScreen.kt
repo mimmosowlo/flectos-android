@@ -12,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -20,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import coil3.compose.AsyncImage
+import com.flectos.R
 import com.flectos.domain.crypto.NpubUtils
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -58,10 +60,10 @@ fun GroupInfoScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Info gruppo") },
+                title = { Text(stringResource(R.string.group_info)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Indietro")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.common_back))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -97,19 +99,19 @@ fun GroupInfoScreen(
                         OutlinedTextField(
                             value = editName,
                             onValueChange = { editName = it },
-                            label = { Text("Nome gruppo") },
+                            label = { Text(stringResource(R.string.group_name_label)) },
                             singleLine = true
                         )
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(onClick = { editingMeta = false }) { Text("Annulla") }
+                            TextButton(onClick = { editingMeta = false }) { Text(stringResource(R.string.common_cancel)) }
                             Button(
                                 onClick = {
                                     groupViewModel.updateGroupMetadata(editName, editPicture)
                                     editingMeta = false
                                 },
                                 enabled = editName.isNotBlank() && !uploadingPicture
-                            ) { Text("Salva") }
+                            ) { Text(stringResource(R.string.common_save)) }
                         }
                     } else {
                         // Avatar gruppo (foto o iniziale)
@@ -123,7 +125,7 @@ fun GroupInfoScreen(
                             if (group.picture != null) {
                                 AsyncImage(
                                     model = group.picture,
-                                    contentDescription = "Foto del gruppo",
+                                    contentDescription = stringResource(R.string.group_picture),
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
                                 )
@@ -149,13 +151,15 @@ fun GroupInfoScreen(
                                     editName = group.name
                                     editPicture = group.picture
                                     editingMeta = true
-                                }) { Text("Modifica") }
+                                }) { Text(stringResource(R.string.common_edit)) }
                             }
                         }
                     }
                     Spacer(Modifier.height(4.dp))
-                    val tipoLabel = if (group.groupType == "small") "Piccolo (NIP-17)" else "Grande (chiave simmetrica)"
-                    val accessoLabel = if (group.access == "open") "Aperto" else "Chiuso"
+                    val tipoLabel = if (group.groupType == "small") stringResource(R.string.group_kind_small)
+                        else stringResource(R.string.group_kind_large)
+                    val accessoLabel = if (group.access == "open") stringResource(R.string.group_open)
+                        else stringResource(R.string.group_closed)
                     Text(
                         "$tipoLabel · $accessoLabel",
                         style = MaterialTheme.typography.bodySmall,
@@ -172,14 +176,22 @@ fun GroupInfoScreen(
                         OutlinedButton(onClick = {
                             groupViewModel.buildInviteLink(group.groupId) { link ->
                                 if (link != null) {
-                                    clipboard.setPrimaryClip(ClipData.newPlainText("invito", link))
-                                    Toast.makeText(context, "Link invito copiato", Toast.LENGTH_SHORT).show()
+                                    clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.clip_label_invite), link))
+                                    Toast.makeText(
+                                            context,
+                                            context.getString(R.string.group_invite_link_copied),
+                                            Toast.LENGTH_SHORT
+                                        ).show()
                                 } else {
-                                    Toast.makeText(context, "Impossibile generare il link", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(
+                                            context,
+                                            context.getString(R.string.group_invite_link_failed),
+                                            Toast.LENGTH_SHORT
+                                        ).show()
                                 }
                             }
                         }) {
-                            Text("Copia link invito")
+                            Text(stringResource(R.string.group_copy_invite_link))
                         }
                     }
                 }
@@ -195,7 +207,7 @@ fun GroupInfoScreen(
                 if (isAdmin && joinRequests.isNotEmpty()) {
                     item(key = "req_header") {
                         Text(
-                            "Richieste in attesa (${joinRequests.size})",
+                            stringResource(R.string.group_pending_requests, joinRequests.size),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.tertiary,
@@ -230,10 +242,10 @@ fun GroupInfoScreen(
                                 modifier = Modifier.weight(1f)
                             )
                             TextButton(onClick = { groupViewModel.approveJoinRequest(pubkey) }) {
-                                Text("Approva", color = MaterialTheme.colorScheme.primary)
+                                Text(stringResource(R.string.group_approve), color = MaterialTheme.colorScheme.primary)
                             }
                             TextButton(onClick = { groupViewModel.rejectJoinRequest(pubkey) }) {
-                                Text("Rifiuta", color = MaterialTheme.colorScheme.error)
+                                Text(stringResource(R.string.common_decline), color = MaterialTheme.colorScheme.error)
                             }
                         }
                         HorizontalDivider(
@@ -248,7 +260,7 @@ fun GroupInfoScreen(
                 // Sezione membri
                 item(key = "members_header") {
                     Text(
-                        "Membri (${members.size})",
+                        stringResource(R.string.group_members_header, members.size),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary,
@@ -287,7 +299,7 @@ fun GroupInfoScreen(
                             )
                             if (member.pubkey == myPubkey) {
                                 Text(
-                                    "Tu",
+                                    stringResource(R.string.chat_you),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary
                                 )
@@ -299,7 +311,7 @@ fun GroupInfoScreen(
                                 color = MaterialTheme.colorScheme.primaryContainer
                             ) {
                                 Text(
-                                    "admin",
+                                    stringResource(R.string.group_admin),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -315,7 +327,7 @@ fun GroupInfoScreen(
                             ) {
                                 Icon(
                                     Icons.Default.Delete,
-                                    contentDescription = "Rimuovi membro",
+                                    contentDescription = stringResource(R.string.group_remove_member),
                                     tint = MaterialTheme.colorScheme.error,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -342,7 +354,7 @@ fun GroupInfoScreen(
                     .navigationBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 16.dp)
             ) {
-                Text("Esci dal gruppo")
+                Text(stringResource(R.string.conv_leave_group_title))
             }
         }
     }
@@ -350,19 +362,19 @@ fun GroupInfoScreen(
     if (showLeaveConfirm) {
         AlertDialog(
             onDismissRequest = { showLeaveConfirm = false },
-            title = { Text("Esci dal gruppo") },
-            text = { Text("Vuoi davvero uscire da questo gruppo? Non potrai più leggere i messaggi futuri.") },
+            title = { Text(stringResource(R.string.conv_leave_group_title)) },
+            text = { Text(stringResource(R.string.group_leave_body)) },
             confirmButton = {
                 TextButton(onClick = {
                     showLeaveConfirm = false
                     groupViewModel.leaveGroup()
                     onBack()
                 }) {
-                    Text("Esci", color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.conv_leave), color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showLeaveConfirm = false }) { Text("Annulla") }
+                TextButton(onClick = { showLeaveConfirm = false }) { Text(stringResource(R.string.common_cancel)) }
             }
         )
     }

@@ -92,14 +92,14 @@ class BackupRepository @Inject constructor(
     /** Esegue un backup completo in formato canonico v2. Lancia se non
      *  autenticato, chiave assente, upload KO. */
     suspend fun doBackup(): BackupResult = withContext(Dispatchers.IO) {
-        val pub = keyManager.getPublicKeyHex() ?: error("Non autenticato.")
+        val pub = keyManager.getPublicKeyHex() ?: error("Not signed in.")
         // Chiave CANONICA del Drive (escrow-first, parità web resolveDriveDbKey):
         // è la stessa chiave sul web e su Android per la stessa identità, per
         // qualunque metodo di login → i blob sono decifrabili cross-platform.
         // Fallback legacy (offline/convergenza non riuscita): il restore prova
         // comunque entrambe le chiavi, quindi nessun backup diventa illeggibile.
         val dbKey = driveRepository.driveDbKey() ?: driveRepository.dbKey()
-            ?: error("Chiave di cifratura non disponibile.")
+            ?: error("Encryption key unavailable.")
 
         // Snapshot canonico v2: JsonObject espliciti, nessuna serializzazione
         // riflessa dell'envelope (le entity Room — già kept in proguard — sono
@@ -140,7 +140,7 @@ class BackupRepository @Inject constructor(
         try {
             blossomUploader.upload(cipherBytes, server)
         } catch (e: Exception) {
-            throw Exception("Upload Blossom fallito: ${e.message}", e)
+            throw Exception("Blossom upload failed: ${e.message}", e)
         }
         // Lo SHA-256 del blob (BUD-02: indirizzato per SHA-256).
         val sha256 = blobSha256Hex(cipherBytes)
@@ -176,7 +176,7 @@ class BackupRepository @Inject constructor(
      * identità, chiave errata…), mai un wipe né un crash criptico.
      */
     suspend fun doRestore(): BackupPointerService.Pointer = withContext(Dispatchers.IO) {
-        val pub = keyManager.getPublicKeyHex() ?: error("Non autenticato.")
+        val pub = keyManager.getPublicKeyHex() ?: error("Not signed in.")
 
         // Candidate key: PRIMA la canonica (quella dei backup interop), POI la
         // legacy (backup pre-convergenza). Dedup per contenuto.
@@ -185,22 +185,22 @@ class BackupRepository @Inject constructor(
         val candidates = mutableListOf<Pair<ByteArray, Boolean>>() // chiave → èCanonica
         canonicalKey?.let { candidates.add(it to true) }
         legacyKey?.let { l -> if (candidates.none { it.first.contentEquals(l) }) candidates.add(l to false) }
-        if (candidates.isEmpty()) error("Chiave di cifratura non disponibile.")
+        if (candidates.isEmpty()) error("Encryption key unavailable.")
 
-        val ptr = backupPointer.fetchLatest() ?: error("Nessun backup trovato.")
+        val ptr = backupPointer.fetchLatest() ?: error("No backup found.")
         if (ptr.server.isBlank() || !ptr.sha256.matches(HEX64)) {
-            error("Puntatore backup malformato")
+            error("Malformed backup pointer")
         }
         // Rifiuto pulito in anticipo: il puntatore dichiara un formato più nuovo.
         if (ptr.formatVersion > BackupSnapshot.CANONICAL_FORMAT_VERSION) {
-            error("Formato backup più recente di quello supportato (${ptr.formatVersion} > ${BackupSnapshot.CANONICAL_FORMAT_VERSION}): aggiorna l'app")
+            error("Backup format newer than supported (${ptr.formatVersion} > ${BackupSnapshot.CANONICAL_FORMAT_VERSION}): update the app")
         }
 
         // 1. Download blob + verifica integrità contro l'hash del puntatore.
         val cipherBytes = downloadBlob(ptr.server, ptr.sha256)
         val sha = blobSha256Hex(cipherBytes)
         if (!sha.equals(ptr.sha256, ignoreCase = true)) {
-            error("Blob non corrispondente al puntatore (SHA-256 diverso)")
+            error("Blob does not match the pointer (different SHA-256)")
         }
 
         // 2. Decifratura multi-key: la prima chiave che decifra vince.
@@ -213,27 +213,27 @@ class BackupRepository @Inject constructor(
             break
         }
         val json = plainJson
-            ?: throw Exception("Decifratura fallita (chiave errata? backup corrotto?)")
+            ?: throw Exception("Decryption failed (wrong key? corrupted backup?)")
 
         // 3. Riconoscimento formato + validazione + merge.
         val root = try {
             JsonParser.parseString(json).asJsonObject
         } catch (e: Exception) {
-            throw Exception("Snapshot JSON non valido")
+            throw Exception("Invalid snapshot JSON")
         }
         when {
             root.get("format")?.let { !it.isJsonNull && it.asString == BackupSnapshot.CANONICAL_FORMAT } == true
                 && root.has("formatVersion") -> {
                 val fv = runCatching { root.get("formatVersion").asInt }.getOrDefault(Int.MAX_VALUE)
                 if (fv > BackupSnapshot.CANONICAL_FORMAT_VERSION) {
-                    throw Exception("Formato backup più recente di quello supportato ($fv > ${BackupSnapshot.CANONICAL_FORMAT_VERSION}): aggiorna l'app")
+                    throw Exception("Backup format newer than supported ($fv > ${BackupSnapshot.CANONICAL_FORMAT_VERSION}): update the app")
                 }
                 val owner = root.get("pubkey")?.takeIf { !it.isJsonNull }?.asString?.lowercase()
                 if (owner == null || owner != pub.lowercase()) {
-                    throw Exception("Il backup appartiene a un'altra identità: ripristino rifiutato")
+                    throw Exception("The backup belongs to another identity: restore refused")
                 }
                 val tables = root.get("tables")?.takeIf { it.isJsonObject }?.asJsonObject
-                    ?: throw Exception("Snapshot senza 'tables'")
+                    ?: throw Exception("Snapshot without 'tables'")
                 mergeCanonicalTables(tables)
                 // 4. Convergenza: decifrato con chiave legacy ma canonica
                 //    disponibile → ripubblica il blob cifrato con la canonica.
@@ -246,8 +246,8 @@ class BackupRepository @Inject constructor(
             }
             root.has("snapshot") -> restoreLegacyAndroid(root)
             root.has("v") && root.has("tables") ->
-                throw Exception("Backup v1 creato dal web: aggiorna il web e crea un nuovo backup, poi riprova")
-            else -> throw Exception("Formato backup non riconosciuto")
+                throw Exception("Backup v1 created by the web app: update the web app, create a new backup, then retry")
+            else -> throw Exception("Unrecognised backup format")
         }
         ptr
     }
@@ -373,12 +373,12 @@ class BackupRepository @Inject constructor(
         val fv = runCatching { root.get("formatVersion")?.takeIf { !it.isJsonNull }?.asInt }
             .getOrNull() ?: BackupSnapshot.LEGACY_FORMAT_VERSION
         if (fv > BackupSnapshot.LEGACY_FORMAT_VERSION) {
-            throw Exception("Formato backup più recente di quello supportato ($fv > ${BackupSnapshot.LEGACY_FORMAT_VERSION}): aggiorna l'app")
+            throw Exception("Backup format newer than supported ($fv > ${BackupSnapshot.LEGACY_FORMAT_VERSION}): update the app")
         }
         val snapshot = root.get("snapshot")?.takeIf { it.isJsonObject }?.asJsonObject
-            ?: throw Exception("Envelope senza 'snapshot'")
+            ?: throw Exception("Envelope without 'snapshot'")
         val tables = legacyTablesFrom(snapshot)
-            ?: throw Exception("Snapshot senza 'tables'")
+            ?: throw Exception("Snapshot without 'tables'")
 
         val messages = tables["messages"]?.mapNotNull { rowJsonToEntity(it, MessageEntity::class.java) }
         val contacts = tables["contacts"]?.mapNotNull { rowJsonToEntity(it, ContactEntity::class.java) }
@@ -453,8 +453,8 @@ class BackupRepository @Inject constructor(
             .build()
         val res = okHttpClient.newCall(req).execute()
         res.use {
-            if (!it.isSuccessful) throw Exception("Download Blossom fallito: HTTP ${it.code}")
-            return it.body?.bytes() ?: throw Exception("Corpo download vuoto")
+            if (!it.isSuccessful) throw Exception("Blossom download failed: HTTP ${it.code}")
+            return it.body?.bytes() ?: throw Exception("Empty download body")
         }
     }
 

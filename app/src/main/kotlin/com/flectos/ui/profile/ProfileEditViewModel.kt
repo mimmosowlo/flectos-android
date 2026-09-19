@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import com.flectos.R
+import com.flectos.util.ErroreUi
 
 /**
  * Editor del profilo Nostr (kind:0). Pre-compila i campi dal proprio kind:0,
@@ -38,8 +40,9 @@ class ProfileEditViewModel @Inject constructor(
     private val _uploading = MutableStateFlow<String?>(null)
     val uploading: StateFlow<String?> = _uploading
 
-    private val _error = MutableStateFlow<String?>(null)
-    val error: StateFlow<String?> = _error
+    /** Descrittore, non frase: vedi `ErroreUi`. */
+    private val _error = MutableStateFlow<ErroreUi?>(null)
+    val error: StateFlow<ErroreUi?> = _error
 
     private val _saved = MutableStateFlow(false)
     val saved: StateFlow<Boolean> = _saved
@@ -65,7 +68,7 @@ class ProfileEditViewModel @Inject constructor(
                 val url = nip96.upload(bytes, mimeType, fileName, relayRepository.uploadServer.first())
                 setField(field, url)
             } catch (e: Exception) {
-                _error.value = "Upload dell'immagine fallito. Puoi incollare un URL."
+                _error.value = ErroreUi(R.string.profile_error_upload)
             } finally {
                 _uploading.value = null
             }
@@ -80,7 +83,7 @@ class ProfileEditViewModel @Inject constructor(
                 profileRepository.publishProfile(_fields.value)
                 _saved.value = true
             } catch (e: Exception) {
-                _error.value = e.message ?: "Salvataggio del profilo fallito"
+                _error.value = ErroreUi(R.string.profile_error_save, e.message)
             } finally {
                 _saving.value = false
             }

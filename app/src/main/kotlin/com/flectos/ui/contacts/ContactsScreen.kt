@@ -31,9 +31,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.flectos.R
 import com.flectos.ui.conversations.ProfileAvatar
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -51,7 +53,10 @@ fun ContactsScreen(
         topBar = {
             // windowInsets = 0: la status bar è già riservata dallo Scaffold
             // esterno di HomeShell, altrimenti il TopAppBar la conta due volte.
-            TopAppBar(title = { Text("Rubrica") }, windowInsets = WindowInsets(0, 0, 0, 0))
+            TopAppBar(
+                title = { Text(stringResource(R.string.contacts_title)) },
+                windowInsets = WindowInsets(0, 0, 0, 0)
+            )
         },
         contentWindowInsets = WindowInsets(0, 0, 0, 0)
     ) { padding ->
@@ -63,7 +68,7 @@ fun ContactsScreen(
                 OutlinedTextField(
                     value = input,
                     onValueChange = { input = it; if (addError != null) viewModel.clearAddError() },
-                    label = { Text("npub, hex o nome@dominio") },
+                    label = { Text(stringResource(R.string.contacts_add_hint)) },
                     singleLine = true,
                     isError = addError != null,
                     modifier = Modifier.weight(1f)
@@ -72,10 +77,14 @@ fun ContactsScreen(
                 Button(
                     onClick = { if (input.isNotBlank()) { viewModel.addContact(input); input = "" } },
                     enabled = input.isNotBlank()
-                ) { Text("Aggiungi") }
+                ) { Text(stringResource(R.string.contacts_add)) }
             }
             if (addError != null) {
-                Text(addError!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    stringResource(addError!!),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
             }
 
             if (contacts.isEmpty()) {
@@ -84,7 +93,10 @@ fun ContactsScreen(
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("Nessun contatto salvato", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        stringResource(R.string.contacts_empty),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             } else {
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
@@ -113,7 +125,7 @@ fun ContactsScreen(
                             )
                             IconButton(onClick = { viewModel.removeContact(c.pubkey) }) {
                                 Icon(
-                                    Icons.Default.Delete, "Rimuovi",
+                                    Icons.Default.Delete, stringResource(R.string.common_remove),
                                     tint = MaterialTheme.colorScheme.error
                                 )
                             }

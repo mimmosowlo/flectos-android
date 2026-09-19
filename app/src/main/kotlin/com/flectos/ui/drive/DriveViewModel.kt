@@ -20,11 +20,16 @@ import kotlinx.coroutines.launch
 import java.io.InputStream
 import java.io.OutputStream
 import javax.inject.Inject
+import androidx.annotation.StringRes
+import com.flectos.R
+import com.flectos.util.ErroreUi
+import dagger.hilt.android.qualifiers.ApplicationContext
 
 sealed interface DriveUiState {
     object Loading : DriveUiState
     data class Ready(val folder: String, val subfolders: List<String>, val files: List<DriveEntry>) : DriveUiState
-    data class Error(val message: String) : DriveUiState
+    /** Il motivo, come descrittore: vedi `ErroreUi`. */
+    data class Error(val errore: ErroreUi) : DriveUiState
 }
 
 /** File decifrato in cache pronto per l'anteprima in-app. */
@@ -36,14 +41,26 @@ class DriveViewModel @Inject constructor(
     private val messageRepository: com.flectos.data.repository.MessageRepository,
     private val nip05Verifier: com.flectos.data.remote.Nip05Verifier,
     private val relayRepository: com.flectos.data.local.RelayRepository,
+    // Serve a UNA cosa: comporre il corpo del DM quando si condivide un file.
+    // Un'eccezione all'abitudine di non dare un `Context` a un ViewModel, e
+    // vale la pena dirlo: l'alternativa era tenere quella frase in italiano
+    // dentro una chiamata, che e' il difetto che stiamo togliendo.
+    @ApplicationContext private val context: android.content.Context,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<DriveUiState>(DriveUiState.Loading)
     val state: StateFlow<DriveUiState> = _state.asStateFlow()
 
     /** Messaggio di avanzamento (upload/download/op) o null se inattivo. */
-    private val _busy = MutableStateFlow<String?>(null)
-    val busy: StateFlow<String?> = _busy.asStateFlow()
+    /**
+     * L'etichetta di avanzamento: un template di risorsa e, se serve, il
+     * conteggio ("3/10"). Come per gli errori, una frase risolta qui
+     * resterebbe nella lingua di quando e' partita l'operazione.
+     */
+    data class Avanzamento(@StringRes val messaggio: Int, val argomento: String? = null)
+
+    private val _busy = MutableStateFlow<Avanzamento?>(null)
+    val busy: StateFlow<Avanzamento?> = _busy.asStateFlow()
 
     /** Id dei file selezionati (multi-selezione). Vuoto = modalità normale. */
     private val _selection = MutableStateFlow<Set<String>>(emptySet())
@@ -64,7 +81,7 @@ class DriveViewModel @Inject constructor(
      */
     fun openPreview(entry: DriveEntry, cacheDir: java.io.File) {
         viewModelScope.launch {
-            _busy.value = "Apro…"
+            _busy.value = Avanzamento(R.string.drive_busy_opening)
             runCatching {
                 val dir = java.io.File(cacheDir, "drive_preview").apply { mkdirs() }
                 val safe = entry.name.filter { it.isLetterOrDigit() || it == '.' || it == '_' || it == '-' }
@@ -73,7 +90,10 @@ class DriveViewModel @Inject constructor(
                 java.io.FileOutputStream(f).use { out -> driveRepository.downloadFile(entry, out) { _, _ -> } }
                 PreviewData(f, categoryOf(entry.mime, entry.name), entry.name, entry.mime.ifBlank { "application/octet-stream" })
             }.onSuccess { _busy.value = null; _preview.value = it }
-                .onFailure { _busy.value = null; _state.value = DriveUiState.Error(it.message ?: "Anteprima non riuscita.") }
+                .onFailure {
+                    _busy.value = null
+                    _state.value = DriveUiState.Error(ErroreUi(R.string.drive_preview_failed, it.message))
+                }
         }
     }
 
@@ -98,13 +118,13 @@ class DriveViewModel @Inject constructor(
     fun bulkDelete() {
         val ids = _selection.value.takeIf { it.isNotEmpty() } ?: return
         clearSelection()
-        mutate("Elimino…") { driveRepository.deleteFiles(ids, it) }
+        mutate(Avanzamento(R.string.drive_busy_deleting)) { driveRepository.deleteFiles(ids, it) }
     }
 
     fun bulkMove(folder: String) {
         val ids = _selection.value.takeIf { it.isNotEmpty() } ?: return
         clearSelection()
-        mutate("Sposto…") { driveRepository.moveFiles(ids, folder, it) }
+        mutate(Avanzamento(R.string.drive_busy_moving)) { driveRepository.moveFiles(ids, folder, it) }
     }
 
     fun load() {
@@ -133,13 +153,11 @@ class DriveViewModel @Inject constructor(
                 // l'ha ancora decifrato (o la propagazione è in corso), non
                 // partiamo da vuoto — rischiamo di sovrascrivere il puntatore
                 // reale al primo salvataggio. Errore esplicito, l'utente riprova.
-                ManifestLoad.Unreadable -> _state.value = DriveUiState.Error(
-                    "Puntatore del Drive presente ma non decifrabile. Riprova più tardi."
-                )
-                ManifestLoad.Offline -> _state.value = DriveUiState.Error(
-                    "Relay non raggiungibili. Riprova quando sei online."
-                )
-                is ManifestLoad.Error -> _state.value = DriveUiState.Error(r.message)
+                ManifestLoad.Unreadable -> _state.value =
+                    DriveUiState.Error(ErroreUi(R.string.drive_error_pointer))
+                ManifestLoad.Offline -> _state.value =
+                    DriveUiState.Error(ErroreUi(R.string.drive_error_offline))
+                is ManifestLoad.Error -> _state.value = DriveUiState.Error(ErroreUi(r.messageRes))
             }
         }
     }
@@ -177,42 +195,46 @@ class DriveViewModel @Inject constructor(
         val cur = manifest ?: return
         val folder = currentFolder
         viewModelScope.launch {
-            _busy.value = "Carico…"
+            _busy.value = Avanzamento(R.string.drive_busy_upload_short)
             runCatching {
                 driveRepository.uploadFile(input, size, name, mime, folder, cur) { done, total ->
-                    _busy.value = "Carico… $done/$total"
+                    _busy.value = Avanzamento(R.string.drive_busy_upload, "$done/$total")
                 }
             }.onSuccess { m -> manifest = m; publishReady() }
-                .onFailure { _state.value = DriveUiState.Error(it.message ?: "Upload non riuscito.") }
+                .onFailure {
+                    _state.value = DriveUiState.Error(ErroreUi(R.string.drive_upload_failed, it.message))
+                }
             _busy.value = null
         }
     }
 
     fun download(entry: DriveEntry, out: OutputStream, onDone: (ok: Boolean) -> Unit) {
         viewModelScope.launch {
-            _busy.value = "Scarico…"
+            _busy.value = Avanzamento(R.string.drive_busy_download_short)
             val ok = runCatching {
-                out.use { s -> driveRepository.downloadFile(entry, s) { done, total -> _busy.value = "Scarico… $done/$total" } }
+                out.use { s -> driveRepository.downloadFile(entry, s) { done, total -> _busy.value = Avanzamento(R.string.drive_busy_download, "$done/$total") } }
             }.isSuccess
             _busy.value = null
             onDone(ok)
         }
     }
 
-    fun delete(entry: DriveEntry) = mutate("Elimino…", { driveRepository.deleteFile(entry.id, it) })
+    fun delete(entry: DriveEntry) = mutate(Avanzamento(R.string.drive_busy_deleting), { driveRepository.deleteFile(entry.id, it) })
 
-    fun move(entry: DriveEntry, target: String) = mutate("Sposto…", { driveRepository.moveFile(entry.id, target, it) })
+    fun move(entry: DriveEntry, target: String) = mutate(Avanzamento(R.string.drive_busy_moving), { driveRepository.moveFile(entry.id, target, it) })
 
-    fun rename(entry: DriveEntry, newName: String) = mutate("Rinomino…", { driveRepository.renameFile(entry.id, newName.trim(), it) })
+    fun rename(entry: DriveEntry, newName: String) = mutate(Avanzamento(R.string.drive_busy_renaming), { driveRepository.renameFile(entry.id, newName.trim(), it) })
 
     /** Crea un link di condivisione pubblico e lo restituisce via callback. */
     fun createShare(entry: DriveEntry, onUrl: (String) -> Unit) {
         val cur = manifest ?: return
         viewModelScope.launch {
-            _busy.value = "Creo il link…"
+            _busy.value = Avanzamento(R.string.drive_busy_creating_link)
             runCatching { driveRepository.createShare(entry, cur) }
                 .onSuccess { (url, m) -> manifest = m; publishReady(); onUrl(url) }
-                .onFailure { _state.value = DriveUiState.Error(it.message ?: "Condivisione non riuscita.") }
+                .onFailure {
+                    _state.value = DriveUiState.Error(ErroreUi(R.string.drive_share_failed, it.message))
+                }
             _busy.value = null
         }
     }
@@ -222,20 +244,24 @@ class DriveViewModel @Inject constructor(
      * share e lo invia cifrato E2E nel messaggio. La chiave viaggia nel DM, non in un URL
      * pubblico. Parità web (shareSend.ts).
      */
-    fun shareToContact(entry: DriveEntry, recipient: String, onResult: (ok: Boolean, error: String?) -> Unit) {
+    fun shareToContact(entry: DriveEntry, recipient: String, onResult: (ok: Boolean, error: ErroreUi?) -> Unit) {
         val cur = manifest ?: return
         viewModelScope.launch {
-            _busy.value = "Invio…"
+            _busy.value = Avanzamento(R.string.drive_sending)
             val res = runCatching {
                 val pubkey = resolveRecipient(recipient)
-                    ?: throw IllegalArgumentException("Destinatario non valido: usa npub… oppure nome@dominio.")
+                    ?: run {
+                        onResult(false, ErroreUi(R.string.drive_invalid_recipient))
+                        return@launch
+                    }
                 val (url, m) = driveRepository.createShare(entry, cur)
                 manifest = m; publishReady()
-                messageRepository.sendMessage("📎 File condiviso dal Drive: ${entry.name}\n$url", pubkey)
+                val corpo = context.getString(R.string.drive_shared_file_message)
+                messageRepository.sendMessage("$corpo ${entry.name}\n$url", pubkey)
             }
             _busy.value = null
             res.onSuccess { onResult(true, null) }
-                .onFailure { onResult(false, it.message) }
+                .onFailure { onResult(false, ErroreUi(R.string.drive_send_failed, it.message)) }
         }
     }
 
@@ -254,13 +280,15 @@ class DriveViewModel @Inject constructor(
         }
     }
 
-    private fun mutate(busyMsg: String, op: suspend (DriveManifest) -> DriveManifest) {
+    private fun mutate(busyMsg: Avanzamento, op: suspend (DriveManifest) -> DriveManifest) {
         val cur = manifest ?: return
         viewModelScope.launch {
             _busy.value = busyMsg
             runCatching { op(cur) }
                 .onSuccess { m -> manifest = m; publishReady() }
-                .onFailure { _state.value = DriveUiState.Error(it.message ?: "Operazione non riuscita.") }
+                .onFailure {
+                    _state.value = DriveUiState.Error(ErroreUi(R.string.drive_operation_failed, it.message))
+                }
             _busy.value = null
         }
     }

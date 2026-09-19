@@ -34,7 +34,11 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import com.flectos.R
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
@@ -49,7 +53,6 @@ import android.content.ClipData
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
-import java.text.SimpleDateFormat
 import java.util.*
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -63,8 +66,9 @@ private sealed interface GroupChatListItem {
     data class MessageItem(val message: MessageEntity) : GroupChatListItem
 }
 
-private fun List<MessageEntity>.toGroupChatListItems(): List<GroupChatListItem> {
-    val formatter = SimpleDateFormat("d MMMM yyyy", Locale.getDefault())
+private fun List<MessageEntity>.toGroupChatListItems(locale: Locale): List<GroupChatListItem> {
+    // Formato di sistema per la lingua in uso: «5 marzo 2026» / «March 5, 2026».
+    val formatter = java.text.DateFormat.getDateInstance(java.text.DateFormat.LONG, locale)
     var lastDate = ""
     return buildList {
         for (msg in this@toGroupChatListItems) {
@@ -93,7 +97,8 @@ fun GroupChatScreen(
     val members by groupViewModel.members.collectAsState()
 
     val memberCount = members.size
-    val groupName = activeGroup?.name ?: "Gruppo"
+    val groupName = activeGroup?.name?.takeIf { it.isNotBlank() }
+        ?: stringResource(R.string.conv_group_fallback)
     // L'admin ci ha rimossi: storico leggibile, invio bloccato. Vedi
     // GroupRepository.handleGroupRemovedReceived.
     val removed = activeGroup?.removed == true
@@ -133,7 +138,9 @@ fun GroupChatScreen(
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboard.current
 
-    val chatItems = remember(messages) { messages.toGroupChatListItems() }
+    // La lingua fra le chiavi del `remember`, o le date restano indietro al cambio.
+    val locale = LocalConfiguration.current.locales[0]
+    val chatItems = remember(messages, locale) { messages.toGroupChatListItems(locale) }
 
     // Mappa pubkey → nome visualizzato dai membri caricati
     // Nomi membri con l'ordine UNICO (nickname → display_name → name → nip05 → npub).
@@ -172,10 +179,10 @@ fun GroupChatScreen(
         topBar = {
             if (selectedMessage != null) {
                 TopAppBar(
-                    title = { Text("1 selezionato") },
+                    title = { Text(stringResource(R.string.chat_selected_one)) },
                     navigationIcon = {
                         IconButton(onClick = { selectedMessage = null }) {
-                            Icon(Icons.Default.Close, "Annulla selezione")
+                            Icon(Icons.Default.Close, stringResource(R.string.chat_clear_selection))
                         }
                     },
                     actions = {
@@ -189,7 +196,7 @@ fun GroupChatScreen(
                         IconButton(onClick = {
                             replyTo = selectedMessage
                             selectedMessage = null
-                        }) { Icon(Icons.AutoMirrored.Filled.Reply, "Rispondi") }
+                        }) { Icon(Icons.AutoMirrored.Filled.Reply, stringResource(R.string.common_reply)) }
                         // Elimina: messaggio proprio → scelta per me / per tutti; altrimenti locale.
                         IconButton(onClick = {
                             val sel = selectedMessage!!
@@ -198,7 +205,11 @@ fun GroupChatScreen(
                             else groupViewModel.deleteMessage(sel.id)
                             selectedMessage = null
                         }) {
-                            Icon(Icons.Default.Delete, "Elimina", tint = MaterialTheme.colorScheme.error)
+                            Icon(
+                                Icons.Default.Delete,
+                                stringResource(R.string.common_delete),
+                                tint = MaterialTheme.colorScheme.error
+                            )
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -218,7 +229,11 @@ fun GroupChatScreen(
                             )
                             if (memberCount > 0) {
                                 Text(
-                                    "$memberCount membri",
+                                    pluralStringResource(
+                                        R.plurals.group_members_count,
+                                        memberCount,
+                                        memberCount
+                                    ),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -227,7 +242,7 @@ fun GroupChatScreen(
                     },
                     navigationIcon = {
                         IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Indietro")
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.common_back))
                         }
                     },
                     actions = {
@@ -244,14 +259,14 @@ fun GroupChatScreen(
                             DropdownMenu(expanded = showTimerMenu, onDismissRequest = { showTimerMenu = false }) {
                                 GROUP_EPHEMERAL_OPTIONS.forEach { (label, secs) ->
                                     DropdownMenuItem(
-                                        text = { Text((if (ephemeralSeconds == secs) "✓ " else "") + label) },
+                                        text = { Text((if (ephemeralSeconds == secs) "✓ " else "") + stringResource(label)) },
                                         onClick = { groupViewModel.setEphemeralTimer(secs); showTimerMenu = false }
                                     )
                                 }
                             }
                         }
                         IconButton(onClick = onOpenInfo) {
-                            Icon(Icons.Default.Info, "Info gruppo")
+                            Icon(Icons.Default.Info, stringResource(R.string.group_info))
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -278,7 +293,7 @@ fun GroupChatScreen(
                 onSendMedia = { bytes, mime, name -> groupViewModel.sendMedia(bytes, mime, name) },
                 replyTo = replyTo,
                 replyToSenderLabel = when {
-                    replyTo?.isOwn == true -> "Tu"
+                    replyTo?.isOwn == true -> stringResource(R.string.chat_you)
                     replyTo != null -> memberNames[replyTo!!.senderPubkey] ?: NpubUtils.npubShort(replyTo!!.senderPubkey)
                     else -> null
                 },
@@ -310,7 +325,7 @@ fun GroupChatScreen(
                         val msg = item.message
                         val senderLabel = memberNames[msg.senderPubkey] ?: NpubUtils.npubShort(msg.senderPubkey)
                         val replyToSender = when (msg.replyToIsOwn) {
-                            true -> "Tu"
+                            true -> stringResource(R.string.chat_you)
                             false -> memberNames[msg.senderPubkey] ?: NpubUtils.npubShort(msg.senderPubkey)
                             null -> null
                         }
@@ -413,7 +428,7 @@ fun GroupChatScreen(
         AlertDialog(
             onDismissRequest = { reactingTo = null },
             confirmButton = {},
-            title = { Text("Reagisci") },
+            title = { Text(stringResource(R.string.chat_react)) },
             text = {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -441,19 +456,19 @@ fun GroupChatScreen(
     deleteDialogFor?.let { target ->
         AlertDialog(
             onDismissRequest = { deleteDialogFor = null },
-            title = { Text("Elimina messaggio") },
-            text = { Text("«Per tutti» chiede agli altri membri di eliminare la loro copia. Non è garantito.") },
+            title = { Text(stringResource(R.string.chat_delete_message)) },
+            text = { Text(stringResource(R.string.group_delete_for_everyone_body)) },
             confirmButton = {
                 TextButton(onClick = {
                     groupViewModel.deleteForEveryone(target)
                     deleteDialogFor = null
-                }) { Text("Per tutti", color = MaterialTheme.colorScheme.error) }
+                }) { Text(stringResource(R.string.chat_delete_for_everyone), color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
                 TextButton(onClick = {
                     groupViewModel.deleteMessage(target.id)
                     deleteDialogFor = null
-                }) { Text("Solo per me") }
+                }) { Text(stringResource(R.string.chat_delete_for_me)) }
             }
         )
     }
@@ -462,10 +477,10 @@ fun GroupChatScreen(
 private val GROUP_QUICK_REACTIONS = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
 
 private val GROUP_EPHEMERAL_OPTIONS = listOf(
-    "Disattivato" to 0,
-    "1 ora" to 3600,
-    "1 giorno" to 86400,
-    "1 settimana" to 604800,
+    R.string.chat_ephemeral_off to 0,
+    R.string.chat_ephemeral_1h to 3600,
+    R.string.chat_ephemeral_1d to 86400,
+    R.string.chat_ephemeral_1w to 604800,
 )
 
 @Composable
@@ -744,7 +759,7 @@ private fun GroupReplyPreviewBanner(senderLabel: String, previewText: String, on
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    previewText.ifBlank { "Allegato" },
+                    previewText.ifBlank { stringResource(R.string.chat_attachment) },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                     maxLines = 1,
@@ -754,7 +769,7 @@ private fun GroupReplyPreviewBanner(senderLabel: String, previewText: String, on
             IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
                 Icon(
                     Icons.Default.Close,
-                    contentDescription = "Annulla risposta",
+                    contentDescription = stringResource(R.string.chat_cancel_reply),
                     modifier = Modifier.size(18.dp),
                     tint = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f)
                 )
@@ -818,7 +833,7 @@ private fun GroupMessageInputBar(
                     enabled = enabled,
                     modifier = Modifier.size(40.dp)
                 ) {
-                    Icon(Icons.Default.AttachFile, "Allega file",
+                    Icon(Icons.Default.AttachFile, stringResource(R.string.chat_attach_file),
                         tint = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
                                else MaterialTheme.colorScheme.outline)
                 }
@@ -827,7 +842,7 @@ private fun GroupMessageInputBar(
                     // Nessun cap di lunghezza (parità col web): un paste lungo non
                     // va scartato. Il limite reale è NIP-44 (65535 byte) lato invio.
                     onValueChange = { onTextChange(it) },
-                    placeholder = { Text("Scrivi un messaggio…") },
+                    placeholder = { Text(stringResource(R.string.chat_input_placeholder)) },
                     modifier = Modifier.weight(1f).focusRequester(focusRequester),
                     enabled = enabled,
                     maxLines = 5,
@@ -844,7 +859,7 @@ private fun GroupMessageInputBar(
                     },
                     enabled = text.isNotBlank() && enabled
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, "Invia")
+                    Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.common_send))
                 }
             }
         }
@@ -853,8 +868,13 @@ private fun GroupMessageInputBar(
 
 // ─── Helper ───────────────────────────────────────────────────────────────────
 
-private fun formatGroupMessageTime(epochSeconds: Long): String =
-    SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(epochSeconds * 1000))
+@Composable
+private fun formatGroupMessageTime(epochSeconds: Long): String {
+    val locale = LocalConfiguration.current.locales[0]
+    return java.text.DateFormat
+        .getTimeInstance(java.text.DateFormat.SHORT, locale)
+        .format(Date(epochSeconds * 1000))
+}
 
 /**
  * Sostituisce la barra di scrittura quando siamo stati rimossi dal gruppo.
@@ -878,7 +898,7 @@ private fun RemovedFromGroupBar() {
         ) {
             Text("\u26A0")
             Text(
-                "Non fai piu\u2019 parte di questo gruppo. Puoi ancora leggere i messaggi.",
+                stringResource(R.string.group_not_member_anymore),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

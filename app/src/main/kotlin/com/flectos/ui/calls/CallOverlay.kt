@@ -63,6 +63,9 @@ import com.flectos.domain.calls.CallManager
 import com.flectos.domain.calls.CallSession
 import com.flectos.domain.calls.NipAC
 import org.webrtc.VideoTrack
+import androidx.compose.ui.res.stringResource
+import com.flectos.R
+import com.flectos.util.ErroreUi
 
 /**
  * Sovrapposizione della chiamata, sopra qualunque schermata.
@@ -88,13 +91,13 @@ fun CallOverlay(vm: CallViewModel = hiltViewModel()) {
 }
 
 @Composable
-private fun CallError(message: String, onDismiss: () -> Unit) {
+private fun CallError(errore: ErroreUi, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Chiamata non riuscita") },
-        text = { Text(message) },
+        title = { Text(stringResource(R.string.call_error_title)) },
+        text = { Text(stringResource(errore.messaggio, errore.dettaglio.orEmpty())) },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Ho capito") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.call_error_dismiss)) }
         },
     )
 }
@@ -128,7 +131,8 @@ private fun IncomingCall(vm: CallViewModel, peerName: String, video: Boolean) {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    if (video) "Videochiamata in arrivo" else "Chiamata in arrivo",
+                    if (video) stringResource(R.string.notif_call_incoming_video)
+                    else stringResource(R.string.notif_call_incoming),
                     style = MaterialTheme.typography.bodyLarge,
                     color = Color.White.copy(alpha = 0.7f),
                 )
@@ -147,13 +151,13 @@ private fun IncomingCall(vm: CallViewModel, peerName: String, video: Boolean) {
             ) {
                 RoundAction(
                     icon = Icons.Default.CallEnd,
-                    label = "Rifiuta",
+                    label = stringResource(R.string.common_decline),
                     background = Color(0xFFDC2626),
                     onClick = { vm.reject() },
                 )
                 RoundAction(
                     icon = Icons.Default.Call,
-                    label = "Rispondi",
+                    label = stringResource(R.string.call_answer),
                     background = Color(0xFF059669),
                     onClick = {
                         permessi.launch(
@@ -250,9 +254,9 @@ private fun ActiveCall(vm: CallViewModel, state: CallManager.UiState, peerName: 
                 Spacer(Modifier.height(6.dp))
                 Text(
                     when (state.status) {
-                        CallSession.State.OFFERING -> "Sto chiamando…"
-                        CallSession.State.CONNECTING -> "Connessione…"
-                        else -> "In chiamata"
+                        CallSession.State.OFFERING -> stringResource(R.string.call_state_dialing)
+                        CallSession.State.CONNECTING -> stringResource(R.string.call_state_connecting)
+                        else -> stringResource(R.string.call_state_connected)
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color.White.copy(alpha = 0.7f),
@@ -260,7 +264,7 @@ private fun ActiveCall(vm: CallViewModel, state: CallManager.UiState, peerName: 
                 if (avvisoVideo) {
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "$peerName ha attivato la fotocamera",
+                        stringResource(R.string.call_peer_camera_on, peerName),
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White,
                     )
@@ -302,7 +306,8 @@ private fun ActiveCall(vm: CallViewModel, state: CallManager.UiState, peerName: 
             ) {
                 RoundAction(
                     icon = if (state.micMuted) Icons.Default.MicOff else Icons.Default.Mic,
-                    label = if (state.micMuted) "Riattiva" else "Muto",
+                    label = if (state.micMuted) stringResource(R.string.call_mic_unmute)
+                    else stringResource(R.string.call_mic_mute),
                     background = Color.White.copy(alpha = 0.15f),
                     onClick = { vm.toggleMic() },
                 )
@@ -316,7 +321,8 @@ private fun ActiveCall(vm: CallViewModel, state: CallManager.UiState, peerName: 
                 if (videoAmmesso && state.status == CallSession.State.CONNECTED) {
                     RoundAction(
                         icon = if (state.localVideo) Icons.Default.Videocam else Icons.Default.VideocamOff,
-                        label = if (state.localVideo) "Ferma" else "Video",
+                        label = if (state.localVideo) stringResource(R.string.call_video_stop)
+                        else stringResource(R.string.call_video_start),
                         background = Color.White.copy(alpha = 0.15f),
                         enabled = !state.videoBusy,
                         onClick = { if (state.localVideo) vm.toggleCamera() else accendiFotocamera() },
@@ -324,7 +330,7 @@ private fun ActiveCall(vm: CallViewModel, state: CallManager.UiState, peerName: 
                 }
                 RoundAction(
                     icon = Icons.Default.CallEnd,
-                    label = "Chiudi",
+                    label = stringResource(R.string.call_hangup),
                     background = Color(0xFFDC2626),
                     onClick = { vm.hangup() },
                 )
@@ -358,7 +364,7 @@ private fun AudioOutputAction(vm: CallViewModel) {
     Box {
         RoundAction(
             icon = icona,
-            label = scelto?.label ?: "Audio",
+            label = scelto?.label ?: stringResource(R.string.call_audio),
             background = if (scelto?.isSpeaker == true) Color.White.copy(alpha = 0.30f)
             else Color.White.copy(alpha = 0.15f),
             onClick = { vm.toggleSpeaker() },
@@ -401,9 +407,9 @@ private fun RelayIndicator(relayActive: Boolean, addressExposed: Boolean) {
             // candidate col nostro indirizzo sono già stati consegnati al peer
             // e il ripiego sul relay non li richiama indietro.
             when {
-                relayActive && !addressExposed -> "Instradata via relay — indirizzo di rete non rivelato"
-                relayActive -> "Instradata via relay — il tuo indirizzo era però già stato condiviso"
-                else -> "Connessione diretta — il tuo indirizzo di rete è visibile al contatto"
+                relayActive && !addressExposed -> stringResource(R.string.call_relay_hidden)
+                relayActive -> stringResource(R.string.call_relay_exposed)
+                else -> stringResource(R.string.call_direct_exposed)
             },
             style = MaterialTheme.typography.labelSmall,
             color = Color.White.copy(alpha = 0.6f),

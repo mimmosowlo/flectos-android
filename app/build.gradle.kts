@@ -6,6 +6,7 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.hilt)
     alias(libs.plugins.ksp)
+    alias(libs.plugins.screenshot)
 }
 
 // Legge local.properties per le credenziali keystore (mai nel repo)
@@ -17,6 +18,8 @@ val localProperties = Properties().apply {
 android {
     namespace = "com.flectos"
     compileSdk = 36
+
+    experimentalProperties["android.experimental.enableScreenshotTest"] = true
 
     defaultConfig {
         applicationId = "com.flectos.app"
@@ -107,6 +110,22 @@ android {
         buildConfig = true
     }
 
+    androidResources {
+        // Genera `res/xml/locales_config.xml` dalle cartelle `values-*` e lo
+        // dichiara nell'`<application>` del manifest unificato.
+        //
+        // Serve a due cose distinte, e la seconda e' quella che si dimentica:
+        // il selettore DENTRO l'app funziona anche senza (usa
+        // `AppCompatDelegate`), ma senza questo file il sistema non sa quali
+        // lingue Flectos parla, quindi Impostazioni di sistema → App → Flectos →
+        // Lingua mostrerebbe una lista vuota o sbagliata, e su Android 13+ e'
+        // li' che l'utente cerca la lingua per prima.
+        //
+        // Aggiungere una lingua = aggiungere `values-xx/`. Non si tocca questo
+        // file, e non si tocca il manifest.
+        generateLocaleConfig = true
+    }
+
     // Room schema export: genera un JSON della struttura DB ad ogni versione.
     // Utile per audit delle migrazioni e debugging.
     //
@@ -194,6 +213,8 @@ dependencies {
     // illeggibile cio' che oggi si legge. Robolectric esegue invece la VERA
     // implementazione AOSP, quindi il comportamento spedito non cambia di una riga.
     testImplementation("org.robolectric:robolectric:4.16.1")
+    screenshotTestImplementation(libs.compose.ui.tooling)
+    screenshotTestImplementation(libs.screenshot.validation.api)
 }
 
 // Room scrive lo schema in `$projectDir/schemas`, una cartella sola per TUTTE

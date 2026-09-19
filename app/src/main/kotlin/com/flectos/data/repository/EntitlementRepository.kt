@@ -5,7 +5,6 @@ import com.flectos.domain.crypto.KeyManager
 import com.flectos.domain.crypto.Nip17
 import com.flectos.domain.model.NostrEvent
 import com.google.gson.Gson
-import com.google.gson.JsonParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
@@ -15,6 +14,9 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.net.URLEncoder
 import java.security.MessageDigest
 import javax.inject.Inject
+import com.flectos.R
+import com.flectos.data.remote.CodiciApi
+import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Singleton
 
 // ─── Modelli (rispecchiano entitlementClient.ts del web) ──────────────────────
@@ -82,6 +84,10 @@ class EntitlementException(message: String, val code: Int? = null) : Exception(m
  */
 @Singleton
 class EntitlementRepository @Inject constructor(
+    // Serve a tradurre i codici d'errore dell'API (`CodiciApi`) e le due frasi
+    // di questa classe. La lingua si risolve qui e non a valle perche'
+    // l'eccezione viene mostrata subito da chi la cattura.
+    @ApplicationContext private val context: android.content.Context,
     private val okHttpClient: OkHttpClient,
     private val nip17: Nip17,
     private val keyManager: KeyManager,
@@ -144,7 +150,8 @@ class EntitlementRepository @Inject constructor(
 
     private suspend fun <T> signedPost(path: String, bodyObj: Any, type: Class<T>): T =
         withContext(Dispatchers.IO) {
-            keyManager.getPublicKeyHex() ?: throw EntitlementException("Nessuna identità: effettua il login.")
+            keyManager.getPublicKeyHex()
+                ?: throw EntitlementException(context.getString(R.string.nip05_error_no_identity))
             val url = BASE + path
             val body = gson.toJson(bodyObj)
             val payloadHash = sha256Hex(body.toByteArray(Charsets.UTF_8))
@@ -156,19 +163,25 @@ class EntitlementRepository @Inject constructor(
                 .build()
             okHttpClient.newCall(req).execute().use { res ->
                 val raw = res.body?.string()
-                if (!res.isSuccessful) throw EntitlementException(serverError(raw) ?: "Errore ${res.code}", res.code)
-                if (raw.isNullOrBlank()) throw EntitlementException("Risposta server vuota (HTTP ${res.code})", res.code)
+                if (!res.isSuccessful) throw EntitlementException(
+                    serverError(raw) ?: context.getString(R.string.nip05_error_http, res.code),
+                    res.code
+                )
+                if (raw.isNullOrBlank()) throw EntitlementException(
+                    context.getString(R.string.nip05_error_empty_response, res.code),
+                    res.code
+                )
                 gson.fromJson(raw, type)
             }
         }
 
-    private fun serverError(raw: String?): String? {
-        if (raw.isNullOrBlank()) return null
-        return runCatching {
-            val o = JsonParser.parseString(raw).asJsonObject
-            (o.get("message") ?: o.get("error"))?.asString
-        }.getOrNull()
-    }
+    /**
+     * Il motivo mandato dal server, tradotto.
+     *
+     * Era `message ?: error`, e il campo `message` non esiste piu': l'API manda
+     * un CODICE, e la frase vive nel dizionario dell'app. Vedi `CodiciApi`.
+     */
+    private fun serverError(raw: String?): String? = CodiciApi.messaggio(context, raw)
 
     private fun authHeader(authEvent: NostrEvent): String {
         val json = gson.toJson(authEvent)

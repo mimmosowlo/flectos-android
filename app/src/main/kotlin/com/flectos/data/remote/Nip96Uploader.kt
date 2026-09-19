@@ -53,10 +53,10 @@ class Nip96Uploader @Inject constructor(
             val response = okHttpClient.newCall(request).execute()
             if (!response.isSuccessful) {
                 val body = response.body?.string()?.take(200) ?: ""
-                throw Exception("Upload fallito: ${response.code} — $body")
+                throw Exception("Upload failed: ${response.code} — $body")
             }
             val bodyStr = response.body?.string()
-                ?: throw Exception("Risposta server vuota dopo HTTP ${response.code}")
+                ?: throw Exception("Empty server response after HTTP ${response.code}")
             val json = JSONObject(bodyStr)
 
             // nostr.build v2: { data: [{ url: '...' }] }
@@ -78,7 +78,7 @@ class Nip96Uploader @Inject constructor(
                     }
                 }
             }
-            throw Exception("Risposta server senza URL valido: ${json.toString().take(200)}")
+            throw Exception("Server response without a valid URL: ${json.toString().take(200)}")
         }
 
     private fun isValidUrl(url: String?): Boolean {

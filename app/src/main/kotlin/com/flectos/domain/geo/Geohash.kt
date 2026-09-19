@@ -4,12 +4,14 @@ import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.roundToInt
+import androidx.annotation.StringRes
+import com.flectos.R
 
 /** Livello di precisione della posizione condivisa (lunghezza geohash). */
-enum class Precision(val len: Int, val label: String) {
-    EXACT(9, "Esatta"),
-    APPROX(6, "Approssimata"),
-    CITY(4, "Città"),
+enum class Precision(val len: Int, @StringRes val labelRes: Int) {
+    EXACT(9, R.string.location_precision_exact),
+    APPROX(6, R.string.location_precision_approx),
+    CITY(4, R.string.location_precision_city),
 }
 
 data class GeoPoint(

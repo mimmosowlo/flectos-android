@@ -2,6 +2,7 @@ package com.flectos.ui.contacts
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.flectos.R
 import com.flectos.data.local.RelayRepository
 import com.flectos.data.remote.Nip05Verifier
 import com.flectos.data.repository.ContactRepository
@@ -36,8 +37,15 @@ class ContactsViewModel @Inject constructor(
     val showExternalAvatars: StateFlow<Boolean> = relayRepository.showExternalAvatars
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
-    private val _addError = MutableStateFlow<String?>(null)
-    val addError: StateFlow<String?> = _addError
+    /**
+     * L'errore e' un RIFERIMENTO a una stringa, non una frase gia' scritta.
+     *
+     * Una frase risolta qui resterebbe nella lingua di quando e' stata
+     * prodotta: cambiando lingua con l'errore a schermo, l'errore non
+     * cambierebbe. Vedi la nota su `LoginUiState.Error`.
+     */
+    private val _addError = MutableStateFlow<Int?>(null)
+    val addError: StateFlow<Int?> = _addError
 
     val contacts: StateFlow<List<ContactRow>> = savedContactRepository.contacts()
         .flatMapLatest { saved ->
@@ -71,7 +79,7 @@ class ContactsViewModel @Inject constructor(
                 else -> null
             }
             if (pubkey == null) {
-                _addError.value = "Inserisci una npub1…, una pubkey hex o un NIP-05 (nome@dominio)"
+                _addError.value = R.string.contacts_add_invalid
                 return@launch
             }
             savedContactRepository.save(pubkey)

@@ -67,6 +67,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.flectos.domain.drive.DriveEntry
+import androidx.compose.ui.res.stringResource
+import com.flectos.R
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -110,7 +112,11 @@ fun DriveScreen(
             val mime = resolver.getType(uri) ?: "application/octet-stream"
             val input = resolver.openInputStream(uri)
             if (input != null) viewModel.upload(input, size, name, mime)
-            else Toast.makeText(context, "File non leggibile", Toast.LENGTH_SHORT).show()
+            else Toast.makeText(
+                context,
+                context.getString(R.string.drive_file_unreadable),
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
@@ -120,8 +126,17 @@ fun DriveScreen(
         if (uri != null && entry != null) {
             val out = resolver.openOutputStream(uri)
             if (out != null) viewModel.download(entry, out) { ok ->
-                Toast.makeText(context, if (ok) "Scaricato: ${entry.name}" else "Download non riuscito", Toast.LENGTH_SHORT).show()
-            } else Toast.makeText(context, "Impossibile creare il file", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    context,
+                    if (ok) context.getString(R.string.drive_downloaded, entry.name)
+                    else context.getString(R.string.drive_download_failed),
+                    Toast.LENGTH_SHORT
+                ).show()
+            } else Toast.makeText(
+                context,
+                context.getString(R.string.drive_create_file_failed),
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
@@ -129,25 +144,25 @@ fun DriveScreen(
         topBar = {
             if (selectionMode) {
                 TopAppBar(
-                    title = { Text("${selection.size} selezionati") },
+                    title = { Text(stringResource(R.string.drive_selected_count, selection.size)) },
                     navigationIcon = {
-                        IconButton(onClick = { viewModel.clearSelection() }) { Icon(Icons.Default.Close, "Annulla") }
+                        IconButton(onClick = { viewModel.clearSelection() }) { Icon(Icons.Default.Close, stringResource(R.string.chat_clear_selection)) }
                     },
                     actions = {
-                        IconButton(onClick = { bulkMoveOpen = true }) { Icon(Icons.AutoMirrored.Filled.DriveFileMove, "Sposta") }
-                        IconButton(onClick = { bulkDeleteConfirm = true }) { Icon(Icons.Default.Delete, "Elimina") }
+                        IconButton(onClick = { bulkMoveOpen = true }) { Icon(Icons.AutoMirrored.Filled.DriveFileMove, stringResource(R.string.drive_move)) }
+                        IconButton(onClick = { bulkDeleteConfirm = true }) { Icon(Icons.Default.Delete, stringResource(R.string.common_delete)) }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 )
             } else {
                 TopAppBar(
-                    title = { Text("Drive") },
+                    title = { Text(stringResource(R.string.drive_title)) },
                     navigationIcon = {
-                        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Indietro") }
+                        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.common_back)) }
                     },
                     actions = {
                         if (state is DriveUiState.Ready) {
-                            IconButton(onClick = { showNewFolder = true }) { Icon(Icons.Default.CreateNewFolder, "Nuova cartella") }
+                            IconButton(onClick = { showNewFolder = true }) { Icon(Icons.Default.CreateNewFolder, stringResource(R.string.drive_new_folder)) }
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
@@ -159,7 +174,7 @@ fun DriveScreen(
                 ExtendedFloatingActionButton(
                     onClick = { pickLauncher.launch(arrayOf("*/*")) },
                     icon = { Icon(Icons.Default.Add, null) },
-                    text = { Text("Carica") },
+                    text = { Text(stringResource(R.string.drive_upload)) },
                 )
             }
         },
@@ -169,9 +184,15 @@ fun DriveScreen(
                 is DriveUiState.Loading -> Centered { CircularProgressIndicator(strokeWidth = 2.dp) }
                 is DriveUiState.Error -> Centered {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
-                        Text(s.message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                        Text(
+                            stringResource(s.errore.messaggio, s.errore.dettaglio.orEmpty()),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error
+                        )
                         Spacer(Modifier.size(12.dp))
-                        TextButton(onClick = { viewModel.load() }) { Text("Riprova") }
+                        TextButton(onClick = { viewModel.load() }) {
+                            Text(stringResource(R.string.common_retry))
+                        }
                     }
                 }
                 is DriveUiState.Ready -> Column(Modifier.fillMaxSize()) {
@@ -188,9 +209,17 @@ fun DriveScreen(
                     if (s.subfolders.isEmpty() && s.files.isEmpty()) {
                         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
-                                Text("Cartella vuota", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    stringResource(R.string.drive_empty_title),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                                 Spacer(Modifier.size(6.dp))
-                                Text("Tocca “Carica” per aggiungere un file cifrato.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.outline)
+                                Text(
+                                    stringResource(R.string.drive_empty_hint),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.outline
+                                )
                             }
                         }
                     } else {
@@ -228,7 +257,10 @@ fun DriveScreen(
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.inverseOnSurface)
                         Spacer(Modifier.width(12.dp))
-                        Text(msg, color = MaterialTheme.colorScheme.inverseOnSurface)
+                        Text(
+                            stringResource(msg.messaggio, msg.argomento.orEmpty()),
+                            color = MaterialTheme.colorScheme.inverseOnSurface
+                        )
                     }
                 }
             }
@@ -238,22 +270,24 @@ fun DriveScreen(
     confirmDelete?.let { entry ->
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
-            title = { Text("Elimina file") },
-            text = { Text("Rimuovere “${entry.name}” dal Drive?") },
+            title = { Text(stringResource(R.string.drive_delete_file_title)) },
+            text = { Text(stringResource(R.string.drive_delete_file_body, entry.name)) },
             confirmButton = {
                 TextButton(onClick = { viewModel.delete(entry); confirmDelete = null }) {
-                    Text("Elimina", color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error)
                 }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Annulla") } },
+            dismissButton = { TextButton(onClick = { confirmDelete = null }) {
+                Text(stringResource(R.string.common_cancel))
+            } },
         )
     }
 
     renameTarget?.let { entry ->
         TextInputDialog(
-            title = "Rinomina",
+            title = stringResource(R.string.drive_rename),
             initial = entry.name,
-            confirmLabel = "Salva",
+            confirmLabel = stringResource(R.string.common_save),
             onConfirm = { viewModel.rename(entry, it); renameTarget = null },
             onDismiss = { renameTarget = null },
         )
@@ -261,9 +295,9 @@ fun DriveScreen(
 
     if (showNewFolder) {
         TextInputDialog(
-            title = "Nuova cartella",
+            title = stringResource(R.string.drive_new_folder),
             initial = "",
-            confirmLabel = "Crea",
+            confirmLabel = stringResource(R.string.group_create_action),
             onConfirm = { viewModel.newFolder(it); showNewFolder = false },
             onDismiss = { showNewFolder = false },
         )
@@ -272,11 +306,11 @@ fun DriveScreen(
     shareUrl?.let { url ->
         AlertDialog(
             onDismissRequest = { shareUrl = null },
-            title = { Text("Link di condivisione") },
+            title = { Text(stringResource(R.string.drive_share_link_title)) },
             text = {
                 Column {
                     Text(
-                        "Chiunque abbia il link può scaricare il file. Il file resta cifrato; la chiave sta nel link.",
+                        stringResource(R.string.drive_share_link_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -289,20 +323,26 @@ fun DriveScreen(
                     context.startActivity(
                         Intent.createChooser(
                             Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, url) },
-                            "Condividi link",
+                            context.getString(R.string.drive_share_link_chooser),
                         ),
                     )
                     shareUrl = null
-                }) { Text("Condividi…") }
+                }) { Text(stringResource(R.string.drive_share)) }
             },
             dismissButton = {
                 Row {
                     TextButton(onClick = {
                         val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        cb.setPrimaryClip(ClipData.newPlainText("share", url))
-                        Toast.makeText(context, "Link copiato", Toast.LENGTH_SHORT).show()
-                    }) { Text("Copia") }
-                    TextButton(onClick = { shareUrl = null }) { Text("Chiudi") }
+                        cb.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.clip_label_drive_link), url))
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.drive_link_copied),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }) { Text(stringResource(R.string.common_copy)) }
+                    TextButton(onClick = { shareUrl = null }) {
+                        Text(stringResource(R.string.common_close))
+                    }
                 }
             },
         )
@@ -313,11 +353,11 @@ fun DriveScreen(
         var sending by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { if (!sending) sendTarget = null },
-            title = { Text("Invia in chat") },
+            title = { Text(stringResource(R.string.drive_send_in_chat)) },
             text = {
                 Column {
                     Text(
-                        "Invia “${entry.name}” a un contatto via messaggio cifrato (NIP-17). La chiave viaggia nel DM, non in un link pubblico.",
+                        stringResource(R.string.drive_send_body, entry.name),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -327,7 +367,7 @@ fun DriveScreen(
                         onValueChange = { recipient = it },
                         singleLine = true,
                         enabled = !sending,
-                        label = { Text("npub… o nome@dominio") },
+                        label = { Text(stringResource(R.string.drive_recipient_hint)) },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -337,15 +377,30 @@ fun DriveScreen(
                     enabled = recipient.isNotBlank() && !sending,
                     onClick = {
                         sending = true
-                        viewModel.shareToContact(entry, recipient) { ok, err ->
+                        viewModel.shareToContact(entry, recipient) { ok, errore ->
                             sending = false
-                            Toast.makeText(context, if (ok) "Inviato" else (err ?: "Invio non riuscito"), Toast.LENGTH_SHORT).show()
+                            val testo = when {
+                                ok -> context.getString(R.string.drive_sent)
+                                errore != null -> context.getString(
+                                    errore.messaggio,
+                                    errore.dettaglio.orEmpty()
+                                )
+                                else -> context.getString(R.string.drive_send_failed)
+                            }
+                            Toast.makeText(context, testo, Toast.LENGTH_SHORT).show()
                             if (ok) sendTarget = null
                         }
                     },
-                ) { Text(if (sending) "Invio…" else "Invia") }
+                ) {
+                    Text(
+                        if (sending) stringResource(R.string.drive_sending)
+                        else stringResource(R.string.common_send)
+                    )
+                }
             },
-            dismissButton = { TextButton(enabled = !sending, onClick = { sendTarget = null }) { Text("Annulla") } },
+            dismissButton = { TextButton(enabled = !sending, onClick = { sendTarget = null }) {
+                Text(stringResource(R.string.common_cancel))
+            } },
         )
     }
 
@@ -353,12 +408,12 @@ fun DriveScreen(
         val folders = viewModel.folders()
         AlertDialog(
             onDismissRequest = { moveTarget = null },
-            title = { Text("Sposta in…") },
+            title = { Text(stringResource(R.string.drive_move_to)) },
             text = {
                 Column {
                     folders.forEach { f ->
                         Text(
-                            if (f == "/") "/ (radice)" else f,
+                            if (f == "/") stringResource(R.string.drive_root) else f,
                             modifier = Modifier.fillMaxWidth().clickable { viewModel.move(entry, f); moveTarget = null }.padding(vertical = 12.dp),
                             style = MaterialTheme.typography.bodyLarge,
                         )
@@ -366,7 +421,9 @@ fun DriveScreen(
                 }
             },
             confirmButton = {},
-            dismissButton = { TextButton(onClick = { moveTarget = null }) { Text("Annulla") } },
+            dismissButton = { TextButton(onClick = { moveTarget = null }) {
+                Text(stringResource(R.string.common_cancel))
+            } },
         )
     }
 
@@ -374,14 +431,16 @@ fun DriveScreen(
         val count = selection.size
         AlertDialog(
             onDismissRequest = { bulkDeleteConfirm = false },
-            title = { Text("Elimina file") },
-            text = { Text("Rimuovere $count file dal Drive?") },
+            title = { Text(stringResource(R.string.drive_delete_file_title)) },
+            text = { Text(stringResource(R.string.drive_bulk_delete_body, count)) },
             confirmButton = {
                 TextButton(onClick = { viewModel.bulkDelete(); bulkDeleteConfirm = false }) {
-                    Text("Elimina", color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error)
                 }
             },
-            dismissButton = { TextButton(onClick = { bulkDeleteConfirm = false }) { Text("Annulla") } },
+            dismissButton = { TextButton(onClick = { bulkDeleteConfirm = false }) {
+                Text(stringResource(R.string.common_cancel))
+            } },
         )
     }
 
@@ -389,12 +448,12 @@ fun DriveScreen(
         val folders = viewModel.folders()
         AlertDialog(
             onDismissRequest = { bulkMoveOpen = false },
-            title = { Text("Sposta i selezionati in…") },
+            title = { Text(stringResource(R.string.drive_move_selected_to)) },
             text = {
                 Column {
                     folders.forEach { f ->
                         Text(
-                            if (f == "/") "/ (radice)" else f,
+                            if (f == "/") stringResource(R.string.drive_root) else f,
                             modifier = Modifier.fillMaxWidth().clickable { viewModel.bulkMove(f); bulkMoveOpen = false }.padding(vertical = 12.dp),
                             style = MaterialTheme.typography.bodyLarge,
                         )
@@ -402,7 +461,9 @@ fun DriveScreen(
                 }
             },
             confirmButton = {},
-            dismissButton = { TextButton(onClick = { bulkMoveOpen = false }) { Text("Annulla") } },
+            dismissButton = { TextButton(onClick = { bulkMoveOpen = false }) {
+                Text(stringResource(R.string.common_cancel))
+            } },
         )
     }
 
@@ -460,15 +521,36 @@ private fun FileRow(
         }
         if (!selectionMode) {
             Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Azioni") }
+                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.drive_actions)) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Anteprima") }, onClick = { menu = false; onPreview() })
-                    DropdownMenuItem(text = { Text("Scarica") }, onClick = { menu = false; onDownload() })
-                    DropdownMenuItem(text = { Text("Invia in chat") }, onClick = { menu = false; onSendToContact() })
-                    DropdownMenuItem(text = { Text("Link pubblico") }, onClick = { menu = false; onShare() })
-                    DropdownMenuItem(text = { Text("Sposta") }, onClick = { menu = false; onMove() })
-                    DropdownMenuItem(text = { Text("Rinomina") }, onClick = { menu = false; onRename() })
-                    DropdownMenuItem(text = { Text("Elimina") }, onClick = { menu = false; onDelete() })
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.drive_preview)) },
+                        onClick = { menu = false; onPreview() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.drive_download)) },
+                        onClick = { menu = false; onDownload() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.drive_send_in_chat)) },
+                        onClick = { menu = false; onSendToContact() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.drive_public_link)) },
+                        onClick = { menu = false; onShare() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.drive_move)) },
+                        onClick = { menu = false; onMove() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.drive_rename)) },
+                        onClick = { menu = false; onRename() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.common_delete)) },
+                        onClick = { menu = false; onDelete() }
+                    )
                 }
             }
         }
@@ -493,7 +575,9 @@ private fun TextInputDialog(
         confirmButton = {
             TextButton(enabled = text.isNotBlank(), onClick = { onConfirm(text) }) { Text(confirmLabel) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla") } },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
+        },
     )
 }
 

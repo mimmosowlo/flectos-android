@@ -19,6 +19,8 @@ import org.webrtc.SessionDescription
 import org.webrtc.VideoTrack
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import com.flectos.R
+import com.flectos.util.ErroreUi
 
 /**
  * Macchina a stati di una chiamata NIP-AC 1:1 e ponte verso WebRTC.
@@ -134,7 +136,15 @@ class CallSession private constructor(
          *  distinti, e confonderli è già costato una promessa falsa in UI. */
         fun onRelayDecided(status: RelayStatus) {}
         fun onEnded(info: EndInfo) {}
-        fun onError(message: String) {}
+        /**
+         * Un guasto da MOSTRARE, come descrittore.
+         *
+         * Era `message: String`, e chi la riceve la mette in `UiState.error`
+         * e poi in un dialogo: una frase composta qui dentro resta nella
+         * lingua del momento del guasto, e questo modulo non ha un `Context`.
+         * Vedi `ErroreUi` e `JoinResult.Error` per la stessa scelta.
+         */
+        fun onError(errore: ErroreUi) {}
     }
 
     class Deps(
@@ -287,13 +297,6 @@ class CallSession private constructor(
          */
         const val STUN_ESCALATION_MS = 3_000L
 
-        /** Quello che l'utente deve leggere quando la rete non gli ha dato un
-         *  indirizzo pubblico. "Connessione non stabilita" lo lasciava a
-         *  indovinare. */
-        const val NO_PATH_MESSAGE =
-            "Rete non compatibile: il server STUN non risponde, quindi non c'è nessun indirizzo pubblico " +
-                "da dare all'altro. Di solito è un blocco della rete o del firewall."
-
         // Ogni quanto si ricontrolla che l'indicatore di relay dica ancora il
         // vero. ICE può cambiare la coppia selezionata in qualsiasi momento.
         const val RELAY_WATCH_MS = 5_000L
@@ -390,7 +393,7 @@ class CallSession private constructor(
         ): CallSession {
             val s = CallSession(NipAC.newCallId(), peerPubkey, Direction.OUT, callType, deps, events, scope)
             s.openMedia()
-            val pc = s.pc ?: error("PeerConnection non creata")
+            val pc = s.pc ?: error("PeerConnection not created")
             val offer = pc.createOfferAwait(MediaConstraints())
             pc.setLocalDescriptionAwait(offer)
             s.setState(State.OFFERING)
@@ -402,7 +405,7 @@ class CallSession private constructor(
             // la suoneria che nessuno ferma più e un 25053 fantasma dopo
             // sessanta secondi. Basta un relay irraggiungibile.
             if (s.currentState() == State.ENDED) {
-                throw IllegalStateException("segnale non recapitato a nessun relay")
+                throw IllegalStateException("signal not delivered to any relay")
             }
             s.flushOutgoingCandidates()
             s.armRingTimeout()
@@ -422,7 +425,7 @@ class CallSession private constructor(
             signal: NipAC.CallSignal,
         ): CallSession {
             require(signal.kind == NipAC.KIND_OFFER && signal.sdp != null) {
-                "fromIncomingOffer richiede un 25050 con SDP"
+                "fromIncomingOffer requires a 25050 with SDP"
             }
             val s = CallSession(
                 signal.callId, signal.senderPubkey, Direction.IN,
@@ -447,7 +450,7 @@ class CallSession private constructor(
         clearRingTimeout()
         try {
             openMedia()
-            val pc = pc ?: error("PeerConnection non creata")
+            val pc = pc ?: error("PeerConnection not created")
             pc.setRemoteDescriptionAwait(SessionDescription(SessionDescription.Type.OFFER, offer))
             pendingOffer = null
             drainRemoteCandidates()
@@ -466,7 +469,7 @@ class CallSession private constructor(
             // era sullo schermo, o è scaduto lo squillo): è successo quello che
             // doveva, non c'è nessun guasto da mostrare.
             if (ended) return
-            fail("Impossibile accettare la chiamata: ${e.message}")
+            fail(ErroreUi(R.string.call_error_accept, e.message))
         }
     }
 
@@ -530,12 +533,12 @@ class CallSession private constructor(
             // permesso negato dal sistema). A differenza dell'avvio NON si
             // abbatte la chiamata: peggio di una fotocamera che non si accende
             // c'è solo una voce che si interrompe per colpa della fotocamera.
-            events.onError("Fotocamera non disponibile: la chiamata prosegue a voce.")
+            events.onError(ErroreUi(R.string.call_error_camera_unavailable))
             return
         }
         val bundle = runCatching { deps.webrtc.createVideoTrack(capturer) }.getOrElse { e ->
             runCatching { capturer.dispose() }
-            events.onError("Fotocamera non attivata: ${e.message}")
+            events.onError(ErroreUi(R.string.call_error_camera_off, e.message))
             return
         }
         // La sessione può essere finita mentre la fotocamera si apriva: senza
@@ -680,7 +683,7 @@ class CallSession private constructor(
             if (state == State.OFFERING) setState(State.CONNECTING)
             clearRingTimeout()
         } catch (e: Exception) {
-            fail("SDP di risposta non accettata: ${e.message}")
+            fail(ErroreUi(R.string.call_error_answer_rejected, e.message))
         }
     }
 
@@ -737,7 +740,7 @@ class CallSession private constructor(
             // stesso call-id. Non con un altro 25055.
             send(NipAC.buildAnswer(callId, peerPubkey, pc.localDescription?.description ?: answer.description))
         } catch (e: Exception) {
-            fail("Rinegoziazione fallita: ${e.message}")
+            fail(ErroreUi(R.string.call_error_renegotiation, e.message))
         }
     }
 
@@ -757,7 +760,7 @@ class CallSession private constructor(
         // gira su un altro thread, senza il mutex di CallManager. Tutto ciò che
         // creassimo adesso resterebbe orfano: microfono compreso, perché end()
         // ha già rilasciato quello che esisteva in quel momento.
-        if (ended) throw IllegalStateException("chiamata chiusa prima che i media fossero pronti")
+        if (ended) throw IllegalStateException("call closed before media were ready")
         relayForced = forzato
         // Con IceTransportsType.RELAY non vengono generati candidate host o
         // srflx: non c'è nessun indirizzo da esporre, ed è l'unico caso in cui
@@ -789,7 +792,7 @@ class CallSession private constructor(
         }
 
         val connection = deps.webrtc.createPeerConnection(config, observer)
-            ?: error("PeerConnection non creata")
+            ?: error("PeerConnection not created")
         pc = connection
         armStunEscalation()
 
@@ -821,7 +824,7 @@ class CallSession private constructor(
         // abbiamo appena creato non lo rilascerebbe più nessuno.
         if (ended) {
             releaseMedia()
-            throw IllegalStateException("chiamata chiusa prima che i media fossero pronti")
+            throw IllegalStateException("call closed before media were ready")
         }
     }
 
@@ -951,7 +954,7 @@ class CallSession private constructor(
                 if (disconnectJob == null) {
                     disconnectJob = scope.launch {
                         delay(ICE_DISCONNECT_GRACE_MS)
-                        fail("Connessione persa")
+                        fail(ErroreUi(R.string.call_error_lost))
                     }
                 }
             }
@@ -1173,8 +1176,9 @@ class CallSession private constructor(
     }
 
     /** Perche' la chiamata non si e' agganciata, per quel poco che se ne sa. */
-    private fun connectFailureMessage(): String =
-        if (noPublicPath) NO_PATH_MESSAGE else "Connessione non stabilita"
+    private fun connectFailureMessage(): ErroreUi =
+        if (noPublicPath) ErroreUi(R.string.call_error_no_path)
+        else ErroreUi(R.string.call_error_not_established)
 
     private fun portaIndirizzo(sdp: String): Boolean {
         val i = sdp.indexOf(" typ ")
@@ -1231,7 +1235,7 @@ class CallSession private constructor(
             // sotto i piedi (Wi-Fi→dati) e i candidate nuovi possono bastare.
             renegotiate(iceRestart = true)
         } catch (e: Exception) {
-            fail("Recupero della connessione fallito: ${e.message}")
+            fail(ErroreUi(R.string.call_error_recovery, e.message))
         }
     }
 
@@ -1248,7 +1252,7 @@ class CallSession private constructor(
             connection.setLocalDescriptionAwait(offer)
             send(NipAC.buildRenegotiate(callId, peerPubkey, connection.localDescription?.description ?: offer.description))
         } catch (e: Exception) {
-            events.onError("Rinegoziazione non riuscita: ${e.message}")
+            events.onError(ErroreUi(R.string.call_error_renegotiation_failed, e.message))
         } finally {
             makingOffer = false
         }
@@ -1270,7 +1274,7 @@ class CallSession private constructor(
             // Un candidate perso è tollerabile: ICE ne manda molti. Una offer o
             // una answer persa no — la chiamata resterebbe a squillare a vuoto.
             if (template.kind == NipAC.KIND_CANDIDATE) return
-            fail("Segnale non recapitato: ${e.message}")
+            fail(ErroreUi(R.string.call_error_signal_not_delivered, e.message))
         }
     }
 
@@ -1347,8 +1351,8 @@ class CallSession private constructor(
         disconnectJob = null
     }
 
-    private fun fail(message: String) {
-        events.onError(message)
+    private fun fail(errore: ErroreUi) {
+        events.onError(errore)
         end(EndReason.FAILED)
     }
 

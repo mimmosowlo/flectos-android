@@ -5,9 +5,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.flectos.R
 import com.flectos.data.remote.DeliveryTrace
 
 private fun short(url: String) = url.removePrefix("wss://").removeSuffix("/")
@@ -28,21 +30,23 @@ fun DeliveryDetailsDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Dettagli consegna") },
+        title = { Text(stringResource(R.string.chat_delivery_details)) },
         text = {
             LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
                 if (isOwn) {
                     item {
-                        Section("DM-relay del destinatario")
+                        Section(stringResource(R.string.chat_delivery_recipient_relays))
                         // Estratto in una val: `trace` è nullable e Kotlin non fa
                         // smart cast su una proprietà di un altro modulo.
                         val discovered = trace?.discovery
                         when {
-                            discovered == null -> Muted("Nessun dato.")
+                            discovered == null -> Muted(stringResource(R.string.chat_delivery_no_data))
                             discovered.isEmpty() -> Text(
-                                "Nessuno trovato — ${trace?.discoverySource ?: "motivo ignoto"}. Il messaggio è " +
-                                    "partito solo sui tuoi relay: se il destinatario ha un " +
-                                    "inbox, non lo riceverà lì.",
+                                stringResource(
+                                    R.string.chat_delivery_none_found,
+                                    trace?.discoverySource
+                                        ?: stringResource(R.string.chat_delivery_reason_unknown)
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error
                             )
@@ -52,9 +56,19 @@ fun DeliveryDetailsDialog(
 
                         val sent = trace?.sent.orEmpty()
                         val ok = sent.count { it.ok }
-                        Section(if (sent.isEmpty()) "Pubblicato su" else "Pubblicato su — $ok/${sent.size} accettato")
+                        Section(
+                            if (sent.isEmpty()) {
+                                stringResource(R.string.chat_delivery_published_to)
+                            } else {
+                                stringResource(
+                                    R.string.chat_delivery_published_accepted,
+                                    ok,
+                                    sent.size
+                                )
+                            }
+                        )
                         if (sent.isEmpty()) {
-                            Muted("Nessun dato: i relay non hanno ancora risposto, o il messaggio è stato inviato prima di aprire l'app.")
+                            Muted(stringResource(R.string.chat_delivery_no_data_yet))
                         } else {
                             sent.forEach { o ->
                                 Row(Modifier.padding(vertical = 2.dp)) {
@@ -84,22 +98,24 @@ fun DeliveryDetailsDialog(
                     }
                 }
                 item {
-                    Section("Ricevuto da")
+                    Section(stringResource(R.string.chat_delivery_received_from))
                     val seen = trace?.seen.orEmpty()
                     if (seen.isEmpty()) {
                         Muted(
-                            if (isOwn) "La copia per te non è ancora tornata indietro dai relay."
-                            else "Nessun dato: il messaggio era già in archivio da una sessione precedente."
+                            if (isOwn) stringResource(R.string.chat_delivery_own_copy_pending)
+                            else stringResource(R.string.chat_delivery_from_archive)
                         )
                     } else {
                         seen.forEach { RelayLine(short(it)) }
                     }
                     Spacer(Modifier.height(10.dp))
-                    Muted("Le tracce vivono solo in memoria e si azzerano riavviando l'app.")
+                    Muted(stringResource(R.string.chat_delivery_traces_in_memory))
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Chiudi") } }
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_close)) }
+        }
     )
 }
 

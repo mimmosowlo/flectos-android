@@ -2,6 +2,8 @@ package com.flectos.ui.chat
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.flectos.R
+import com.flectos.util.ErroreUi
 import com.flectos.data.local.MessageDao
 import com.flectos.data.local.RelayRepository
 import com.flectos.data.local.entities.GroupEntity
@@ -211,8 +213,9 @@ class GroupViewModel @Inject constructor(
 
     private val _uploading = kotlinx.coroutines.flow.MutableStateFlow(false)
     val uploading: StateFlow<Boolean> = _uploading
-    private val _uploadError = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
-    val uploadError: StateFlow<String?> = _uploadError
+    // Descrittore, non frase: vedi `ErroreUi` e `LoginUiState.Error`.
+    private val _uploadError = kotlinx.coroutines.flow.MutableStateFlow<ErroreUi?>(null)
+    val uploadError: StateFlow<ErroreUi?> = _uploadError
     fun clearUploadError() { _uploadError.value = null }
 
     /** Invio media E2E in un gruppo: cifra → Blossom → kind:15 (A) o envelope 1060 (B). */
@@ -232,7 +235,12 @@ class GroupViewModel @Inject constructor(
                 // quel messaggio ha nascosto per giorni un 401 del server Blossom
                 // (default sbagliato), mandando l'utente a cercare un problema di
                 // rete che non c'era. Troncato: è un messaggio d'errore, non un log.
-                _uploadError.value = "Upload fallito: " + (e.message?.take(140) ?: "errore sconosciuto")
+                val dettaglio = e.message?.take(140)?.takeIf { it.isNotBlank() }
+                _uploadError.value = if (dettaglio != null) {
+                    ErroreUi(R.string.chat_upload_failed, dettaglio)
+                } else {
+                    ErroreUi(R.string.chat_upload_failed_unknown)
+                }
             } finally {
                 _uploading.value = false
             }
@@ -241,9 +249,9 @@ class GroupViewModel @Inject constructor(
 
     /** Media E2EE: scarica il ciphertext, verifica l'integrità e decifra (per la bolla). */
     suspend fun decryptMediaBytes(message: com.flectos.data.local.entities.MessageEntity): ByteArray {
-        val url = message.mediaUrl ?: error("Nessun media")
-        val key = message.mediaKey ?: error("Media non cifrato")
-        val nonce = message.mediaNonce ?: error("Nonce mancante")
+        val url = message.mediaUrl ?: throw MediaDecryptException(R.string.chat_media_missing)
+        val key = message.mediaKey ?: throw MediaDecryptException(R.string.chat_media_not_encrypted)
+        val nonce = message.mediaNonce ?: throw MediaDecryptException(R.string.chat_media_nonce_missing)
         val ciphertext = blossom.download(url)
         return mediaCrypto.decrypt(ciphertext, key, nonce, message.mediaHash)
     }
@@ -365,7 +373,7 @@ class GroupViewModel @Inject constructor(
     fun joinViaLink(url: String, onResult: (GroupRepository.JoinResult) -> Unit) {
         viewModelScope.launch {
             val res = runCatching { groupRepository.joinGroupViaLink(url) }
-                .getOrElse { GroupRepository.JoinResult.Error(it.message ?: "Errore durante l'adesione.") }
+                .getOrElse { GroupRepository.JoinResult.Error(R.string.group_join_error) }
             onResult(res)
         }
     }

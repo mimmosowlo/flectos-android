@@ -29,6 +29,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.flectos.domain.settings.PrivacyPosture
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import com.flectos.R
 
 /**
  * Riepilogo della postura, in cima alle Impostazioni.
@@ -67,7 +70,7 @@ fun PostureBanner(exposures: List<PrivacyPosture.Exposure>) {
                 modifier = Modifier.size(18.dp),
             )
             Text(
-                "Nessuna impostazione ti espone.",
+                stringResource(R.string.settings_posture_clean),
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.Medium,
             )
@@ -94,7 +97,11 @@ fun PostureBanner(exposures: List<PrivacyPosture.Exposure>) {
                 modifier = Modifier.size(18.dp),
             )
             Text(
-                PrivacyPosture.summary(exposures),
+                pluralStringResource(
+                    R.plurals.settings_posture_exposed,
+                    PrivacyPosture.exposureCount(exposures),
+                    PrivacyPosture.exposureCount(exposures)
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f),
@@ -102,7 +109,7 @@ fun PostureBanner(exposures: List<PrivacyPosture.Exposure>) {
             IconButton(onClick = { nascosto = true }) {
                 Icon(
                     Icons.Default.Close,
-                    contentDescription = "Nascondi l'avviso per questa volta",
+                    contentDescription = stringResource(R.string.settings_posture_dismiss),
                     tint = PostureColors.bar().copy(alpha = 0.7f),
                     modifier = Modifier.size(16.dp),
                 )
@@ -110,7 +117,7 @@ fun PostureBanner(exposures: List<PrivacyPosture.Exposure>) {
         }
         exposures.forEach { e ->
             Text(
-                "· ${e.label}",
+                "· " + stringResource(e.labelRes),
                 style = MaterialTheme.typography.bodySmall,
                 color = PostureColors.bar(),
                 modifier = Modifier.padding(start = 28.dp, top = 2.dp),

@@ -575,7 +575,11 @@ class MessageRepository @Inject constructor(
             // non essendo hex valido, handleNotificationIntent apre la lista chat
             // invece di navigare a una conversazione vuota (bug con event.id).
             if (keyManager.isExternalSignerLogin() && !appState.isForeground) {
-                notificationHelper.showMessageNotification(NotificationHelper.AMBER_PENDING_ID, "Nuovo messaggio")
+                notificationHelper.showMessageNotification(
+                    NotificationHelper.AMBER_PENDING_ID,
+                    com.flectos.R.string.notif_new_message,
+                    com.flectos.R.string.notif_new_message
+                )
             }
         }
     }

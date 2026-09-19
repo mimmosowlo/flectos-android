@@ -18,6 +18,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.compose.ui.res.stringResource
+import com.flectos.R
 
 /**
  * Avvio di una chiamata dalla barra della chat.
@@ -66,15 +68,15 @@ fun CallActions(peerPubkey: String, vm: CallViewModel = hiltViewModel()) {
             // vero è nel CallManager, questo evita solo di far premere a vuoto.
             enabled = state.peerPubkey == null,
         ) {
-            Icon(Icons.Default.Call, contentDescription = "Chiama")
+            Icon(Icons.Default.Call, contentDescription = stringResource(R.string.call_call))
         }
         DropdownMenu(expanded = menuAperto, onDismissRequest = { menuAperto = false }) {
             DropdownMenuItem(
-                text = { Text("Chiamata vocale") },
+                text = { Text(stringResource(R.string.call_voice)) },
                 onClick = { menuAperto = false; avvia(false) },
             )
             DropdownMenuItem(
-                text = { Text("Videochiamata") },
+                text = { Text(stringResource(R.string.call_video)) },
                 onClick = { menuAperto = false; avvia(true) },
             )
         }

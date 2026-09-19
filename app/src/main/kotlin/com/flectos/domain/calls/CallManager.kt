@@ -25,6 +25,8 @@ import org.webrtc.MediaStreamTrack
 import org.webrtc.VideoTrack
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.flectos.R
+import com.flectos.util.ErroreUi
 
 /**
  * Stato della chiamata in corso e instradamento dei segnali NIP-AC.
@@ -82,7 +84,7 @@ class CallManager @Inject constructor(
         /** Il peer ha già ricevuto un candidate col nostro indirizzo. Separato
          *  da relayActive di proposito: vedi CallSession.RelayStatus. */
         val addressExposed: Boolean = false,
-        val error: String? = null,
+        val error: ErroreUi? = null,
     )
 
     private val _state = MutableStateFlow(UiState())
@@ -166,7 +168,9 @@ class CallManager @Inject constructor(
             // Il caso di gran lunga più frequente è il permesso microfono o
             // fotocamera negato: va detto, non ingoiato.
             session = null
-            _state.value = UiState(error = "Impossibile avviare la chiamata: ${e.message}")
+            _state.value = UiState(
+                error = ErroreUi(R.string.call_error_start, e.message)
+            )
         }
     }
 
@@ -515,8 +519,8 @@ class CallManager @Inject constructor(
                 )
             }
 
-            override fun onError(message: String) {
-                _state.value = _state.value.copy(error = message)
+            override fun onError(errore: ErroreUi) {
+                _state.value = _state.value.copy(error = errore)
             }
 
             override fun onEnded(info: CallSession.EndInfo) {

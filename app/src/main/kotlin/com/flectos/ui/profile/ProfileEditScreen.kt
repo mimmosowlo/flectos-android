@@ -25,6 +25,8 @@ import coil3.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.ui.res.stringResource
+import com.flectos.R
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -64,13 +66,19 @@ fun ProfileEditScreen(onBack: () -> Unit, viewModel: ProfileEditViewModel = hilt
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Modifica profilo") },
+                title = { Text(stringResource(R.string.profile_edit_title)) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Indietro") }
+                    IconButton(onClick = onBack) { Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        stringResource(R.string.common_back)
+                    ) }
                 },
                 actions = {
                     TextButton(onClick = { viewModel.save() }, enabled = !saving && !loading) {
-                        Text(if (saving) "Salvataggio…" else "Salva")
+                        Text(
+                            if (saving) stringResource(R.string.profile_saving)
+                            else stringResource(R.string.common_save)
+                        )
                     }
                 }
             )
@@ -101,12 +109,16 @@ fun ProfileEditScreen(onBack: () -> Unit, viewModel: ProfileEditViewModel = hilt
                 ) {
                     val banner = fields["banner"]
                     if (!banner.isNullOrBlank()) {
-                        AsyncImage(model = banner, contentDescription = "Banner",
+                        AsyncImage(
+                            model = banner,
+                            contentDescription = stringResource(R.string.profile_banner),
                             modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     } else {
                         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceVariant) {
                             Box(contentAlignment = Alignment.Center) {
-                                Text(if (uploading == "banner") "Caricamento…" else "🖼 Tocca per il banner",
+                                Text(
+                                    if (uploading == "banner") stringResource(R.string.profile_uploading)
+                                    else stringResource(R.string.profile_banner_hint),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -125,7 +137,9 @@ fun ProfileEditScreen(onBack: () -> Unit, viewModel: ProfileEditViewModel = hilt
                 ) {
                     val pic = fields["picture"]
                     if (!pic.isNullOrBlank()) {
-                        AsyncImage(model = pic, contentDescription = "Avatar",
+                        AsyncImage(
+                            model = pic,
+                            contentDescription = stringResource(R.string.profile_avatar),
                             modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     } else {
                         Box(contentAlignment = Alignment.Center) {
@@ -136,16 +150,28 @@ fun ProfileEditScreen(onBack: () -> Unit, viewModel: ProfileEditViewModel = hilt
             }
             Spacer(Modifier.height(24.dp))
 
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            error?.let { errore ->
+                Text(
+                    stringResource(errore.messaggio, errore.dettaglio.orEmpty()),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
 
-            field("Nome visualizzato", "display_name", fields, viewModel)
-            field("Username", "name", fields, viewModel)
-            field("Bio", "about", fields, viewModel, singleLine = false)
-            field("Avatar (URL)", "picture", fields, viewModel)
-            field("Banner (URL)", "banner", fields, viewModel)
-            field("NIP-05", "nip05", fields, viewModel)
-            field("Lightning (lud16)", "lud16", fields, viewModel)
-            field("Sito web", "website", fields, viewModel, keyboard = KeyboardType.Uri)
+            field(stringResource(R.string.profile_field_display_name), "display_name", fields, viewModel)
+            field(stringResource(R.string.profile_field_username), "name", fields, viewModel)
+            field(stringResource(R.string.profile_field_bio), "about", fields, viewModel, singleLine = false)
+            field(stringResource(R.string.profile_field_avatar_url), "picture", fields, viewModel)
+            field(stringResource(R.string.profile_field_banner_url), "banner", fields, viewModel)
+            field(stringResource(R.string.profile_field_nip05), "nip05", fields, viewModel)
+            field(stringResource(R.string.profile_field_lightning), "lud16", fields, viewModel)
+            field(
+                stringResource(R.string.profile_field_website),
+                "website",
+                fields,
+                viewModel,
+                keyboard = KeyboardType.Uri
+            )
         }
     }
 }

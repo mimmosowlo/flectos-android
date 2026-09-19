@@ -29,6 +29,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.flectos.data.repository.EntitlementTier
+import androidx.compose.ui.res.stringResource
+import com.flectos.R
 
 /**
  * Dialog d'acquisto del piano Inbox: lista piani → invoice Lightning (pannello
@@ -55,8 +57,9 @@ fun InboxPlanModal(
                     is InboxPlanState.Loading -> PurchaseLoading()
                     is InboxPlanState.Plans -> PlansContent(s.tiers, onPick = { viewModel.purchase(it) }, onDismiss = onDismiss)
                     is InboxPlanState.Invoice -> InvoicePane(s.bolt11, s.amountSat, context, onDismiss)
-                    is InboxPlanState.Success -> PurchaseSuccess("Inbox attivata!")
-                    is InboxPlanState.Error -> PurchaseError(s.message, onRetry = { viewModel.loadPlans() }, onDismiss = onDismiss)
+                    is InboxPlanState.Success -> PurchaseSuccess(R.string.settings_inbox_activated)
+                    is InboxPlanState.Error ->
+                        PurchaseError(s.messageRes, onRetry = { viewModel.loadPlans() }, onDismiss = onDismiss)
                 }
             }
         }
@@ -65,10 +68,14 @@ fun InboxPlanModal(
 
 @Composable
 private fun PlansContent(tiers: List<EntitlementTier>, onPick: (String) -> Unit, onDismiss: () -> Unit) {
-    Text("Attiva Flectos Inbox", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+    Text(
+        stringResource(R.string.settings_inbox_activate_title),
+        style = MaterialTheme.typography.titleLarge,
+        fontWeight = FontWeight.Bold
+    )
     Spacer(Modifier.height(6.dp))
     Text(
-        "Un relay personale che riceve i tuoi DM anche quando il mittente non conosce i tuoi relay. Scegli un piano:",
+        stringResource(R.string.settings_inbox_plans_hint),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -83,19 +90,20 @@ private fun PlansContent(tiers: List<EntitlementTier>, onPick: (String) -> Unit,
                     Text("${tierName(t.id)} · ${periodLabel(t.durationSec)}", fontWeight = FontWeight.SemiBold)
                     val ret = retentionDays(t)
                     Text(
-                        if (ret != null) "Conserva i messaggi per $ret giorni" else "Relay inbox personale",
+                        if (ret != null) stringResource(R.string.settings_inbox_retention, ret.toInt())
+                        else stringResource(R.string.settings_inbox_personal_relay),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 Spacer(Modifier.width(10.dp))
-                Text("${t.priceSat} sat", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                Text(stringResource(R.string.sat_amount, t.priceSat), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
             }
         }
     }
     Spacer(Modifier.height(8.dp))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-        TextButton(onClick = onDismiss) { Text("Annulla") }
+        TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
     }
 }
 
@@ -105,11 +113,12 @@ private fun tierName(id: String): String = when {
     else -> id
 }
 
+@Composable
 private fun periodLabel(durationSec: Long?): String = when {
-    durationSec == null -> "a vita"
-    durationSec >= 360L * 86400 -> "1 anno"
-    durationSec >= 28L * 86400 -> "1 mese"
-    else -> "${durationSec / 86400} giorni"
+    durationSec == null -> stringResource(R.string.settings_inbox_lifetime)
+    durationSec >= 360L * 86400 -> stringResource(R.string.settings_inbox_one_year)
+    durationSec >= 28L * 86400 -> stringResource(R.string.settings_inbox_one_month)
+    else -> stringResource(R.string.settings_inbox_days_count, (durationSec / 86400).toInt())
 }
 
 private fun retentionDays(t: EntitlementTier): Long? = t.quota?.retentionSec?.let { it / 86400 }

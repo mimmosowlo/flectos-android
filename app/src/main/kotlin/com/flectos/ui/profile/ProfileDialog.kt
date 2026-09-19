@@ -24,6 +24,8 @@ import com.flectos.domain.DisplayNameResolver
 import com.flectos.domain.crypto.NpubUtils
 import com.flectos.domain.crypto.SafetyNumber
 import com.flectos.ui.conversations.ProfileAvatar
+import androidx.compose.ui.res.stringResource
+import com.flectos.R
 
 /**
  * Vista in sola lettura del profilo Nostr (kind:0) di un utente, aperta cliccando
@@ -61,8 +63,8 @@ fun ProfileDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Chiudi") } },
-        title = { Text("Profilo") },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_close)) } },
+        title = { Text(stringResource(R.string.profile_title)) },
         text = {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -115,7 +117,7 @@ fun ProfileDialog(
                 if (impronta != null) {
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        "Numero di sicurezza",
+                        stringResource(R.string.profile_safety_number),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -128,10 +130,8 @@ fun ProfileDialog(
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        if (seStesso)
-                            "Ogni conversazione ha un numero diverso: confrontalo con chi ti scrive, non con te stesso."
-                        else
-                            "Leggetelo a voce o confrontatelo di persona: se combacia state usando le chiavi giuste. Se no, uno dei due sta parlando con qualcun altro.",
+                        if (seStesso) stringResource(R.string.profile_safety_self)
+                        else stringResource(R.string.profile_safety_other),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -139,7 +139,10 @@ fun ProfileDialog(
                     val copia = onCopySafetyNumber
                     if (copia != null) {
                         TextButton(onClick = { copia(impronta) }) {
-                            Text("Copia il numero", style = MaterialTheme.typography.labelMedium)
+                            Text(
+                                stringResource(R.string.profile_copy_number),
+                                style = MaterialTheme.typography.labelMedium
+                            )
                         }
                     }
                 }
@@ -147,19 +150,26 @@ fun ProfileDialog(
                 OutlinedButton(onClick = onCopyNpub, modifier = Modifier.fillMaxWidth()) {
                     Text(npub.take(16) + "…", maxLines = 1)
                     Spacer(Modifier.width(6.dp))
-                    Text("Copia", style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        stringResource(R.string.common_copy),
+                        style = MaterialTheme.typography.labelMedium
+                    )
                 }
                 if (onToggleContact != null) {
                     Spacer(Modifier.height(4.dp))
                     TextButton(onClick = onToggleContact, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (isContact) "★ Rimuovi dalla rubrica" else "☆ Salva in rubrica")
+                        Text(
+                            if (isContact) stringResource(R.string.profile_remove_contact)
+                            else stringResource(R.string.profile_save_contact)
+                        )
                     }
                 }
                 if (onToggleBlock != null) {
                     Spacer(Modifier.height(4.dp))
                     TextButton(onClick = onToggleBlock, modifier = Modifier.fillMaxWidth()) {
                         Text(
-                            if (isBlocked) "Sblocca utente" else "Blocca utente",
+                            if (isBlocked) stringResource(R.string.profile_unblock_user)
+                            else stringResource(R.string.profile_block_user),
                             color = if (isBlocked) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.error
                         )

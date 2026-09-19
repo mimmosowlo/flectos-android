@@ -28,6 +28,9 @@ import java.net.URLEncoder
 import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.flectos.R
+import com.flectos.data.remote.CodiciApi
+import dagger.hilt.android.qualifiers.ApplicationContext
 
 /** Errore applicativo del servizio NIP-05 (porta il messaggio del server). */
 class Nip05Exception(message: String, val code: Int? = null) : Exception(message)
@@ -41,6 +44,9 @@ class Nip05Exception(message: String, val code: Int? = null) : Exception(message
  */
 @Singleton
 class Nip05Repository @Inject constructor(
+    // Serve ai due messaggi di questa classe: senza `Context` non c'e' modo di
+    // risolverli, e una frase risolta qui resta nella lingua sbagliata.
+    @ApplicationContext private val context: android.content.Context,
     private val okHttpClient: OkHttpClient,
     private val nip17: Nip17,
     private val keyManager: KeyManager,
@@ -88,7 +94,7 @@ class Nip05Repository @Inject constructor(
     /** Prenota un nome → entry `pending` con invoice da pagare. */
     suspend fun reserve(name: String, tier: Tier): ReserveResult = withContext(Dispatchers.IO) {
         val pubkey = keyManager.getPublicKeyHex()
-            ?: throw Nip05Exception("Nessuna identità: effettua il login.")
+            ?: throw Nip05Exception(context.getString(R.string.nip05_error_no_identity))
         signedPost(
             "/api/nip05/reserve",
             ReserveBody(name = name, pubkeyHex = pubkey, tier = tier),
@@ -148,23 +154,24 @@ class Nip05Repository @Inject constructor(
         okHttpClient.newCall(request).execute().use { res ->
             val raw = res.body?.string()
             if (!res.isSuccessful) {
-                throw Nip05Exception(serverError(raw) ?: "Errore ${res.code}", res.code)
+                throw Nip05Exception(serverError(raw) ?: context.getString(R.string.nip05_error_http, res.code), res.code)
             }
             if (raw.isNullOrBlank()) {
-                throw Nip05Exception("Risposta server vuota (HTTP ${res.code})", res.code)
+                throw Nip05Exception(context.getString(R.string.nip05_error_empty_response, res.code), res.code)
             }
             return gson.fromJson(raw, type)
         }
     }
 
-    /** Estrae `message`/`error` dal corpo d'errore del server, se presente. */
-    private fun serverError(raw: String?): String? {
-        if (raw.isNullOrBlank()) return null
-        return runCatching {
-            val o = JsonParser.parseString(raw).asJsonObject
-            (o.get("message") ?: o.get("error"))?.asString
-        }.getOrNull()
-    }
+    /**
+     * Il motivo mandato dal server, tradotto.
+     *
+     * Era `message ?: error`: il campo `message` non esiste piu' — l'API manda
+     * un CODICE e la frase vive nel dizionario dell'app, cosi' un utente
+     * inglese non legge piu' una frase italiana composta dal server. Vedi
+     * `CodiciApi`.
+     */
+    private fun serverError(raw: String?): String? = CodiciApi.messaggio(context, raw)
 
     private fun authHeader(authEvent: NostrEvent): String {
         val json = gson.toJson(authEvent)

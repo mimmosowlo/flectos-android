@@ -10,6 +10,7 @@ import com.flectos.data.local.entities.GroupMemberEntity
 import com.flectos.data.local.entities.MessageEntity
 import com.flectos.data.local.entities.PendingGroupInviteEntity
 import com.flectos.data.notifications.AppStateTracker
+import com.flectos.R
 import com.flectos.data.notifications.NotificationHelper
 import com.flectos.data.remote.NostrWebSocketClient
 import com.flectos.data.remote.Nip05Verifier
@@ -41,6 +42,7 @@ import java.net.URLEncoder
 import java.util.Collections
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import androidx.annotation.StringRes
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -1224,7 +1226,7 @@ class GroupRepository @Inject constructor(
             val safePicture = picture?.takeIf { it.startsWith("https://") }
             groupDao.upsertGroup(GroupEntity(
                 groupId = groupId,
-                name = groupName ?: "Gruppo",
+                name = groupName.orEmpty(),
                 picture = safePicture,
                 groupType = "large",
                 // Accesso reale dal payload (retrocompat: invito vecchio senza campo → "closed").
@@ -1336,7 +1338,7 @@ class GroupRepository @Inject constructor(
             // SECURITY: usa safePicture (HTTPS-only) al posto di picture grezzo.
             groupDao.upsertGroup(GroupEntity(
                 groupId = groupId,
-                name = groupName ?: "Gruppo",
+                name = groupName.orEmpty(),
                 picture = safePicture,
                 groupType = "small",
                 // Accesso reale dal payload (retrocompat: invito vecchio senza campo → "closed").
@@ -1407,7 +1409,7 @@ class GroupRepository @Inject constructor(
             notificationHelper.showMessageNotification(
                 conversationId = groupId,
                 senderName = group.name,
-                body = "Nuova richiesta di accesso"
+                bodyRes = R.string.group_join_request_body
             )
         }
         Log.d(TAG, "join_request ricevuta per $groupId da ${requesterPubkey.take(8)}")
@@ -1501,9 +1503,23 @@ class GroupRepository @Inject constructor(
     // direttamente). Per i gruppi chiusi si invia invece una join_request all'admin.
 
     sealed class JoinResult {
-        data class Joined(val groupId: String, val name: String) : JoinResult()
+        // Niente `Joined`: l'adesione a un gruppo non e' mai immediata. Il link
+        // porta una richiesta all'admin (`RequestSent`), e l'ingresso avviene
+        // quando l'admin la accetta e arriva la group key — un evento che
+        // succede altrove e piu' tardi, non in questa funzione. Il ramo
+        // esisteva, non veniva mai costruito, e il suo testo e' rimasto per
+        // mesi una frase che nessuno poteva leggere.
         data class RequestSent(val name: String) : JoinResult()
-        data class Error(val message: String) : JoinResult()
+        /**
+         * Il motivo per cui l'adesione non e' riuscita, come RISORSA.
+         *
+         * Era una `String`, e il chiamante la mostrava in una `Toast`: una frase
+         * scritta qui dentro resta nella lingua del momento in cui il repository
+         * l'ha composta, e il livello dati non ha (e non deve avere) un `Context`.
+         * Con un id, e' il punto che la mostra a risolverla, con la sua lingua.
+         * Vedi `LoginUiState.Error` per la stessa scelta.
+         */
+        data class Error(@StringRes val messageRes: Int) : JoinResult()
     }
 
     private data class InviteParams(
@@ -1530,9 +1546,9 @@ class GroupRepository @Inject constructor(
     /** Consuma un link d'invito: aderisce (Tipo B aperto) o invia join_request (chiuso). */
     suspend fun joinGroupViaLink(url: String): JoinResult {
         val p = parseInviteLink(url)
-            ?: return JoinResult.Error("Link non valido o malformato.")
+            ?: return JoinResult.Error(R.string.group_link_invalid)
         val myPubkey = keyManager.getPublicKeyHex()
-            ?: return JoinResult.Error("Devi essere autenticato per unirti.")
+            ?: return JoinResult.Error(R.string.group_join_login_required)
         val now = System.currentTimeMillis() / 1000
 
         // Re-join esplicito via link (intento dell'utente): azzera l'eventuale
@@ -1555,15 +1571,12 @@ class GroupRepository @Inject constructor(
         // Il flusso sostitutivo esiste ed è quello sotto: join_request →
         // l'admin approva → la chiave arriva dentro un gift wrap.
         if (p.key != null && p.admin == null) {
-            return JoinResult.Error(
-                "Questo invito usa un formato non più supportato: la chiave del gruppo " +
-                    "viaggiava dentro il link. Chiedi all'amministratore un invito nuovo."
-            )
+            return JoinResult.Error(R.string.group_invite_format_old)
         }
 
         // Gruppo chiuso: invia una join_request DM all'admin.
         if (p.admin != null) {
-            if (p.admin == myPubkey) return JoinResult.Error("Sei già l'admin di questo gruppo.")
+            if (p.admin == myPubkey) return JoinResult.Error(R.string.group_already_admin)
             val payload = gson.toJson(mapOf(
                 "type" to "join_request",
                 "groupId" to p.groupId,
@@ -1575,7 +1588,7 @@ class GroupRepository @Inject constructor(
             return JoinResult.RequestSent(p.name)
         }
 
-        return JoinResult.Error("Link incompleto: manca la chiave o il contatto admin.")
+        return JoinResult.Error(R.string.group_link_incomplete)
     }
 
     private fun parseInviteLink(url: String): InviteParams? {

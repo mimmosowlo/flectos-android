@@ -1,6 +1,8 @@
 package com.flectos.domain.model
 
 import com.google.gson.annotations.SerializedName
+import androidx.annotation.StringRes
+import com.flectos.R
 
 // Modelli e costanti del servizio NIP-05 @flectos.com. Rispecchiano il client
 // web `src/lib/nostr/nip05Register.ts`. Gli endpoint (Cloudflare Pages Functions)
@@ -8,10 +10,16 @@ import com.google.gson.annotations.SerializedName
 // Vedi `App android/PROGETTO-NIP05-ANDROID.md`.
 
 /** Durata della registrazione. Il `wire` è il valore inviato/atteso dal server. */
-enum class Tier(val wire: String, val label: String, val hint: String, val priceSat: Int) {
-    @SerializedName("1y") ONE_YEAR("1y", "1 anno", "Rinnovabile", 2_500),
-    @SerializedName("5y") FIVE_YEARS("5y", "5 anni", "Meno rinnovi", 10_000),
-    @SerializedName("lifetime") LIFETIME("lifetime", "A vita", "Per sempre", 30_000);
+enum class Tier(
+    val wire: String,
+    @StringRes val labelRes: Int,
+    @StringRes val hintRes: Int,
+    val priceSat: Int,
+) {
+    @SerializedName("1y") ONE_YEAR("1y", R.string.nip05_tier_1y, R.string.nip05_tier_1y_hint, 2_500),
+    @SerializedName("5y") FIVE_YEARS("5y", R.string.nip05_tier_5y, R.string.nip05_tier_5y_hint, 10_000),
+    @SerializedName("lifetime")
+    LIFETIME("lifetime", R.string.nip05_tier_lifetime, R.string.nip05_tier_lifetime_hint, 30_000);
 
     companion object {
         fun fromWire(w: String?): Tier? = entries.firstOrNull { it.wire == w }
@@ -133,12 +141,25 @@ object Nip05Names {
      * Validazione di formato. Ritorna un messaggio d'errore oppure null se ok.
      * Non controlla i riservati: quello è isReserved() / il server (409).
      */
-    fun validate(name: String): String? = when {
-        name.isEmpty() -> "Inserisci un nome."
-        name.length < NAME_MIN -> "Almeno $NAME_MIN caratteri."
-        name.length > NAME_MAX -> "Massimo $NAME_MAX caratteri."
-        !NAME_RE.matches(name) -> "Solo lettere minuscole, cifre, - e _."
-        else -> null
+    fun validate(name: String): Validation = when {
+        name.isEmpty() -> Validation.Error(R.string.nip05_validate_required)
+        name.length < NAME_MIN -> Validation.Error(R.string.nip05_validate_too_short, NAME_MIN)
+        name.length > NAME_MAX -> Validation.Error(R.string.nip05_validate_too_long, NAME_MAX)
+        !NAME_RE.matches(name) -> Validation.Error(R.string.nip05_validate_charset)
+        else -> Validation.Ok
+    }
+
+    /**
+     * L'esito della validazione, come riferimento a una risorsa.
+     *
+     * Prima era `String?` con dentro frasi italiane: le legge l'utente nel campo
+     * di testo, e questo modulo non ha un `Context` per risolverle (ne' deve
+     * averlo). Il conteggio dei caratteri e' un ARGOMENTO del template, non un
+     * numero incollato nella frase: cambia la lingua, non il numero.
+     */
+    sealed interface Validation {
+        data object Ok : Validation
+        data class Error(@StringRes val messageRes: Int, val argomento: Int? = null) : Validation
     }
 }
 

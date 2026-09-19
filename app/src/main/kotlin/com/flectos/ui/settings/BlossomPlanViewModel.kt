@@ -13,13 +13,16 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import androidx.annotation.StringRes
+import com.flectos.R
 
 sealed interface BlossomPlanState {
     object Loading : BlossomPlanState
     data class Choose(val pricing: BlossomPricing) : BlossomPlanState
     data class Invoice(val bolt11: String, val amountSat: Long?) : BlossomPlanState
     object Success : BlossomPlanState
-    data class Error(val message: String) : BlossomPlanState
+    /** Il motivo, come RISORSA: vedi `InboxPlanState.Error`. */
+    data class Error(@StringRes val messageRes: Int) : BlossomPlanState
 }
 
 /**
@@ -47,9 +50,9 @@ class BlossomPlanViewModel @Inject constructor(
                 .onSuccess { cat ->
                     val p = cat.pricing
                     _state.value = if (p != null) BlossomPlanState.Choose(p)
-                                   else BlossomPlanState.Error("Tariffe non disponibili.")
+                                   else BlossomPlanState.Error(R.string.settings_rates_unavailable)
                 }
-                .onFailure { _state.value = BlossomPlanState.Error(it.message ?: "Impossibile leggere i piani.") }
+                .onFailure { _state.value = BlossomPlanState.Error(R.string.settings_plans_unavailable) }
         }
     }
 
@@ -68,10 +71,10 @@ class BlossomPlanViewModel @Inject constructor(
                             startPolling(tier)
                         }
                         res.status == "active" -> _state.value = BlossomPlanState.Success
-                        else -> _state.value = BlossomPlanState.Error("Invoice non disponibile.")
+                        else -> _state.value = BlossomPlanState.Error(R.string.settings_invoice_unavailable)
                     }
                 }
-                .onFailure { _state.value = BlossomPlanState.Error(it.message ?: "Acquisto non riuscito.") }
+                .onFailure { _state.value = BlossomPlanState.Error(R.string.settings_purchase_failed_short) }
         }
     }
 

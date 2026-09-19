@@ -46,18 +46,23 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.flectos.R
+import com.flectos.util.ErroreUi
 import com.flectos.data.local.CallsAllowFrom
 import com.flectos.data.local.ThemePreference
 import com.flectos.data.remote.RelayStatus
 import com.flectos.domain.crypto.NpubUtils
+import com.flectos.util.Lingua
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
@@ -73,10 +78,12 @@ private fun showSettingsBiometricPrompt(
     cipher: Cipher,
     title: String,
     onSuccess: (Cipher) -> Unit,
-    onError: (String) -> Unit,
+    // Un DESCRITTORE e non una frase: il dettaglio del sistema resta cosi' com'e',
+    // la cornice si traduce. Vedi `ErroreUi`.
+    onError: (ErroreUi) -> Unit,
 ) {
     val activity = context as? FragmentActivity ?: run {
-        onError("Contesto non valido per la biometrica")
+        onError(ErroreUi(R.string.lock_bad_context))
         return
     }
     val executor = ContextCompat.getMainExecutor(context)
@@ -85,7 +92,7 @@ private fun showSettingsBiometricPrompt(
         object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                 val c = result.cryptoObject?.cipher ?: run {
-                    onError("Errore critico: cipher non disponibile")
+                    onError(ErroreUi(R.string.settings_biometric_cipher_missing))
                     return
                 }
                 onSuccess(c)
@@ -95,16 +102,16 @@ private fun showSettingsBiometricPrompt(
                     errorCode != BiometricPrompt.ERROR_CANCELED &&
                     errorCode != BiometricPrompt.ERROR_NEGATIVE_BUTTON
                 ) {
-                    onError(errString.toString())
+                    onError(ErroreUi(R.string.settings_biometric_error, errString.toString()))
                 }
             }
         }
     )
     val promptInfo = BiometricPrompt.PromptInfo.Builder()
         .setTitle(title)
-        .setSubtitle("Conferma la tua impronta digitale")
+        .setSubtitle(context.getString(R.string.settings_biometric_subtitle))
         .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
-        .setNegativeButtonText("Annulla")
+        .setNegativeButtonText(context.getString(R.string.common_cancel))
         .build()
     prompt.authenticate(promptInfo, BiometricPrompt.CryptoObject(cipher))
 }
@@ -149,6 +156,10 @@ fun SettingsScreen(
     val relays by viewModel.relays.collectAsState()
     val relayStatuses by viewModel.relayStatuses.collectAsState()
     val themePreference by viewModel.themePreference.collectAsState()
+    // La lingua NON passa dal ViewModel: il proprietario della preferenza e' il
+    // sistema (vedi `Lingua`), e leggerla da li' evita una seconda copia che
+    // puo' divergere da quella che il framework applica davvero.
+    var linguaScelta by remember { mutableStateOf(Lingua.corrente()) }
     val biometricEnabled by viewModel.biometricEnabled.collectAsState()
     val showExternalAvatars by viewModel.showExternalAvatars.collectAsState()
     val showConversationPreview by viewModel.showConversationPreview.collectAsState()
@@ -192,9 +203,11 @@ fun SettingsScreen(
     val blockedUsers by viewModel.blockedUsers.collectAsState()
     val npub = viewModel.npub
     var newRelayInput by remember { mutableStateOf("") }
-    var inputError by remember { mutableStateOf<String?>(null) }
+    // Id di risorsa, non frase: vedi `LoginUiState.Error`.
+    var inputError by remember { mutableStateOf<Int?>(null) }
     var showLogoutDialog by remember { mutableStateOf(false) }
-    var biometricOpError by remember { mutableStateOf<String?>(null) }
+    // Descrittore, non frase: vedi `ErroreUi`.
+    var biometricOpError by remember { mutableStateOf<ErroreUi?>(null) }
     val context = LocalContext.current
     // Letto una volta sola: il file non cambia mentre la schermata è aperta, e
     // rileggerlo a ogni ricomposizione sarebbe I/O inutile sul thread di UI.
@@ -223,7 +236,7 @@ fun SettingsScreen(
             // windowInsets = 0: la status bar è già riservata dallo Scaffold
             // esterno di HomeShell, altrimenti il TopAppBar la conta due volte.
             TopAppBar(
-                title = { Text("Impostazioni") },
+                title = { Text(stringResource(R.string.nav_settings)) },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background
                 ),
@@ -250,7 +263,7 @@ fun SettingsScreen(
             // ── Sezione Identità ────────────────────────────────────
             item {
                 Spacer(Modifier.height(8.dp))
-                SettingsSectionHeader("Identità", Icons.Default.Person)
+                SettingsSectionHeader(stringResource(R.string.settings_identity), Icons.Default.Person)
             }
             item {
                 Card(
@@ -265,7 +278,7 @@ fun SettingsScreen(
                         // QR Code
                         if (qrBitmap != null) {
                             Text(
-                                "Scansiona per inviarti un messaggio",
+                                stringResource(R.string.settings_qr_hint),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -287,7 +300,7 @@ fun SettingsScreen(
                                                 type = "text/plain"
                                             }
                                             context.startActivity(
-                                                Intent.createChooser(shareIntent, "Condividi npub")
+                                                Intent.createChooser(shareIntent, context.getString(R.string.settings_share_npub))
                                             )
                                         }
                                     )
@@ -295,7 +308,7 @@ fun SettingsScreen(
                             ) {
                                 Image(
                                     bitmap = qrBitmap!!.asImageBitmap(),
-                                    contentDescription = "QR code della tua npub — tieni premuto per condividere",
+                                    contentDescription = stringResource(R.string.settings_qr_content_description),
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }
@@ -305,7 +318,7 @@ fun SettingsScreen(
                         // npub label e copia — allineati a sinistra
                         Column(modifier = Modifier.fillMaxWidth()) {
                             Text(
-                                "Chiave pubblica (npub)",
+                                stringResource(R.string.settings_public_key),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -330,7 +343,10 @@ fun SettingsScreen(
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text(if (copiedFeedback) "✓ Copiata!" else "Copia npub")
+                                Text(
+                                    if (copiedFeedback) stringResource(R.string.settings_copied)
+                                    else stringResource(R.string.settings_copy_npub)
+                                )
                             }
                             LaunchedEffect(copiedFeedback) {
                                 if (copiedFeedback) {
@@ -350,7 +366,7 @@ fun SettingsScreen(
                     onClick = onOpenProfileEdit,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Modifica profilo Nostr")
+                    Text(stringResource(R.string.settings_edit_profile))
                 }
             }
 
@@ -363,7 +379,10 @@ fun SettingsScreen(
                     onClick = onOpenNip05,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(if (hasNip05) "Il mio NIP-05: $myNip05" else "Registra il tuo indirizzo NIP-05")
+                    Text(
+                        if (hasNip05) stringResource(R.string.settings_my_nip05, myNip05.orEmpty())
+                        else stringResource(R.string.settings_register_nip05)
+                    )
                 }
             }
 
@@ -371,7 +390,7 @@ fun SettingsScreen(
             if (blockedUsers.isNotEmpty()) {
                 item {
                     Spacer(Modifier.height(8.dp))
-                    SettingsSectionHeader("Utenti bloccati", Icons.Default.Block)
+                    SettingsSectionHeader(stringResource(R.string.settings_blocked_users), Icons.Default.Block)
                 }
                 items(blockedUsers, key = { it.pubkey }) { blocked ->
                     Row(
@@ -384,7 +403,7 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.bodyMedium
                         )
                         TextButton(onClick = { viewModel.unblock(blocked.pubkey) }) {
-                            Text("Sblocca")
+                            Text(stringResource(R.string.settings_unblock))
                         }
                     }
                 }
@@ -393,7 +412,7 @@ fun SettingsScreen(
             // ── Sezione Relay ───────────────────────────────────────
             item {
                 Spacer(Modifier.height(8.dp))
-                SettingsSectionHeader("Relay", Icons.Default.Hub)
+                SettingsSectionHeader(stringResource(R.string.conv_relay), Icons.Default.Hub)
             }
 
             items(relays, key = { it }) { url ->
@@ -435,7 +454,7 @@ fun SettingsScreen(
                         ) {
                             Icon(
                                 Icons.Default.Delete,
-                                contentDescription = "Rimuovi relay",
+                                contentDescription = stringResource(R.string.settings_remove_relay),
                                 tint = if (relays.size > 1)
                                     MaterialTheme.colorScheme.error
                                 else
@@ -476,7 +495,10 @@ fun SettingsScreen(
                             Spacer(Modifier.width(8.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    "Flectos Inbox" + (inboxRetentionDays?.let { " · $it gg" } ?: ""),
+                                    stringResource(R.string.settings_inbox_name) +
+                                        (inboxRetentionDays?.let {
+                                            " " + stringResource(R.string.settings_inbox_days, it)
+                                        } ?: ""),
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -490,7 +512,7 @@ fun SettingsScreen(
                             }
                             Icon(
                                 Icons.Default.Lock,
-                                contentDescription = "Relay gestito da Flectos",
+                                contentDescription = stringResource(R.string.settings_relay_managed),
                                 tint = MaterialTheme.colorScheme.outline,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -504,9 +526,9 @@ fun SettingsScreen(
                     OutlinedTextField(
                         value = newRelayInput,
                         onValueChange = { newRelayInput = it; inputError = null },
-                        label = { Text("Aggiungi relay (wss://...)") },
+                        label = { Text(stringResource(R.string.settings_add_relay_hint)) },
                         isError = inputError != null,
-                        supportingText = inputError?.let { { Text(it) } },
+                        supportingText = inputError?.let { id -> { Text(stringResource(id)) } },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -521,9 +543,9 @@ fun SettingsScreen(
                                     // filters → un attaccante in rete locale identifica
                                     // l'utente e le sue conversazioni).
                                     !url.startsWith("wss://") ->
-                                        inputError = "L'URL deve iniziare con wss:// (cleartext non ammesso)"
+                                        inputError = R.string.settings_relay_url_invalid
                                     relays.contains(url) ->
-                                        inputError = "Relay già presente"
+                                        inputError = R.string.settings_relay_duplicate
                                     else -> {
                                         viewModel.addRelay(url)
                                         newRelayInput = ""
@@ -531,11 +553,11 @@ fun SettingsScreen(
                                 }
                             },
                             modifier = Modifier.weight(1f)
-                        ) { Text("Aggiungi") }
+                        ) { Text(stringResource(R.string.contacts_add)) }
                         OutlinedButton(
                             onClick = { viewModel.resetRelays() },
                             modifier = Modifier.weight(1f)
-                        ) { Text("Ripristina") }
+                        ) { Text(stringResource(R.string.settings_reset)) }
                     }
                     Spacer(Modifier.height(8.dp))
                     // Diagnostica: il diario delle connessioni ai relay. Serve quando
@@ -544,7 +566,7 @@ fun SettingsScreen(
                     TextButton(
                         onClick = { showRelayLog = true },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("Diagnostica connessioni relay") }
+                    ) { Text(stringResource(R.string.settings_relay_diagnostics)) }
                     // Compare solo se c'è davvero un crash da mostrare: una voce
                     // sempre presente inviterebbe a cercare problemi inesistenti.
                     if (lastCrash != null) {
@@ -553,7 +575,7 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                "Mostra l'ultimo crash",
+                                stringResource(R.string.settings_show_last_crash),
                                 color = MaterialTheme.colorScheme.error
                             )
                         }
@@ -564,7 +586,7 @@ fun SettingsScreen(
             // ── Sezione Inbox (Fase 4 — relay personale) ─────────────
             item {
                 Spacer(Modifier.height(8.dp))
-                SettingsSectionHeader("Inbox", Icons.Default.Inbox)
+                SettingsSectionHeader(stringResource(R.string.settings_inbox), Icons.Default.Inbox)
             }
             item {
                 var inboxCopied by remember { mutableStateOf(false) }
@@ -572,20 +594,24 @@ fun SettingsScreen(
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("Flectos Inbox", style = MaterialTheme.typography.bodyLarge)
+                            Text(stringResource(R.string.settings_inbox_name), style = MaterialTheme.typography.bodyLarge)
                             Text(
-                                "Relay personale: riceve i tuoi DM anche quando il mittente non conosce i tuoi relay.",
+                                stringResource(R.string.settings_inbox_hint),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            // Estratto in una val: `inboxRetentionDays` e' una
+                            // proprieta' delegata, e su quelle Kotlin non fa smart cast.
+                            val giorni = inboxRetentionDays
                             val planLine = when {
-                                entitled && inboxRetentionDays != null -> "Piano attivo · conserva ${inboxRetentionDays} giorni"
-                                entitled -> "Piano attivo"
+                                entitled && giorni != null ->
+                                    stringResource(R.string.settings_inbox_plan_active_days, giorni)
+                                entitled -> stringResource(R.string.settings_inbox_plan_active)
                                 // "Non sono riuscito a chiedere" non è "non hai un
                                 // piano": dirlo com'è evita di far ricomprare a chi ha
                                 // gia' pagato.
-                                inboxCheckFailed -> "Impossibile verificare il piano — tocca per riprovare"
-                                else -> "Nessun piano attivo"
+                                inboxCheckFailed -> stringResource(R.string.settings_inbox_plan_unknown)
+                                else -> stringResource(R.string.settings_inbox_plan_none)
                             }
                             Text(
                                 planLine,
@@ -620,7 +646,7 @@ fun SettingsScreen(
                         Button(
                             onClick = { showInboxPlanModal = true },
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("Attiva un piano") }
+                        ) { Text(stringResource(R.string.settings_inbox_activate_plan)) }
                     }
                     if (inboxEnabled) inboxUrl?.let { url ->
                         Spacer(Modifier.height(8.dp))
@@ -634,7 +660,10 @@ fun SettingsScreen(
                         ) {
                             Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(if (inboxCopied) "✓ URL copiato" else "Copia URL")
+                            Text(
+                                if (inboxCopied) stringResource(R.string.settings_url_copied)
+                                else stringResource(R.string.settings_copy_url)
+                            )
                         }
                     }
                 }
@@ -653,15 +682,15 @@ fun SettingsScreen(
                     Icon(Icons.Default.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("Drive", style = MaterialTheme.typography.bodyLarge)
-                        Text("I tuoi file cifrati end-to-end", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.settings_drive_title), style = MaterialTheme.typography.bodyLarge)
+                        Text(stringResource(R.string.settings_drive_files), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
             // ── Sezione Backup (snapshot cifrato del DB locale) ─────
             item {
                 Spacer(Modifier.height(8.dp))
-                SettingsSectionHeader("Backup", Icons.Default.CloudUpload)
+                SettingsSectionHeader(stringResource(R.string.settings_backup), Icons.Default.CloudUpload)
             }
             item {
                 val lastBackup by viewModel.lastBackup.collectAsState()
@@ -677,19 +706,33 @@ fun SettingsScreen(
                     Text(
                         if (lastBackup != null) {
                             val agoSec = (System.currentTimeMillis() / 1000) - lastBackup!!.createdAt
+                            // Data e ora le formatta il sistema per la lingua in uso
+                            // (GLOSSARIO §4.4): `dd/MM/yyyy HH:mm` e' un formato
+                            // italiano, e in inglese avrebbe comunque scritto 24 ore
+                            // e giorno-prima-del-mese.
                             val timeStr = if (agoSec < 600) {
-                                "${java.util.concurrent.TimeUnit.SECONDS.toMinutes(agoSec)} min fa"
+                                stringResource(
+                                    R.string.settings_backup_minutes_ago,
+                                    java.util.concurrent.TimeUnit.SECONDS.toMinutes(agoSec).toInt()
+                                )
                             } else {
-                                java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", java.util.Locale.getDefault())
-                                    .format(java.util.Date(lastBackup!!.createdAt * 1000))
+                                java.text.DateFormat.getDateTimeInstance(
+                                    java.text.DateFormat.SHORT,
+                                    java.text.DateFormat.SHORT,
+                                    LocalConfiguration.current.locales[0]
+                                ).format(java.util.Date(lastBackup!!.createdAt * 1000))
                             }
-                            "Ultimo backup: $timeStr (sha ${lastBackup!!.sha256.take(8)}…)"
-                        } else "Nessun backup ancora",
+                            stringResource(
+                                R.string.settings_backup_last,
+                                timeStr,
+                                lastBackup!!.sha256.take(8)
+                            )
+                        } else stringResource(R.string.settings_backup_none),
                         style = MaterialTheme.typography.bodyMedium
                     )
-                    if (backupError != null) {
+                    backupError?.let { errore ->
                         Text(
-                            backupError!!,
+                            stringResource(errore.messaggio, errore.dettaglio.orEmpty()),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error
                         )
@@ -698,16 +741,19 @@ fun SettingsScreen(
                         Button(
                             enabled = !backupBusy,
                             onClick = { viewModel.doBackup() }
-                        ) { Text(if (backupBusy) "…" else "Fai backup adesso") }
+                        ) {
+                            Text(
+                                if (backupBusy) "…"
+                                else stringResource(R.string.settings_backup_now)
+                            )
+                        }
                         OutlinedButton(
                             enabled = !backupBusy && lastBackup != null,
                             onClick = { viewModel.doRestore() }
-                        ) { Text("Ripristina") }
+                        ) { Text(stringResource(R.string.settings_reset)) }
                     }
                     Text(
-                        "Backup = dump cifrato (AES-GCM con la tua DB-key) del DB locale " +
-                            "su Blossom. Ripristino = wholesale replace. " +
-                            "Cross-device per login a chiave; same-device per signer remoti.",
+                        stringResource(R.string.settings_backup_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -719,12 +765,12 @@ fun SettingsScreen(
                     ) {
                         Column(Modifier.weight(1f).padding(end = 12.dp)) {
                             Text(
-                                "Backup automatico all'apertura",
+                                stringResource(R.string.settings_backup_auto),
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                "Se l'ultimo backup ha più di 24 ore, ne lancia uno nuovo in background",
+                                stringResource(R.string.settings_backup_auto_hint),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -742,49 +788,62 @@ fun SettingsScreen(
                     if (usage != null && usage.quotaBytes > 0) {
                         val pct = (usage.usedBytes.toFloat() / usage.quotaBytes).coerceIn(0f, 1f)
                         Text(
-                            "${fmtBytes(usage.usedBytes)} di ${fmtBytes(usage.quotaBytes)} usati",
+                            stringResource(
+                                R.string.settings_storage_used,
+                                fmtBytes(usage.usedBytes),
+                                fmtBytes(usage.quotaBytes)
+                            ),
                             style = MaterialTheme.typography.bodyMedium
                         )
                         Spacer(Modifier.height(6.dp))
                         LinearProgressIndicator(progress = { pct }, modifier = Modifier.fillMaxWidth())
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "Piano: ${usage.tier}",
+                            stringResource(R.string.settings_storage_plan, usage.tier),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
                         Text(
-                            "Storage cifrato per i file del Drive e gli allegati.",
+                            stringResource(R.string.settings_storage_hint),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Spacer(Modifier.height(10.dp))
                     Button(onClick = { showBlossomPlanModal = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Aumenta spazio")
+                        Text(stringResource(R.string.settings_storage_expand))
                     }
                     Spacer(Modifier.height(4.dp))
                     TextButton(onClick = { showStorageCleanupModal = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Libera spazio")
+                        Text(stringResource(R.string.settings_storage_free))
                     }
                 }
             }
             item {
                 Column(Modifier.padding(top = 12.dp)) {
-                    Text("Scadenza allegati chat", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                     Text(
-                        "Gli allegati inviati/ricevuti in chat compaiono nel Drive in /allegati e vengono rimossi dopo questo periodo. I file caricati nel Drive non scadono mai.",
+                        stringResource(R.string.settings_retention_title),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        stringResource(R.string.settings_retention_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(90 to "90 gg", 180 to "180 gg", 360 to "360 gg", 0 to "Mai").forEach { (days, label) ->
+                        listOf(90, 180, 360, 0).forEach { days ->
                             FilterChip(
                                 selected = attachmentRetentionDays == days,
                                 onClick = { viewModel.setAttachmentRetentionDays(days) },
-                                label = { Text(label) },
+                                label = {
+                                    Text(
+                                        if (days == 0) stringResource(R.string.settings_retention_never)
+                                        else stringResource(R.string.settings_retention_days, days)
+                                    )
+                                },
                             )
                         }
                     }
@@ -794,19 +853,19 @@ fun SettingsScreen(
             // ── Sezione Media ───────────────────────────────────────
             item {
                 Spacer(Modifier.height(8.dp))
-                SettingsSectionHeader("Media", Icons.Default.PermMedia)
+                SettingsSectionHeader(stringResource(R.string.settings_media), Icons.Default.PermMedia)
             }
             item {
                 val uploadServer by viewModel.uploadServer.collectAsState()
                 var serverInput by remember(uploadServer) { mutableStateOf(uploadServer) }
-                var serverError by remember { mutableStateOf<String?>(null) }
+                var serverError by remember { mutableStateOf<Int?>(null) }
                 Column {
                     OutlinedTextField(
                         value = serverInput,
                         onValueChange = { serverInput = it; serverError = null },
-                        label = { Text("Server upload NIP-96 (https://...)") },
+                        label = { Text(stringResource(R.string.settings_media_nip96)) },
                         isError = serverError != null,
-                        supportingText = serverError?.let { { Text(it) } },
+                        supportingText = serverError?.let { id -> { Text(stringResource(id)) } },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -816,20 +875,20 @@ fun SettingsScreen(
                             onClick = {
                                 val url = serverInput.trim()
                                 if (!url.startsWith("https://")) {
-                                    serverError = "L'URL deve iniziare con https://"
+                                    serverError = R.string.settings_media_url_invalid
                                 } else {
                                     viewModel.setUploadServer(url)
                                 }
                             },
                             modifier = Modifier.weight(1f)
-                        ) { Text("Salva") }
+                        ) { Text(stringResource(R.string.common_save)) }
                         OutlinedButton(
                             onClick = { viewModel.resetUploadServer() },
                             modifier = Modifier.weight(1f)
-                        ) { Text("Ripristina") }
+                        ) { Text(stringResource(R.string.settings_reset)) }
                     }
                     Text(
-                        "Media pubblici in chiaro (foto gruppo, avatar).",
+                        stringResource(R.string.settings_media_public_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -838,14 +897,14 @@ fun SettingsScreen(
             item {
                 val blossomServer by viewModel.blossomServer.collectAsState()
                 var blossomInput by remember(blossomServer) { mutableStateOf(blossomServer) }
-                var blossomError by remember { mutableStateOf<String?>(null) }
+                var blossomError by remember { mutableStateOf<Int?>(null) }
                 Column {
                     OutlinedTextField(
                         value = blossomInput,
                         onValueChange = { blossomInput = it; blossomError = null },
-                        label = { Text("Server Blossom (https://...)") },
+                        label = { Text(stringResource(R.string.settings_media_blossom)) },
                         isError = blossomError != null,
-                        supportingText = blossomError?.let { { Text(it) } },
+                        supportingText = blossomError?.let { id -> { Text(stringResource(id)) } },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -855,20 +914,20 @@ fun SettingsScreen(
                             onClick = {
                                 val url = blossomInput.trim()
                                 if (!url.startsWith("https://")) {
-                                    blossomError = "L'URL deve iniziare con https://"
+                                    blossomError = R.string.settings_media_url_invalid
                                 } else {
                                     viewModel.setBlossomServer(url)
                                 }
                             },
                             modifier = Modifier.weight(1f)
-                        ) { Text("Salva") }
+                        ) { Text(stringResource(R.string.common_save)) }
                         OutlinedButton(
                             onClick = { viewModel.resetBlossomServer() },
                             modifier = Modifier.weight(1f)
-                        ) { Text("Ripristina") }
+                        ) { Text(stringResource(R.string.settings_reset)) }
                     }
                     Text(
-                        "Media CIFRATI E2E delle chat (il server vede solo ciphertext).",
+                        stringResource(R.string.settings_media_encrypted_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -878,7 +937,7 @@ fun SettingsScreen(
             // ── Sezione Aspetto ─────────────────────────────────────
             item {
                 Spacer(Modifier.height(8.dp))
-                SettingsSectionHeader("Aspetto", Icons.Default.Palette)
+                SettingsSectionHeader(stringResource(R.string.settings_section_appearance), Icons.Default.Palette)
             }
             item {
                 Card(
@@ -888,7 +947,7 @@ fun SettingsScreen(
                 ) {
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                         Text(
-                            "Tema",
+                            stringResource(R.string.settings_theme),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -898,18 +957,70 @@ fun SettingsScreen(
                                 selected = themePreference == ThemePreference.SYSTEM,
                                 onClick = { viewModel.setTheme(ThemePreference.SYSTEM) },
                                 shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3)
-                            ) { Text("Sistema") }
+                            ) { Text(stringResource(R.string.settings_theme_system)) }
                             SegmentedButton(
                                 selected = themePreference == ThemePreference.LIGHT,
                                 onClick = { viewModel.setTheme(ThemePreference.LIGHT) },
                                 shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3)
-                            ) { Text("Chiaro") }
+                            ) { Text(stringResource(R.string.settings_theme_light)) }
                             SegmentedButton(
                                 selected = themePreference == ThemePreference.DARK,
                                 onClick = { viewModel.setTheme(ThemePreference.DARK) },
                                 shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3)
-                            ) { Text("Scuro") }
+                            ) { Text(stringResource(R.string.settings_theme_dark)) }
                         }
+                    }
+                }
+            }
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant
+                    )
+                ) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Text(
+                            stringResource(R.string.settings_language),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        // Tre voci, non due: senza "Sistema" la scelta sarebbe
+                        // irreversibile, e chi ha il telefono in inglese e lo
+                        // vuole in italiano non potrebbe piu' tornare a seguire
+                        // il sistema senza passare dalle impostazioni di Android.
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            SegmentedButton(
+                                selected = linguaScelta == null,
+                                onClick = {
+                                    linguaScelta = null
+                                    Lingua.applica(null)
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3)
+                            ) { Text(stringResource(R.string.settings_language_system)) }
+                            SegmentedButton(
+                                selected = linguaScelta == Lingua.INGLESE,
+                                onClick = {
+                                    linguaScelta = Lingua.INGLESE
+                                    Lingua.applica(Lingua.INGLESE)
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3)
+                            ) { Text(stringResource(R.string.settings_language_en)) }
+                            SegmentedButton(
+                                selected = linguaScelta == Lingua.ITALIANO,
+                                onClick = {
+                                    linguaScelta = Lingua.ITALIANO
+                                    Lingua.applica(Lingua.ITALIANO)
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3)
+                            ) { Text(stringResource(R.string.settings_language_it)) }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            stringResource(R.string.settings_language_subtitle),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
@@ -917,7 +1028,7 @@ fun SettingsScreen(
             // ── Sezione Chiamate ────────────────────────────────────
             item {
                 Spacer(Modifier.height(8.dp))
-                SettingsSectionHeader("Chiamate", Icons.Default.Call)
+                SettingsSectionHeader(stringResource(R.string.settings_calls), Icons.Default.Call)
             }
             item {
                 Card(
@@ -937,20 +1048,20 @@ fun SettingsScreen(
                         // di presenza. Gli offer vengono ignorati senza nemmeno un
                         // rifiuto — un rifiuto confermerebbe che sei online.
                         SettingToggleRow(
-                            title = "Ricevi e avvia chiamate",
+                            title = stringResource(R.string.settings_calls_enabled),
                             description = if (callSettings.callsEnabled)
-                                "Voce e video sono attivi su questa identita'."
+                                stringResource(R.string.settings_calls_enabled_on)
                             else
-                                "Nessuno puo' farti squillare, e non compare il pulsante per chiamare.",
+                                stringResource(R.string.settings_calls_enabled_off),
                             checked = callSettings.callsEnabled,
                             onCheckedChange = { viewModel.setCallsEnabled(it) },
                         )
                         SettingToggleRow(
-                            title = "Videochiamate",
+                            title = stringResource(R.string.settings_video_calls),
                             description = if (callSettings.videoCallsEnabled)
-                                "La fotocamera viene chiesta solo al momento della videochiamata."
+                                stringResource(R.string.settings_video_calls_on)
                             else
-                                "Una videochiamata in arrivo viene gestita come vocale.",
+                                stringResource(R.string.settings_video_calls_off),
                             checked = callSettings.videoCallsEnabled,
                             onCheckedChange = { viewModel.setVideoCallsEnabled(it) },
                             enabled = callSettings.callsEnabled,
@@ -961,11 +1072,11 @@ fun SettingsScreen(
                         // Non esiste "nessuno": quello e' gia' spegnere le chiamate, e
                         // due interruttori per lo stesso stato mentono all'utente.
                         SettingToggleRow(
-                            title = "Solo dai contatti salvati",
+                            title = stringResource(R.string.settings_calls_contacts_only),
                             description = if (callSettings.allowFrom == CallsAllowFrom.CONTACTS)
-                                "Chi non e' in rubrica non ti fa squillare, e non riceve un rifiuto."
+                                stringResource(R.string.settings_calls_contacts_only_on)
                             else
-                                "Chiunque conosca la tua chiave puo' farti squillare.",
+                                stringResource(R.string.settings_calls_contacts_only_off),
                             checked = callSettings.allowFrom == CallsAllowFrom.CONTACTS,
                             onCheckedChange = {
                                 viewModel.setCallsAllowFrom(
@@ -979,8 +1090,7 @@ fun SettingsScreen(
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                         SettingGroupCaption(
-                            "Chiamare qualcuno gli rivela il tuo indirizzo di rete, anche quello locale, " +
-                                "a meno che la chiamata non passi da un relay."
+                            stringResource(R.string.settings_calls_caption)
                         )
                         // Le due opzioni qui sotto NON proteggono se un relay non
                         // esiste: senza, la chiamata parte comunque in diretta.
@@ -988,12 +1098,12 @@ fun SettingsScreen(
                         // e' l'errore gia' corretto sul web, non lo si ripete qui.
                         val senzaRelay = relayDisponibile == false
                         SettingToggleRow(
-                            title = "Nascondilo a chi non e' in rubrica",
+                            title = stringResource(R.string.settings_calls_hide_strangers),
                             description = when {
-                                senzaRelay -> "Nessun relay disponibile: tutte le chiamate sono dirette."
+                                senzaRelay -> stringResource(R.string.settings_calls_no_relay)
                                 callSettings.relayStrangers || callSettings.forceRelay ->
-                                    "Con i contatti salvati resta la connessione diretta, piu' veloce."
-                                else -> "Tutte le chiamate sono dirette."
+                                    stringResource(R.string.settings_calls_relay_contacts)
+                                else -> stringResource(R.string.settings_calls_all_direct)
                             },
                             checked = !senzaRelay && (callSettings.relayStrangers || callSettings.forceRelay),
                             onCheckedChange = { viewModel.setCallsRelayStrangers(it) },
@@ -1002,18 +1112,18 @@ fun SettingsScreen(
                                 (senzaRelay || (!callSettings.forceRelay && !callSettings.relayStrangers)),
                         )
                         SettingToggleRow(
-                            title = "Nascondilo sempre",
+                            title = stringResource(R.string.settings_calls_hide_always),
                             description = if (callSettings.forceRelay)
-                                "Anche con i contatti salvati. Connessione un po' piu' lenta."
+                                stringResource(R.string.settings_calls_force_relay)
                             else
-                                "Con i contatti salvati la connessione resta diretta.",
+                                stringResource(R.string.settings_calls_force_relay_off),
                             checked = callSettings.forceRelay,
                             onCheckedChange = { viewModel.setCallsForceRelay(it) },
                             enabled = callSettings.callsEnabled && !senzaRelay,
                         )
                         if (senzaRelay) {
                             Text(
-                                "Richiede il piano Chiamate, oppure un tuo server TURN.",
+                                stringResource(R.string.settings_calls_turn_required),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = PostureColors.bar(),
                             )
@@ -1025,7 +1135,7 @@ fun SettingsScreen(
             // ── Sezione Privacy ─────────────────────────────────────
             item {
                 Spacer(Modifier.height(8.dp))
-                SettingsSectionHeader("Privacy", Icons.Default.Lock)
+                SettingsSectionHeader(stringResource(R.string.settings_privacy), Icons.Default.Lock)
             }
             item {
                 Card(
@@ -1040,11 +1150,11 @@ fun SettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         SettingToggleRow(
-                            title = "Mostra avatar dei profili",
+                            title = stringResource(R.string.settings_privacy_avatars),
                             description = if (showExternalAvatars)
-                                "Il server che ospita l'immagine vede il tuo indirizzo di rete."
+                                stringResource(R.string.settings_privacy_avatars_on)
                             else
-                                "Nessun server esterno viene contattato per le immagini.",
+                                stringResource(R.string.settings_privacy_avatars_off),
                             checked = showExternalAvatars,
                             onCheckedChange = { viewModel.setShowExternalAvatars(it) },
                             exposes = showExternalAvatars,
@@ -1053,11 +1163,11 @@ fun SettingsScreen(
                         // lista chat. Di default ON; chi vuole più privacy lo disattiva
                         // (es. chat visibile a qualcuno alle spalle).
                         SettingToggleRow(
-                            title = "Anteprima dei messaggi in elenco",
+                            title = stringResource(R.string.settings_privacy_preview),
                             description = if (showConversationPreview)
-                                "Chi guarda lo schermo legge l'ultimo messaggio senza aprire la chat."
+                                stringResource(R.string.settings_privacy_preview_on)
                             else
-                                "La lista mostra solo l'orario.",
+                                stringResource(R.string.settings_privacy_preview_off),
                             checked = showConversationPreview,
                             onCheckedChange = { viewModel.setShowConversationPreview(it) },
                             exposes = showConversationPreview,
@@ -1068,11 +1178,11 @@ fun SettingsScreen(
                         // ON = migliore copertura ma un target malevolo può inserire nel suo
                         // NIP-65 un relay che controlla e ricavare il nostro IP zero-click.
                         SettingToggleRow(
-                            title = "Cerca profili sui relay altrui",
+                            title = stringResource(R.string.settings_privacy_discovery),
                             description = if (relayDiscovery)
-                                "Flectos contatta anche i relay annunciati dagli altri utenti."
+                                stringResource(R.string.settings_privacy_discovery_on)
                             else
-                                "Flectos usa solo i relay che conosci già.",
+                                stringResource(R.string.settings_privacy_discovery_off),
                             checked = relayDiscovery,
                             onCheckedChange = { viewModel.setRelayDiscovery(it) },
                             exposes = relayDiscovery,
@@ -1085,12 +1195,12 @@ fun SettingsScreen(
                         ) {
                             Column(Modifier.weight(1f).padding(end = 12.dp)) {
                                 Text(
-                                    "Sincronizza i blocchi tra dispositivi",
+                                    stringResource(R.string.settings_sync_blocks),
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Medium
                                 )
                                 Text(
-                                    "Disabilitato per default: pubblica una lista CIFRATA (NIP-51) dei tuoi blocchi sui relay, leggibile solo da te",
+                                    stringResource(R.string.settings_sync_blocks_hint),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -1108,12 +1218,12 @@ fun SettingsScreen(
                         ) {
                             Column(Modifier.weight(1f).padding(end = 12.dp)) {
                                 Text(
-                                    "Sincronizza la rubrica tra dispositivi",
+                                    stringResource(R.string.settings_sync_contacts),
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Medium
                                 )
                                 Text(
-                                    "Disabilitato per default: pubblica una rubrica CIFRATA (NIP-51) sui relay, leggibile solo da te. Non usa una contact list pubblica",
+                                    stringResource(R.string.settings_sync_contacts_hint),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -1131,12 +1241,12 @@ fun SettingsScreen(
                         ) {
                             Column(Modifier.weight(1f).padding(end = 12.dp)) {
                                 Text(
-                                    "Sincronizza i soprannomi tra dispositivi",
+                                    stringResource(R.string.settings_sync_nicknames),
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Medium
                                 )
                                 Text(
-                                    "Disabilitato per default: pubblica una mappa CIFRATA (NIP-78) dei tuoi soprannomi sui relay, leggibile solo da te.",
+                                    stringResource(R.string.settings_sync_nicknames_hint),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -1155,12 +1265,12 @@ fun SettingsScreen(
                             ) {
                                 Column(Modifier.weight(1f).padding(end = 12.dp)) {
                                     Text(
-                                        "Blocco biometrico",
+                                        stringResource(R.string.settings_biometric_lock),
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.Medium
                                     )
                                     Text(
-                                        "Richiede impronta digitale all'avvio (crittograficamente vincolato)",
+                                        stringResource(R.string.settings_biometric_lock_hint),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -1174,13 +1284,14 @@ fun SettingsScreen(
                                                 val cipher = runCatching {
                                                     viewModel.prepareBiometricEnable()
                                                 }.getOrElse { e ->
-                                                    biometricOpError = "Errore: ${e.message}"
+                                                    biometricOpError =
+                                                        ErroreUi(R.string.settings_biometric_error, e.message)
                                                     return@launch
                                                 }
                                                 showSettingsBiometricPrompt(
                                                     context = context,
                                                     cipher = cipher,
-                                                    title = "Abilita blocco biometrico",
+                                                    title = context.getString(R.string.settings_biometric_enable),
                                                     onSuccess = { viewModel.completeBiometricEnable(it) },
                                                     onError = { biometricOpError = it }
                                                 )
@@ -1188,7 +1299,8 @@ fun SettingsScreen(
                                                 val cipher = runCatching {
                                                     viewModel.prepareDisableBiometric()
                                                 }.getOrElse { e ->
-                                                    biometricOpError = "Errore: ${e.message}"
+                                                    biometricOpError =
+                                                        ErroreUi(R.string.settings_biometric_error, e.message)
                                                     return@launch
                                                 }
                                                 if (cipher == null) {
@@ -1198,7 +1310,7 @@ fun SettingsScreen(
                                                 showSettingsBiometricPrompt(
                                                     context = context,
                                                     cipher = cipher,
-                                                    title = "Disabilita blocco biometrico",
+                                                    title = context.getString(R.string.settings_biometric_disable),
                                                     onSuccess = { viewModel.completeDisableBiometric(it) },
                                                     onError = { biometricOpError = it }
                                                 )
@@ -1207,9 +1319,9 @@ fun SettingsScreen(
                                     }
                                 )
                             }
-                            biometricOpError?.let { error ->
+                            biometricOpError?.let { errore ->
                                 Text(
-                                    error,
+                                    stringResource(errore.messaggio, errore.dettaglio.orEmpty()),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.error
                                 )
@@ -1222,7 +1334,7 @@ fun SettingsScreen(
             // ── Sezione Account ────────────────────────────────────
             item {
                 Spacer(Modifier.height(8.dp))
-                SettingsSectionHeader("Account", Icons.Default.ManageAccounts)
+                SettingsSectionHeader(stringResource(R.string.settings_account), Icons.Default.ManageAccounts)
             }
             // Switcher multi-account: elenca le identità note; il tap su una diversa
             // la attiva e riavvia l'app sul suo DB. "Aggiungi account" apre il login.
@@ -1259,7 +1371,7 @@ fun SettingsScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            if (isActive) Text("✓ attivo", style = MaterialTheme.typography.labelSmall,
+                            if (isActive) Text(stringResource(R.string.settings_active), style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary)
                         }
                     }
@@ -1269,7 +1381,7 @@ fun SettingsScreen(
                 OutlinedButton(
                     onClick = onAddAccount,
                     modifier = Modifier.fillMaxWidth()
-                ) { Text("Aggiungi account") }
+                ) { Text(stringResource(R.string.settings_add_account)) }
                 Spacer(Modifier.height(8.dp))
                 Button(
                     onClick = { showLogoutDialog = true },
@@ -1277,7 +1389,7 @@ fun SettingsScreen(
                         containerColor = MaterialTheme.colorScheme.error
                     ),
                     modifier = Modifier.fillMaxWidth()
-                ) { Text("Logout") }
+                ) { Text(stringResource(R.string.settings_sign_out)) }
                 Spacer(Modifier.height(16.dp))
             }
         }
@@ -1286,14 +1398,12 @@ fun SettingsScreen(
     if (showCrashLog && lastCrash != null) {
         AlertDialog(
             onDismissRequest = { showCrashLog = false },
-            title = { Text("Ultimo crash") },
+            title = { Text(stringResource(R.string.settings_crash_title)) },
             text = {
                 LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
                     item {
                         Text(
-                            "Salvato nello spazio privato dell'app. I messaggi delle " +
-                                "eccezioni sono omessi: possono contenere frammenti dei " +
-                                "tuoi dati.",
+                            stringResource(R.string.settings_crash_hint),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1308,7 +1418,7 @@ fun SettingsScreen(
                     // LoginScreen: e' un diagnostico di un'app di messaggistica
                     // cifrata, non un testo qualsiasi, e restava negli appunti a
                     // disposizione di chiunque li legga.
-                    val clip = ClipData.newPlainText("Crash Flectos", lastCrash).apply {
+                    val clip = ClipData.newPlainText(context.getString(R.string.clip_label_crash), lastCrash).apply {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                             description.extras = PersistableBundle().apply {
                                 putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
@@ -1321,13 +1431,13 @@ fun SettingsScreen(
                         clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
                     }
                     showCrashLog = false
-                }) { Text("Copia tutto") }
+                }) { Text(stringResource(R.string.settings_copy_all)) }
             },
             dismissButton = {
                 TextButton(onClick = {
                     com.flectos.CrashLog.clear(context)
                     showCrashLog = false
-                }) { Text("Cancella") }
+                }) { Text(stringResource(R.string.settings_clear)) }
             }
         )
     }
@@ -1336,10 +1446,10 @@ fun SettingsScreen(
         val fmt = remember { java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()) }
         AlertDialog(
             onDismissRequest = { showRelayLog = false },
-            title = { Text("Diagnostica connessioni") },
+            title = { Text(stringResource(R.string.settings_relay_log_title)) },
             text = {
                 if (relayLog.isEmpty()) {
-                    Text("Nessun evento registrato. Il diario si riempie mentre l'app è in uso.")
+                    Text(stringResource(R.string.settings_relay_log_empty))
                 } else {
                     // Più recenti in alto: l'ultimo evento è quello che interessa.
                     LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
@@ -1358,12 +1468,14 @@ fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    clipboard.setPrimaryClip(ClipData.newPlainText("Diagnostica relay", viewModel.relayLogAsText()))
+                    clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.clip_label_relay_log), viewModel.relayLogAsText()))
                     showRelayLog = false
-                }) { Text("Copia tutto") }
+                }) { Text(stringResource(R.string.settings_copy_all)) }
             },
             dismissButton = {
-                TextButton(onClick = { showRelayLog = false }) { Text("Chiudi") }
+                TextButton(onClick = { showRelayLog = false }) {
+                    Text(stringResource(R.string.common_close))
+                }
             }
         )
     }
@@ -1399,16 +1511,19 @@ fun SettingsScreen(
     if (showLogoutDialog) {
         AlertDialog(
             onDismissRequest = { showLogoutDialog = false },
-            title = { Text("Logout") },
+            title = { Text(stringResource(R.string.settings_sign_out)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Questa operazione:", style = MaterialTheme.typography.bodyMedium)
-                    Text("• Rimuove la chiave privata dal dispositivo")
-                    Text("• Elimina tutti i messaggi locali")
-                    Text("• Chiude tutte le connessioni ai relay")
+                    Text(
+                        stringResource(R.string.settings_sign_out_intro),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(stringResource(R.string.settings_sign_out_removes_key))
+                    Text(stringResource(R.string.settings_sign_out_deletes_messages))
+                    Text(stringResource(R.string.settings_sign_out_closes_relays))
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "Assicurati di aver salvato la tua nsec.",
+                        stringResource(R.string.settings_sign_out_warning),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1418,10 +1533,17 @@ fun SettingsScreen(
                 TextButton(onClick = {
                     showLogoutDialog = false
                     viewModel.logout(onLogout)
-                }) { Text("Logout", color = MaterialTheme.colorScheme.error) }
+                }) {
+                    Text(
+                        stringResource(R.string.settings_sign_out),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
             },
             dismissButton = {
-                TextButton(onClick = { showLogoutDialog = false }) { Text("Annulla") }
+                TextButton(onClick = { showLogoutDialog = false }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
             }
         )
     }

@@ -2,8 +2,11 @@ package com.flectos.ui.auth
 
 import android.content.Context
 import android.content.Intent
+import android.util.Log
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.flectos.R
 import com.flectos.domain.crypto.AmberSignerUtil
 import com.flectos.data.repository.AccountsRepository
 import com.flectos.domain.crypto.KeyManager
@@ -26,7 +29,21 @@ sealed interface LoginUiState {
     data class LaunchAmberIntent(val intent: Intent) : LoginUiState
     data class ShowNewIdentity(val keyPair: KeyPair, val nsec: String) : LoginUiState
     data class Success(val keyPair: KeyPair) : LoginUiState
-    data class Error(val message: String) : LoginUiState
+    /**
+     * Un errore da MOSTRARE, come riferimento a una stringa.
+     *
+     * Prima era `Error(message: String)`, riempito con `e.message ?: "frase
+     * italiana"`: due difetti in una riga. Il primo e' che `e.message` e'
+     * scritto per chi legge un log, e in un'app che parla due lingue resta
+     * comunque in una sola. Il secondo e' che quel testo, essendo una stringa
+     * gia' risolta, non si rilegge al cambio di lingua: un errore a schermo
+     * resterebbe nella lingua di prima. Il sito ha pagato esattamente questo
+     * difetto, e l'ha risolto con i descrittori in stato.
+     *
+     * Con un id di risorsa il testo si risolve al render, quindi segue la
+     * lingua; il dettaglio tecnico va nel log, che e' il posto suo.
+     */
+    data class Error(@StringRes val messageRes: Int) : LoginUiState
     /** Mostra QR + bottone copia per il flusso nostrconnect://. */
     data class NostrConnectUri(val uri: String) : LoginUiState
 }
@@ -38,6 +55,14 @@ class LoginViewModel @Inject constructor(
     private val nip46Signer: Nip46SignerManager,
     private val accountsRepository: AccountsRepository,
 ) : ViewModel() {
+
+    private companion object {
+        /**
+         * Il tag dei log. Il dettaglio tecnico di un fallimento finisce qui, non
+         * a schermo: e' scritto per chi indaga, e in una lingua sola.
+         */
+        const val TAG = "LoginViewModel"
+    }
 
     private val _uiState = MutableStateFlow<LoginUiState>(LoginUiState.Idle)
     val uiState: StateFlow<LoginUiState> = _uiState.asStateFlow()
@@ -69,7 +94,10 @@ class LoginViewModel @Inject constructor(
                     }.getOrElse { kp.privateKeyHex ?: "" }
                     _uiState.value = LoginUiState.ShowNewIdentity(kp, nsec)
                 }
-                .onFailure { _uiState.value = LoginUiState.Error(it.message ?: "Errore generazione chiavi") }
+                .onFailure {
+                    Log.w(TAG, "generazione chiavi fallita", it)
+                    _uiState.value = LoginUiState.Error(R.string.auth_error_generate_keys)
+                }
         }
     }
 
@@ -85,7 +113,13 @@ class LoginViewModel @Inject constructor(
             _uiState.value = LoginUiState.Loading
             runCatching { keyManager.importPrivateKey(input.trim()) }
                 .onSuccess { onLoginSuccess(it) }
-                .onFailure { _uiState.value = LoginUiState.Error(it.message ?: "Chiave non valida") }
+                .onFailure {
+                    // Il dettaglio di `KeyManager` NON si mostra: e' prosa
+                    // italiana scritta per chi legge un log, e «Chiave non
+                    // valida» dice gia' tutto quello che l'utente puo' fare.
+                    Log.w(TAG, "import chiave fallito", it)
+                    _uiState.value = LoginUiState.Error(R.string.auth_error_invalid_key)
+                }
         }
     }
 
@@ -96,9 +130,7 @@ class LoginViewModel @Inject constructor(
         // proprio mentre l'utente sceglie la propria identità.
         val intent = AmberSignerUtil.buildGetPublicKeyIntentFor(context)
         if (intent == null) {
-            _uiState.value = LoginUiState.Error(
-                "Nessun signer NIP-55 riconosciuto è installato. Installa Amber per accedere così."
-            )
+            _uiState.value = LoginUiState.Error(R.string.auth_error_no_signer)
             return
         }
         _uiState.value = LoginUiState.LaunchAmberIntent(intent)
@@ -111,7 +143,8 @@ class LoginViewModel @Inject constructor(
             // lowercase). Un signer malevolo potrebbe restituire qualsiasi stringa,
             // inclusi prefissi npub mal-decodificati.
             if (pubkey.isNullOrBlank() || !pubkey.matches(Regex("^[0-9a-f]{64}$"))) {
-                _uiState.value = LoginUiState.Error("Amber non ha restituito una pubkey valida")
+                Log.w(TAG, "Amber ha restituito una pubkey non valida")
+                _uiState.value = LoginUiState.Error(R.string.auth_error_amber_pubkey)
                 return@launch
             }
             val signerPackage = AmberSignerUtil.extractSignerPackage(resultData)
@@ -120,7 +153,10 @@ class LoginViewModel @Inject constructor(
             // non è nell'allowlist o non è effettivamente installato → bocca il login.
             runCatching { keyManager.saveAmberLogin(pubkey, signerPackage) }
                 .onSuccess { onLoginSuccess(it) }
-                .onFailure { _uiState.value = LoginUiState.Error(it.message ?: "Errore salvataggio Amber") }
+                .onFailure {
+                    Log.w(TAG, "saveAmberLogin fallito", it)
+                    _uiState.value = LoginUiState.Error(R.string.auth_error_amber_save)
+                }
         }
     }
 
@@ -144,7 +180,8 @@ class LoginViewModel @Inject constructor(
                 }
                 .onFailure { e ->
                     authJob.cancel()
-                    _uiState.value = LoginUiState.Error(e.message ?: "Connessione bunker fallita")
+                    Log.w(TAG, "connessione bunker fallita", e)
+                    _uiState.value = LoginUiState.Error(R.string.auth_error_bunker)
                 }
         }
     }
@@ -165,15 +202,16 @@ class LoginViewModel @Inject constructor(
                             }
                             .onFailure { e ->
                                 if (_uiState.value is LoginUiState.NostrConnectUri) {
-                                    _uiState.value = LoginUiState.Error(
-                                        e.message ?: "Connessione nostrconnect fallita"
-                                    )
+                                    Log.w(TAG, "nostrconnect fallita", e)
+                                    _uiState.value =
+                                        LoginUiState.Error(R.string.auth_error_nostrconnect)
                                 }
                             }
                     }
                 }
                 .onFailure { e ->
-                    _uiState.value = LoginUiState.Error(e.message ?: "Errore avvio nostrconnect")
+                    Log.w(TAG, "avvio nostrconnect fallito", e)
+                    _uiState.value = LoginUiState.Error(R.string.auth_error_nostrconnect_start)
                 }
         }
     }
