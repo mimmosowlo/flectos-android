@@ -471,6 +471,20 @@ fun SettingsScreen(
                 }
             }
 
+            // FL-43: i relay di scoperta non compaiono in questa lista (non sono
+            // scelti dall'utente) ma ESISTONO, e da quando il fan-out è diviso per
+            // ambito il loro ruolo è cambiato: prima ricevevano anche le
+            // sottoscrizioni e le pubblicazioni personali. Dirlo qui è il modo per
+            // non nascondere una scelta che riguarda i metadati dell'utente.
+            item(key = "discovery-relays") {
+                Text(
+                    stringResource(R.string.settings_relays_discovery_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+                )
+            }
+
             // Riga gestita: inbox relay Flectos (non rimovibile), visibile se attivo.
             if (inboxEnabled) inboxUrl?.let { iurl ->
                 item(key = "inbox-relay") {

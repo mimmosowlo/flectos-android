@@ -377,6 +377,7 @@
     <string name="settings_blocked_users">Blocked users</string>
     <string name="settings_unblock">Unblock</string>
     <string name="settings_remove_relay">Remove relay</string>
+    <string name="settings_relays_discovery_note">Besides these, the client keeps a few discovery relays, used only to look up profiles: messages, encrypted lists and calls never go through them.</string>
     <string name="settings_relay_managed">Relay managed by Flectos</string>
     <string name="settings_add_relay_hint" tools:ignore="TypographyEllipsis">Add relay (wss://...)</string>
     <string name="settings_relay_url_invalid">The URL must start with wss:// (cleartext is not allowed)</string>

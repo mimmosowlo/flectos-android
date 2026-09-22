@@ -649,7 +649,10 @@ class NostrWebSocketClient @Inject constructor(
     // ConcurrentHashMap: updateRelays/subscribe/publish sono chiamati da thread diversi
     // (UI thread, IO dispatcher) e devono vedere sempre lo stato più aggiornato.
     private val connections = ConcurrentHashMap<String, NostrRelayConnection>()
-    private val activeSubscriptions = ConcurrentHashMap<String, Map<String, Any>>()
+    // La sottoscrizione porta con sé il suo AMBITO (FL-43): deciso una volta, dal
+    // filtro, e usato sia all'invio sia a ogni ri-emissione su onOpen. Senza,
+    // un relay di scoperta che si riconnette riceverebbe di nuovo TUTTE le sub.
+    private val activeSubscriptions = ConcurrentHashMap<String, Sottoscrizione>()
 
     /**
      * Fix SEC-13 (rev): dedup cross-relay degli event.id. Lo stesso evento
@@ -761,8 +764,14 @@ class NostrWebSocketClient @Inject constructor(
      */
     fun publish(event: NostrEvent, skipOwnInbox: Boolean = false) {
         val msg = gson.toJson(listOf("EVENT", event))
-        val targets = if (skipOwnInbox) connections.filterKeys { it !in extraRelays } else connections
-        Log.d(TAG, "Publish kind=${event.kind} id=${event.id} su ${targets.size} relay")
+        // FL-43: l'ambito lo decide il KIND dell'evento (AmbitoSottoscrizioni). Un
+        // profilo o una lista relay possono andare anche ai relay di scoperta — è
+        // la ragione per cui esistono; un gift wrap, una lista cifrata, un evento
+        // di gruppo o una segnalazione di chiamata no. Il default è `PERSONALE`.
+        val ambito = ambitoDelKind(event.kind)
+        val destinatari = relayDestinatari(ambito, userRelays, extraRelays, DISCOVERY_RELAYS)
+        val targets = connections.filterKeys { it in destinatari && !(skipOwnInbox && it in extraRelays) }
+        Log.d(TAG, "Publish kind=${event.kind} id=${event.id} ambito=$ambito su ${targets.size} relay")
         targets.values.forEach { it.send(msg) }
     }
 
@@ -858,11 +867,15 @@ class NostrWebSocketClient @Inject constructor(
     }
 
     fun subscribe(subscriptionId: String, filter: Map<String, Any>) {
+        // FL-43: l'ambito lo decide il FILTRO (AmbitoSottoscrizioni), non il punto
+        // di chiamata: una REQ di gift wrap (`kinds:[1059], #p:[me]`) o di lista
+        // cifrata non deve raggiungere un relay di scoperta, una di `kind:0` sì.
+        val sub = Sottoscrizione(filter)
         // FIX S55: registra la sub PRIMA dell'invio. Se nessun relay è ancora
         // connesso, send() la accoda in pendingMessages e parte su onOpen; se i
         // relay vengono aggiunti dopo (updateRelays), onOpen ri-emette dalla
         // activeSubscriptions. In entrambi i casi la REQ non si perde.
-        val previous = activeSubscriptions.put(subscriptionId, filter)
+        val previous = activeSubscriptions.put(subscriptionId, sub)
         // Idempotenza: rispedire una REQ con subId già attivo e filtro IDENTICO non
         // aggiunge nulla, ma costa parecchio — il relay chiude la vecchia
         // subscription e riesegue la query da capo, rimandando tutto lo storico che
@@ -875,20 +888,35 @@ class NostrWebSocketClient @Inject constructor(
         // client (seenIds) scartava gli eventi, ma solo DOPO averli scaricati.
         //
         // Se il filtro cambia si rispedisce, com'è giusto: è una sub diversa.
-        if (previous == filter) {
+        if (previous?.filter == filter) {
             if (BuildConfig.DEBUG) Log.d(TAG, "Subscribe $subscriptionId già attiva e identica: non rispedita")
             return
         }
         val msg = gson.toJson(listOf("REQ", subscriptionId, filter))
+        val destinatari = relayDestinatari(sub.ambito, userRelays, extraRelays, DISCOVERY_RELAYS)
+        val targets = connections.filterKeys { it in destinatari }
         // subId contiene i primi 16 hex della pubkey: linkable identifier in logcat.
         // In release lo omettiamo; in debug è utile per correlare REQ/EOSE.
         if (BuildConfig.DEBUG) {
-            Log.d(TAG, "Subscribe subId=$subscriptionId kinds=${filter["kinds"]} su ${connections.size} relay")
+            Log.d(TAG, "Subscribe subId=$subscriptionId kinds=${filter["kinds"]} ambito=${sub.ambito} su ${targets.size} relay")
         } else {
-            Log.d(TAG, "Subscribe kinds=${filter["kinds"]} su ${connections.size} relay")
+            Log.d(TAG, "Subscribe kinds=${filter["kinds"]} su ${targets.size} relay")
         }
-        connections.values.forEach { it.send(msg) }
+        targets.values.forEach { it.send(msg) }
     }
+
+    /**
+     * Le sottoscrizioni che QUESTO relay può ricevere (FL-43).
+     *
+     * È il punto in cui l'ambito diventa concreto per una connessione: la usa
+     * `subscribe()` per l'invio immediato e `NostrRelayConnection.onOpen` per la
+     * ri-emissione dopo una riconnessione — che senza questo filtro rimanderebbe
+     * a un relay di scoperta tutte le REQ personali, una per ogni riconnessione.
+     */
+    private fun sottoscrizioniPerRelay(url: String): Map<String, Map<String, Any>> =
+        activeSubscriptions.entries
+            .filter { url in relayDestinatari(it.value.ambito, userRelays, extraRelays, DISCOVERY_RELAYS) }
+            .associate { it.key to it.value.filter }
 
     fun unsubscribe(subscriptionId: String) {
         activeSubscriptions.remove(subscriptionId)
@@ -923,7 +951,7 @@ class NostrWebSocketClient @Inject constructor(
             onAuthChallenge = { challenge, relayUrl ->
                 authHandler?.invoke(challenge, relayUrl)
             },
-            getActiveSubscriptions = { activeSubscriptions.toMap() },
+            getActiveSubscriptions = { sottoscrizioniPerRelay(url) },
             onStatusChange = { relayUrl, status ->
                 _relayStatuses.update { it + (relayUrl to status) }
             },
