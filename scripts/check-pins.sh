@@ -70,7 +70,14 @@ while IFS='|' read -r host scadenza pin_attesi; do
                 echo "::error::$host — il pin-set e' SCADUTO da $(( -giorni )) giorni: il pinning non e' piu' applicato"
                 problemi=$((problemi + 1))
             elif [ "$giorni" -lt "$GIORNI_AVVISO" ]; then
-                echo "::warning::$host — il pin-set scade fra $giorni giorni, rialza expiration"
+                # FL-68 (audit 2026-09-21): era un WARNING, e un avviso giallo in un
+                # job settimanale che nessuno legge lascia scadere il pin-set in
+                # silenzio: con expiration passata Android NON applica piu' i pin e
+                # l'app accetta qualunque certificato valido per quell'host. La
+                # soglia e' tarata per dare mesi di preavviso (il job gira il
+                # lunedi'), quindi un rosso qui e' un lavoro da fare, non rumore.
+                echo "::error::$host — il pin-set scade fra $giorni giorni (soglia $GIORNI_AVVISO): rialza expiration"
+                problemi=$((problemi + 1))
             else
                 echo "  expiration fra $giorni giorni: ok"
             fi
@@ -118,9 +125,12 @@ while IFS='|' read -r host scadenza pin_attesi; do
         echo "  catena attuale:$vivi"
         problemi=$((problemi + 1))
     elif [ "$trovati" -lt "${#attesi[@]}" ]; then
-        # Un solo pin valido significa che la riserva non c'e' piu': al prossimo
-        # rinnovo si resta senza rete di sicurezza.
-        echo "::warning::$host — solo $trovati pin su ${#attesi[@]} combaciano: la riserva e' andata, aggiornala"
+        # FL-68: un solo pin valido significa che la RISERVA non c'e' piu'. E' lo
+        # stato in cui si e' verificato il guasto precedente: il leaf ruotato, il
+        # pin non piu' combaciante, e l'app che continuava a funzionare passando
+        # DAL SOLO pin di riserva. Al prossimo rinnovo non c'e' nulla dopo: errore.
+        echo "::error::$host — solo $trovati pin su ${#attesi[@]} combaciano: la riserva e' andata, aggiornala prima del prossimo rinnovo"
+        problemi=$((problemi + 1))
     else
         echo "  tutti i $trovati pin combaciano"
     fi
