@@ -445,8 +445,16 @@ class MessageRepository @Inject constructor(
                             val access = payload["access"] as? String
                             @Suppress("UNCHECKED_CAST")
                             val members = payload["members"] as? List<Map<String, String>>
+                            // FL-12: il payload dichiara `rosterVersion`? Un client
+                            // aggiornato si': da quel momento il confronto di recency
+                            // e' obbligatorio e il replay di un vecchio invito viene
+                            // rifiutato. created_at del RUMOR (firmato dall'autore),
+                            // non del gift wrap: e' l'ordine della timeline del roster,
+                            // condivisa col kind:39101.
                             groupRepository.get().handleGroupInviteReceived(
-                                groupId, groupName, picture, members, unwrapped.senderPubkey, access
+                                groupId, groupName, picture, members, unwrapped.senderPubkey, access,
+                                createdAt = unwrapped.createdAt,
+                                payloadDeclaresVersion = payload["rosterVersion"] is Number,
                             )
                             return
                         }

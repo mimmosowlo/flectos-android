@@ -87,6 +87,12 @@ interface GroupDao {
     @Query("UPDATE groups SET membersProvisional = :provisional WHERE groupId = :groupId")
     suspend fun setMembersProvisional(groupId: String, provisional: Boolean)
 
+    // FL-03: conferma (o annulla) il gruppo nato da un invito di uno sconosciuto.
+    // Da qui gli admin della lista acquistano autorita' sul roster: e' l'unico
+    // effetto del tap "Conferma" in chat.
+    @Query("UPDATE groups SET unconfirmed = :unconfirmed WHERE groupId = :groupId")
+    suspend fun setUnconfirmed(groupId: String, unconfirmed: Boolean)
+
     // --- Wipe totale (logout) ---
     // Il logout deve azzerare TUTTE le tabelle di gruppo: il DB SQLCipher non viene
     // cancellato al logout, quindi senza questo wipe groups/membri/chiavi della

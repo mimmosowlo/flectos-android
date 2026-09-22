@@ -298,6 +298,13 @@
     <string name="group_admin">admin</string>
     <string name="group_delete_for_everyone_body">«Per tutti» chiede agli altri membri di eliminare la loro copia. Non è garantito.</string>
     <string name="group_not_member_anymore">Non fai più parte di questo gruppo. Puoi ancora leggere i messaggi.</string>
+    <!-- FL-03: stesso blocco dell'inglese, parità web `chat.group.unconfirmed.*`.
+         I messaggi arrivano lo stesso: il testo non deve far credere che la chat
+         sia rotta, sta chiedendo se dare autorità alla lista dichiarata. -->
+    <string name="group_unconfirmed_title">Gruppo non verificato</string>
+    <string name="group_unconfirmed_body">Sei stato aggiunto da qualcuno che non è nei tuoi contatti. I messaggi arrivano, ma nessuno può modificare l’elenco dei membri finché non confermi.</string>
+    <string name="group_unconfirmed_confirm">Conferma gruppo</string>
+    <string name="group_unconfirmed_leave">Esci dal gruppo</string>
     <string name="group_join_error">Errore durante l’adesione.</string>
     <!-- ── Gruppi: adesione da link ──────────────────────────────────────── -->
     <string name="group_link_invalid">Link non valido o malformato.</string>

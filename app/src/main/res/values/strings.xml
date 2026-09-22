@@ -339,6 +339,14 @@
     <string name="group_admin">admin</string>
     <string name="group_delete_for_everyone_body">“For everyone” asks the other members to delete their copy. It is not guaranteed.</string>
     <string name="group_not_member_anymore">You are no longer part of this group. You can still read the messages.</string>
+    <!-- FL-03: gruppo nato da un invito di uno SCONOSCIUTO e non ancora confermato.
+         Parità web `chat.group.unconfirmed.*`. Testo breve e non allarmistico: la
+         chat FUNZIONA, si sta solo chiedendo se quella persona può avere autorità
+         sull'elenco dei membri. -->
+    <string name="group_unconfirmed_title">Unverified group</string>
+    <string name="group_unconfirmed_body">You were added by someone who is not in your contacts. Messages arrive, but nobody can change the member list until you confirm.</string>
+    <string name="group_unconfirmed_confirm">Confirm group</string>
+    <string name="group_unconfirmed_leave">Leave group</string>
     <string name="group_join_error">Could not join the group.</string>
     <!-- ── Gruppi: adesione da link ──────────────────────────────────────── -->
     <string name="group_link_invalid">Invalid or malformed link.</string>

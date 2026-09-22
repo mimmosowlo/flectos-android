@@ -362,6 +362,17 @@ class GroupViewModel @Inject constructor(
         }
     }
 
+    /**
+     * FL-03: conferma un gruppo nato dall'invito di uno sconosciuto. E' l'unico
+     * effetto del tap "Conferma": da qui gli admin della lista dichiarata possono
+     * riscrivere il roster e distribuire chiavi. La chat era gia' usabile, i
+     * messaggi arrivavano lo stesso.
+     */
+    fun confirmGroup() {
+        val groupId = _activeGroupId.value ?: return
+        viewModelScope.launch { groupRepository.confirmGroup(groupId) }
+    }
+
     /** Costruisce il link d'invito per il gruppo aperto/attivo e lo restituisce via callback. */
     fun buildInviteLink(groupId: String, onResult: (String?) -> Unit) {
         viewModelScope.launch {

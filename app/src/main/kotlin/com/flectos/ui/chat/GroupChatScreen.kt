@@ -102,6 +102,11 @@ fun GroupChatScreen(
     // L'admin ci ha rimossi: storico leggibile, invio bloccato. Vedi
     // GroupRepository.handleGroupRemovedReceived.
     val removed = activeGroup?.removed == true
+    // FL-03: gruppo nato dall'invito di uno SCONOSCIUTO e non ancora confermato.
+    // La chat resta usabile (i messaggi arrivano lo stesso): l'avviso chiede solo
+    // se dare autorita' alla lista membri dichiarata dal payload.
+    val unconfirmed = activeGroup?.unconfirmed == true
+    var showLeaveConfirm by remember { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
     var inputText by remember { mutableStateOf("") }
@@ -276,29 +281,40 @@ fun GroupChatScreen(
             }
         },
         bottomBar = {
-            if (removed) {
-                RemovedFromGroupBar()
-            } else
-            GroupMessageInputBar(
-                text = inputText,
-                onTextChange = { inputText = it },
-                onSend = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    optimisticText = inputText
-                    groupViewModel.sendMessage(inputText, replyTo?.let { wireKey(it) })
-                    inputText = ""
-                    replyTo = null
-                },
-                enabled = selectedMessage == null,
-                onSendMedia = { bytes, mime, name -> groupViewModel.sendMedia(bytes, mime, name) },
-                replyTo = replyTo,
-                replyToSenderLabel = when {
-                    replyTo?.isOwn == true -> stringResource(R.string.chat_you)
-                    replyTo != null -> memberNames[replyTo!!.senderPubkey] ?: NpubUtils.npubShort(replyTo!!.senderPubkey)
-                    else -> null
-                },
-                onCancelReply = { replyTo = null }
-            )
+            // L'avviso di gruppo non confermato (FL-03) sta SOPRA l'input, non al
+            // suo posto: la chat deve restare usabile mentre si decide.
+            Column {
+                if (unconfirmed) {
+                    UnconfirmedGroupBar(
+                        onConfirm = { groupViewModel.confirmGroup() },
+                        onLeave = { showLeaveConfirm = true }
+                    )
+                }
+                if (removed) {
+                    RemovedFromGroupBar()
+                } else {
+                    GroupMessageInputBar(
+                        text = inputText,
+                        onTextChange = { inputText = it },
+                        onSend = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            optimisticText = inputText
+                            groupViewModel.sendMessage(inputText, replyTo?.let { wireKey(it) })
+                            inputText = ""
+                            replyTo = null
+                        },
+                        enabled = selectedMessage == null,
+                        onSendMedia = { bytes, mime, name -> groupViewModel.sendMedia(bytes, mime, name) },
+                        replyTo = replyTo,
+                        replyToSenderLabel = when {
+                            replyTo?.isOwn == true -> stringResource(R.string.chat_you)
+                            replyTo != null -> memberNames[replyTo!!.senderPubkey] ?: NpubUtils.npubShort(replyTo!!.senderPubkey)
+                            else -> null
+                        },
+                        onCancelReply = { replyTo = null }
+                    )
+                }
+            }
         }
     ) { padding ->
         LazyColumn(
@@ -420,6 +436,28 @@ fun GroupChatScreen(
             onToggleBlock = { groupViewModel.toggleBlock(pk) },
             isContact = pk in savedContactPubkeys,
             onToggleContact = { groupViewModel.toggleSaveContact(pk) }
+        )
+    }
+
+    // FL-03: "Esci" dall'avviso di gruppo non confermato. Stesso percorso dello
+    // "esci dal gruppo" esistente (GroupRepository.leaveGroup marca il tombstone
+    // leftGroups PRIMA di cancellare in locale): senza il tombstone il replay
+    // dell'invito dai relay ricrea il gruppo e l'avviso torna al reload.
+    if (showLeaveConfirm) {
+        AlertDialog(
+            onDismissRequest = { showLeaveConfirm = false },
+            title = { Text(stringResource(R.string.conv_leave_group_title)) },
+            text = { Text(stringResource(R.string.group_leave_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showLeaveConfirm = false
+                    groupViewModel.leaveGroup()
+                    onBack()
+                }) { Text(stringResource(R.string.conv_leave), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLeaveConfirm = false }) { Text(stringResource(R.string.common_cancel)) }
+            }
         )
     }
 
@@ -902,6 +940,60 @@ private fun RemovedFromGroupBar() {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+    }
+}
+
+/**
+ * FL-03: avviso NON bloccante per un gruppo nato dall'invito di uno SCONOSCIUTO e
+ * non ancora confermato.
+ *
+ * Sta SOPRA l'input e non al suo posto: la chat resta usabile (i messaggi arrivano
+ * lo stesso), l'avviso chiede solo se dare autorita' alla lista membri dichiarata
+ * dal payload. Finche' non si conferma, nessuno degli admin dichiarati puo'
+ * riscrivere il roster: e' questo che rende inutile il "secondo group_invite" con
+ * cui si aggirava il vecchio fix F3. Chi non conferma non perde nulla; chi conferma
+ * abilita gli admin veri.
+ *
+ * Niente `navigationBarsPadding` qui: sotto c'e' sempre l'input, che ha gia' la sua.
+ */
+@Composable
+private fun UnconfirmedGroupBar(
+    onConfirm: () -> Unit,
+    onLeave: () -> Unit,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("\u26A0")
+                Text(
+                    stringResource(R.string.group_unconfirmed_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                )
+            }
+            Text(
+                stringResource(R.string.group_unconfirmed_body),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onTertiaryContainer
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onConfirm) {
+                    Text(stringResource(R.string.group_unconfirmed_confirm))
+                }
+                TextButton(onClick = onLeave) {
+                    Text(stringResource(R.string.group_unconfirmed_leave))
+                }
+            }
         }
     }
 }

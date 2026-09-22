@@ -3,6 +3,7 @@ package com.flectos.data.repository
 import android.util.Log
 import com.flectos.data.local.GroupDao
 import com.flectos.data.local.MessageDao
+import com.flectos.data.local.SavedContactDao
 import com.flectos.data.local.entities.DeletedMessageEntity
 import com.flectos.data.local.entities.GroupEntity
 import com.flectos.data.local.entities.GroupKeyEntity
@@ -22,6 +23,11 @@ import com.flectos.domain.groups.evaluateIncomingGroupKey
 import com.flectos.domain.groups.GroupKeyLocalState
 import com.flectos.domain.groups.GroupKeyRejectReason
 import com.flectos.domain.groups.GroupKeyVerdict
+import com.flectos.domain.groups.RosterMember
+import com.flectos.domain.groups.RosterUpdateRejectReason
+import com.flectos.domain.groups.RosterUpdateVerdict
+import com.flectos.domain.groups.canApplyRosterUpdate
+import com.flectos.domain.groups.planInviteBootstrap
 import com.flectos.domain.model.NostrEvent
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
@@ -53,6 +59,10 @@ class GroupRepository @Inject constructor(
     private val wsClient: NostrWebSocketClient,
     private val groupDao: GroupDao,
     private val messageDao: MessageDao,
+    // Rubrica: serve al bootstrap di un `group_invite` per sapere se l'invitante e'
+    // un contatto salvato (FL-03). Un contatto = gruppo confermato subito, nessun
+    // badge; uno sconosciuto = gruppo non confermato finche' il titolare non decide.
+    private val savedContactDao: SavedContactDao,
     private val keyManager: KeyManager,
     private val nip17: Nip17,
     private val groupCrypto: GroupCryptoService,
@@ -1281,17 +1291,29 @@ class GroupRepository @Inject constructor(
         Log.d(TAG, "Invito rifiutato: $groupId da ${senderPubkey.take(8)}")
     }
 
-    /** Chiamato da MessageRepository quando arriva un DM con type="group_invite" (Tipo A). */
+    /**
+     * Chiamato da MessageRepository quando arriva un DM con type="group_invite" (Tipo A).
+     *
+     * [createdAt] e' il `created_at` del RUMOR (firmato dall'autore): e' l'ordine
+     * della timeline del roster, condivisa col kind:39101 (FL-12). [payloadDeclaresVersion]
+     * dice se il payload dichiara `rosterVersion`, cioe' se arriva da un client
+     * aggiornato: vedi ROSTER_VERSION_REQUIRED in GroupRosterTrustPolicy.kt.
+     */
     suspend fun handleGroupInviteReceived(
         groupId: String,
         groupName: String?,
         picture: String?,
         incomingMembers: List<Map<String, String>>?,
         senderPubkey: String,
-        access: String? = null
+        access: String? = null,
+        createdAt: Long,
+        payloadDeclaresVersion: Boolean = false,
     ) {
         val now = System.currentTimeMillis() / 1000
-        val myPubkey = keyManager.getPublicKeyHex()
+        // Senza identita' attiva non c'e' niente da decidere: ne' il self-invite ne'
+        // la provvisorieta' hanno un termine di paragone. Non e' un caso che si
+        // presenta con un DM che siamo riusciti a decifrare.
+        val myPubkey = keyManager.getPublicKeyHex() ?: return
         // SECURITY: HTTPS-only sulla picture anche quando arriva da un group_invite
         // (gift wrap NIP-17). Il gift wrap è firmato dall'admin del gruppo, ma
         // accettare un URL http:// memorizzato nel DB e poi renderizzato in
@@ -1300,20 +1322,18 @@ class GroupRepository @Inject constructor(
         // valore è non-HTTPS (o nullo), lo scartiamo e teniamo quello locale.
         val safePicture = picture?.takeIf { it.startsWith("https://") }
         // Come group_key: ignora il replay dell'invito se l'utente è uscito dal gruppo.
-        if (myPubkey != null && leftGroups.isLeft(myPubkey, groupId)) {
+        if (leftGroups.isLeft(myPubkey, groupId)) {
             Log.d(TAG, "group_invite ignorato: $groupId nel tombstone (uscito)")
             return
         }
-        // Self-invite: il creatore riceve il proprio gift wrap su un altro dispositivo.
-        val isSelfInvite = myPubkey != null && senderPubkey == myPubkey
 
         // Lista membri COMPLETA dall'invito (validata). Nei gruppi Tipo A ogni
         // messaggio è un gift wrap per-membro: senza la lista completa un membro
         // non conosce tutti gli altri e i suoi messaggi non gli arrivano.
         val hex64 = Regex("^[0-9a-fA-F]{64}$")
-        val parsed = incomingMembers?.mapNotNull { m ->
+        val parsed: List<RosterMember>? = incomingMembers?.mapNotNull { m ->
             val pk = m["pubkey"]?.takeIf { it.matches(hex64) }?.lowercase() ?: return@mapNotNull null
-            GroupMemberEntity(groupId, pk, if (m["role"] == "admin") "admin" else "member", now)
+            RosterMember(pk, if (m["role"] == "admin") "admin" else "member")
         }?.takeIf { it.isNotEmpty() }
 
         val existing = groupDao.getGroupById(groupId)
@@ -1326,14 +1346,21 @@ class GroupRepository @Inject constructor(
             // fabbricata - e rompeva ogni gruppo nuovo, perche' il gate scartava i
             // messaggi di tutti i membri veri tranne l'invitante.
             //
-            // Il fallback resta per gli inviti VECCHI senza campo members: li' si
-            // conosce davvero solo {invitante, noi}, e il gruppo nasce provvisorio.
-            val members = parsed ?: buildList {
-                if (!isSelfInvite) add(GroupMemberEntity(groupId, senderPubkey, "admin", now))
-                if (myPubkey != null) {
-                    add(GroupMemberEntity(groupId, myPubkey, if (isSelfInvite) "admin" else "member", now))
-                }
-            }
+            // FL-03 (audit 2026-09-21): quello che NON si accetta piu' e' l'AUTORITA'
+            // che quella lista si attribuisce da sola. Un `role: "admin"` scritto
+            // dentro il DM di uno sconosciuto non e' una nomina: il gruppo nasce NON
+            // confermato, nessun admin dichiarato puo' riscriverne il roster, e il
+            // titolare vede un badge con un tap per confermare (GroupChatScreen). Se
+            // l'invitante e' gia' un contatto salvato, o e' un nostro altro
+            // dispositivo, il gruppo nasce confermato: la frizione sta solo dove sta
+            // il rischio.
+            val plan = planInviteBootstrap(
+                declared = parsed,
+                inviterPubkey = senderPubkey,
+                myPubkey = myPubkey,
+                inviterIsKnownContact = savedContactDao.isSaved(senderPubkey.lowercase()),
+            )
+            val members = plan.members.map { GroupMemberEntity(groupId, it.pubkey, it.role, now) }
             val myRole = members.firstOrNull { it.pubkey == myPubkey }?.role ?: "member"
             // SECURITY: usa safePicture (HTTPS-only) al posto di picture grezzo.
             groupDao.upsertGroup(GroupEntity(
@@ -1347,10 +1374,16 @@ class GroupRepository @Inject constructor(
                 createdAt = now,
                 // Provvisoria SOLO se la lista non e' arrivata: se c'e', e' completa
                 // e il gate puo' lavorare subito.
-                membersProvisional = parsed == null
+                membersProvisional = plan.membersProvisional,
+                unconfirmed = !plan.confirmed,
             ))
             groupDao.upsertMembers(members)
-            Log.d(TAG, "group_invite: gruppo $groupId creato con ${members.size} membri fidati (isSelfInvite=$isSelfInvite)")
+            // FL-12: il roster iniziale occupa la SUA posizione nella timeline del
+            // gruppo, la stessa chiave del kind:39101. Senza, il primo aggiornamento
+            // non avrebbe un termine di confronto e il replay dell'invito originale
+            // potrebbe essere riapplicato.
+            replaceableSync.markApplied(replaceableSync.groupKey(groupId, 39101), createdAt)
+            Log.d(TAG, "group_invite: gruppo $groupId creato (${members.size} membri, unconfirmed=${!plan.confirmed})")
         } else if (existing.removed) {
             // Siamo stati rimossi da questo gruppo: gli inviti VECCHI restano sui
             // relay e vengono ri-consegnati. Applicarli rimetterebbe la lista membri
@@ -1358,18 +1391,46 @@ class GroupRepository @Inject constructor(
             // in chat. Stessa logica del tombstone leftGroups per chi esce da solo.
             Log.d(TAG, "group_invite ignorato: rimossi da $groupId")
         } else if (parsed != null) {
-            // Aggiornamento (addMember o rinomina/foto): applica lista + metadata
-            // SOLO se il mittente è admin del gruppo (anti-spoofing).
-            val isFromAdmin = groupDao.getMembersForGroup(groupId).any { it.pubkey == senderPubkey && it.role == "admin" }
-            if (isFromAdmin) {
+            // Aggiornamento (addMember, rimozione o rinomina/foto). Tre gate, in
+            // quest'ordine, dentro la funzione pura [canApplyRosterUpdate]:
+            //  1. FL-03: gruppo non confermato → nessuno ha autorita', nemmeno chi
+            //     il payload dichiara admin;
+            //  2. anti-spoofing: il mittente dev'essere admin della lista LOCALE;
+            //  3. FL-12: il roster dev'essere piu' nuovo dell'ultimo applicato, o un
+            //     relay che ri-serve un vecchio invito riammette un membro rimosso
+            //     (regressione di riservatezza: si ricomincia a incapsulare verso di lui).
+            val currentMembers = groupDao.getMembersForGroup(groupId)
+            val listKey = replaceableSync.groupKey(groupId, 39101)
+            val verdict = canApplyRosterUpdate(
+                senderPubkey = senderPubkey,
+                members = currentMembers.map { RosterMember(it.pubkey, it.role) },
+                groupConfirmed = !existing.unconfirmed,
+                incomingCreatedAt = createdAt,
+                lastAppliedCreatedAt = replaceableSync.lastApplied(listKey),
+                payloadDeclaresVersion = payloadDeclaresVersion,
+            )
+            if (verdict is RosterUpdateVerdict.Reject) {
+                // "Non admin" resta silenzioso come prima (nessun oracolo a chi prova
+                // a riscrivere la lista); un replay o un gruppo da confermare no: sono
+                // due stati che vale la pena vedere nei log di chi usa l'app.
+                if (verdict.reason != RosterUpdateRejectReason.NOT_ADMIN) {
+                    Log.d(TAG, "group_invite: roster non applicato (${verdict.reason}) per $groupId")
+                }
+            } else {
                 // Atomico, come l'altro sito di sostituzione: fra DELETE e
                 // INSERT la lista è vuota, e un crash lì la lascia vuota.
-                groupDao.replaceMembers(groupId, parsed)
+                groupDao.replaceMembers(
+                    groupId,
+                    parsed.map { GroupMemberEntity(groupId, it.pubkey, it.role, now) }
+                )
                 val name = groupName?.takeIf { it.isNotBlank() } ?: existing.name
                 // Lista confermata da un admin noto: da qui il gate puo' smettere di
                 // mettere in attesa e iniziare a rifiutare davvero chi non c'e'.
                 // SECURITY: safePicture (HTTPS-only) al posto di picture grezzo.
                 groupDao.upsertGroup(existing.copy(name = name, picture = safePicture, membersProvisional = false))
+                // mark DOPO apply: una scrittura fallita non deve bloccare la
+                // ri-valutazione di una ri-consegna (cfr. commento kimi_fix.md §2).
+                replaceableSync.markApplied(listKey, createdAt)
                 Log.d(TAG, "group_invite: membership/metadata aggiornati per $groupId (${parsed.size} membri)")
             }
         }
@@ -1379,6 +1440,18 @@ class GroupRepository @Inject constructor(
         // legittimo giunto prima dell'invito resterebbe invisibile.
         flushPendingGroupEvents(groupId)
         flushPendingGroupRumors(groupId)
+    }
+
+    /**
+     * FL-03: il titolare conferma un gruppo nato da un `group_invite` di uno
+     * sconosciuto. Da qui la lista dichiarata diventa AUTOREVOLE (i suoi admin
+     * possono aggiornare il roster e distribuire chiavi). E' l'unico effetto del
+     * tap "Conferma" in chat: la chat era gia' usabile, i messaggi arrivavano lo
+     * stesso.
+     */
+    suspend fun confirmGroup(groupId: String) {
+        groupDao.setUnconfirmed(groupId, false)
+        Log.d(TAG, "gruppo $groupId confermato dall'utente")
     }
 
     /** Chiamato da MessageRepository quando arriva un DM con type="join_request". */
@@ -1487,7 +1560,15 @@ class GroupRepository @Inject constructor(
             "groupName" to groupName,
             "picture" to grp?.picture,
             "access" to (grp?.access ?: "closed"),
-            "members" to allMembers.map { mapOf("pubkey" to it.pubkey, "role" to it.role) }
+            "members" to allMembers.map { mapOf("pubkey" to it.pubkey, "role" to it.role) },
+            // FL-12: marcatore di client AGGIORNATO. Il VALORE non decide l'ordine
+            // (lo decide il created_at del rumor, firmato dall'autore) e non serve
+            // per l'anti-replay: serve solo a distinguere un client aggiornato da
+            // uno vecchio, che durante la finestra di migrazione continua ad
+            // applicarsi senza versione (ROSTER_VERSION_REQUIRED=false). I payload
+            // che la dichiarano sono gia' strettamente monotoni, quindi il replay e'
+            // chiuso per tutti i client aggiornati.
+            "rosterVersion" to (System.currentTimeMillis() / 1000)
         ))
         for (member in recipients) {
             val pair = nip17.createGiftWrapsAny(payload, senderPubkey, member)

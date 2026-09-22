@@ -30,7 +30,7 @@ import com.flectos.data.local.entities.ProfileEntity
         HiddenMessageEntity::class,
         PendingGroupInviteEntity::class,
     ],
-    version = 16,
+    version = 17,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
