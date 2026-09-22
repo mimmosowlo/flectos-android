@@ -31,15 +31,19 @@ Your identity is a key pair. No email, no password, no company in between.
 Bring your existing Nostr keys or generate new ones in seconds.
 
 **Encrypted local storage**  
-Messages are stored on-device with SQLCipher — your data stays private even
-if the device is compromised.
+Messages are stored on-device in a SQLCipher database, and the key is held by
+the Android Keystore. That protects the FILE at rest — a stolen or powered-off
+device, a copy of the database — not the running app: whoever can run code as
+Flectos, or use the app while it is unlocked, reads what the app reads.
 
 **Biometric unlock**  
 Lock the app with fingerprint or face recognition.
 
 **Decentralized by design**  
-Built on [Nostr](https://nostr.com). No single point of failure, no central
-authority that can shut you out.
+Built on [Nostr](https://nostr.com). No server can read your messages, and no
+authority can shut you out of your identity. The app ships with default relays
+so it works out of the box — the Flectos inbox and push relays among them — and
+you can point it at your own.
 
 **Open source & auditable**  
 Every line of code is public. Trust the math, not the company.
@@ -144,6 +148,52 @@ Ogni contributo è benvenuto: segnalazioni di bug, idee, traduzioni e codice.
 1. Fork the repository.
 2. Create a branch: `git checkout -b feature/my-feature`
 3. Commit your changes and open a Pull Request.
+
+---
+
+## What this does NOT protect / Cosa NON protegge
+
+Encryption is specific: it protects some things and not others. These are the
+limits, stated the same way in both languages.
+
+- **Metadata.** Relays see that a message was published, when, and how big it
+  is, and the inbox relay learns which pubkey is being fetched (the pubkey is in
+  the URL path). Flectos does not hide the social graph: the app ships with
+  default discovery relays, and hiding your network address during calls needs a
+  TURN entitlement.
+- **A compromised or unlocked device.** The database key lives in the Android
+  Keystore and is not bound to a user authentication prompt. Anyone who can run
+  code as Flectos — malware with the app's privileges, a rooted device — reads
+  what the app reads. At-rest encryption is not a defence against that.
+- **Decrypted files in the cache.** Files you open or preview (chat media, Drive
+  previews) are decrypted into the app's cache directory in the clear. They are
+  removed at logout and by "delete all local data", not when the app locks.
+- **Notification previews.** The notification title carries the resolved name of
+  the sender, so it is visible on the lock screen unless you disable
+  notifications for Flectos in the system settings.
+
+**Italiano**
+
+La cifratura è specifica: protegge alcune cose e non altre. Questi sono i
+limiti, negli stessi termini.
+
+- **Metadati.** I relay vedono che un messaggio è stato pubblicato, quando e
+  quanto è grande, e il relay inbox apprende quale pubkey viene richiesta (la
+  pubkey sta nel percorso dell'URL). Flectos non nasconde il grafo sociale:
+  l'app usa relay di discovery predefiniti, e nascondere l'indirizzo di rete
+  durante le chiamate richiede un entitlement TURN.
+- **Dispositivo compromesso o sbloccato.** La chiave del database sta nel
+  Keystore di Android e non è legata a un prompt di autenticazione. Chi può
+  eseguire codice come Flectos — malware con i privilegi dell'app, un device
+  con root — legge ciò che legge l'app. La cifratura at-rest non è una difesa
+  contro questo.
+- **File decifrati in cache.** I file che apri o vedi in anteprima (media delle
+  chat, anteprime del Drive) vengono decifrati in chiaro nella cache dell'app.
+  Si rimuovono al logout e con "cancella tutti i dati locali", non quando l'app
+  si blocca.
+- **Anteprime delle notifiche.** Il titolo della notifica porta il nome risolto
+  del mittente: è visibile nella schermata di blocco, a meno che tu non
+  disattivi le notifiche di Flectos dalle impostazioni di sistema.
 
 ---
 
