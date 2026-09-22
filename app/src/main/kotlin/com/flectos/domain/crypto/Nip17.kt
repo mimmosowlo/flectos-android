@@ -375,10 +375,15 @@ class Nip17 @Inject constructor(
 
     /**
      * Crea l'evento NIP-98 (kind:27235) per autorizzare l'upload NIP-96.
+     *
+     * FL-24: il server brucia l'event.id e rifiuta il riuso (401 AUTH_REPLAY).
+     * `created_at` ha granularità di un secondo, quindi i tag — e il nonce che
+     * li accompagna, vedi [nip98AuthTags] — sono l'unica cosa che distingue due
+     * richieste identiche partite nello stesso secondo.
      */
     suspend fun createNip98AuthEventAny(url: String, method: String, payloadHash: String): NostrEvent {
         val pubHex = keyManager.getPublicKeyHex() ?: error("Nessuna pubkey")
-        val tags = listOf(listOf("u", url), listOf("method", method), listOf("payload", payloadHash))
+        val tags = nip98AuthTags(url, method, payloadHash, nonceNip98())
         return when {
             keyManager.isAmberLogin() -> {
                 val unsigned = NostrEvent("", pubHex, System.currentTimeMillis() / 1000, 27235, tags, "", "")
