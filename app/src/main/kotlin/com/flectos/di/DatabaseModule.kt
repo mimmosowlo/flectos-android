@@ -256,6 +256,41 @@ private val MIGRATION_16_17 = object : Migration(16, 17) {
     }
 }
 
+// FL-37 (audit 2026-09-21): il tombstone era chiavato sul solo rumorId e l'@Upsert
+// della DAO è last-writer-wins: il kind:5 di un ESTRANO per lo stesso rumorId
+// sovrascriveva il fatto registrato dall'autore, la soppressione non scattava più e
+// il messaggio eliminato ricompariva alla ri-consegna del gift wrap. La chiave
+// diventa (rumorId, deleterPubkey), così i due fatti coesistono e il controllo può
+// chiedere "esiste un tombstone di QUESTO autore?".
+//
+// CHI AGGIORNA CON LA TABELLA PIENA NON PERDE NIENTE: la vecchia chiave era il solo
+// rumorId, quindi al massimo una riga per rumorId e nessun conflitto con la chiave
+// composta; la copia è riga per riga e preserva rumorId e deleter identici. Ogni
+// tombstone esistente resta valido e nessun messaggio già eliminato ricompare. Una
+// migrazione distruttiva qui significherebbe esattamente il ritorno dei messaggi
+// cancellati: è la ragione per cui la copia è esplicita e non un DROP + CREATE.
+//
+// internal e non private (come le altre): il test della migrazione la esegue
+// direttamente, su un database costruito a mano nella forma v17.
+internal val MIGRATION_17_18 = object : Migration(17, 18) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        // Il nome temporaneo NON è italiano ("new" e non "nuova"): finisce nel
+        // sorgente come letterale SQL, e il guardiano delle stringhe hardcoded
+        // legge i letterali — un identificatore italiano lo farebbe scattare.
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS deleted_messages_new " +
+            "(rumorId TEXT NOT NULL, deleterPubkey TEXT NOT NULL, " +
+            "PRIMARY KEY(rumorId, deleterPubkey))"
+        )
+        db.execSQL(
+            "INSERT OR IGNORE INTO deleted_messages_new (rumorId, deleterPubkey) " +
+            "SELECT rumorId, deleterPubkey FROM deleted_messages"
+        )
+        db.execSQL("DROP TABLE deleted_messages")
+        db.execSQL("ALTER TABLE deleted_messages_new RENAME TO deleted_messages")
+    }
+}
+
 @Module
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
@@ -348,7 +383,7 @@ object DatabaseModule {
         val factory = SupportOpenHelperFactory(passphrase, null, false)
         val db = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
             .openHelperFactory(factory)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18)
             // SECURITY: NON usare fallbackToDestructiveMigration — cancellerebbe
             // silenziosamente tutti i messaggi in caso di migrazione mancante.
             .build()

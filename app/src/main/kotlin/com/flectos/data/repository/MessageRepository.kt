@@ -372,9 +372,11 @@ class MessageRepository @Inject constructor(
             }
 
             // Soppressione all'arrivo: un messaggio già eliminato "per tutti" dal suo autore
-            // (delete arrivato prima del messaggio) non va salvato/mostrato.
+            // (delete arrivato prima del messaggio) non va salvato/mostrato. FL-37: si chiede
+            // se esiste un tombstone di QUESTO autore, non "chi ha cancellato" — quest'ultima
+            // domanda ha una sola risposta, e il kind:5 di un estraneo poteva sovrascriverla.
             if (unwrapped.rumorId.isNotEmpty() &&
-                deletedMessageDao.deleterOf(unwrapped.rumorId) == unwrapped.senderPubkey) {
+                deletedMessageDao.isDeletedBy(unwrapped.rumorId, unwrapped.senderPubkey)) {
                 return
             }
 

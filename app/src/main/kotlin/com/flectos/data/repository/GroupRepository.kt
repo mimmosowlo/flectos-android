@@ -357,7 +357,9 @@ class GroupRepository @Inject constructor(
 
         // Tombstone Tipo B: un kind:1060 già eliminato dal suo autore non va ri-mostrato
         // quando i relay lo ri-consegnano (i messaggi Tipo B si salvano con id=event.id).
-        if (deletedMessageDao.deleterOf(event.id) == event.pubkey) return
+        // FL-37: il tombstone di un estraneo per lo stesso id non può né sopprimere né
+        // cancellare il fatto registrato dall'autore (chiave rumorId + deleter).
+        if (deletedMessageDao.isDeletedBy(event.id, event.pubkey)) return
 
         // Il content decifrato è testo semplice o l'envelope media { url, file }.
         val parsed = groupCrypto.parseGroupContent(content)
