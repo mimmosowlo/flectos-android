@@ -17,6 +17,14 @@ jobs:
     permissions:
       contents: write # crea la release e ci allega l'APK
 
+    # FL-13 (audit 2026-09-21): gate di approvazione. Questo job decodifica il
+    # keystore di firma su disco: senza un environment protetto, chiunque possa
+    # spingere un tag `v*` (o una dipendenza compromessa nel workflow) arriva al
+    # materiale di firma. L'environment nasce con questa riga; perche' il gate sia
+    # un gate serve la regola "Required reviewers" nelle impostazioni del
+    # repository — senza quella, questa riga da sola non ferma nulla.
+    environment: release
+
     steps:
       # Tutte le action sono pinnate al SHA del commit, non al tag.
       # Un tag è mutabile: chi controlla il repository dell'action (o chi riesce
@@ -153,3 +161,16 @@ jobs:
           files: |
             app/build/outputs/apk/release/flectos-${{ github.ref_name }}.apk
             app/build/outputs/apk/release/SHA256SUMS
+
+      # FL-13: il materiale di firma non deve restare sul runner. Il runner di
+      # GitHub e' effimero, ma "effimero" e' una promessa del fornitore, non una
+      # proprieta' di questo file: il keystore (chiave privata di firma) e
+      # `local.properties` (che contiene le PASSWORD in chiaro) si cancellano qui.
+      # `if: always()` perche' deve valere anche quando build o release falliscono:
+      # e' proprio nel fallimento che si guarda il workspace rimasto.
+      - name: Wipe signing material
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -f flectos-release.jks local.properties
+          ls flectos-release.jks local.properties 2>/dev/null && exit 1 || true
