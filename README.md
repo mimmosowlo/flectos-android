@@ -62,6 +62,29 @@ Install and keep Flectos updated directly from GitHub — no app store needed.
 
 Future updates will appear automatically inside Obtainium.
 
+**Verify what you downloaded (optional)**  
+Every release ships `SHA256SUMS` and `SHA256SUMS.sigstore.json`. The checksum
+tells you the file is intact; the signature tells you the checksum was produced
+by this repository's release workflow — and therefore that the APK is the one
+built from this source, and not a file with the same name.
+
+```bash
+# in the folder with the APK, SHA256SUMS and SHA256SUMS.sigstore.json
+cosign verify-blob \
+  --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity-regexp \
+    '^https://github\.com/mimmosowlo/flectos-android/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  SHA256SUMS
+sha256sum -c SHA256SUMS
+```
+
+The identity is this repository's release workflow at the tag you downloaded:
+the same two commands work for every release. `cosign` is [Sigstore](https://www.sigstore.dev/)'s
+CLI, and no private key is involved — the workflow signs with its own GitHub
+identity. Obtainium does not check the signature: if you want the guarantee,
+download the assets and check them yourself.
+
 ---
 
 **Obtainium (consigliato)**  
@@ -74,6 +97,29 @@ bisogno di uno store.
 4. Tocca **Add** — Obtainium scarica l'ultima release e installa l'app.
 
 Gli aggiornamenti futuri appariranno automaticamente dentro Obtainium.
+
+**Verifica di ciò che hai scaricato (facoltativa)**  
+Ogni release pubblica `SHA256SUMS` e `SHA256SUMS.sigstore.json`. Il checksum dice
+che il file è integro; la firma dice che quel checksum è stato prodotto dal
+workflow di release di questo repository — cioè che l'APK è quello compilato da
+questo sorgente, e non un file con lo stesso nome.
+
+```bash
+# nella cartella con APK, SHA256SUMS e SHA256SUMS.sigstore.json
+cosign verify-blob \
+  --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity-regexp \
+    '^https://github\.com/mimmosowlo/flectos-android/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  SHA256SUMS
+sha256sum -c SHA256SUMS
+```
+
+L'identità è il workflow di release di questo repository, al tag che hai
+scaricato: gli stessi due comandi valgono per ogni release. `cosign` è la CLI di
+[Sigstore](https://www.sigstore.dev/) e non c'è nessuna chiave privata da
+custodire — il workflow firma con la propria identità GitHub. Obtainium non
+controlla la firma: se ti serve la garanzia, scarica gli asset e verificali.
 
 ---
 

@@ -16,6 +16,18 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write # crea la release e ci allega l'APK
+      # FL-82: serve a `cosign sign-blob` in modalità keyless (l'identità del
+      # workflow arriva da un token OIDC, non da una chiave privata da custodire).
+      #
+      # Perché QUI e non in un job separato, che sarebbe più stretto: il token
+      # OIDC attesta "questo è il workflow che ha costruito QUESTO file". Un job
+      # separato dovrebbe scaricare l'APK da un artifact, e a quel punto
+      # attestrebbe un artefatto ricaricato — non il file firmato da questo job —
+      # oppure si terrebbe il token in un job che non ha costruito niente.
+      # Il rischio aggiunto è nullo in pratica: chi arrivasse a eseguire comandi
+      # in questo job ha già il keystore di firma e il token della release, e
+      # nient'altro in questo repository si fida di un token OIDC.
+      id-token: write
 
     # FL-13 (audit 2026-09-21): gate di approvazione. Questo job decodifica il
     # keystore di firma su disco: senza un environment protetto, chiunque possa
@@ -141,6 +153,44 @@ jobs:
           cd app/build/outputs/apk/release
           sha256sum "flectos-$REF_NAME.apk" > SHA256SUMS
 
+      # FL-82 (audit 2026-09-21): il checksum dice che il file non è corrotto,
+      # non dice CHI l'ha prodotto. Chiunque può mettere un APK e il suo
+      # SHA256SUMS in una release: per un utente che installa da Obtainium o a
+      # mano, la differenza fra "il file che è uscito da questa build" e "un file
+      # che ha lo stesso nome" era una promessa senza prova.
+      #
+      # Sigstore in modalità keyless: la firma è legata all'identità OIDC del
+      # workflow, cioè a questo file in questo repository. Nessuna chiave privata
+      # da custodire e da ruotare, nessun segreto in più nel repository — che è
+      # il motivo per cui è preferibile a una chiave GPG. `--bundle` produce un
+      # solo file da pubblicare e da verificare.
+      #
+      # Le attestazioni di build di GitHub (`actions/attest-build-provenance`)
+      # sarebbero il meccanismo nativo, ma richiedono un repository pubblico (o
+      # GitHub Enterprise Cloud): questo è privato, quindi la firma Sigstore è
+      # l'unica via che funziona in entrambi i casi.
+      #
+      # Firma PRIMA della release: se Sigstore è irraggiungibile, il job si ferma
+      # qui e non esce nessun APK senza provenienza. Una release senza firma ma
+      # pubblicata sarebbe peggio di una release non pubblicata: la prima sembra
+      # verificabile e non lo è.
+      - name: Installa cosign
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+        with:
+          # Pinnato: il flag `--bundle` esiste in tutta la linea v2.2+ e v3, ma
+          # "latest" cambierebbe da solo sotto una pipeline che nessuno esegue in
+          # locale. Con la versione scritta, il comando e la verifica nel README
+          # descrivono lo stesso binario.
+          cosign-release: 'v3.1.3'
+
+      - name: Firma il checksum (Sigstore keyless)
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          cd app/build/outputs/apk/release
+          cosign sign-blob --yes --bundle SHA256SUMS.sigstore.json SHA256SUMS
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3
         with:
@@ -161,6 +211,24 @@ jobs:
           files: |
             app/build/outputs/apk/release/flectos-${{ github.ref_name }}.apk
             app/build/outputs/apk/release/SHA256SUMS
+            app/build/outputs/apk/release/SHA256SUMS.sigstore.json
+
+      # FL-82: la release può restare pubblicata e INCOMPLETA — è successo il
+      # 2026-09-17, vedi il commento qui sopra. Prima mancava "un file in più";
+      # ora mancherebbe il file che rende verificabile l'APK, cioè l'intera
+      # promessa. Il controllo è DOPO la release perché è lì che si può guardare,
+      # e trasforma un guasto silenzioso in un job rosso con il nome del file.
+      - name: Verifica che gli asset siano tutti presenti
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          presenti=$(gh release view "$REF_NAME" --json assets --jq '.assets[].name')
+          for f in "flectos-$REF_NAME.apk" SHA256SUMS SHA256SUMS.sigstore.json; do
+            printf '%s\n' "$presenti" | grep -qx -- "$f" || { echo "ASSET MANCANTE nella release: $f" >&2; exit 1; }
+          done
+          echo "asset presenti: $(printf '%s' "$presenti" | tr '\n' ' ')"
 
       # FL-13: il materiale di firma non deve restare sul runner. Il runner di
       # GitHub e' effimero, ma "effimero" e' una promessa del fornitore, non una
