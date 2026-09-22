@@ -443,14 +443,13 @@ class CallManager @Inject constructor(
             // risponde come chiamata vocale invece di rifiutare. Rifiutare
             // punirebbe chi chiama per una preferenza nostra; così la chiamata si
             // fa e la fotocamera non viene mai richiesta.
-            val callType =
-                if (signal.callType == NipAC.CallType.VIDEO && videoEnabled) NipAC.CallType.VIDEO
-                else NipAC.CallType.VOICE
+            val callType = InboundCallTypePolicy.effectiveIncomingType(signal.callType, videoEnabled)
             val s = CallSession.fromIncomingOffer(
                 deps(signal.senderPubkey),
                 events(signal.senderPubkey, CallSession.Direction.IN, callType),
                 scope,
                 signal,
+                callType = callType,
             )
             session = s
             _state.value = UiState(
@@ -499,6 +498,11 @@ class CallManager @Inject constructor(
             // l'indirizzo di rete, e che non potrebbe rimediare dopo.
             s.forceRelay || (s.relayStrangers && !inRubrica(peerPubkey))
         },
+        // Seconda barriera: la sessione rilegge l'impostazione quando sta per
+        // aprire la fotocamera, invece di fidarsi del tipo che le e' stato
+        // passato. Stessa fonte di handleForeignOffer, cosi' le due letture non
+        // possono divergere.
+        videoCallsEnabled = { settingsRepository.current().videoCallsEnabled },
     )
 
     private fun events(peerPubkey: String, direction: CallSession.Direction, callType: NipAC.CallType) =

@@ -162,6 +162,16 @@ class CallSession private constructor(
          * modo sincrono. Viene interrogata una volta sola, in openMedia.
          */
         val forceRelay: suspend () -> Boolean,
+        /**
+         * L'utente consente le videochiamate ADESSO.
+         *
+         * Sospesa per la stessa ragione di [forceRelay]: la risposta sta nelle
+         * impostazioni (DataStore) e non e' leggibile in modo sincrono. Serve
+         * alla seconda barriera di openMedia, dove la fotocamera si apre
+         * davvero: il tipo di sessione in origine lo sceglie il peer, e non
+         * basta da solo a giustificare l'accensione della camera.
+         */
+        val videoCallsEnabled: suspend () -> Boolean,
         val nowMs: () -> Long = { System.currentTimeMillis() },
     )
 
@@ -432,19 +442,31 @@ class CallSession private constructor(
          *
          * Non tocca media né rete: finché l'utente non accetta, al chiamante non
          * trapela nulla — né che siamo online né dove siamo.
+         *
+         * [callType] e' il tipo GIA' filtrato dall'impostazione utente: chi
+         * riceve decide con quale tipo rispondere, mentre il `call-type` del
+         * 25050 lo sceglie il peer e non e' una fonte di cui fidarsi. Il default
+         * `null` esiste solo per compatibilita' con i chiamanti vecchi, e in quel
+         * caso si ricade sul tag del segnale: il percorso normale passa sempre il
+         * parametro.
          */
         fun fromIncomingOffer(
             deps: Deps,
             events: Events,
             scope: CoroutineScope,
             signal: NipAC.CallSignal,
+            callType: NipAC.CallType? = null,
         ): CallSession {
             require(signal.kind == NipAC.KIND_OFFER && signal.sdp != null) {
                 "fromIncomingOffer requires a 25050 with SDP"
             }
+            // Il parametro vince sul segnale. La ricaduta sul tag non e' il
+            // percorso normale: e' quello che serve a non rompere un chiamante
+            // che non lo passa ancora.
+            val tipoEffettivo = callType ?: signal.callType ?: NipAC.CallType.VOICE
             val s = CallSession(
                 signal.callId, signal.senderPubkey, Direction.IN,
-                signal.callType ?: NipAC.CallType.VOICE, deps, events, scope,
+                tipoEffettivo, deps, events, scope,
             )
             s.pendingOffer = signal.sdp
             s.setState(State.INCOMING)
@@ -773,8 +795,13 @@ class CallSession private constructor(
         // di una che non squilla — e la UI lo dice.
         val forzato = deps.forceRelay() && risolta.hasRelay
 
-        // Le due letture sopra SOSPENDONO: la rete per le credenziali ICE,
-        // DataStore e Room per la preferenza. In quella finestra il timeout di
+        // Le videochiamate sono consentite ADESSO? Si legge qui, con le altre
+        // due, perche' anche questa lettura sospende e va fatta una volta sola.
+        // Serve alla seconda barriera qui sotto.
+        val videoConsentito = deps.videoCallsEnabled()
+
+        // Le letture sopra SOSPENDONO: la rete per le credenziali ICE, DataStore
+        // e Room per le preferenze. In quella finestra il timeout di
         // squillo o un hangup remoto possono aver chiuso la sessione — e `end()`
         // gira su un altro thread, senza il mutex di CallManager. Tutto ciò che
         // creassimo adesso resterebbe orfano: microfono compreso, perché end()
@@ -826,6 +853,15 @@ class CallSession private constructor(
         // durante lo squillo è già una caduta.
         fermaAscoltoMicrofono = deps.webrtc.osservaCadutaMicrofono { motivo -> onMicrofonoCaduto(motivo) }
 
+        // SECONDA BARRIERA. Il tipo di sessione da solo non basta: in origine e'
+        // un dato che sceglie il peer, e un chiamante che tornasse a passare il
+        // segnale grezzo riaccenderebbe la fotocamera di chi ha spento le
+        // videochiamate. La regola si riapplica QUI, dove la fotocamera si apre
+        // davvero, e si legge l'impostazione adesso: e' lo stato delle
+        // impostazioni a decidere se la camera puo' essere richiesta, non la UI
+        // ne' il peer. In uscita il tipo e' gia' filtrato a monte: ripassare di
+        // qui non cambia niente, e' la stessa regola, non una seconda politica.
+        callType = InboundCallTypePolicy.effectiveIncomingType(callType, videoConsentito)
         if (callType == NipAC.CallType.VIDEO) {
             val capturer = deps.webrtc.createVideoCapturer()
             if (capturer == null) {
