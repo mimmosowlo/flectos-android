@@ -88,7 +88,7 @@ class AccountsRepository @Inject constructor(
     private fun legacyDbOwner(): String? = prefs.getString(KEY_LEGACY_DB_OWNER, null)
 
     /** Nome DB per-identità, usato da chi non può ereditare quello storico. */
-    private fun dbNameFor(pubkeyHex: String) = "flectos-${pubkeyHex.take(16)}.db"
+    private fun dbNameFor(pubkeyHex: String) = nomeDbPerPubkey(pubkeyHex)
 
     /**
      * Nome del file DB dell'account attivo.
@@ -210,4 +210,36 @@ class AccountsRepository @Inject constructor(
         const val LEGACY_DB_NAME = "flectos.db"
         private val HEX64 = Regex("^[0-9a-f]{64}$", RegexOption.IGNORE_CASE)
     }
+}
+
+/** Nome del file DB di un'identità che non può ereditare quello storico. */
+fun nomeDbPerPubkey(pubkeyHex: String): String = "flectos-${pubkeyHex.take(16)}.db"
+
+/**
+ * Nomi dei file DB da cancellare in una "cancellazione per recupero" (FL-40, audit
+ * 2026-09-21).
+ *
+ * Pura e testabile perché la decisione sbagliata era proprio questa: si cancellava
+ * il solo `LEGACY_DB_NAME`, cioè il file del PRIMO account. Gli account successivi
+ * hanno un file per-pubkey (`Account.dbName`), quindi su un device multi-account
+ * quella cancellazione non toccava il database che l'utente stava usando: la
+ * schermata prometteva "cancella tutti i dati locali" e ne lasciava la maggior
+ * parte.
+ *
+ * Si cancellano TUTTI i database del registro e non solo quello attivo: è una
+ * schermata di recupero, non un logout. `deleteDatabase` su un file inesistente
+ * non è un errore.
+ */
+fun nomiDbDaCancellare(
+    accounts: List<AccountsRepository.Account>,
+    activePubkey: String?,
+): Set<String> {
+    val nomi = accounts.map { it.dbName }.toMutableSet()
+    nomi += AccountsRepository.LEGACY_DB_NAME
+    // Registro illeggibile o voce mancante: l'identità attiva non ha un `dbName`
+    // nel registro, quindi il suo file va calcolato come farebbe `registerActive`.
+    if (activePubkey != null && accounts.none { it.pubkeyHex == activePubkey }) {
+        nomi += nomeDbPerPubkey(activePubkey)
+    }
+    return nomi
 }

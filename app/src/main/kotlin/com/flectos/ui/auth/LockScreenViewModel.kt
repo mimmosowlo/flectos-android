@@ -1,8 +1,11 @@
 package com.flectos.ui.auth
 
 import android.content.Context
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import com.flectos.data.local.BiometricRepository
+import com.flectos.data.repository.AccountsRepository
+import com.flectos.data.repository.nomiDbDaCancellare
 import com.flectos.domain.crypto.BiometricKeyManager
 import com.flectos.domain.crypto.KeyManager
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -12,12 +15,15 @@ import kotlinx.coroutines.withContext
 import javax.crypto.Cipher
 import javax.inject.Inject
 
+private const val TAG = "LockScreen"
+
 @HiltViewModel
 class LockScreenViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val biometricRepository: BiometricRepository,
     private val biometricKeyManager: BiometricKeyManager,
     private val keyManager: KeyManager,
+    private val accountsRepository: AccountsRepository,
 ) : ViewModel() {
 
     /**
@@ -42,12 +48,35 @@ class LockScreenViewModel @Inject constructor(
      * Dopo questa chiamata l'utente deve eseguire un nuovo login.
      */
     suspend fun clearAllDataForRecovery() {
+        // FL-40 (audit 2026-09-21): si cancellano i database di TUTTI gli account
+        // del registro, non il solo `flectos.db`. Quello è il file del PRIMO
+        // account; gli account successivi hanno un file per-pubkey, quindi su un
+        // device multi-account questa schermata cancellava un file che non era
+        // quello in uso e lasciava intatto il resto.
+        //
+        // I nomi si calcolano PRIMA di svuotare il registro, perché è dal registro
+        // che si sanno.
+        val daCancellare = nomiDbDaCancellare(accountsRepository.list(), accountsRepository.activePubkey())
+
         biometricRepository.setEnabled(false)
         biometricRepository.clearEncryptedPassphrase()
         biometricKeyManager.deleteKey()
         keyManager.clear()
+        // Anche il registro degli account: contiene le chiavi private cifrate delle
+        // identità conosciute (per i login generated/nsec). "Cancella tutti i dati
+        // locali" le comprende: senza questo, dopo una cancellazione per recupero
+        // la nsec restava nello store cifrato del device.
+        accountsRepository.list().forEach { acc ->
+            runCatching { accountsRepository.remove(acc.pubkeyHex) }
+                .onFailure { Log.w(TAG, "registro: voce ${acc.pubkeyHex.take(8)} non rimossa", it) }
+        }
+
         withContext(Dispatchers.IO) {
-            context.deleteDatabase("flectos.db")
+            daCancellare.forEach { nome ->
+                // Un fallimento qui NON va nascosto: è un wipe che non ha cancellato.
+                runCatching { context.deleteDatabase(nome) }
+                    .onFailure { Log.e(TAG, "cancellazione del database '$nome' fallita", it) }
+            }
             // Anche i media E2E decifrati in cache (plaintext su disco).
             // Vedi SettingsViewModel.logout: `drive_preview` è l'altra cache di
             // file decifrati in chiaro, e non la svuotava nessuno.
