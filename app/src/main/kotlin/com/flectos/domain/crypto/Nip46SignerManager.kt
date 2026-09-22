@@ -480,10 +480,25 @@ class Nip46SignerManager @Inject constructor(
 
     // ── Crypto primitivi (inline per evitare dipendenza circolare con Nip17) ──
 
-    private fun computeEventId(event: NostrEvent): String {
-        val elements = listOf(0, event.pubkey, event.createdAt, event.kind, event.tags, event.content)
-        return sha256Hex(gson.toJson(elements).toByteArray(Charsets.UTF_8))
-    }
+    /**
+     * Id dell'evento da far firmare al signer.
+     *
+     * FL-78 (audit 2026-09-21): si usa il serializzatore CANONICO, non
+     * `gson.toJson(...)`. Due motivi, e il secondo è il più importante:
+     *
+     *  1. Gson applica le sue regole — HTML-escaping, formato dei numeri, ordine
+     *     dei campi dell'oggetto — invece di quelle di NIP-01. Su un content con
+     *     caratteri da escapare (il padding base64 `=`, `<`, `&`) l'id calcolato
+     *     qui NON è quello che calcolano i relay e gli altri client: la firma
+     *     risulta valida solo per noi, e il relay risponde "invalid: event id
+     *     does not match". È la stessa causa (FIX S58) che in `Nip17.kt` è già
+     *     stata corretta con `disableHtmlEscaping()`.
+     *  2. `NostrEventVerifier.serialize` esiste, è testato contro i vettori d'oro
+     *     di nostr-tools, ed è la stessa funzione con cui VERIFICHIAMO gli eventi
+     *     in ingresso. Calcolare con un'implementazione e verificare con un'altra
+     *     è il modo per non accorgersi di una divergenza.
+     */
+    private fun computeEventId(event: NostrEvent): String = NostrEventVerifier.computeId(event)
 
     private fun schnorrSign(eventIdHex: String, privkeyHex: String): String {
         val domain = NostrCurveParams.DOMAIN
@@ -520,7 +535,6 @@ class Nip46SignerManager @Inject constructor(
 
     private fun sha256(b: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(b)
 
-    private fun sha256Hex(b: ByteArray) = sha256(b).joinToString("") { "%02x".format(it) }
 
     private fun ByteArray.toHex() = joinToString("") { "%02x".format(it) }
 
