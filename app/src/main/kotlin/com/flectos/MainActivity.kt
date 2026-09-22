@@ -21,6 +21,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import com.flectos.util.svuotaCacheDecifrata
 import com.flectos.domain.settings.BloccoAppPolicy
 import com.flectos.data.local.BiometricRepository
 import com.flectos.data.local.DatabaseHolder
@@ -98,6 +99,23 @@ class MainActivity : AppCompatActivity() {
      * non tornano. LockScreen lo mostra e offre l'unica uscita possibile come
      * scelta esplicita dell'utente.
      */
+    /**
+     * Blocca l'app e svuota le copie in chiaro dei media decifrati (FL-39).
+     *
+     * Le due cose stanno insieme perché hanno lo stesso momento: quando la
+     * schermata sparisce dietro il blocco, i file che quella schermata mostrava
+     * non servono più, e lasciarli su disco significa plaintext leggibile su un
+     * telefono che qualcuno può prendere. Prima si svuotavano solo al logout —
+     * che può non arrivare mai.
+     *
+     * La cancellazione va su IO e non si aspetta: il blocco deve essere immediato,
+     * e un file che sparisce un istante dopo non è un rischio.
+     */
+    private fun bloccaEAzzeraCache() {
+        _isLocked.value = true
+        lifecycleScope.launch(Dispatchers.IO) { svuotaCacheDecifrata(applicationContext) }
+    }
+
     private val _dbUnreadable = MutableStateFlow(false)
     val dbUnreadable: StateFlow<Boolean> = _dbUnreadable
 
@@ -187,7 +205,7 @@ class MainActivity : AppCompatActivity() {
             // veniva scambiato per corrotto e cancellato. Fermarsi è l'unica
             // risposta onesta.
             Log.e(TAG, "Database presente ma passphrase assente: non ne conio una nuova")
-            _isLocked.value = true
+            bloccaEAzzeraCache()
             _dbUnreadable.value = true
             return
         }
@@ -208,7 +226,7 @@ class MainActivity : AppCompatActivity() {
             }
         } catch (e: DbUnreadableException) {
             Log.e(TAG, "Apertura DB fallita: resto bloccato, decide l'utente", e)
-            _isLocked.value = true
+            bloccaEAzzeraCache()
             _dbUnreadable.value = true
         }
     }
@@ -306,7 +324,7 @@ class MainActivity : AppCompatActivity() {
                     // all'utente un'azione esplicita e distruttiva — che è l'unico posto
                     // in cui una scelta del genere può stare.
                     if (biometricEnabled && hasEncryptedPass) {
-                        _isLocked.value = true
+                        bloccaEAzzeraCache()
                     } else {
                         if (biometricEnabled) {
                             // Setup davvero incompleto: la biometrica risulta attiva ma la
@@ -332,7 +350,7 @@ class MainActivity : AppCompatActivity() {
                     // l'utente riavvia, nel peggiore dei casi usa l'azione esplicita
                     // di LockScreen. Nessun dato sparisce da solo.
                     Log.e(TAG, "Init avvio fallito: resto bloccato senza modificare nulla", e)
-                    _isLocked.value = true
+                    bloccaEAzzeraCache()
                     _dbUnreadable.value = true
                 }
             }
@@ -469,7 +487,7 @@ class MainActivity : AppCompatActivity() {
                 biometricRepository.isEnabled.first() && keyManager.hasKeys() &&
                 biometricRepository.getEncryptedPassphrase() != null
             }
-            if (shouldLock) _isLocked.value = true
+            if (shouldLock) bloccaEAzzeraCache()
         }
         // Rimandato = il debito resta: il cronometro NON si azzera, e il primo
         // ritorno in primo piano dopo la chiamata riscuote il blocco dovuto.

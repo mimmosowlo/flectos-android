@@ -1,5 +1,6 @@
 package com.flectos.ui.settings
 
+import com.flectos.util.svuotaCacheDecifrata
 import android.app.NotificationManager
 import android.content.Context
 import androidx.biometric.BiometricManager
@@ -562,8 +563,10 @@ class SettingsViewModel @Inject constructor(
                 // `drive_preview` insieme a `enc_media`: sono entrambe copie in
                 // CHIARO su disco di roba che il database tiene cifrata. La
                 // prima non veniva svuotata da nessuna parte — solo creata.
-                runCatching { java.io.File(context.cacheDir, "enc_media").deleteRecursively() }
-                runCatching { java.io.File(context.cacheDir, "drive_preview").deleteRecursively() }
+                // FL-39: la lista delle cartelle decifrate sta in `util/CacheDecifrata.kt`,
+                // una sola: qui c'erano due righe scritte a mano, e `drive_preview` era
+                // stata dimenticata finché non se n'è accorto FL-83.
+                svuotaCacheDecifrata(context)
                 // Timestamp di lettura per conversazione: sono il grafo sociale
                 // dell'identità che se ne va (con chi parla e quando ha letto), e
                 // sopravvivevano a tutto — anche al passaggio a un'altra identità.

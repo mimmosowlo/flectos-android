@@ -1,5 +1,6 @@
 package com.flectos.ui.auth
 
+import com.flectos.util.svuotaCacheDecifrata
 import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
@@ -80,8 +81,8 @@ class LockScreenViewModel @Inject constructor(
             // Anche i media E2E decifrati in cache (plaintext su disco).
             // Vedi SettingsViewModel.logout: `drive_preview` è l'altra cache di
             // file decifrati in chiaro, e non la svuotava nessuno.
-            runCatching { java.io.File(context.cacheDir, "enc_media").deleteRecursively() }
-            runCatching { java.io.File(context.cacheDir, "drive_preview").deleteRecursively() }
+            // FL-39: stessa lista del logout, una sola dichiarazione.
+            svuotaCacheDecifrata(context)
         }
     }
 }
