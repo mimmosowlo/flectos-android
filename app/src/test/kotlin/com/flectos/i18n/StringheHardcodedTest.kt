@@ -302,6 +302,16 @@ class StringheHardcodedTest {
             "NIP-46: nessuna sessione attiva",
             "NIP-46: WebSocket non aperto per '",
             "Il signer ha restituito una pubkey non valida:",
+            // FL-38: invariante di programmazione (si firma solo da loggati), non
+            // una frase per l'utente. Chi la incontra sta indagando su una
+            // sessione NIP-46 senza identita', e il testo utente e' la risorsa
+            // `signer_error_response_mismatch`.
+            "NIP-46: nessuna identita' attiva",
+        ),
+        // FL-38 (percorso Amber): stessa invariante del bunker, stesso ruolo di
+        // coda tecnica. `AmberCryptoProvider` ha le sue, per i propri errori.
+        "com/flectos/domain/crypto/AmberSignerManager.kt" to setOf(
+            "Amber: nessuna identita' attiva",
         ),
         // Documentazione-in-dati dei kind firmabili: il protocollo usa i NUMERI (`KINDS`, `NIP46`), e le descrizioni le legge solo il test che verifica la copertura. E' lo stesso caso che il sito ha dichiarato per `remoteSigner.ts`.
         "com/flectos/domain/crypto/SignerPermissions.kt" to setOf(

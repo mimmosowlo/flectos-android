@@ -185,6 +185,9 @@
     <string name="auth_error_nostrconnect">Connessione nostrconnect non riuscita</string>
     <string name="auth_error_nostrconnect_start">Impossibile avviare nostrconnect</string>
 
+    <!-- FL-38: la risposta del signer non è quella richiesta. Fail-closed. -->
+    <string name="signer_error_response_mismatch">Il signer ha restituito un evento che non corrisponde alla richiesta. Non è stato inviato nulla.</string>
+
     <!-- ── Blocco biometrico ─────────────────────────────────────────────── -->
     <string name="lock_title">Sblocca Flectos</string>
     <string name="lock_subtitle">Conferma la tua identità per accedere ai messaggi</string>

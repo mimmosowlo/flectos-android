@@ -232,6 +232,14 @@
     <string name="auth_error_nostrconnect">nostrconnect connection failed</string>
     <string name="auth_error_nostrconnect_start">Could not start nostrconnect</string>
 
+    <!--
+      FL-38: la risposta di un signer esterno non è quella richiesta (altro kind,
+      altro content, altra chiave). Fail-closed: non si pubblica niente. La frase
+      è qui perché il signer è un'app di terzi e la sua risposta non è
+      verificabile da fuori; il motivo tecnico resta nel log.
+    -->
+    <string name="signer_error_response_mismatch">The signer returned an event that does not match the request. Nothing was sent.</string>
+
     <!-- ── Blocco biometrico ─────────────────────────────────────────────── -->
     <string name="lock_title">Unlock Flectos</string>
     <string name="lock_subtitle">Confirm your identity to open your messages</string>

@@ -18,6 +18,7 @@ import com.flectos.data.repository.ProfileRepository
 import com.flectos.domain.DisplayNameResolver
 import com.flectos.domain.crypto.KeyManager
 import com.flectos.domain.crypto.NpubUtils
+import com.flectos.domain.crypto.SignerResponseMismatchException
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -211,6 +212,12 @@ class ChatViewModel @Inject constructor(
                         ?.take(100),
                     replyToIsOwn = replyToMessage?.isOwn
                 )
+            } catch (e: SignerResponseMismatchException) {
+                // FL-38: il signer ha risposto con un evento diverso da quello
+                // richiesto. Si mostra la frase tradotta che l'eccezione porta
+                // (non `e.message`, che è il codice tecnico per il log).
+                android.util.Log.e("ChatVM", "sendMessage: firma non legata alla richiesta", e)
+                _sendError.value = ErroreUi(e.messaggio)
             } catch (e: Exception) {
                 android.util.Log.e("ChatVM", "sendMessage error", e)
                 _sendError.value = ErroreUi(R.string.chat_error_send)

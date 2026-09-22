@@ -140,8 +140,28 @@ class Nip46SignerManager @Inject constructor(
 
     // ── Operazioni crittografiche (chiamate da Nip17) ─────────────────────────
 
-    suspend fun signEvent(eventJson: String): String =
-        ensureConnectedThen("sign_event", listOf(eventJson))
+    /**
+     * Firma un evento delegando al bunker, e LEGA la risposta alla richiesta.
+     *
+     * FL-38 (audit 2026-09-21): `sendRequest` garantisce solo che la risposta
+     * arrivi cifrata e firmata dal bunker giusto, con l'id della richiesta
+     * (vedi [parseDecrypted]). Non garantisce che l'evento firmato sia QUELLO
+     * che abbiamo chiesto: un bunker che restituisse un altro `kind`, un altro
+     * `content` o un evento di un'ALTRA chiave non verrebbe notato da nessuno,
+     * e lo pubblicheremmo come la richiesta che credevamo di aver fatto.
+     * [firmaLegata] applica il confronto e fallisce chiuso; vedi
+     * `SignerLegame.kt` per cosa si accetta e cosa no (in particolare:
+     * `created_at` riscritto e i tag in più sono leciti).
+     */
+    suspend fun signEvent(eventJson: String): String {
+        val risposta = ensureConnectedThen("sign_event", listOf(eventJson))
+        firmaLegata(
+            template = gson.fromJson(eventJson, NostrEvent::class.java),
+            firmato = gson.fromJson(risposta, NostrEvent::class.java),
+            pubkeyAttesa = identitaAttiva(),
+        )
+        return risposta
+    }
 
     suspend fun nip44Encrypt(plaintext: String, recipientPubkeyHex: String): String =
         ensureConnectedThen("nip44_encrypt", listOf(recipientPubkeyHex, plaintext))
@@ -270,7 +290,7 @@ class Nip46SignerManager @Inject constructor(
             val event = gson.fromJson(array[2], NostrEvent::class.java)
             if (event.kind != 24133) return
 
-            // BINDING DEL MITTENTE.
+            // BINDING DEL MITTENTE E FIRMA DEL TRASPORTO.
             //
             // La conversation key veniva derivata da `event.pubkey`, cioè da
             // CHIUNQUE avesse spedito l'evento. E `clientPubHex` non è un
@@ -282,10 +302,19 @@ class Nip46SignerManager @Inject constructor(
             // Con un bunker già stabilito la regola è secca: parla solo lui.
             // Durante il pairing il bunker ancora non lo conosciamo, e lì a
             // proteggere è il secret validato in `parseDecrypted`.
-            val bunker = bunkerPubHex
-            if (bunker != null && !event.pubkey.equals(bunker, ignoreCase = true)) {
-                Log.w(TAG, "NIP-46: evento da ${event.pubkey.take(8)} != bunker, ignorato")
-                return
+            //
+            // FL-44 (audit 2026-09-21): il solo confronto su `pubkey` non
+            // autentica niente, perché `pubkey` è un campo che il mittente
+            // scrive. `trasportoAttendibile` verifica PRIMA la firma sull'id
+            // ricalcolato (la stessa verifica applicata agli eventi dei relay) e
+            // POI l'autore. Durante il pairing l'autore non è confrontabile, ma
+            // la firma sì: si verifica lo stesso.
+            when (val esito = trasportoAttendibile(event, bunkerPubHex)) {
+                EsitoTrasporto.Ok -> Unit
+                is EsitoTrasporto.Rifiutato -> {
+                    Log.w(TAG, "NIP-46: trasporto scartato (${esito.motivo.name.lowercase()}) da ${event.pubkey.take(8)}")
+                    return
+                }
             }
 
             val sec = clientSecretHex ?: return
@@ -411,7 +440,19 @@ class Nip46SignerManager @Inject constructor(
                     return
                 }
 
-                val deferred = pending.remove(id) ?: return
+                // FL-38 (attribuzione): la risposta vale solo se il suo `id` è
+                // quello di una richiesta ANCORA in attesa. Prima lo si faceva
+                // solo con `pending.remove(id)`, cioè implicitamente: ora la
+                // decisione è una funzione pura e testabile ([rispostaCorrelata]),
+                // e `remove` resta l'unico punto che la consuma (atomico, per le
+                // richieste concorrenti). Una risposta con un id mai emesso non
+                // deve completare una richiesta diversa.
+                val inAttesa = rispostaCorrelata(id, pending.keys)
+                val deferred = if (inAttesa) pending.remove(id) else null
+                if (deferred == null) {
+                    Log.w(TAG, "NIP-46: risposta con id non richiesto, ignorata")
+                    return
+                }
                 if (!error.isNullOrBlank() && error != "null" && error.isNotEmpty()) {
                     deferred.completeExceptionally(Exception("NIP-46 error: $error"))
                 } else {
@@ -477,6 +518,15 @@ class Nip46SignerManager @Inject constructor(
             "Il signer ha restituito una pubkey non valida: $pubkey"
         }
     }
+
+    /**
+     * La pubkey dell'identità con cui stiamo firmando.
+     *
+     * È il termine di paragone di [firmaLegata]: senza identità non si firma,
+     * quindi l'assenza è un'invariante di programmazione, non un errore utente.
+     */
+    private fun identitaAttiva(): String =
+        keyManager.getPublicKeyHex() ?: error("NIP-46: nessuna identita' attiva")
 
     // ── Crypto primitivi (inline per evitare dipendenza circolare con Nip17) ──
 

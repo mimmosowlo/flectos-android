@@ -1,6 +1,8 @@
 package com.flectos.domain.crypto
 
 import android.util.Log
+import com.flectos.domain.model.NostrEvent
+import com.google.gson.GsonBuilder
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -52,11 +54,32 @@ class AmberSignerManager @Inject constructor(
     /** MainActivity osserva questo flow e gestisce il fallback foreground. */
     val requests: SharedFlow<AmberSignerRequest> = _requests.asSharedFlow()
 
-    /** Firma un evento NIP-01 (senza id/sig). Ritorna il JSON firmato completo. */
-    suspend fun signEvent(eventJson: String): String =
-        runOrFallback(AmberOp.SIGN_EVENT, eventJson, counterparty = "") {
+    // Stesso Gson del percorso NIP-46: parsing dei due eventi (template e
+    // risposta) senza HTML-escaping, così il `content` resta quello che è.
+    private val gson = GsonBuilder().disableHtmlEscaping().create()
+
+    /**
+     * Firma un evento NIP-01 (senza id/sig). Ritorna il JSON firmato completo.
+     *
+     * FL-38 (audit 2026-09-21): Amber è un'app di TERZI. Il percorso NIP-55
+     * (ContentResolver o Intent) non legava la risposta alla richiesta: si
+     * pubblicava ciò che tornava. Un Amber che restituisse un altro `kind`, un
+     * altro `content` o un evento di un'ALTRA chiave non sarebbe stato notato da
+     * nessuno. [firmaLegata] fa il confronto e fallisce chiuso; vedi
+     * `SignerLegame.kt` per cosa si accetta e cosa no (`created_at` riscritto e
+     * tag in più sono leciti).
+     */
+    suspend fun signEvent(eventJson: String): String {
+        val risposta = runOrFallback(AmberOp.SIGN_EVENT, eventJson, counterparty = "") {
             provider.signEvent(eventJson)
         }
+        firmaLegata(
+            template = gson.fromJson(eventJson, NostrEvent::class.java),
+            firmato = gson.fromJson(risposta, NostrEvent::class.java),
+            pubkeyAttesa = keyManager.getPublicKeyHex() ?: error("Amber: nessuna identita' attiva"),
+        )
+        return risposta
+    }
 
     /** Cifra NIP-44 verso [recipientPubkeyHex]. */
     suspend fun nip44Encrypt(plaintext: String, recipientPubkeyHex: String): String =
