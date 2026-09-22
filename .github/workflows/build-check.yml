@@ -43,6 +43,32 @@ jobs:
       - name: Grant execute permission to gradlew
         run: chmod +x gradlew
 
+      # FL-69 (audit 2026-09-21): provenienza del `gradle-wrapper.jar`. Il jar e'
+      # COMMITTATO e viene eseguito a ogni build, in CI e sulle macchine degli
+      # sviluppatori: sostituirlo significa eseguire codice di terzi con le chiavi
+      # di firma in giro. Il file e' binario, quindi nessuna revisione lo legge.
+      #
+      # Il controllo e' una riga e non dipende da un'action esterna: la sua
+      # attendibilita' non deve passare da un altro repository. L'hash atteso e'
+      # quello del wrapper generato da Gradle 8.14.5 (vedi
+      # `gradle/wrapper/gradle-wrapper.properties`, distributionSha256Sum). Va
+      # aggiornato SOLO insieme a un aggiornamento del wrapper, con lo stesso
+      # metodo con cui si aggiorna quel checksum: se questo step rosseggia dopo un
+      # upgrade, il messaggio dice cosa ricalcolare, non lo si aggira.
+      - name: Verify gradle-wrapper.jar provenance
+        run: |
+          set -euo pipefail
+          atteso='cb0da6751c2b753a16ac168bb354870ebb1e162e9083f116729cec9c781156b8'
+          reale=$(sha256sum gradle/wrapper/gradle-wrapper.jar | cut -d' ' -f1)
+          if [ "$reale" != "$atteso" ]; then
+            echo "::error::gradle-wrapper.jar non corrisponde all'hash atteso (FL-69)."
+            echo "Se hai aggiornato il wrapper di proposito, aggiorna la costante in questo step."
+            echo "atteso: $atteso"
+            echo "reale:  $reale"
+            exit 1
+          fi
+          echo "gradle-wrapper.jar: provenienza verificata"
+
       # I test JVM esistevano da tempo e NON li eseguiva nessuno: coprono la
       # roba che conta (padding NIP-44, fiducia nelle chiavi di gruppo, policy
       # anti-rollback dei replaceable, puntatore Drive, verifica degli eventi

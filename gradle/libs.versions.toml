@@ -10,7 +10,12 @@ lifecycle = "2.10.0"
 navigation = "2.9.8"
 okhttp = "4.12.0"
 retrofit = "2.12.0"
-bouncycastle = "1.84"
+# FL-48 (audit 2026-09-21): 1.84 ha advisory corretti in 1.85 (la 1.85 chiude 32
+# CVE, vedi l'annuncio oss-sec). Il bump resta nella stessa linea 1.x, quindi non
+# cambia API: le reti di sicurezza sono i test sui vettori (NIP-44, BIP-340,
+# gift wrap d'oro), che girano a ogni build e verificano che la crittografia
+# produca ancora gli stessi byte.
+bouncycastle = "1.85"
 zxing = "3.5.3"
 coroutines = "1.11.0"
 coil = "3.2.0"

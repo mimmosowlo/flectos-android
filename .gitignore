@@ -15,6 +15,14 @@ local.properties
 # Keystore (mai committare)
 *.keystore
 *.jks
+# FL-81 (audit 2026-09-21): altre forme dello stesso rischio, che mancavano.
+# Non c'e' un motivo per cui un progetto Android contenga un .p12 (certificato di
+# firma Apple), un .pem o un .env locale, ed e' esattamente il tipo di file che
+# entra in un `git add -A` frettoloso e resta nella storia del repository.
+*.p12
+*.pem
+.env
+.env.*
 
 # OS
 .DS_Store
