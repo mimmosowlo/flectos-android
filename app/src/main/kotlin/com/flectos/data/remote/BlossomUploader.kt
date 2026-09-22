@@ -71,7 +71,7 @@ class BlossomUploader @Inject constructor(
     suspend fun upload(cipherBytes: ByteArray, serverUrl: String = DEFAULT_SERVER): String =
         withContext(Dispatchers.IO) {
             val xHash = mediaCrypto.sha256Hex(cipherBytes)
-            val authEvent = nip17.createBlossomAuthEventAny(xHash)
+            val authEvent = nip17.createBlossomAuthEventAny(xHash, serverUrl)
             val authB64 = Base64.encodeToString(gson.toJson(authEvent).toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
             val endpoint = serverUrl.trimEnd('/') + "/upload"
 
@@ -121,7 +121,7 @@ class BlossomUploader @Inject constructor(
      * più grave, e una cancellazione mancata non deve nasconderlo.
      */
     suspend fun delete(sha256: String, serverUrl: String = DEFAULT_SERVER): Boolean = withContext(Dispatchers.IO) {
-        val authEvent = nip17.createBlossomVerbAuthAny("delete", sha256)
+        val authEvent = nip17.createBlossomVerbAuthAny("delete", sha256, serverUrl)
         val authB64 = Base64.encodeToString(gson.toJson(authEvent).toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
         val request = Request.Builder()
             .url(serverUrl.trimEnd('/') + "/" + sha256)

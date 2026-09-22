@@ -118,7 +118,7 @@ class BackupPointerService @Inject constructor(
 
     /** Cancella un blob di backup precedente (BUD-02). Best-effort. */
     suspend fun deleteBlob(server: String, sha256: String) {
-        val auth = nip17.createBlossomVerbAuthAny("delete", sha256)
+        val auth = nip17.createBlossomVerbAuthAny("delete", sha256, server)
         val authB64 = android.util.Base64.encodeToString(
             gson.toJson(auth).toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP
         )

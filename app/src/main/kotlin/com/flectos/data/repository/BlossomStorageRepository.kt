@@ -40,7 +40,7 @@ class BlossomStorageRepository @Inject constructor(
     suspend fun list(): List<BlossomBlob> = withContext(Dispatchers.IO) {
         val pub = keyManager.getPublicKeyHex() ?: return@withContext emptyList()
         val server = relayRepository.blossomServer.first()
-        val auth = nip17.createBlossomVerbAuthAny("list", null)
+        val auth = nip17.createBlossomVerbAuthAny("list", null, server)
         val req = Request.Builder()
             .url("$server/list/$pub")
             .header("Authorization", authHeader(auth))
@@ -54,7 +54,7 @@ class BlossomStorageRepository @Inject constructor(
 
     suspend fun delete(sha256: String): Boolean = withContext(Dispatchers.IO) {
         val server = relayRepository.blossomServer.first()
-        val auth = nip17.createBlossomVerbAuthAny("delete", sha256)
+        val auth = nip17.createBlossomVerbAuthAny("delete", sha256, server)
         val req = Request.Builder()
             .url("$server/$sha256")
             .header("Authorization", authHeader(auth))

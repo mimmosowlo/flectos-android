@@ -397,11 +397,6 @@ class Nip17 @Inject constructor(
         }
     }
 
-    /**
-     * Crea l'evento di autorizzazione Blossom (kind:24242, BUD-01) per l'upload dei
-     * MEDIA CIFRATI. I server NIP-96 rifiutano il ciphertext octet-stream; Blossom
-     * lo accetta. Tag "x" = SHA-256 del blob (lega il token al file), scadenza breve.
-     */
     /** NIP-44 self-encrypt/decrypt (verso la propria pubkey), instradato per login.
      *  Usato per la mute list NIP-51 kind:10000 (content cifrato). */
     suspend fun nip44EncryptSelfAny(plaintext: String): String {
@@ -428,14 +423,23 @@ class Nip17 @Inject constructor(
         }
     }
 
-    suspend fun createBlossomAuthEventAny(xHash: String): NostrEvent {
+    /**
+     * Crea l'evento di autorizzazione Blossom (kind:24242, BUD-01) per l'upload dei
+     * MEDIA CIFRATI. I server NIP-96 rifiutano il ciphertext octet-stream; Blossom
+     * lo accetta. Tag "x" = SHA-256 del blob (lega il token al file), scadenza breve.
+     *
+     * `serverUrl` è il server a cui la richiesta verrà mandata davvero: da lì si
+     * ricava il tag `server` (BUD-11), che rende il token inutile su qualunque
+     * ALTRO server. Chi chiama lo sa già — è l'URL che usa per la richiesta — e
+     * passarlo qui è l'unico modo perché i due non possano divergere.
+     *
+     * (Questa KDoc stava sopra `nip44EncryptSelfAny`, che ha la sua: era un
+     * commento orfano, invisibile a chi leggeva la funzione che descriveva.)
+     */
+    suspend fun createBlossomAuthEventAny(xHash: String, serverUrl: String): NostrEvent {
         val pubHex = keyManager.getPublicKeyHex() ?: error("Nessuna pubkey")
         val now = System.currentTimeMillis() / 1000
-        val tags = listOf(
-            listOf("t", "upload"),
-            listOf("x", xHash),
-            listOf("expiration", (now + 3600).toString())
-        )
+        val tags = blossomAuthTags("upload", xHash, serverUrl, now)
         return when {
             keyManager.isAmberLogin() -> {
                 val unsigned = NostrEvent("", pubHex, now, 24242, tags, "Upload media cifrato", "")
@@ -456,9 +460,10 @@ class Nip17 @Inject constructor(
 
     /**
      * Auth Blossom (kind:24242) per un verbo qualsiasi: t=verb, x=hash (assente per
-     * "list"), expiration +1h. verb ∈ upload | delete | list.
+     * "list"), expiration +1h, e `server` = il dominio a cui si sta parlando
+     * (BUD-11, vedi [blossomAuthTags]). verb ∈ upload | delete | list.
      */
-    suspend fun createBlossomVerbAuthAny(verb: String, xHash: String?): NostrEvent {
+    suspend fun createBlossomVerbAuthAny(verb: String, xHash: String?, serverUrl: String): NostrEvent {
         val pubHex = keyManager.getPublicKeyHex() ?: error("Nessuna pubkey")
         val now = System.currentTimeMillis() / 1000
         val content = when (verb) {
@@ -466,11 +471,7 @@ class Nip17 @Inject constructor(
             "list" -> "Elenca blob"
             else -> "Upload media cifrato"
         }
-        val tags = buildList {
-            add(listOf("t", verb))
-            if (xHash != null) add(listOf("x", xHash))
-            add(listOf("expiration", (now + 3600).toString()))
-        }
+        val tags = blossomAuthTags(verb, xHash, serverUrl, now)
         return when {
             keyManager.isAmberLogin() ->
                 gson.fromJson(signer.signEvent(gson.toJson(NostrEvent("", pubHex, now, 24242, tags, content, ""))), NostrEvent::class.java)
