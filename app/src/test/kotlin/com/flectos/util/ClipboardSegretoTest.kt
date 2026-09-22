@@ -4,8 +4,6 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Looper
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -37,7 +35,7 @@ class ClipboardSegretoTest {
 
     @Test
     fun `il segreto finisce negli appunti con la sua etichetta`() {
-        copiaSegretoNegliAppunti(context, "nostrconnect", "nostrconnect://abc?secret=xyz", CoroutineScope(Dispatchers.Main))
+        copiaSegretoNegliAppunti(context, "nostrconnect", "nostrconnect://abc?secret=xyz")
         shadowOf(Looper.getMainLooper()).idle()
 
         assertEquals("nostrconnect://abc?secret=xyz", testoAppunti())
@@ -46,7 +44,7 @@ class ClipboardSegretoTest {
 
     @Test
     fun `il clip e marcato SENSITIVE su Android 13 e oltre`() {
-        copiaSegretoNegliAppunti(context, "nsec", "nsec1esempio", CoroutineScope(Dispatchers.Main))
+        copiaSegretoNegliAppunti(context, "nsec", "nsec1esempio")
         shadowOf(Looper.getMainLooper()).idle()
 
         val extras = clipboard.primaryClipDescription?.extras
@@ -58,7 +56,7 @@ class ClipboardSegretoTest {
 
     @Test
     fun `dopo la finestra la clipboard viene svuotata`() {
-        copiaSegretoNegliAppunti(context, "nsec", "nsec1esempio", CoroutineScope(Dispatchers.Main))
+        copiaSegretoNegliAppunti(context, "nsec", "nsec1esempio")
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals("nsec1esempio", testoAppunti())
 
@@ -70,8 +68,23 @@ class ClipboardSegretoTest {
     }
 
     @Test
+    fun `il timer sopravvive alla schermata che ha copiato il segreto`() {
+        // FL-45: prima il timer girava sullo scope del composable, quindi uscire
+        // dalla schermata lo cancellava e il segreto restava negli appunti per
+        // sempre. Qui non c'è nessuno scope del chiamante da cancellare: il job
+        // appartiene alla funzione, quindi la cancellazione avviene comunque.
+        copiaSegretoNegliAppunti(context, "nsec", "nsec1esempio")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("nsec1esempio", testoAppunti())
+
+        // "La schermata sparisce": nessun riferimento al chiamante esiste più.
+        shadowOf(Looper.getMainLooper()).idleFor(SEGRETO_APPUNTI_MS + 1_000, TimeUnit.MILLISECONDS)
+        assertEquals("", testoAppunti())
+    }
+
+    @Test
     fun `se nel frattempo l utente ha copiato altro, il timer NON cancella il suo contenuto`() {
-        copiaSegretoNegliAppunti(context, "nsec", "nsec1esempio", CoroutineScope(Dispatchers.Main))
+        copiaSegretoNegliAppunti(context, "nsec", "nsec1esempio")
         shadowOf(Looper.getMainLooper()).idle()
 
         // L'utente copia qualcos'altro: cancellarlo sarebbe un danno, non una protezione.

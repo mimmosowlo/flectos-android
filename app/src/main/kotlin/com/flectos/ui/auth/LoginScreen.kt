@@ -415,7 +415,7 @@ private fun NostrConnectTab(
                     // FL-52: il codice di pairing contiene il `secret`: stessa
                     // protezione della nsec (clip sensibile su Android 13+, svuotamento
                     // automatico), non un newPlainText nudo.
-                    copiaSegretoNegliAppunti(context, "nostrconnect", ncUri, scope)
+                    copiaSegretoNegliAppunti(context, "nostrconnect", ncUri)
                     copiedFeedback = true
                     scope.launch { delay(2000); copiedFeedback = false }
                 },
@@ -501,7 +501,7 @@ private fun NewIdentityBackupScreen(
                     // FL-52: stessa funzione del codice di pairing, così le due
                     // protezioni (clip sensibile + svuotamento) non possono divergere.
                     IconButton(onClick = {
-                        copiaSegretoNegliAppunti(context, "nsec", nsec, scope)
+                        copiaSegretoNegliAppunti(context, "nsec", nsec)
                         copied = true
                     }) {
                         Icon(
