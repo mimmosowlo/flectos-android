@@ -1,16 +1,11 @@
 package com.flectos.ui.auth
 
 import android.app.Activity
-import android.content.ClipData
-import android.content.ClipDescription
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
-import android.os.Build
-import android.os.PersistableBundle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -51,6 +46,7 @@ import com.flectos.R
 import com.flectos.domain.crypto.AmberSignerUtil
 import com.flectos.ui.theme.FlectosBrand
 import com.flectos.ui.theme.FlectosLogoChip
+import com.flectos.util.copiaSegretoNegliAppunti
 import android.util.Log
 
 @Composable
@@ -416,8 +412,10 @@ private fun NostrConnectTab(
             // Copia codice
             Button(
                 onClick = {
-                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText("nostrconnect", ncUri))
+                    // FL-52: il codice di pairing contiene il `secret`: stessa
+                    // protezione della nsec (clip sensibile su Android 13+, svuotamento
+                    // automatico), non un newPlainText nudo.
+                    copiaSegretoNegliAppunti(context, "nostrconnect", ncUri, scope)
                     copiedFeedback = true
                     scope.launch { delay(2000); copiedFeedback = false }
                 },
@@ -500,26 +498,11 @@ private fun NewIdentityBackupScreen(
                         fontFamily = FontFamily.Monospace,
                         modifier = Modifier.weight(1f)
                     )
+                    // FL-52: stessa funzione del codice di pairing, così le due
+                    // protezioni (clip sensibile + svuotamento) non possono divergere.
                     IconButton(onClick = {
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE)
-                                as ClipboardManager
-                        val clip = ClipData.newPlainText("nsec", nsec).apply {
-                            // SECURITY: marca il clip come sensitive così su Android 13+
-                            // la tastiera/preview NON mostra il contenuto in chiaro.
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                description.extras = PersistableBundle().apply {
-                                    putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
-                                }
-                            }
-                        }
-                        clipboard.setPrimaryClip(clip)
+                        copiaSegretoNegliAppunti(context, "nsec", nsec, scope)
                         copied = true
-                        // SECURITY: cancella la clipboard dopo 30s per ridurre la
-                        // finestra in cui app con accesso alla history possono leggere la nsec.
-                        scope.launch {
-                            delay(30_000)
-                            clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
-                        }
                     }) {
                         Icon(
                             Icons.Default.ContentCopy,

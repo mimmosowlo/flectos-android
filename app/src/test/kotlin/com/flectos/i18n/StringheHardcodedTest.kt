@@ -1273,6 +1273,16 @@ class EtichetteAppuntiTest {
             emptyList<String>(),
             etichetteLetterali("""ClipData.newPlainText(context.getString(R.string.k), x)"""),
         )
+        // FL-52: anche la funzione condivisa dei segreti, altrimenti spostare
+        // un'etichetta li' la farebbe sparire dal controllo.
+        assertEquals(
+            listOf("nostrconnect"),
+            etichetteLetterali("""copiaSegretoNegliAppunti(context, "nostrconnect", ncUri, scope)"""),
+        )
+        assertEquals(
+            listOf("nsec"),
+            etichetteLetterali("""copiaSegretoNegliAppunti( context,  "nsec" , nsec, scope)"""),
+        )
     }
 }
 
@@ -1285,21 +1295,35 @@ class EtichetteAppuntiTest {
  * messaggio dice esattamente dove guardare.
  */
 internal fun etichetteLetterali(src: String): List<String> {
+    // FL-52: due modi di scrivere un'etichetta, una sola regola. Il secondo e'
+    // `copiaSegretoNegliAppunti(context, "etichetta", segreto, scope)`, la funzione
+    // condivisa che ha unificato nsec e codice di pairing: senza questo ramo il
+    // guardiano smetterebbe di vedere le etichette proprio mentre le si sposta li'
+    // (la sua prima esecuzione dopo il refactor ha detto esattamente questo:
+    // "etichette ammesse che nel codice non esistono piu'").
     val fuori = mutableListOf<String>()
-    var i = 0
-    while (true) {
-        val j = src.indexOf("newPlainText(", i)
-        if (j < 0) break
-        var k = j + "newPlainText(".length
-        while (k < src.length && src[k] == ' ') k++
-        if (k < src.length && src[k] == '"') {
-            val fine = src.indexOf('"', k + 1)
-            val testo = if (fine > 0) src.substring(k + 1, fine) else ""
-            // Una stringa vuota non e' testo: e' l'idioma che SVUOTA gli appunti
-            // (`newPlainText("", "")`), e non c'e' niente da tradurre.
-            if (testo.isNotEmpty()) fuori += testo
+    for (marcatore in listOf("newPlainText(", "copiaSegretoNegliAppunti(")) {
+        var i = 0
+        while (true) {
+            val j = src.indexOf(marcatore, i)
+            if (j < 0) break
+            var k = j + marcatore.length
+            if (marcatore == "copiaSegretoNegliAppunti(") {
+                // Primo argomento: il Context. L'etichetta e' dopo la prima virgola.
+                val virgola = src.indexOf(',', k)
+                if (virgola < 0) { i = j + 1; continue }
+                k = virgola + 1
+            }
+            while (k < src.length && src[k] == ' ') k++
+            if (k < src.length && src[k] == '"') {
+                val fine = src.indexOf('"', k + 1)
+                val testo = if (fine > 0) src.substring(k + 1, fine) else ""
+                // Una stringa vuota non e' testo: e' l'idioma che SVUOTA gli appunti
+                // (`newPlainText("", "")`), e non c'e' niente da tradurre.
+                if (testo.isNotEmpty()) fuori += testo
+            }
+            i = j + 1
         }
-        i = j + 1
     }
     return fuori
 }
