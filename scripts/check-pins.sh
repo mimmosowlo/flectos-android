@@ -23,13 +23,20 @@ GIORNI_AVVISO=90
 problemi=0
 oggi=$(date -u +%s)
 
+
 # Estrae le coppie (dominio, pin...) da ogni <domain-config>.
 domini=$(python3 - "$CONFIG" <<'PY'
 import sys, xml.etree.ElementTree as ET
 radice = ET.parse(sys.argv[1]).getroot()
 for dc in radice.findall('domain-config'):
     ps = dc.find('pin-set')
+    # FL-47: un domain-config SENZA pin-set non si salta piu' in silenzio. Prima
+    # spariva dall'elenco, quindi un pin-set rimosso (o mai messo) non veniva
+    # verificato da nessuno e lo script usciva verde: la stessa forma di guasto
+    # silenzioso che questo controllo esiste per intercettare.
     if ps is None:
+        for d in dc.findall('domain'):
+            print('|'.join([d.text.strip(), '', '']))  # nessun pin: lo segnala lo shell
         continue
     for d in dc.findall('domain'):
         pin = [p.text.strip() for p in ps.findall('pin') if p.text]
@@ -38,6 +45,14 @@ for dc in radice.findall('domain-config'):
         print('|'.join([d.text.strip(), ps.get('expiration', ''), ','.join(pin)]))
 PY
 )
+
+# FL-47: se l'estrazione non trova NESSUN dominio il controllo non ha verificato
+# niente, e uscire verdi in quello stato e' peggio che non avere il controllo:
+# dice "pin a posto" su un file che potrebbe non avere piu' un solo pin.
+if [ -z "$domini" ]; then
+    echo "::error::nessun dominio con pin-set in $CONFIG: il controllo non ha verificato nulla"
+    exit 1
+fi
 
 while IFS='|' read -r host scadenza pin_attesi; do
     [ -n "$host" ] || continue
