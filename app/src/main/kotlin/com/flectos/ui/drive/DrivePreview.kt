@@ -66,6 +66,19 @@ import com.flectos.R
 fun DrivePreviewDialog(data: PreviewData, onDismiss: () -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val context = androidx.compose.ui.platform.LocalContext.current
+        // FL-83: se l'apertura esterna fallisce (nessuna root del FileProvider
+        // copre il file, oppure nessuna app sa aprire quel MIME) va DETTO.
+        // Prima l'errore finiva in un `runCatching` senza `onFailure`: l'utente
+        // toccava «apri con app esterna» e non succedeva niente, senza sapere
+        // perche'. Lo stato vive qui, e tutte le vie di apertura lo aggiornano.
+        var erroreApertura by remember { mutableStateOf(false) }
+        val apriEsternamente: () -> Unit = {
+            // Ogni tentativo riparte pulito: senza questo, un errore del primo
+            // tentativo resterebbe a schermo anche se il secondo riesce, e
+            // direbbe una cosa falsa.
+            erroreApertura = false
+            if (!openExternally(context, data)) erroreApertura = true
+        }
         Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 // Barra superiore
@@ -81,10 +94,18 @@ fun DrivePreviewDialog(data: PreviewData, onDismiss: () -> Unit) {
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    IconButton(onClick = { openExternally(context, data) }) { Icon(
+                    IconButton(onClick = apriEsternamente) { Icon(
                         Icons.AutoMirrored.Filled.OpenInNew,
                         stringResource(R.string.drive_open_external)
                     ) }
+                }
+                if (erroreApertura) {
+                    Text(
+                        stringResource(R.string.drive_open_external_failed),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
                 }
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                     when (data.category) {
@@ -105,8 +126,8 @@ fun DrivePreviewDialog(data: PreviewData, onDismiss: () -> Unit) {
                             },
                             modifier = Modifier.fillMaxWidth().height(320.dp),
                         )
-                        "pdf" -> PdfPreview(data.file, onFallback = { openExternally(context, data) })
-                        else -> ExternalOnly(onOpen = { openExternally(context, data) })
+                        "pdf" -> PdfPreview(data.file, onFallback = apriEsternamente)
+                        else -> ExternalOnly(onOpen = apriEsternamente)
                     }
                 }
             }
@@ -234,7 +255,19 @@ private fun DriveAudioPlayer(path: String) {
     }
 }
 
-private fun openExternally(context: android.content.Context, data: PreviewData) {
+/**
+ * Apre il file decifrato con un'app esterna e dice se ci e' riuscita (FL-83).
+ *
+ * Torna `false` quando l'apertura non parte, per due motivi diversi:
+ *  - `FileProvider.getUriForFile` lancia `IllegalArgumentException` se nessuna
+ *    root di `file_paths.xml` copre il file (era il caso di `drive_preview/`);
+ *  - `startActivity`/`createChooser` lanciano `ActivityNotFoundException` se
+ *    nessuna app installata gestisce il MIME.
+ *
+ * Il chiamante DEVE mostrare l'errore: inghiottirlo rendeva la condivisione un
+ * no-op silenzioso, e l'utente non sapeva ne' cosa era successo ne' cosa fare.
+ */
+private fun openExternally(context: android.content.Context, data: PreviewData): Boolean =
     runCatching {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", data.file)
         val intent = Intent(Intent.ACTION_VIEW).apply {
@@ -248,5 +281,4 @@ private fun openExternally(context: android.content.Context, data: PreviewData) 
         context.startActivity(
             Intent.createChooser(intent, context.getString(R.string.chat_open_with))
         )
-    }
-}
+    }.isSuccess

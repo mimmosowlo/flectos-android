@@ -3,4 +3,12 @@
     <!-- Media E2E decifrati temporaneamente in cache, condivisi via FileProvider
          verso app esterne (apertura di video/file). -->
     <cache-path name="enc_media" path="enc_media/" />
+
+    <!-- FL-83: anteprime del Drive decifrate in cache da `DriveViewModel`, che le
+         scrive in `cacheDir/drive_preview/`. La root `enc_media/` qui sopra NON
+         copre quel percorso: senza questa riga `FileProvider.getUriForFile` lancia
+         `IllegalArgumentException` e la condivisione con un'app esterna resta un
+         no-op silenzioso. La root resta STRETTA a `drive_preview/`: un
+         `path="."` esporrebbe l'intera cache dell'app, che non serve a nessuno. -->
+    <cache-path name="drive_preview" path="drive_preview/" />
 </paths>

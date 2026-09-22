@@ -572,6 +572,7 @@
     <string name="drive_download_failed">Download failed</string>
     <string name="drive_create_file_failed">Could not create the file</string>
     <string name="drive_open_external">Open with another app</string>
+    <string name="drive_open_external_failed">Could not open the file with another app. You can download it and open it from your file manager.</string>
     <string name="drive_text_unreadable">⚠️ Could not read the text.</string>
     <string name="drive_preview_unavailable">Preview not available for this file type.</string>
     <string name="drive_playing">Playing…</string>

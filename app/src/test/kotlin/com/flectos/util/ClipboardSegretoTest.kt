@@ -54,6 +54,31 @@ class ClipboardSegretoTest {
         )
     }
 
+    /**
+     * FL-83: la marca "sensibile" deve esserci anche SOTTO Android 13.
+     *
+     * `android.content.extra.IS_SENSITIVE` esiste nel framework da API 33, ma e'
+     * solo un extra dentro un `PersistableBundle`: la chiave e' una stringa, e un
+     * consumatore che la conosce la vede anche su API 26-32. Prima del fix l'intero
+     * blocco stava dentro `if (SDK_INT >= TIRAMISU)`, quindi su API 30 il clip
+     * usciva NUDO. Qui si fissa API 30, cioe' esattamente il caso che il
+     * version-gate sbagliava, e si legge la chiave come stringa letterale (la
+     * costante del framework non esiste a compile-time sotto 33).
+     */
+    @Test
+    @Config(sdk = [30])
+    fun `il clip e marcato SENSITIVE anche sotto Android 13`() {
+        copiaSegretoNegliAppunti(context, "nsec", "nsec1esempio")
+        shadowOf(Looper.getMainLooper()).idle()
+
+        val extras = clipboard.primaryClipDescription?.extras
+        assertTrue(
+            "manca l'extra sensibile su API 30: il clip resta nudo e la sola " +
+                "protezione e' lo svuotamento a 30 secondi",
+            extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true,
+        )
+    }
+
     @Test
     fun `dopo la finestra la clipboard viene svuotata`() {
         copiaSegretoNegliAppunti(context, "nsec", "nsec1esempio")
