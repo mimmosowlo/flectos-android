@@ -53,6 +53,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
+import com.flectos.util.bloccaTocchiDaFinestreOscurate
 
 @AndroidEntryPoint
 class MainActivity : AppCompatActivity() {
@@ -229,6 +230,12 @@ class MainActivity : AppCompatActivity() {
             WindowManager.LayoutParams.FLAG_SECURE,
             WindowManager.LayoutParams.FLAG_SECURE
         )
+        // FL-75 (audit 2026-09-21): FLAG_SECURE protegge dallo SGUARDO (screenshot,
+        // anteprima nei recenti), questo protegge dal TOCCO: un overlay invisibile
+        // sopra un pulsante che l'utente crede di premere per un'altra ragione. Da
+        // API 31 il sistema lo fa da sé per le app con target S+, su 26-30 è l'unica
+        // difesa.
+        bloccaTocchiDaFinestreOscurate(window)
         enableEdgeToEdge()
 
         amberLauncher = registerForActivityResult(
