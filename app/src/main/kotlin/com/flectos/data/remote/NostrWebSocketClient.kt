@@ -31,6 +31,27 @@ private const val INITIAL_RETRY_MS = 1_000L
 // gestirà il prossimo tentativo.
 private const val NIP65_FETCH_TIMEOUT_MS = 4_000L
 
+/**
+ * FL-42 (audit 2026-09-21): tetto ai frame in ingresso, in CARATTERI, prima del
+ * parse JSON.
+ *
+ * Un relay ostile può mandare frame enormi: il parse e le allocazioni li paghiamo
+ * noi, e prima di qualunque verifica che possa dire "non mi interessa". Il tetto è
+ * AMPIO di proposito — il nostro stesso inbox Durable Object accetta eventi fino a
+ * 128 KB e un kind:39101 di un gruppo grande li supera — ma 512 KB chiudono la
+ * porta a un frame da decine di MB.
+ *
+ * Limite dichiarato: il controllo è sul testo già consegnato da OkHttp, quindi NON
+ * copre la memoria che il client HTTP spende per bufferizzare il frame in arrivo
+ * (per quello servirebbe un reader custom). Copre il parse e le nostre
+ * allocazioni, che sono la parte misurabile senza un device.
+ */
+internal const val MAX_FRAME_CHARS = 512 * 1024
+
+/** Decisione pura, per i test: un frame di [caratteri] è ammesso? */
+internal fun frameAmmesso(caratteri: Int, massimo: Int = MAX_FRAME_CHARS): Boolean =
+    caratteri <= massimo
+
 // Riconnessione a due fasce. La prima è rapida (1,2,4…32s) e copre il caso comune:
 // rete che balla, relay che si riavvia, passaggio wifi/mobile. Dopo FAST_ATTEMPTS
 // fallimenti consecutivi il relay è verosimilmente giù o irraggiungibile da questa
@@ -335,6 +356,12 @@ class NostrRelayConnection(
     }
 
     private suspend fun handleMessage(text: String) {
+        // FL-42: prima del parse, non dopo. Vedi `MAX_FRAME_CHARS` per il perché
+        // del valore e per il limite di questa difesa.
+        if (!frameAmmesso(text.length)) {
+            onLog("frame ignorato: ${text.length} caratteri (oltre $MAX_FRAME_CHARS)")
+            return
+        }
         try {
             val array = JsonParser.parseString(text).asJsonArray
             when (array[0].asString) {

@@ -170,6 +170,9 @@ class StringheHardcodedTest {
         // Errori di backup e ripristino: li mostra `SettingsViewModel` come DETTAGLIO dentro `settings_backup_*`, mai da soli.
         "com/flectos/data/backup/BackupRepository.kt" to setOf(
             "nickname",
+            // FL-46: la coda tecnica che spiega il rifiuto. Come le altre di questo
+            // file, sta DENTRO `settings_backup_*`, non al posto suo.
+            "Blossom server non https, download rifiutato",
         ),
         // Invariante di programmazione: il DB non e' ancora aperto, e chi legge quella riga e' chi sviluppa.
         "com/flectos/data/local/DatabaseHolder.kt" to setOf(
@@ -196,6 +199,8 @@ class StringheHardcodedTest {
             "Publish effimero completato",
             "addRelay ignorato: connessione già presente",
             "Profile fetch completato",
+            // FL-42: riga del diario, non passa da nessuna schermata.
+            "frame ignorato:",
         ),
         // Nomi di campi JSON e la stringa di conferma del protocollo. Nessuno dei
         // quattro e' una frase: sono i nomi con cui il corpo della richiesta e

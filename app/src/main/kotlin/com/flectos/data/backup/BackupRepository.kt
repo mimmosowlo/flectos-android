@@ -37,6 +37,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.flectos.util.leggiCorpoConTetto
 
 private const val TAG = "Backup"
 
@@ -67,6 +68,13 @@ private const val TAG = "Backup"
  * 3. lastBackupInfo: legge il puntatore per mostrare "Ultimo backup: 3 ore fa".
  */
 @Singleton
+/**
+ * Tetto al blob di backup scaricato. Allineato a `MAX_MEDIA_BYTES` di
+ * `BlossomUploader` (100 MB): è l'ordine di grandezza del blob più grande che
+ * l'app tratta, quindi non taglia un backup legittimo e ferma uno stream infinito.
+ */
+private const val MAX_BACKUP_BYTES = 100L * 1024 * 1024
+
 class BackupRepository @Inject constructor(
     private val messageDao: MessageDao,
     private val contactDao: ContactDao,
@@ -446,7 +454,19 @@ class BackupRepository @Inject constructor(
 
     private suspend fun downloadBlob(server: String, sha256: String): ByteArray {
         // Il download da Blossom è un GET diretto sul blob URL (costruzione BUD-02).
-        val url = "${server.trimEnd('/')}/$sha256"
+        //
+        // FL-46 (audit 2026-09-21): due controlli che prima non c'erano.
+        //  - SCHEMA: `server` arriva dal puntatore del backup. Senza controllo un
+        //    `http://` farebbe scaricare il backup in chiaro (ciphertext e
+        //    metadati in transito), e uno schema non-http porterebbe OkHttp a
+        //    errori oscuri invece che a un rifiuto esplicito.
+        //  - DIMENSIONE: `body.bytes()` senza tetto si tiene in memoria tutto ciò
+        //    che il server manda, e il server lo sceglie lui.
+        val base = server.trimEnd('/')
+        if (!base.startsWith("https://")) {
+            throw Exception("Blossom server non https, download rifiutato")
+        }
+        val url = "$base/$sha256"
         val req = Request.Builder().url(url)
             .header("Accept", "application/octet-stream")
             .get()
@@ -454,7 +474,8 @@ class BackupRepository @Inject constructor(
         val res = okHttpClient.newCall(req).execute()
         res.use {
             if (!it.isSuccessful) throw Exception("Blossom download failed: HTTP ${it.code}")
-            return it.body?.bytes() ?: throw Exception("Empty download body")
+            val body = it.body ?: throw Exception("Empty download body")
+            return leggiCorpoConTetto(body, MAX_BACKUP_BYTES, "Backup")
         }
     }
 
