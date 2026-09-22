@@ -241,7 +241,7 @@ dependencies {
 
     // Test harness JVM-only (no instrumented). Per i moduli puri (logica di trust,
     // anti-rollback) basta JUnit.
-    testImplementation("junit:junit:4.13.2")
+    testImplementation(libs.junit)
     // Robolectric serve a UNA cosa sola: `android.util.Base64`, usata da Nip44 per
     // il payload NIP-44. Senza, i vettori ufficiali di decifratura e il payload
     // d'oro condiviso col web non sono eseguibili in JVM puro.
@@ -251,7 +251,7 @@ dependencies {
     // di test: un decoder anche solo piu' severo su padding o spazi renderebbe
     // illeggibile cio' che oggi si legge. Robolectric esegue invece la VERA
     // implementazione AOSP, quindi il comportamento spedito non cambia di una riga.
-    testImplementation("org.robolectric:robolectric:4.16.1")
+    testImplementation(libs.robolectric)
     screenshotTestImplementation(libs.compose.ui.tooling)
     screenshotTestImplementation(libs.screenshot.validation.api)
 }
