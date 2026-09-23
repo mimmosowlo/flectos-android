@@ -40,9 +40,25 @@ hilt-navigation-compose = "1.3.0"
 activity-compose = "1.13.0"
 datastore = "1.2.1"
 sqlcipher = "4.17.0"
-# libwebrtc precompilata, fork mantenuta da LiveKit e flutter-webrtc.
+# FL-79 (audit 2026-09-21): libwebrtc precompilata, fork mantenuta da LiveKit e
+# flutter-webrtc. E' un AAR che porta dentro la libreria nativa: qui non si
+# compila dai sorgenti, quindi la provenienza non e' il codice, e' il BINARIO, e
+# il binario si verifica col pin in `gradle/verification-metadata.xml`: Gradle lo
+# confronta a ogni build, e un artefatto diverso da quello pinnato fa fallire la
+# build (stessa macchina del `gradle-wrapper.jar` di FL-69).
+#
 # Il numero segue la milestone Chromium (150 = M150): serve a sapere quale
-# upstream si sta eseguendo quando esce una CVE su WebRTC.
+# upstream si sta eseguendo quando esce una CVE su WebRTC. Il canale di advisory
+# da seguire e' il fork webrtc-sdk/webrtc — pagina delle Security Advisories e un
+# branch per milestone, perche' non pubblica Release. I canali e la procedura di
+# bump stanno nel README, sotto "Security / Sicurezza".
+#
+# REGOLA: la versione qui e il componente pinnato in
+# `gradle/verification-metadata.xml` si muovono INSIEME, rigenerando il pin con
+# `./gradlew --write-verification-metadata sha256 ...`. Se divergono — cioe' se si
+# bumpa la versione e ci si dimentica il pin, o viceversa — il test
+# `LibwebrtcProvenienzaTest` fallisce. E' il suo unico scopo: impedire un bump
+# fatto a meta'.
 webrtc = "150.7871.01"
 sqlite = "2.6.2"
 biometric = "1.1.0"

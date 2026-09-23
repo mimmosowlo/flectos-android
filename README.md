@@ -251,6 +251,107 @@ issue.
 Hai trovato una vulnerabilità? Segnalala in privato prima di aprire una
 issue pubblica.
 
+### libwebrtc: the prebuilt native dependency / la dipendenza nativa precompilata
+
+`io.github.webrtc-sdk:android` is a **prebuilt AAR that carries a native
+library** (`jni/<abi>/libjingle_peerconnection_so.so`, four ABIs). Nothing in
+this repository compiles WebRTC from source, so the provenance that matters is
+the provenance of the **binary**. It arrives from Maven Central, published by the
+`webrtc-sdk/webrtc` fork, and its version tracks the **Chromium milestone**:
+`150.7871.01` is M150, the Chromium 150 branch upstream. That number is the link
+back: when a WebRTC CVE is fixed in Chromium, it is how you find out whether this
+build already contains the fix.
+
+**Advisory channels to follow:**
+
+- [Security advisories of `webrtc-sdk/webrtc`](https://github.com/webrtc-sdk/webrtc/security/advisories)
+  — the fork published as `io.github.webrtc-sdk`. It publishes no GitHub
+  *Releases* and no tags; what exists is one branch per milestone, so the branch
+  to watch for M150 is
+  [`m150_release`](https://github.com/webrtc-sdk/webrtc/tree/m150_release).
+- [Releases of `flutter-webrtc/flutter-webrtc`](https://github.com/flutter-webrtc/flutter-webrtc/releases)
+  — the other fork that consumes exactly this artifact
+  (`io.github.webrtc-sdk:android:150.7871.01` in its `android/build.gradle`), so
+  its release notes are where a bump of the prebuilt is announced first.
+- [Chrome Releases](https://chromereleases.googleblog.com/) — Google's release
+  feed for Chrome/Chromium. WebRTC fixes ship inside the milestone updates listed
+  there, with the CVE ids.
+
+**Bumping the version:**
+
+1. Change `webrtc = "..."` in `gradle/libs.versions.toml`.
+2. Regenerate the checksum pin:
+   ```sh
+   ./gradlew --write-verification-metadata sha256 test lint assembleDebug assembleRelease
+   ```
+   Gradle updates `gradle/verification-metadata.xml` in place — it keeps the pins
+   it already has and adds the new artifact — so the diff shows only the lines of
+   the new version. Read that diff before committing it.
+3. Run the suite: `./gradlew test` (and `assembleRelease`, because R8 runs only
+   there).
+4. If the bump changes the API, update the call sites: they are under
+   `app/src/main/kotlin/com/flectos/domain/calls/`, and `WebRtcFactory.kt` is the
+   one that builds the peer connection.
+5. Write the milestone and the reason in the comment above the version in the
+   catalog, the way it is written today: the next bump starts by reading it.
+
+The checksum check is **automatic**: Gradle reads
+`gradle/verification-metadata.xml` on every build, so an artifact other than the
+pinned one fails the build with a dependency-verification error. The Kotlin test
+`LibwebrtcProvenienzaTest` fails even earlier, on `./gradlew test`, if the version
+in the catalog and the component pinned in that file diverge.
+
+**Italiano**
+
+`io.github.webrtc-sdk:android` è un **AAR precompilato che porta una libreria
+nativa** (`jni/<abi>/libjingle_peerconnection_so.so`, quattro ABI). Qui WebRTC
+non si compila dai sorgenti, quindi la provenienza che conta è quella del
+**binario**. Arriva da Maven Central, pubblicato dal fork `webrtc-sdk/webrtc`, e
+la sua versione segue la **milestone Chromium**: `150.7871.01` è la M150, il
+branch Chromium 150 a monte. È quel numero il legame con l'upstream: quando una
+CVE di WebRTC viene corretta in Chromium, è così che si risale a sapere se questa
+build la contiene già.
+
+**Canali di advisory da seguire:**
+
+- [Security advisories di `webrtc-sdk/webrtc`](https://github.com/webrtc-sdk/webrtc/security/advisories)
+  — il fork pubblicato come `io.github.webrtc-sdk`. Non pubblica *Release* GitHub
+  né tag; quello che esiste è un branch per milestone, quindi il branch da
+  guardare per la M150 è
+  [`m150_release`](https://github.com/webrtc-sdk/webrtc/tree/m150_release).
+- [Release di `flutter-webrtc/flutter-webrtc`](https://github.com/flutter-webrtc/flutter-webrtc/releases)
+  — l'altro fork che consuma esattamente questo artefatto
+  (`io.github.webrtc-sdk:android:150.7871.01` nel suo `android/build.gradle`),
+  quindi le sue note di rilascio sono il posto dove un bump del precompilato si
+  vede per primo.
+- [Chrome Releases](https://chromereleases.googleblog.com/) — il feed delle
+  release di Chrome/Chromium. Le correzioni WebRTC viaggiano dentro gli
+  aggiornamenti di milestone elencati lì, con gli id CVE.
+
+**Procedura di aggiornamento:**
+
+1. Si cambia `webrtc = "..."` in `gradle/libs.versions.toml`.
+2. Si rigenera il pin dei checksum:
+   ```sh
+   ./gradlew --write-verification-metadata sha256 test lint assembleDebug assembleRelease
+   ```
+   Gradle aggiorna `gradle/verification-metadata.xml` sul posto — conserva i pin
+   che ci sono già e aggiunge il nuovo artefatto — quindi il diff mostra solo le
+   righe della versione nuova. Va letto prima di committare.
+3. Si esegue la suite: `./gradlew test` (e `assembleRelease`, perché R8 gira solo
+   lì).
+4. Se il bump cambia API, si aggiornano le chiamate: stanno sotto
+   `app/src/main/kotlin/com/flectos/domain/calls/`, e `WebRtcFactory.kt` è quella
+   che costruisce la peer connection.
+5. Si annotano milestone e motivo nel commento sopra la versione, nel catalog,
+   come è scritto oggi: il bump successivo comincia leggendo quel commento.
+
+La verifica del checksum è **automatica**: Gradle legge
+`gradle/verification-metadata.xml` a ogni build, quindi un artefatto diverso da
+quello pinnato fa fallire la build con un errore di dependency verification. E il
+test `LibwebrtcProvenienzaTest` fallisce ancora prima, con `./gradlew test`, se la
+versione nel catalog e il componente pinnato in quel file divergono.
+
 ---
 
 ## License / Licenza
