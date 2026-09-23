@@ -252,6 +252,18 @@ dependencies {
     // illeggibile cio' che oggi si legge. Robolectric esegue invece la VERA
     // implementazione AOSP, quindi il comportamento spedito non cambia di una riga.
     testImplementation(libs.robolectric)
+    // Test STRUMENTATI (FL-73). Girano sul device o sull'emulatore
+    // (`./gradlew :app:connectedDebugAndroidTest`), non in JVM: sono l'unico posto
+    // dove SQLCipher apre un file vero, l'AndroidKeyStore custodisce una chiave
+    // vera e la cache dell'app e' un filesystem vero. In JVM quei tre moduli sono
+    // finti, ed e' esattamente il buco che FL-73 segnalava.
+    //
+    // Il runner e' gia' dichiarato in `defaultConfig`
+    // (`androidx.test.runner.AndroidJUnitRunner`): senza queste due dipendenze
+    // non ci sarebbe niente da eseguire, senza il runner l'instrumentazione non
+    // partirebbe.
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
     screenshotTestImplementation(libs.compose.ui.tooling)
     screenshotTestImplementation(libs.screenshot.validation.api)
 }

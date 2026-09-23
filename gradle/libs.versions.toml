@@ -32,6 +32,14 @@ bouncycastle = "1.85"
 # aggiorna quando aggiorna le altre.
 junit = "4.13.2"
 robolectric = "4.16.1"
+# FL-73 (audit 2026-09-21): i test STRUMENTATI, quelli che girano su un device o
+# su un emulatore. Sono l'unico posto dove SQLCipher, l'AndroidKeyStore e i file
+# della cache dell'app si provano DAVVERO: in JVM (Robolectric) sono finti, e i
+# moduli che FL-73 segnala come scoperti stanno esattamente lì.
+# Versioni: le ultime release stabili sulla Google Maven (verificate il
+# 2026-09-23, `maven-metadata.xml` del gruppo).
+androidx-test-runner = "1.7.0"
+androidx-test-ext-junit = "1.3.0"
 zxing = "3.5.3"
 coroutines = "1.11.0"
 coil = "3.2.0"
@@ -90,6 +98,13 @@ retrofit-gson = { group = "com.squareup.retrofit2", name = "converter-gson", ver
 bouncycastle = { group = "org.bouncycastle", name = "bcprov-jdk18on", version.ref = "bouncycastle" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
+# FL-73: le due dipendenze dei test strumentati. `runner` e' l'esecutore che
+# Android avvia sul device (`androidx.test.runner.AndroidJUnitRunner`, gia'
+# dichiarato in `defaultConfig`); `ext-junit` da' `AndroidJUnit4` e
+# `ApplicationProvider`. Sono `androidTestImplementation`, quindi NON entrano
+# nell'APK di release.
+androidx-test-runner = { group = "androidx.test", name = "runner", version.ref = "androidx-test-runner" }
+androidx-test-ext-junit = { group = "androidx.test.ext", name = "junit", version.ref = "androidx-test-ext-junit" }
 # F-73: prima dichiarato inline in build.gradle.kts, bypassando il catalogo.
 zxing = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
 coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
