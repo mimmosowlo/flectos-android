@@ -52,6 +52,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -215,6 +216,7 @@ fun SettingsScreen(
     // Descrittore, non frase: vedi `ErroreUi`.
     var biometricOpError by remember { mutableStateOf<ErroreUi?>(null) }
     val context = LocalContext.current
+    val stringResources = LocalResources.current
     // Letto una volta sola: il file non cambia mentre la schermata è aperta, e
     // rileggerlo a ogni ricomposizione sarebbe I/O inutile sul thread di UI.
     val lastCrash = remember { com.flectos.CrashLog.read(context) }
@@ -306,7 +308,7 @@ fun SettingsScreen(
                                                 type = "text/plain"
                                             }
                                             context.startActivity(
-                                                Intent.createChooser(shareIntent, context.getString(R.string.settings_share_npub))
+                                                Intent.createChooser(shareIntent, stringResources.getString(R.string.settings_share_npub))
                                             )
                                         }
                                     )
@@ -1311,7 +1313,7 @@ fun SettingsScreen(
                                                 showSettingsBiometricPrompt(
                                                     context = context,
                                                     cipher = cipher,
-                                                    title = context.getString(R.string.settings_biometric_enable),
+                                                    title = stringResources.getString(R.string.settings_biometric_enable),
                                                     onSuccess = { viewModel.completeBiometricEnable(it) },
                                                     onError = { biometricOpError = it }
                                                 )
@@ -1330,7 +1332,7 @@ fun SettingsScreen(
                                                 showSettingsBiometricPrompt(
                                                     context = context,
                                                     cipher = cipher,
-                                                    title = context.getString(R.string.settings_biometric_disable),
+                                                    title = stringResources.getString(R.string.settings_biometric_disable),
                                                     onSuccess = { viewModel.completeDisableBiometric(it) },
                                                     onError = { biometricOpError = it }
                                                 )
@@ -1471,7 +1473,7 @@ fun SettingsScreen(
                     // LoginScreen: e' un diagnostico di un'app di messaggistica
                     // cifrata, non un testo qualsiasi, e restava negli appunti a
                     // disposizione di chiunque li legga.
-                    val clip = ClipData.newPlainText(context.getString(R.string.clip_label_crash), lastCrash).apply {
+                    val clip = ClipData.newPlainText(stringResources.getString(R.string.clip_label_crash), lastCrash).apply {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                             description.extras = PersistableBundle().apply {
                                 putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
@@ -1521,7 +1523,7 @@ fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.clip_label_relay_log), viewModel.relayLogAsText()))
+                    clipboard.setPrimaryClip(ClipData.newPlainText(stringResources.getString(R.string.clip_label_relay_log), viewModel.relayLogAsText()))
                     showRelayLog = false
                 }) { Text(stringResource(R.string.settings_copy_all)) }
             },

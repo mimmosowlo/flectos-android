@@ -1,5 +1,6 @@
 package com.flectos.domain.crypto
 
+import com.flectos.domain.groups.ROSTER_FUTURE_TOLERANCE_SEC
 import com.flectos.domain.model.NostrEvent
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
@@ -15,7 +16,7 @@ import javax.inject.Singleton
  * del web (RUMOR_FUTURE_TOLERANCE_SEC in src/lib/nostr/nip17.ts): 15 minuti
  * coprono l'orologio storto di un dispositivo, non un timestamp inventato.
  */
-private const val RUMOR_FUTURE_TOLERANCE_SEC = 15L * 60
+private const val RUMOR_FUTURE_TOLERANCE_SEC = ROSTER_FUTURE_TOLERANCE_SEC
 
 class Nip17 @Inject constructor(
     private val nip44: Nip44,
@@ -109,22 +110,23 @@ class Nip17 @Inject constructor(
         recipientPubkeyHex: String,
         replyToId: String? = null,
         file: FileMeta? = null,
-        expiration: Long? = null
+        expiration: Long? = null,
+        rumorCreatedAt: Long? = null
     ): GiftWrapPair = when {
         keyManager.isAmberLogin() ->
             createGiftWrapsWithSigner(content, senderPubkeyHex, recipientPubkeyHex, replyToId, file,
                 signFn = { signer.signEvent(it) },
                 encryptFn = { pt, pub -> signer.nip44Encrypt(pt, pub) },
-                expiration = expiration)
+                expiration = expiration, rumorCreatedAt = rumorCreatedAt)
         keyManager.isNip46Login() ->
             createGiftWrapsWithSigner(content, senderPubkeyHex, recipientPubkeyHex, replyToId, file,
                 signFn = { nip46Signer.signEvent(it) },
                 encryptFn = { pt, pub -> nip46Signer.nip44Encrypt(pt, pub) },
-                expiration = expiration)
+                expiration = expiration, rumorCreatedAt = rumorCreatedAt)
         else -> {
             val priv = keyManager.getPrivateKeyHex()
                 ?: error("Nessuna chiave privata e login non-Amber/NIP-46")
-            createGiftWraps(content, priv, senderPubkeyHex, recipientPubkeyHex, replyToId, file, expiration)
+            createGiftWraps(content, priv, senderPubkeyHex, recipientPubkeyHex, replyToId, file, expiration, rumorCreatedAt)
         }
     }
 
@@ -197,9 +199,10 @@ class Nip17 @Inject constructor(
         recipientPubkeyHex: String,
         replyToId: String? = null,
         file: FileMeta? = null,
-        expiration: Long? = null
+        expiration: Long? = null,
+        rumorCreatedAt: Long? = null
     ): GiftWrapPair {
-        val timestamp = System.currentTimeMillis() / 1000
+        val timestamp = rumorCreatedAt ?: (System.currentTimeMillis() / 1000)
         val rumor = buildRumor(content, senderPubkeyHex, recipientPubkeyHex, timestamp, replyToId, file)
         val wrapTags = expirationWrapTags(expiration)
         // Seal per il destinatario: Rumor cifrato per recipientPubkeyHex.
@@ -299,9 +302,10 @@ class Nip17 @Inject constructor(
         file: FileMeta?,
         signFn: suspend (String) -> String,
         encryptFn: suspend (String, String) -> String,
-        expiration: Long? = null
+        expiration: Long? = null,
+        rumorCreatedAt: Long? = null
     ): GiftWrapPair {
-        val timestamp = System.currentTimeMillis() / 1000
+        val timestamp = rumorCreatedAt ?: (System.currentTimeMillis() / 1000)
         val rumor = buildRumor(content, senderPubkeyHex, recipientPubkeyHex, timestamp, replyToId, file)
         val rumorJson = serializeRumor(rumor)
         val wrapTags = expirationWrapTags(expiration)

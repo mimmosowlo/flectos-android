@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -50,6 +51,7 @@ fun LockScreen(
     onLogout: () -> Unit,
 ) {
     val context = LocalContext.current
+    val stringResources = LocalResources.current
     var authError by remember { mutableStateOf<String?>(null) }
     var keyInvalidated by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -63,10 +65,10 @@ fun LockScreen(
                 viewModel.prepareDecryptCipher()
             } catch (e: KeyPermanentlyInvalidatedException) {
                 keyInvalidated = true
-                authError = context.getString(R.string.lock_biometric_changed)
+                authError = stringResources.getString(R.string.lock_biometric_changed)
                 return@launch
             } catch (e: Exception) {
-                authError = context.getString(
+                authError = stringResources.getString(
                     R.string.lock_biometric_prepare_error,
                     e.message.orEmpty()
                 )
@@ -74,7 +76,7 @@ fun LockScreen(
             }
 
             if (prepared == null) {
-                authError = context.getString(R.string.lock_biometric_missing)
+                authError = stringResources.getString(R.string.lock_biometric_missing)
                 keyInvalidated = true
                 return@launch
             }

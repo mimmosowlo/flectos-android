@@ -181,6 +181,16 @@ class GroupRosterTrustPolicyTest {
     }
 
     @Test
+    fun `legacy replay is rejected against versioned baseline but fresh legacy still applies`() {
+        for (timestamp in listOf(99L, 100L)) {
+            assertEquals(RosterUpdateVerdict.Reject(RosterUpdateRejectReason.STALE_ROSTER),
+                verdict(incomingCreatedAt = timestamp, lastAppliedCreatedAt = 100, payloadDeclaresVersion = false))
+        }
+        assertEquals(RosterUpdateVerdict.Apply,
+            verdict(incomingCreatedAt = 101, lastAppliedCreatedAt = 100, payloadDeclaresVersion = false))
+    }
+
+    @Test
     fun `post-migrazione - payload senza versione rifiutato`() {
         assertEquals(
             RosterUpdateVerdict.Reject(RosterUpdateRejectReason.UNVERSIONED_ROSTER),

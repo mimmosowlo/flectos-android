@@ -55,6 +55,7 @@ import com.flectos.data.repository.GroupRepository
 import com.flectos.ui.theme.FlectosBrand
 import com.flectos.ui.theme.FlectosLogoChip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import android.widget.Toast
 import com.flectos.ui.chat.GroupViewModel
 import kotlinx.coroutines.delay
@@ -462,6 +463,7 @@ fun ConversationListScreen(
 
     if (showNewChatDialog) {
         val context = LocalContext.current
+        val stringResources = LocalResources.current
         NewChatDialog(
             onDismiss = { showNewChatDialog = false },
             onConfirm = { pubkey -> showNewChatDialog = false; onOpenChat(pubkey, null) },
@@ -475,13 +477,13 @@ fun ConversationListScreen(
                         is GroupRepository.JoinResult.RequestSent ->
                             Toast.makeText(
                                 context,
-                                context.getString(R.string.conv_request_sent, res.name),
+                                stringResources.getString(R.string.conv_request_sent, res.name),
                                 Toast.LENGTH_LONG
                             ).show()
                         is GroupRepository.JoinResult.Error ->
                             Toast.makeText(
                                 context,
-                                context.getString(res.messageRes),
+                                stringResources.getString(res.messageRes),
                                 Toast.LENGTH_LONG
                             ).show()
                     }

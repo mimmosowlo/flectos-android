@@ -3,12 +3,15 @@ package com.flectos.data.repository
 import android.content.Context
 import com.flectos.data.local.SecurePreferences
 import com.flectos.domain.crypto.KeystoreSecretCrypto
+import com.flectos.domain.groups.nextRosterCreatedAt
 import com.flectos.domain.groups.groupReplaceableKey
 import com.flectos.domain.groups.shouldApplyReplaceable
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.google.gson.reflect.TypeToken
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
@@ -55,6 +58,7 @@ class ReplaceableSyncStore @Inject constructor(
     private val gson: Gson = GsonBuilder().create()
     private val mapType = object : TypeToken<MutableMap<String, Long>>() {}.type
     private val ioMutex = Mutex()
+    private val writeMutex = Mutex()
 
     private suspend fun load(): MutableMap<String, Long> = ioMutex.withLock {
         val raw = prefs.getString(KEY) ?: return@withLock mutableMapOf()
@@ -64,7 +68,9 @@ class ReplaceableSyncStore @Inject constructor(
     }
 
     private suspend fun save(map: Map<String, Long>) = ioMutex.withLock {
-        prefs.edit().putString(KEY, gson.toJson(map)).apply()
+        withContext(Dispatchers.IO) {
+            check(prefs.edit().putString(KEY, gson.toJson(map)).commit()) { "Roster timeline persistence failed" }
+        }
     }
 
     /**
@@ -80,11 +86,24 @@ class ReplaceableSyncStore @Inject constructor(
         shouldApplyReplaceable(load()[key], createdAt)
 
     /** Registra l'adozione di [key] al [createdAt]. No-op se non più nuovo. */
-    suspend fun markApplied(key: String, createdAt: Long) {
+    suspend fun markApplied(key: String, createdAt: Long) = writeMutex.withLock {
+        // Il blob contiene TUTTI i gruppi: read-modify-write va serializzato,
+        // o due gruppi aggiornati insieme si cancellerebbero la baseline a vicenda.
         val map = load()
-        if (!shouldApplyReplaceable(map[key], createdAt)) return
-        map[key] = createdAt
+        if (shouldApplyReplaceable(map[key], createdAt)) {
+            map[key] = createdAt
+            save(map)
+        }
+    }
+
+    /** Riserva il timestamp prima dell'invio, per tutte le copie dello stesso update. */
+    suspend fun nextIssuedRoster(key: String, now: Long): Long = writeMutex.withLock {
+        val map = load()
+        val issuedKey = "$key:issued"
+        val timestamp = nextRosterCreatedAt(now, map[key], map[issuedKey])
+        map[issuedKey] = timestamp
         save(map)
+        timestamp
     }
 
     /** True se [key] è già stata adottata (esiste in store). Usato dai test. */

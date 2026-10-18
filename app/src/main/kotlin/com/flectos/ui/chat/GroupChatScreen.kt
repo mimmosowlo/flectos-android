@@ -192,7 +192,7 @@ fun GroupChatScreen(
                     },
                     actions = {
                         // Reazione: Tipo A se il messaggio ha rumorId, Tipo B sempre (target = id).
-                        if (selectedMessage?.let { wireKey(it) } != null) {
+                        if (!unconfirmed && !removed && selectedMessage?.let { wireKey(it) } != null) {
                             IconButton(onClick = {
                                 reactingTo = selectedMessage
                                 selectedMessage = null
@@ -205,7 +205,7 @@ fun GroupChatScreen(
                         // Elimina: messaggio proprio → scelta per me / per tutti; altrimenti locale.
                         IconButton(onClick = {
                             val sel = selectedMessage!!
-                            val canDeleteForAll = sel.isOwn && wireKey(sel) != null
+                            val canDeleteForAll = !unconfirmed && !removed && sel.isOwn && wireKey(sel) != null
                             if (canDeleteForAll) deleteDialogFor = sel
                             else groupViewModel.deleteMessage(sel.id)
                             selectedMessage = null
@@ -303,7 +303,7 @@ fun GroupChatScreen(
                             inputText = ""
                             replyTo = null
                         },
-                        enabled = selectedMessage == null,
+                        enabled = selectedMessage == null && !unconfirmed,
                         onSendMedia = { bytes, mime, name -> groupViewModel.sendMedia(bytes, mime, name) },
                         replyTo = replyTo,
                         replyToSenderLabel = when {

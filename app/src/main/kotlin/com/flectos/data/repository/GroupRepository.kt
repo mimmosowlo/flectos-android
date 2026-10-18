@@ -13,6 +13,7 @@ import com.flectos.data.local.entities.PendingGroupInviteEntity
 import com.flectos.data.notifications.AppStateTracker
 import com.flectos.R
 import com.flectos.data.notifications.NotificationHelper
+import com.flectos.data.remote.routeGroupGiftWraps
 import com.flectos.data.remote.NostrWebSocketClient
 import com.flectos.data.remote.Nip05Verifier
 import com.flectos.domain.crypto.Bech32
@@ -24,9 +25,6 @@ import com.flectos.domain.groups.GroupKeyLocalState
 import com.flectos.domain.groups.GroupKeyRejectReason
 import com.flectos.domain.groups.GroupKeyVerdict
 import com.flectos.domain.groups.RosterMember
-import com.flectos.domain.groups.RosterUpdateRejectReason
-import com.flectos.domain.groups.RosterUpdateVerdict
-import com.flectos.domain.groups.canApplyRosterUpdate
 import com.flectos.domain.groups.planInviteBootstrap
 import com.flectos.domain.model.NostrEvent
 import com.google.gson.Gson
@@ -77,6 +75,7 @@ class GroupRepository @Inject constructor(
     private val pendingInvites: PendingGroupInviteRepository,
     private val declinedInvites: DeclinedGroupInvitesStore,
     private val replaceableSync: ReplaceableSyncStore,
+    private val rosterUpdates: GroupRosterUpdates,
 ) {
 
     /** Risolve npub1…/hex/NIP-05 (nome@dominio) in pubkey hex lowercase, o null. */
@@ -128,9 +127,6 @@ class GroupRepository @Inject constructor(
         val me = keyManager.getPublicKeyHex() ?: return false
         return hiddenMessageDao.isHidden(messageId, me)
     }
-
-    private fun isForMe(event: NostrEvent, myPubkey: String): Boolean =
-        event.tags.any { it.size >= 2 && it[0] == "p" && it[1].equals(myPubkey, ignoreCase = true) }
 
     private fun routeToRecipient(toRecipient: NostrEvent, recipientPubkeyHex: String) {
         // skipOwnInbox DERIVATO dal destinatario, non assunto. Verso un ALTRO va
@@ -223,7 +219,8 @@ class GroupRepository @Inject constructor(
         val grp = groupDao.getGroupById(groupId)
         when (evaluateGroupSender(
             senderPubkey, groupDao.getMembersForGroup(groupId), keyManager.getPublicKeyHex(),
-            grp?.membersProvisional == true
+            grp?.membersProvisional == true,
+            groupUnconfirmed = grp?.unconfirmed == true,
         )) {
             SenderVerdict.DEFER -> {
                 bufferPendingGroupRumor(PendingGroupRumor(
@@ -290,6 +287,7 @@ class GroupRepository @Inject constructor(
         val expiresAt = event.tags.firstOrNull { it.firstOrNull() == "expiration" }?.getOrNull(1)?.toLongOrNull()
         if (expiresAt != null && expiresAt <= System.currentTimeMillis() / 1000) return
         val group = groupDao.getGroupById(groupId)
+        if (group != null && group.groupType != "large") return
         val keys = groupDao.getAllGroupKeys(groupId)
         if (group == null || keys.isEmpty()) {
             // Se l'utente è uscito dal gruppo, scarta invece di bufferizzare: il
@@ -387,48 +385,6 @@ class GroupRepository @Inject constructor(
             groupDao.incrementUnread(groupId)
             notificationHelper.showMessageNotification(groupId, group.name)
         }
-    }
-
-    /** DEFER = lista membri non ancora nota: bufferizza e rivaluta, non scartare. */
-    private enum class SenderVerdict { ACCEPT, REJECT, DEFER }
-
-    /**
-     * Il mittente è un membro CORRENTE del gruppo?
-     *
-     * Serve perché saper decifrare non prova l'appartenenza: nel Tipo B possedere la
-     * group key basta, e un espulso che se l'è tenuta scriverebbe nel gruppo per
-     * sempre. Nel Tipo A non serve nemmeno quello — un rumor con tag ["g"] arriva
-     * come DM diretto, quindi chiunque conosca il groupId (sta nei link d'invito)
-     * potrebbe iniettare messaggi in quella conversazione.
-     *
-     * Funzione pura: lo stato lo raccoglie il chiamante. Allineata a
-     * groupMembershipTrust.evaluateGroupSender del sito.
-     */
-    private fun evaluateGroupSender(
-        senderPubkey: String,
-        localMembers: List<GroupMemberEntity>,
-        myPubkey: String?,
-        /**
-         * La lista locale e' ancora quella minima di bootstrap ({invitante, noi}),
-         * perche' il gruppo e' nato da un invito e l'admin non ha ancora confermato
-         * i membri veri (fix F3). In quello stato "non nella lista" non significa
-         * "non e' membro": significa "non lo so ancora".
-         */
-        membersProvisional: Boolean = false
-    ): SenderVerdict = when {
-        // I propri eventi sempre accettati: la self-copy resta leggibile anche se
-        // per qualsiasi motivo non risultiamo nella lista locale.
-        myPubkey != null && senderPubkey.equals(myPubkey, ignoreCase = true) -> SenderVerdict.ACCEPT
-        // Lista mai caricata (i messaggi possono precedere il 39101 o il
-        // group_invite): NON scartare alla cieca, bufferizza e rivaluta dopo.
-        localMembers.isEmpty() -> SenderVerdict.DEFER
-        localMembers.any { it.pubkey.equals(senderPubkey, ignoreCase = true) } -> SenderVerdict.ACCEPT
-        // Senza questo ramo F3 e il gate si sommavano in un guasto: la lista
-        // troncata faceva scartare i messaggi di TUTTI i membri veri tranne
-        // l'invitante, e niente li recuperava piu'. Ora restano in attesa e
-        // compaiono appena l'admin conferma la lista.
-        membersProvisional -> SenderVerdict.DEFER
-        else -> SenderVerdict.REJECT
     }
 
     /**
@@ -536,6 +492,7 @@ class GroupRepository @Inject constructor(
     private suspend fun handleGroupMetadata(event: NostrEvent) {
         val groupId = event.tags.firstOrNull { it.firstOrNull() == "d" }?.getOrNull(1) ?: return
         val group = groupDao.getGroupById(groupId) ?: return
+        if (group.groupType != "large" || group.unconfirmed) return
         val currentKey = groupDao.getCurrentGroupKey(groupId)
         try {
             val json = if (currentKey != null) {
@@ -575,7 +532,8 @@ class GroupRepository @Inject constructor(
 
     private suspend fun handleGroupMemberList(event: NostrEvent) {
         val groupId = event.tags.firstOrNull { it.firstOrNull() == "d" }?.getOrNull(1) ?: return
-        groupDao.getGroupById(groupId) ?: return
+        val group = groupDao.getGroupById(groupId) ?: return
+        if (group.groupType != "large" || group.unconfirmed) return
         val currentKey = groupDao.getCurrentGroupKey(groupId)
         try {
             val json = if (currentKey != null) {
@@ -677,6 +635,7 @@ class GroupRepository @Inject constructor(
         val groupId = UUID.randomUUID().toString()
         val now = System.currentTimeMillis() / 1000
         val allMembers = (memberPubkeys + myPubkey).distinct()
+        val rosterTimestamp = if (groupType == "small") reserveRosterTimestamp(groupId) else null
 
         val group = GroupEntity(
             groupId = groupId,
@@ -697,6 +656,7 @@ class GroupRepository @Inject constructor(
             )
         })
 
+        recordLocalRoster(groupId, rosterTimestamp)
         if (groupType == "large") {
             // Tipo B: genera group key e distribuiscila a tutti i membri via NIP-17
             val keyBytes = groupCrypto.generateGroupKey()
@@ -705,7 +665,7 @@ class GroupRepository @Inject constructor(
             distributeGroupKey(groupId, name, keyHex, 1, allMembers, myPubkey)
         } else {
             // Tipo A: nessuna chiave di gruppo
-            notifyMembersJoined(groupId, name, memberPubkeys, myPubkey)
+            notifyMembersJoined(groupId, name, memberPubkeys, myPubkey, rosterTimestamp)
         }
 
         return group
@@ -715,7 +675,7 @@ class GroupRepository @Inject constructor(
     suspend fun updateGroupMetadata(groupId: String, name: String, picture: String?) {
         val myPubkey = keyManager.getPublicKeyHex() ?: error("Nessuna pubkey")
         val group = groupDao.getGroupById(groupId) ?: error("Gruppo non trovato")
-        require(group.myRole == "admin") { "Solo gli admin possono modificare il gruppo" }
+        require(group.myRole == "admin" && !group.unconfirmed) { "Solo gli admin possono modificare il gruppo" }
         val newName = name.trim().ifBlank { group.name }
 
         // SECURITY: HTTPS-only sulla picture (difesa in profondità sopra NetworkSecurityConfig,
@@ -728,7 +688,9 @@ class GroupRepository @Inject constructor(
             "L'immagine del gruppo deve usare https://"
         }
 
+        val rosterTimestamp = if (group.groupType == "small") reserveRosterTimestamp(groupId) else null
         groupDao.upsertGroup(group.copy(name = newName, picture = picture))
+        recordLocalRoster(groupId, rosterTimestamp)
 
         if (group.groupType == "large") {
             // Tipo B: ripubblica i metadata kind:39100 (cifrati con la group key).
@@ -736,7 +698,7 @@ class GroupRepository @Inject constructor(
         } else {
             // Tipo A: ri-manda il group_invite (nome/foto/lista) a tutti i membri.
             val recipients = groupDao.getMembersForGroup(groupId).map { it.pubkey }.filter { it != myPubkey }
-            notifyMembersJoined(groupId, newName, recipients, myPubkey)
+            notifyMembersJoined(groupId, newName, recipients, myPubkey, rosterTimestamp)
         }
     }
 
@@ -758,10 +720,12 @@ class GroupRepository @Inject constructor(
     suspend fun addMember(groupId: String, newPubkey: String) {
         val myPubkey = keyManager.getPublicKeyHex() ?: error("Nessuna pubkey")
         val group = groupDao.getGroupById(groupId) ?: error("Gruppo non trovato")
-        require(group.myRole == "admin") { "Solo gli admin possono aggiungere membri" }
+        require(group.myRole == "admin" && !group.unconfirmed) { "Solo gli admin possono aggiungere membri" }
 
+        val rosterTimestamp = if (group.groupType == "small") reserveRosterTimestamp(groupId) else null
         val now = System.currentTimeMillis() / 1000
         groupDao.upsertMember(GroupMemberEntity(groupId, newPubkey, "member", now))
+        recordLocalRoster(groupId, rosterTimestamp)
 
         if (group.groupType == "large") {
             // F-14 — confine dello storico all'ingresso.
@@ -799,16 +763,20 @@ class GroupRepository @Inject constructor(
             // completa aggiornata, non solo il nuovo. Altrimenti i vecchi non
             // conoscono il nuovo e i loro messaggi non gli arrivano.
             val recipients = groupDao.getMembersForGroup(groupId).map { it.pubkey }.filter { it != myPubkey }
-            notifyMembersJoined(groupId, group.name, recipients, myPubkey)
+            notifyMembersJoined(groupId, group.name, recipients, myPubkey, rosterTimestamp)
         }
     }
 
     suspend fun removeMember(groupId: String, pubkey: String) {
         val myPubkey = keyManager.getPublicKeyHex() ?: error("Nessuna pubkey")
         val group = groupDao.getGroupById(groupId) ?: error("Gruppo non trovato")
-        require(group.myRole == "admin") { "Solo gli admin possono rimuovere membri" }
+        require(group.myRole == "admin" && !group.unconfirmed) { "Solo gli admin possono rimuovere membri" }
 
+        // Reserve before mutation: a bad clock/failed persistence must not leave
+        // a local removal whose remote roster cannot be emitted.
+        val rosterTimestamp = reserveRosterTimestamp(groupId)
         groupDao.removeMember(groupId, pubkey)
+        if (group.groupType == "small") recordLocalRoster(groupId, rosterTimestamp)
 
         if (group.groupType == "large") {
             // Rotazione chiave: genera nuova key e redistribuisci ai restanti
@@ -830,23 +798,23 @@ class GroupRepository @Inject constructor(
             // all'espulso, rimettendo in piedi lo stesso guasto da un'altra parte.
             // routeToRecipient ora lascia passare all'inbox i wrap per se' (6f5a810).
             val recipients = groupDao.getMembersForGroup(groupId).map { it.pubkey }
-            notifyMembersJoined(groupId, group.name, recipients, myPubkey)
+            notifyMembersJoined(groupId, group.name, recipients, myPubkey, rosterTimestamp)
         }
 
         // Avvisa CHI e' stato rimosso. Senza, il suo client continua a mostrargli il
         // gruppo: scrive, il messaggio parte, gli altri lo scartano in silenzio e lui
         // non vede alcun errore. Vale per entrambi i tipi — nel Tipo B la rotazione
         // della chiave lo taglia fuori ma non glielo dice.
-        notifyRemoved(groupId, pubkey, myPubkey)
+        notifyRemoved(groupId, pubkey, myPubkey, rosterTimestamp)
     }
 
     /** Payload `group_removed` all'ex membro (gift wrap NIP-17, come group_invite). */
-    private suspend fun notifyRemoved(groupId: String, removedPubkey: String, myPubkey: String) {
+    private suspend fun notifyRemoved(groupId: String, removedPubkey: String, myPubkey: String, timestamp: Long) {
         val payload = gsonNulls.toJson(mapOf(
             "type" to "group_removed",
             "groupId" to groupId
         ))
-        val pair = nip17.createGiftWrapsAny(payload, myPubkey, removedPubkey)
+        val pair = nip17.createGiftWrapsAny(payload, myPubkey, removedPubkey, rumorCreatedAt = timestamp)
         routeToRecipient(pair.toRecipient, removedPubkey)
     }
 
@@ -857,8 +825,16 @@ class GroupRepository @Inject constructor(
      * altrimenti chiunque potrebbe buttarti fuori da un gruppo mandandoti un messaggio.
      * Il gruppo e lo storico restano; cambia solo `removed`, che blocca l'invio.
      */
-    suspend fun handleGroupRemovedReceived(groupId: String, senderPubkey: String) {
+    suspend fun handleGroupRemovedReceived(groupId: String, senderPubkey: String, createdAt: Long) {
         val group = groupDao.getGroupById(groupId) ?: return
+        if (group.groupType == "small") {
+            val me = keyManager.getPublicKeyHex() ?: return
+            val members = groupDao.getMembersForGroup(groupId).map { RosterMember(it.pubkey, it.role) }
+            rosterUpdates.receive(groupId, members, senderPubkey, group.name, group.picture,
+                createdAt, versioned = false, myPubkey = me, removed = true)
+            return
+        }
+        if (group.unconfirmed) return
         val isFromAdmin = groupDao.getMembersForGroup(groupId)
             .any { it.pubkey.equals(senderPubkey, ignoreCase = true) && it.role == "admin" }
         if (!isFromAdmin) {
@@ -933,6 +909,7 @@ class GroupRepository @Inject constructor(
      */
     suspend fun handleGroupLeaveReceived(groupId: String, leaverPubkey: String) {
         val group = groupDao.getGroupById(groupId) ?: return
+        if (group.unconfirmed) return
         if (group.myRole != "admin") return
         val myPubkey = keyManager.getPublicKeyHex() ?: return
         if (leaverPubkey.equals(myPubkey, ignoreCase = true)) return
@@ -940,7 +917,9 @@ class GroupRepository @Inject constructor(
             return // già fuori: eco di un relay o richiesta duplicata
         }
 
+        val rosterTimestamp = if (group.groupType == "small") reserveRosterTimestamp(groupId) else null
         groupDao.removeMember(groupId, leaverPubkey)
+        recordLocalRoster(groupId, rosterTimestamp)
         Log.d(TAG, "group_leave: ${leaverPubkey.take(8)} è uscito da $groupId")
 
         val remaining = groupDao.getMembersForGroup(groupId).map { it.pubkey }
@@ -950,7 +929,7 @@ class GroupRepository @Inject constructor(
         } else {
             // Tipo A: nessuna chiave da ruotare, ma i restanti devono smettere di
             // wrappare i messaggi anche per chi è uscito.
-            runCatching { notifyMembersJoined(groupId, group.name, remaining, myPubkey) }
+            runCatching { notifyMembersJoined(groupId, group.name, remaining, myPubkey, rosterTimestamp) }
                 .onFailure { Log.w(TAG, "Propagazione lista dopo group_leave fallita: ${it.message}") }
         }
     }
@@ -1025,6 +1004,7 @@ class GroupRepository @Inject constructor(
         // Rimossi dal gruppo: l'invio e' bloccato. La UI disabilita gia' il campo,
         // questo copre le altre vie (reazioni, media, chiamate diverse dalla schermata).
         if (group.removed) error("Non fai piu' parte di questo gruppo")
+        check(!group.unconfirmed) { "Group confirmation required" }
 
         if (group.groupType == "small") {
             val members = groupDao.getMembersForGroup(groupId).map { it.pubkey }
@@ -1039,7 +1019,7 @@ class GroupRepository @Inject constructor(
             // l'elenco dei destinatari di ogni messaggio di gruppo — peggio del caso
             // 1:1. Ci va solo quello indirizzato a noi, che è anche l'unico che
             // accetterebbe.
-            sent.wraps.forEach { wsClient.publish(it, skipOwnInbox = !isForMe(it, myPubkey)) }
+            routeGroupGiftWraps(sent.wraps, ::routeToRecipient)
         } else {
             val key = groupDao.getCurrentGroupKey(groupId) ?: error("Nessuna group key")
             val event = groupCrypto.buildAndSignGroupEvent(content, groupId, key.keyHex, key.keyVersion, expiration)
@@ -1058,13 +1038,14 @@ class GroupRepository @Inject constructor(
      */
     suspend fun sendGroupReaction(groupId: String, targetId: String, emoji: String) {
         val group = groupDao.getGroupById(groupId) ?: return
+        check(!group.unconfirmed && !group.removed) { "Group confirmation required" }
         val myPubkey = keyManager.getPublicKeyHex() ?: return
         if (group.groupType == "small") {
             val members = groupDao.getMembersForGroup(groupId).map { it.pubkey }
             val wraps = nip17.createGroupControlGiftWrapsAny(
                 7, emoji, groupId, members, myPubkey, listOf(listOf("e", targetId))
             )
-            wraps.forEach { wsClient.publish(it, skipOwnInbox = !isForMe(it, myPubkey)) }
+            routeGroupGiftWraps(wraps, ::routeToRecipient)
         } else {
             val key = groupDao.getCurrentGroupKey(groupId) ?: error("Nessuna group key")
             val envelope = groupCrypto.encodeGroupControl("reaction", targetId, emoji)
@@ -1080,6 +1061,7 @@ class GroupRepository @Inject constructor(
      */
     suspend fun sendGroupDeleteForEveryone(groupId: String, targetId: String, targetMessageId: String) {
         val group = groupDao.getGroupById(groupId) ?: return
+        check(!group.unconfirmed && !group.removed) { "Group confirmation required" }
         val myPubkey = keyManager.getPublicKeyHex() ?: return
         if (group.groupType == "small") {
             val members = groupDao.getMembersForGroup(groupId).map { it.pubkey }
@@ -1088,7 +1070,7 @@ class GroupRepository @Inject constructor(
             )
             deletedMessageDao.upsert(DeletedMessageEntity(targetId, myPubkey))
             messageDao.deleteMessage(targetMessageId)
-            wraps.forEach { wsClient.publish(it, skipOwnInbox = !isForMe(it, myPubkey)) }
+            routeGroupGiftWraps(wraps, ::routeToRecipient)
         } else {
             val key = groupDao.getCurrentGroupKey(groupId) ?: error("Nessuna group key")
             val envelope = groupCrypto.encodeGroupControl("delete", targetId)
@@ -1112,12 +1094,13 @@ class GroupRepository @Inject constructor(
         // Rimossi dal gruppo: l'invio e' bloccato. La UI disabilita gia' il campo,
         // questo copre le altre vie (reazioni, media, chiamate diverse dalla schermata).
         if (group.removed) error("Non fai piu' parte di questo gruppo")
+        check(!group.unconfirmed) { "Group confirmation required" }
 
         if (group.groupType == "small") {
             val members = groupDao.getMembersForGroup(groupId).map { it.pubkey }
             val sent = nip17.createGroupGiftWrapsAny(url, groupId, members, myPubkey, file = file, expiration = expiration)
             saveOwnGroupMessage(groupId, myPubkey, url, sent.rumorId, sent.rumorId, null, expiration, file)
-            sent.wraps.forEach { wsClient.publish(it, skipOwnInbox = !isForMe(it, myPubkey)) }
+            routeGroupGiftWraps(sent.wraps, ::routeToRecipient)
         } else {
             val key = groupDao.getCurrentGroupKey(groupId) ?: error("Nessuna group key")
             val envelope = groupCrypto.encodeGroupFileContent(url, file)
@@ -1180,12 +1163,18 @@ class GroupRepository @Inject constructor(
             return
         }
 
+        val existing = groupDao.getGroupById(groupId)
+        // Tipo A e Tipo B non si convertono attraverso payload remoti. I ruoli
+        // bootstrap non possono autorizzare la prima chiave di uno sconosciuto.
+        if (existing != null && (existing.groupType != "large" || existing.unconfirmed)) return
         val localState = GroupKeyLocalState(
-            groupExists = groupDao.getGroupById(groupId) != null,
+            groupExists = existing != null,
             senderIsAdmin = groupDao.getMembersForGroup(groupId)
                 .any { it.pubkey.equals(senderPubkey, ignoreCase = true) && it.role == "admin" },
             knownKeyVersions = groupDao.getAllGroupKeys(groupId).map { it.keyVersion },
             myPubkey = me,
+            groupConfirmed = existing?.unconfirmed != true,
+            groupType = existing?.groupType ?: "large",
         )
 
         when (val verdict = evaluateIncomingGroupKey(
@@ -1230,6 +1219,8 @@ class GroupRepository @Inject constructor(
         senderPubkey: String,
         access: String?,
     ) {
+        val existing = groupDao.getGroupById(groupId)
+        if (existing != null && (existing.groupType != "large" || existing.unconfirmed)) return
         val now = System.currentTimeMillis() / 1000
         groupDao.upsertGroupKey(GroupKeyEntity(groupId, keyVersion, keyHex, now))
         if (groupDao.getGroupById(groupId) == null) {
@@ -1268,6 +1259,18 @@ class GroupRepository @Inject constructor(
     suspend fun acceptPendingInvite(groupId: String, senderPubkey: String): Boolean {
         val me = keyManager.getPublicKeyHex() ?: return false
         val pending = pendingInvites.get(groupId, senderPubkey) ?: return false
+        val existing = groupDao.getGroupById(groupId)
+        if (existing != null) {
+            if (existing.groupType != "large" || existing.unconfirmed) return false
+            val verdict = evaluateIncomingGroupKey(
+                com.flectos.domain.groups.IncomingGroupKeyPayload(groupId, pending.keyHex, pending.keyVersion),
+                senderPubkey,
+                GroupKeyLocalState(true, groupDao.getMembersForGroup(groupId).any {
+                    it.pubkey == senderPubkey && it.role == "admin"
+                }, groupDao.getAllGroupKeys(groupId).map { it.keyVersion }, me),
+            )
+            if (verdict != GroupKeyVerdict.Accept) return false
+        }
         // L'utente ha confermato: libera il tombstone declined, rimuovi il pending,
         // applica la chiave. Nessun re-check del modulo: la conferma esplicita è
         // il consenso che sostituisce il trust gate.
@@ -1339,6 +1342,7 @@ class GroupRepository @Inject constructor(
         }?.takeIf { it.isNotEmpty() }
 
         val existing = groupDao.getGroupById(groupId)
+        if (existing != null && existing.groupType != "small") return
         if (existing == null) {
             // La lista dichiarata dall'invitante viene ACCETTATA. Il tentativo di
             // non fidarsene (fix F3) e' stato rimosso il 2026-08-27 dopo la verifica
@@ -1393,48 +1397,10 @@ class GroupRepository @Inject constructor(
             // in chat. Stessa logica del tombstone leftGroups per chi esce da solo.
             Log.d(TAG, "group_invite ignorato: rimossi da $groupId")
         } else if (parsed != null) {
-            // Aggiornamento (addMember, rimozione o rinomina/foto). Tre gate, in
-            // quest'ordine, dentro la funzione pura [canApplyRosterUpdate]:
-            //  1. FL-03: gruppo non confermato → nessuno ha autorita', nemmeno chi
-            //     il payload dichiara admin;
-            //  2. anti-spoofing: il mittente dev'essere admin della lista LOCALE;
-            //  3. FL-12: il roster dev'essere piu' nuovo dell'ultimo applicato, o un
-            //     relay che ri-serve un vecchio invito riammette un membro rimosso
-            //     (regressione di riservatezza: si ricomincia a incapsulare verso di lui).
-            val currentMembers = groupDao.getMembersForGroup(groupId)
-            val listKey = replaceableSync.groupKey(groupId, 39101)
-            val verdict = canApplyRosterUpdate(
-                senderPubkey = senderPubkey,
-                members = currentMembers.map { RosterMember(it.pubkey, it.role) },
-                groupConfirmed = !existing.unconfirmed,
-                incomingCreatedAt = createdAt,
-                lastAppliedCreatedAt = replaceableSync.lastApplied(listKey),
-                payloadDeclaresVersion = payloadDeclaresVersion,
-            )
-            if (verdict is RosterUpdateVerdict.Reject) {
-                // "Non admin" resta silenzioso come prima (nessun oracolo a chi prova
-                // a riscrivere la lista); un replay o un gruppo da confermare no: sono
-                // due stati che vale la pena vedere nei log di chi usa l'app.
-                if (verdict.reason != RosterUpdateRejectReason.NOT_ADMIN) {
-                    Log.d(TAG, "group_invite: roster non applicato (${verdict.reason}) per $groupId")
-                }
-            } else {
-                // Atomico, come l'altro sito di sostituzione: fra DELETE e
-                // INSERT la lista è vuota, e un crash lì la lascia vuota.
-                groupDao.replaceMembers(
-                    groupId,
-                    parsed.map { GroupMemberEntity(groupId, it.pubkey, it.role, now) }
-                )
-                val name = groupName?.takeIf { it.isNotBlank() } ?: existing.name
-                // Lista confermata da un admin noto: da qui il gate puo' smettere di
-                // mettere in attesa e iniziare a rifiutare davvero chi non c'e'.
-                // SECURITY: safePicture (HTTPS-only) al posto di picture grezzo.
-                groupDao.upsertGroup(existing.copy(name = name, picture = safePicture, membersProvisional = false))
-                // mark DOPO apply: una scrittura fallita non deve bloccare la
-                // ri-valutazione di una ri-consegna (cfr. commento kimi_fix.md §2).
-                replaceableSync.markApplied(listKey, createdAt)
-                Log.d(TAG, "group_invite: membership/metadata aggiornati per $groupId (${parsed.size} membri)")
-            }
+            // Mantiene un candidato durevole prima del consenso; dopo il consenso
+            // applica solo gli update admin più recenti, compresi quelli legacy.
+            rosterUpdates.receive(groupId, parsed, senderPubkey, groupName, safePicture,
+                createdAt, payloadDeclaresVersion, myPubkey)
         }
 
         // Il group_invite è, per i Tipo A, l'unica fonte della lista membri: appena
@@ -1452,13 +1418,18 @@ class GroupRepository @Inject constructor(
      * stesso.
      */
     suspend fun confirmGroup(groupId: String) {
-        groupDao.setUnconfirmed(groupId, false)
-        Log.d(TAG, "gruppo $groupId confermato dall'utente")
+        val me = keyManager.getPublicKeyHex() ?: return
+        if (rosterUpdates.confirm(groupId, me)) {
+            flushPendingGroupEvents(groupId)
+            flushPendingGroupRumors(groupId)
+            Log.d(TAG, "gruppo $groupId confermato dall'utente")
+        }
     }
 
     /** Chiamato da MessageRepository quando arriva un DM con type="join_request". */
     suspend fun handleJoinRequestReceived(groupId: String, requesterPubkey: String) {
         val group = groupDao.getGroupById(groupId) ?: return
+        if (group.unconfirmed) return
         if (group.myRole != "admin") return
         // Già membro (richiesta duplicata / eco relay) → ignora.
         if (groupDao.getMembersForGroup(groupId).any { it.pubkey == requesterPubkey }) return
@@ -1546,16 +1517,26 @@ class GroupRepository @Inject constructor(
         distributeGroupKey(groupId, groupName, keyHex, newVersion, members, adminPubkey)
     }
 
+    /** Local state is authoritative immediately; it must not wait for its relay echo. */
+    private suspend fun recordLocalRoster(groupId: String, timestamp: Long?) {
+        if (timestamp != null) replaceableSync.markApplied(replaceableSync.groupKey(groupId, 39101), timestamp)
+    }
+
+    private suspend fun reserveRosterTimestamp(groupId: String): Long =
+        replaceableSync.nextIssuedRoster(replaceableSync.groupKey(groupId, 39101), System.currentTimeMillis() / 1000)
+
     private suspend fun notifyMembersJoined(
         groupId: String,
         groupName: String,
         recipients: List<String>,
-        senderPubkey: String
+        senderPubkey: String,
+        reservedTimestamp: Long? = null,
     ) {
         // La lista membri COMPLETA (con ruoli) viaggia nel payload: così ogni
         // membro conosce tutti gli altri e può scrivergli (wrap per-membro Tipo A).
         val allMembers = groupDao.getMembersForGroup(groupId)
         val grp = groupDao.getGroupById(groupId)
+        val timestamp = reservedTimestamp ?: reserveRosterTimestamp(groupId)
         val payload = gsonNulls.toJson(mapOf(
             "type" to "group_invite",
             "groupId" to groupId,
@@ -1563,17 +1544,12 @@ class GroupRepository @Inject constructor(
             "picture" to grp?.picture,
             "access" to (grp?.access ?: "closed"),
             "members" to allMembers.map { mapOf("pubkey" to it.pubkey, "role" to it.role) },
-            // FL-12: marcatore di client AGGIORNATO. Il VALORE non decide l'ordine
-            // (lo decide il created_at del rumor, firmato dall'autore) e non serve
-            // per l'anti-replay: serve solo a distinguere un client aggiornato da
-            // uno vecchio, che durante la finestra di migrazione continua ad
-            // applicarsi senza versione (ROSTER_VERSION_REQUIRED=false). I payload
-            // che la dichiarano sono gia' strettamente monotoni, quindi il replay e'
-            // chiuso per tutti i client aggiornati.
-            "rosterVersion" to (System.currentTimeMillis() / 1000)
+            // Marcatore di compatibilità. Anche i payload legacy confrontano
+            // il created_at del rumor con la baseline prima dell'adozione.
+            "rosterVersion" to timestamp
         ))
         for (member in recipients) {
-            val pair = nip17.createGiftWrapsAny(payload, senderPubkey, member)
+            val pair = nip17.createGiftWrapsAny(payload, senderPubkey, member, rumorCreatedAt = timestamp)
             routeToRecipient(pair.toRecipient, member)
         }
     }

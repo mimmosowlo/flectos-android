@@ -62,6 +62,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -80,6 +81,7 @@ fun DriveScreen(
     val busy by viewModel.busy.collectAsState()
     val preview by viewModel.preview.collectAsState()
     val context = LocalContext.current
+    val stringResources = LocalResources.current
     val resolver = context.contentResolver
 
     val selection by viewModel.selection.collectAsState()
@@ -124,7 +126,7 @@ fun DriveScreen(
             if (input != null) viewModel.upload(input, size, name, mime, lastModified)
             else Toast.makeText(
                 context,
-                context.getString(R.string.drive_file_unreadable),
+                stringResources.getString(R.string.drive_file_unreadable),
                 Toast.LENGTH_SHORT
             ).show()
         }
@@ -138,13 +140,13 @@ fun DriveScreen(
             if (out != null) viewModel.download(entry, out) { ok ->
                 Toast.makeText(
                     context,
-                    if (ok) context.getString(R.string.drive_downloaded, entry.name)
-                    else context.getString(R.string.drive_download_failed),
+                    if (ok) stringResources.getString(R.string.drive_downloaded, entry.name)
+                    else stringResources.getString(R.string.drive_download_failed),
                     Toast.LENGTH_SHORT
                 ).show()
             } else Toast.makeText(
                 context,
-                context.getString(R.string.drive_create_file_failed),
+                stringResources.getString(R.string.drive_create_file_failed),
                 Toast.LENGTH_SHORT
             ).show()
         }
@@ -333,7 +335,7 @@ fun DriveScreen(
                     context.startActivity(
                         Intent.createChooser(
                             Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, url) },
-                            context.getString(R.string.drive_share_link_chooser),
+                            stringResources.getString(R.string.drive_share_link_chooser),
                         ),
                     )
                     shareUrl = null
@@ -343,10 +345,10 @@ fun DriveScreen(
                 Row {
                     TextButton(onClick = {
                         val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        cb.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.clip_label_drive_link), url))
+                        cb.setPrimaryClip(ClipData.newPlainText(stringResources.getString(R.string.clip_label_drive_link), url))
                         Toast.makeText(
                             context,
-                            context.getString(R.string.drive_link_copied),
+                            stringResources.getString(R.string.drive_link_copied),
                             Toast.LENGTH_SHORT
                         ).show()
                     }) { Text(stringResource(R.string.common_copy)) }
@@ -390,12 +392,12 @@ fun DriveScreen(
                         viewModel.shareToContact(entry, recipient) { ok, errore ->
                             sending = false
                             val testo = when {
-                                ok -> context.getString(R.string.drive_sent)
-                                errore != null -> context.getString(
+                                ok -> stringResources.getString(R.string.drive_sent)
+                                errore != null -> stringResources.getString(
                                     errore.messaggio,
                                     errore.dettaglio.orEmpty()
                                 )
-                                else -> context.getString(R.string.drive_send_failed)
+                                else -> stringResources.getString(R.string.drive_send_failed)
                             }
                             Toast.makeText(context, testo, Toast.LENGTH_SHORT).show()
                             if (ok) sendTarget = null

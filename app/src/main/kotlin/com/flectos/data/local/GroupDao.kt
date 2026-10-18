@@ -53,6 +53,24 @@ interface GroupDao {
         upsertMembers(members)
     }
 
+    /** Consenso, metadata e roster cambiano insieme anche in caso di crash. */
+    @Transaction
+    suspend fun applyRoster(group: GroupEntity, members: List<GroupMemberEntity>) {
+        val current = getGroupById(group.groupId) ?: return
+        replaceMembers(group.groupId, members)
+        // Il contatore messaggi può essere avanzato durante la validazione.
+        // Il roster non deve sovrascrivere stato non correlato con uno snapshot.
+        upsertGroup(current.copy(name = group.name, picture = group.picture,
+            myRole = group.myRole, unconfirmed = group.unconfirmed, removed = group.removed,
+            membersProvisional = group.membersProvisional, pendingRoster = group.pendingRoster))
+    }
+
+    @Query("UPDATE groups SET pendingRoster = :candidate WHERE groupId = :groupId")
+    suspend fun setPendingRoster(groupId: String, candidate: String?)
+
+    @Query("UPDATE groups SET unconfirmed = 0, pendingRoster = NULL WHERE groupId = :groupId")
+    suspend fun confirmRoster(groupId: String)
+
     // --- Chiavi di gruppo ---
 
     @Query("SELECT * FROM group_keys WHERE groupId = :groupId ORDER BY keyVersion DESC LIMIT 1")

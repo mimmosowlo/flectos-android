@@ -138,10 +138,9 @@ fun planInviteBootstrap(
 // non ancora aggiornato non dichiara alcuna versione nel payload, e rifiutargli
 // gli update significherebbe che un rename o un'aggiunta di membro non si
 // propagano piu' (una regressione di usabilita' per chiudere un buco di
-// riservatezza). Con false i payload SENZA versione si applicano come prima; i
-// payload che la dichiarano sono gia' strettamente monotoni, quindi il replay e'
-// chiuso per tutti i client aggiornati. Da portare a true quando la telemetria
-// dice che nessun client vecchio pubblica piu' roster.
+// riservatezza). Il marcatore resta opzionale, ma TUTTI gli update confrontano
+// il created_at del rumor con la baseline. Anche un invito legacy firmato può
+// essere ri-servito dopo un aggiornamento nuovo: compatibilità non è replay.
 //
 // Nota sul marcatore: `rosterVersion` nel payload NON decide l'ordine (l'ordine
 // lo decide il `created_at` del rumor, firmato dall'autore); serve solo a
@@ -211,12 +210,8 @@ fun canApplyRosterUpdate(
     if (!isFromAdmin) {
         return RosterUpdateVerdict.Reject(RosterUpdateRejectReason.NOT_ADMIN)
     }
-    if (!payloadDeclaresVersion) {
-        return if (requireVersion) {
-            RosterUpdateVerdict.Reject(RosterUpdateRejectReason.UNVERSIONED_ROSTER)
-        } else {
-            RosterUpdateVerdict.Apply
-        }
+    if (!payloadDeclaresVersion && requireVersion) {
+        return RosterUpdateVerdict.Reject(RosterUpdateRejectReason.UNVERSIONED_ROSTER)
     }
     if (!shouldApplyReplaceable(lastAppliedCreatedAt, incomingCreatedAt)) {
         return RosterUpdateVerdict.Reject(RosterUpdateRejectReason.STALE_ROSTER)

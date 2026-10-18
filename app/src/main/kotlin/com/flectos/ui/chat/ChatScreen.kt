@@ -63,6 +63,7 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -1571,6 +1572,7 @@ internal fun DecryptedMediaContent(
     onDecryptMedia: suspend (MessageEntity) -> ByteArray
 ) {
     val context = LocalContext.current
+    val stringResources = LocalResources.current
     var consented by remember(message.id) { mutableStateOf(isOwn) }
     var bytes by remember(message.id) { mutableStateOf<ByteArray?>(null) }
     var errore by remember(message.id) { mutableStateOf<ErroreUi?>(null) }
@@ -1678,7 +1680,7 @@ internal fun DecryptedMediaContent(
                                             // `getString` e non `stringResource`: qui siamo
                                             // dentro un `clickable`, che non e' un contesto
                                             // di composizione.
-                                            context.getString(R.string.chat_open_with)
+                                            stringResources.getString(R.string.chat_open_with)
                                         )
                                     )
                                 }

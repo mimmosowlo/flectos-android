@@ -56,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -248,6 +249,7 @@ private fun TierOption(tier: Tier, selected: Boolean, onClick: () -> Unit) {
 @Composable
 private fun InvoiceSection(ui: Nip05UiState) = Column(modifier = Modifier.fillMaxWidth()) {
     val context = LocalContext.current
+    val stringResources = LocalResources.current
     val payment = ui.invoicePayment
     val bolt11 = payment?.bolt11
     val amount = ui.invoiceAmountSat
@@ -285,7 +287,7 @@ private fun InvoiceSection(ui: Nip05UiState) = Column(modifier = Modifier.fillMa
                 }.onFailure {
                     Toast.makeText(
                         context,
-                        context.getString(R.string.nip05_no_wallet),
+                        stringResources.getString(R.string.nip05_no_wallet),
                         Toast.LENGTH_SHORT
                     ).show()
                 }

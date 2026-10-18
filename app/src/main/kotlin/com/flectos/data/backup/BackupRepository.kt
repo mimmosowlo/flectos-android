@@ -67,7 +67,6 @@ private const val TAG = "Backup"
  *
  * 3. lastBackupInfo: legge il puntatore per mostrare "Ultimo backup: 3 ore fa".
  */
-@Singleton
 /**
  * Tetto al blob di backup scaricato. Allineato a `MAX_MEDIA_BYTES` di
  * `BlossomUploader` (100 MB): è l'ordine di grandezza del blob più grande che
@@ -75,6 +74,7 @@ private const val TAG = "Backup"
  */
 private const val MAX_BACKUP_BYTES = 100L * 1024 * 1024
 
+@Singleton
 class BackupRepository @Inject constructor(
     private val messageDao: MessageDao,
     private val contactDao: ContactDao,
@@ -117,7 +117,9 @@ class BackupRepository @Inject constructor(
         tables.add("messages", gson.toJsonTree(messageDao.getAll()))
         tables.add("contacts", gson.toJsonTree(contactDao.getAll()))
         tables.add("profiles", gson.toJsonTree(profileDao.getAll()))
-        tables.add("groups", gson.toJsonTree(groupDao.getAllGroupsForBackup()))
+        tables.add("groups", com.google.gson.JsonArray().apply {
+            groupDao.getAllGroupsForBackup().forEach { add(groupRowToCanonical(gson.toJsonTree(it).asJsonObject)) }
+        })
         tables.add("group_members", gson.toJsonTree(groupDao.getAllMembersForBackup()))
         tables.add("group_keys", gson.toJsonTree(groupDao.getAllKeysForBackup()))
         tables.add("blocked_users", gson.toJsonTree(blockedDao.getAllForBackup()))
@@ -339,7 +341,7 @@ class BackupRepository @Inject constructor(
                 return@mapNotNull null
             }
             try {
-                gson.fromJson(o, clazz)
+                gson.fromJson(if (name == "groups") groupRowToRoom(o) else o, clazz)
             } catch (e: Exception) {
                 Log.w(TAG, "riga $name non parsabile: ${e.message}")
                 null
@@ -488,7 +490,7 @@ class BackupRepository @Inject constructor(
 
     companion object {
         // Versione schema Room corrente. Da tenere in sync con AppDatabase.
-        const val DB_VERSION = 15
+        const val DB_VERSION = 19
         private val HEX64 = Regex("^[0-9a-fA-F]{64}$")
     }
 }

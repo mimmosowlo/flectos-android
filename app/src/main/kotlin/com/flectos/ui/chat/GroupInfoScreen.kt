@@ -16,6 +16,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -171,21 +172,22 @@ fun GroupInfoScreen(
                     val canInvite = isAdmin || (group.access == "open" && group.groupType == "large")
                     if (canInvite) {
                         val context = LocalContext.current
+                        val stringResources = LocalResources.current
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         Spacer(Modifier.height(14.dp))
                         OutlinedButton(onClick = {
                             groupViewModel.buildInviteLink(group.groupId) { link ->
                                 if (link != null) {
-                                    clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.clip_label_invite), link))
+                                    clipboard.setPrimaryClip(ClipData.newPlainText(stringResources.getString(R.string.clip_label_invite), link))
                                     Toast.makeText(
                                             context,
-                                            context.getString(R.string.group_invite_link_copied),
+                                            stringResources.getString(R.string.group_invite_link_copied),
                                             Toast.LENGTH_SHORT
                                         ).show()
                                 } else {
                                     Toast.makeText(
                                             context,
-                                            context.getString(R.string.group_invite_link_failed),
+                                            stringResources.getString(R.string.group_invite_link_failed),
                                             Toast.LENGTH_SHORT
                                         ).show()
                                 }

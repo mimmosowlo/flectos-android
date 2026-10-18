@@ -305,7 +305,7 @@
          I messaggi arrivano lo stesso: il testo non deve far credere che la chat
          sia rotta, sta chiedendo se dare autorità alla lista dichiarata. -->
     <string name="group_unconfirmed_title">Gruppo non verificato</string>
-    <string name="group_unconfirmed_body">Sei stato aggiunto da qualcuno che non è nei tuoi contatti. I messaggi arrivano, ma nessuno può modificare l’elenco dei membri finché non confermi.</string>
+    <string name="group_unconfirmed_body">Sei stato aggiunto da qualcuno che non è nei tuoi contatti. Puoi leggere i messaggi. Conferma prima di inviare o accettare modifiche all’elenco dei membri.</string>
     <string name="group_unconfirmed_confirm">Conferma gruppo</string>
     <string name="group_unconfirmed_leave">Esci dal gruppo</string>
     <string name="group_join_error">Errore durante l’adesione.</string>

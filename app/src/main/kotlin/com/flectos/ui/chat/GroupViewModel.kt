@@ -370,7 +370,12 @@ class GroupViewModel @Inject constructor(
      */
     fun confirmGroup() {
         val groupId = _activeGroupId.value ?: return
-        viewModelScope.launch { groupRepository.confirmGroup(groupId) }
+        viewModelScope.launch {
+            groupRepository.confirmGroup(groupId)
+            if (_activeGroupId.value == groupId) {
+                _members.value = groupRepository.getMembersForGroup(groupId)
+            }
+        }
     }
 
     /** Costruisce il link d'invito per il gruppo aperto/attivo e lo restituisce via callback. */

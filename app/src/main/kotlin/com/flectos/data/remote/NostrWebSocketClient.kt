@@ -800,9 +800,11 @@ class NostrWebSocketClient @Inject constructor(
         skipAlreadyInPool: Boolean = false,
     ) {
         val msg = gson.toJson(listOf("EVENT", event))
+        val covered = relayDestinatari(ambitoDelKind(event.kind), userRelays, extraRelays, DISCOVERY_RELAYS)
         val targets = relayUrls
             .filter { it.startsWith("wss://") }
-            .filterNot { skipAlreadyInPool && connections.containsKey(it) }
+            // Un discovery nel pool non ha ricevuto publish() dei gift wrap.
+            .filterNot { skipAlreadyInPool && it in covered && connections.containsKey(it) }
             .toSet()
         if (targets.isEmpty()) return
         coroutineScope {

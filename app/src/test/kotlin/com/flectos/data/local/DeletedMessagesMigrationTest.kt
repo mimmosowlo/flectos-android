@@ -5,6 +5,8 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import com.flectos.data.local.entities.DeletedMessageEntity
 import com.flectos.di.MIGRATION_17_18
+import com.flectos.di.MIGRATION_18_19
+import com.google.gson.JsonParser
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -72,16 +74,22 @@ class DeletedMessagesMigrationTest {
      * esattamente il percorso di un'installazione che aggiorna.
      */
     private fun preparaDatabaseV17(tombstone: List<Pair<String, String>>) {
-        val dichiarazioni = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
-            .build()
-            .let { memoria ->
-                memoria.openHelper.writableDatabase.query(
-                    "SELECT sql FROM sqlite_master WHERE sql IS NOT NULL " +
-                        "AND name NOT IN ('deleted_messages', 'room_master_table', 'android_metadata')"
-                ).use { cursore ->
-                    buildList { while (cursore.moveToNext()) add(cursore.getString(0)) }
-                }.also { memoria.close() }
+        val schema = listOf(
+            File("app/schemas/com.flectos.data.local.AppDatabase/18.json"),
+            File("schemas/com.flectos.data.local.AppDatabase/18.json"),
+        ).first { it.isFile }
+        val entities = JsonParser.parseString(schema.readText()).asJsonObject
+            .getAsJsonObject("database").getAsJsonArray("entities")
+        val dichiarazioni = entities.flatMap { element ->
+            val entity = element.asJsonObject
+            val name = entity.get("tableName").asString
+            if (name == "deleted_messages") emptyList() else {
+                listOf(entity.get("createSql").asString.replace("\${TABLE_NAME}", name)) +
+                    (entity.getAsJsonArray("indices")?.toList() ?: emptyList()).map {
+                        it.asJsonObject.get("createSql").asString.replace("\${TABLE_NAME}", name)
+                    }
             }
+        }
 
         val file = context.getDatabasePath(nomeDb)
         file.parentFile?.mkdirs()
@@ -101,7 +109,7 @@ class DeletedMessagesMigrationTest {
     /** Apre il file con Room e la migrazione vera, forzando migrazione + validazione. */
     private fun apriMigrato(): AppDatabase =
         Room.databaseBuilder(context, AppDatabase::class.java, nomeDb)
-            .addMigrations(MIGRATION_17_18)
+            .addMigrations(MIGRATION_17_18, MIGRATION_18_19)
             .build()
             .also { it.openHelper.writableDatabase }
 
@@ -189,7 +197,7 @@ class DeletedMessagesMigrationTest {
         val databaseModule = fileDiProduzione("com/flectos/di/DatabaseModule.kt")
         val versione = Regex("version\\s*=\\s*(\\d+)").find(appDatabase)?.groupValues?.get(1)?.toInt()
 
-        assertEquals("AppDatabase deve dichiarare la versione nuova", 18, versione)
+        assertTrue("AppDatabase deve coprire almeno la migrazione v18", versione != null && versione >= 18)
         assertEquals("la migrazione deve partire dalla v17", 17, MIGRATION_17_18.startVersion)
         assertEquals("la migrazione deve arrivare alla v18", 18, MIGRATION_17_18.endVersion)
         assertTrue(

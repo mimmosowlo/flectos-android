@@ -35,9 +35,15 @@ data class GroupKeyLocalState(
     val knownKeyVersions: List<Int>,
     /** Nostra pubkey (per riconoscere le self-copy). */
     val myPubkey: String? = null,
+    /** Ruoli del bootstrap non diventano autorità prima del consenso. */
+    val groupConfirmed: Boolean = true,
+    /** La distribuzione chiavi appartiene soltanto ai gruppi Tipo B. */
+    val groupType: String = "large",
 )
 
 enum class GroupKeyRejectReason {
+    GROUP_UNCONFIRMED,
+    WRONG_GROUP_TYPE,
     /** keyHex non 64 hex lowercase, o keyVersion non intero >= 1. */
     MALFORMED_KEY,
     /** Mittente non admin nella member list locale. */
@@ -87,6 +93,13 @@ fun evaluateIncomingGroupKey(
         } else {
             GroupKeyVerdict.PendingInvite
         }
+    }
+
+    if (!localState.groupConfirmed) {
+        return GroupKeyVerdict.Reject(GroupKeyRejectReason.GROUP_UNCONFIRMED)
+    }
+    if (localState.groupType != "large") {
+        return GroupKeyVerdict.Reject(GroupKeyRejectReason.WRONG_GROUP_TYPE)
     }
 
     if (!localState.senderIsAdmin) {

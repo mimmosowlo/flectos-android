@@ -352,7 +352,7 @@
          chat FUNZIONA, si sta solo chiedendo se quella persona può avere autorità
          sull'elenco dei membri. -->
     <string name="group_unconfirmed_title">Unverified group</string>
-    <string name="group_unconfirmed_body">You were added by someone who is not in your contacts. Messages arrive, but nobody can change the member list until you confirm.</string>
+    <string name="group_unconfirmed_body">You were added by someone who is not in your contacts. You can read messages. Confirm before sending or accepting changes to the member list.</string>
     <string name="group_unconfirmed_confirm">Confirm group</string>
     <string name="group_unconfirmed_leave">Leave group</string>
     <string name="group_join_error">Could not join the group.</string>

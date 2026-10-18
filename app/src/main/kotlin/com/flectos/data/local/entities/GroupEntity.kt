@@ -51,5 +51,7 @@ data class GroupEntity(
     // avrebbe il default e i due schemi divergerebbero, impedendo l'avvio
     // (fallbackToDestructiveMigration e' disattivato di proposito).
     @ColumnInfo(defaultValue = "0")
-    val unconfirmed: Boolean = false
+    val unconfirmed: Boolean = false,
+    // Candidato autenticato, senza autorità fino alla conferma esplicita.
+    val pendingRoster: String? = null,
 )

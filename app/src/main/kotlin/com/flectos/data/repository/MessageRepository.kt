@@ -468,7 +468,7 @@ class MessageRepository @Inject constructor(
                         }
                         "group_removed" -> {
                             groupRepository.get().handleGroupRemovedReceived(
-                                groupId, unwrapped.senderPubkey
+                                groupId, unwrapped.senderPubkey, unwrapped.createdAt
                             )
                             return
                         }
