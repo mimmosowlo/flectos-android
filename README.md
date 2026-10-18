@@ -213,7 +213,7 @@ limits, stated the same way in both languages.
   what the app reads. At-rest encryption is not a defence against that.
 - **Decrypted files in the cache.** Files you open or preview (chat media, Drive
   previews) are decrypted into the app's cache directory in the clear. They are
-  removed at logout and by "delete all local data", not when the app locks.
+  removed when the app locks, at logout and by "delete all local data".
 - **Notification previews.** The notification title carries the resolved name of
   the sender, so it is visible on the lock screen unless you disable
   notifications for Flectos in the system settings.
@@ -235,8 +235,8 @@ limiti, negli stessi termini.
   contro questo.
 - **File decifrati in cache.** I file che apri o vedi in anteprima (media delle
   chat, anteprime del Drive) vengono decifrati in chiaro nella cache dell'app.
-  Si rimuovono al logout e con "cancella tutti i dati locali", non quando l'app
-  si blocca.
+  Si rimuovono quando l’app si blocca, al logout e con "cancella tutti i dati
+  locali".
 - **Anteprime delle notifiche.** Il titolo della notifica porta il nome risolto
   del mittente: è visibile nella schermata di blocco, a meno che tu non
   disattivi le notifiche di Flectos dalle impostazioni di sistema.

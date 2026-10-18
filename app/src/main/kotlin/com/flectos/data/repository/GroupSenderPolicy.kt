@@ -44,4 +44,3 @@ internal fun evaluateGroupSender(
     membersProvisional || groupUnconfirmed -> SenderVerdict.DEFER
     else -> SenderVerdict.REJECT
 }
-
