@@ -187,6 +187,9 @@
 
     <!-- FL-38: la risposta del signer non è quella richiesta. Fail-closed. -->
     <string name="signer_error_response_mismatch">Il signer ha restituito un evento che non corrisponde alla richiesta. Non è stato inviato nulla.</string>
+    <string name="signer_error_group_timestamp">Il signer ha modificato il timestamp richiesto. L’aggiornamento del gruppo non è stato pubblicato. Usa un signer che rispetti il timestamp richiesto e riprova.</string>
+    <string name="group_metadata_update_failed_title">Aggiornamento del gruppo non riuscito</string>
+    <string name="group_metadata_update_failed">Non è stato possibile completare l’aggiornamento del gruppo. Potrebbero essere già presenti modifiche locali. Controlla il gruppo prima di riprovare.</string>
 
     <!-- ── Blocco biometrico ─────────────────────────────────────────────── -->
     <string name="lock_title">Sblocca Flectos</string>

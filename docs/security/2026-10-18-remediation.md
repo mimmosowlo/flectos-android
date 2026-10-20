@@ -78,4 +78,4 @@ Log correnti e script riproducibili sono nella cartella `review-codex-2026-10-17
 - Il confine del worker elimina le capacità di esportazione individuate; non promette protezione totale da JavaScript arbitrario nella stessa origin. Il client conserva capacità di firma e decifratura necessarie all’app, incluso l’uso dell’escrow verso sé stesso.
 - Non sono stati usati Cloudflare/D1 di produzione, provider di pagamento reale, autenticatore WebAuthn fisico o notifiche push su telefono. Le prove locali e i trasporti simulati non sostituiscono quelle verifiche operative.
 
-Il confronto completo mantiene aperta la decisione di compatibilità sui signer esterni che cambiano il timestamp dei roster dei gruppi grandi; nessuna modifica dipendente da quella scelta è inclusa. FL13 richiede verifica dei Required reviewers su GitHub, FL67 dei binding effettivi di produzione.
+Il 20 ottobre l’utente ha confermato il rifiuto dei timestamp alterati dai signer dei gruppi grandi: vedere l’[intervento successivo](2026-10-20-group-signer-timestamps.md). FL13 richiede verifica dei Required reviewers su GitHub, FL67 dei binding effettivi di produzione.

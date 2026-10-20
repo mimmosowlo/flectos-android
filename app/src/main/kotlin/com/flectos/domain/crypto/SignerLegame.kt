@@ -28,11 +28,13 @@ import com.flectos.domain.model.NostrEvent
  * SI controlla (vedi [legaEventoAllaRichiesta]):
  *  - `pubkey` = quella dell'identità;
  *  - `kind` e `content` = quelli richiesti;
- *  - i TAG richiesti sono tutti presenti (sottoinsieme).
+ *  - i TAG richiesti sono tutti presenti (sottoinsieme);
+ *  - `created_at` identico per metadata e roster dei gruppi grandi (39100/39101):
+ *    è la posizione richiesta nella timeline anti-replay, non un dettaglio del signer.
  *
  * NON si controlla, ed è deliberato:
- *  - `created_at`: il signer lo riscrive al momento della firma, ed è il caso
- *    normale;
+ *  - `created_at` degli ALTRI kind: resta compatibile con i signer che lo
+ *    riscrivono al momento della firma;
  *  - i tag IN PIÙ: alcuni signer aggiungono un tag proprio (`client`, `nonce`) e
  *    rifiutarli romperebbe la firma su un comportamento previsto dal protocollo;
  *  - la FIRMA dell'evento INTERNO con verifica completa dell'id: un signer che
@@ -47,7 +49,7 @@ import com.flectos.domain.model.NostrEvent
  */
 
 /** Perché una risposta firmata è stata rifiutata: un CODICE, non una frase. */
-enum class MotivoLegame { PUBKEY, KIND, CONTENT, TAG }
+enum class MotivoLegame { PUBKEY, KIND, CONTENT, TAG, CREATED_AT }
 
 /** Esito del legame risposta ↔ richiesta. */
 sealed interface EsitoLegame {
@@ -76,6 +78,9 @@ fun legaEventoAllaRichiesta(
     }
     if (firmato.kind != template.kind) return EsitoLegame.Rifiutato(MotivoLegame.KIND)
     if (firmato.content != template.content) return EsitoLegame.Rifiutato(MotivoLegame.CONTENT)
+    if (template.kind in setOf(39100, 39101) && firmato.createdAt != template.createdAt) {
+        return EsitoLegame.Rifiutato(MotivoLegame.CREATED_AT)
+    }
 
     // Sottoinsieme, non uguaglianza: ogni tag chiesto deve esserci, quelli in
     // più sono ammessi (vedi il commento in testa). Il separatore NUL evita che
@@ -166,7 +171,8 @@ fun firmaLegata(template: NostrEvent, firmato: NostrEvent, pubkeyAttesa: String)
     when (val esito = legaEventoAllaRichiesta(template, firmato, pubkeyAttesa)) {
         EsitoLegame.Ok -> firmato
         is EsitoLegame.Rifiutato -> throw SignerResponseMismatchException(
-            R.string.signer_error_response_mismatch,
+            if (esito.motivo == MotivoLegame.CREATED_AT) R.string.signer_error_group_timestamp
+            else R.string.signer_error_response_mismatch,
             esito.motivo,
         )
     }

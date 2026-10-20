@@ -143,9 +143,10 @@ class GroupCryptoService @Inject constructor(
         kind: Int,
         groupId: String,
         groupKeyHex: String,
-        plaintextJson: String
+        plaintextJson: String,
+        createdAt: Long = System.currentTimeMillis() / 1000,
     ): NostrEvent {
         val encrypted = encryptGroupMessage(plaintextJson, groupKeyHex)
-        return nip17.buildAndSignEvent(kind, listOf(listOf("g", groupId), listOf("d", groupId)), encrypted)
+        return nip17.buildAndSignEvent(kind, listOf(listOf("g", groupId), listOf("d", groupId)), encrypted, createdAt)
     }
 }

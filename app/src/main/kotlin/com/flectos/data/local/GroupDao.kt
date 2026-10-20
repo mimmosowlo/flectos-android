@@ -18,6 +18,19 @@ interface GroupDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertGroup(group: GroupEntity)
 
+    /** Non riscrive ruolo/roster/contatori cambiati mentre l'admin attende il signer. */
+    @Query("""
+        UPDATE groups SET name = :name, picture = :picture
+        WHERE groupId = :groupId AND groupType = 'large' AND myRole = 'admin'
+          AND unconfirmed = 0 AND removed = 0
+          AND name = :previousName AND picture IS :previousPicture
+          AND (SELECT MAX(keyVersion) FROM group_keys WHERE groupId = :groupId) = :keyVersion
+    """)
+    suspend fun updatePreparedLargeGroupMetadata(
+        groupId: String, name: String, picture: String?, previousName: String,
+        previousPicture: String?, keyVersion: Int,
+    ): Int
+
     @Query("DELETE FROM groups WHERE groupId = :groupId")
     suspend fun deleteGroup(groupId: String)
 

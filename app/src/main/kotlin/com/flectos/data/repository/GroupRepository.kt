@@ -688,33 +688,47 @@ class GroupRepository @Inject constructor(
             "L'immagine del gruppo deve usare https://"
         }
 
-        val rosterTimestamp = if (group.groupType == "small") reserveRosterTimestamp(groupId) else null
-        groupDao.upsertGroup(group.copy(name = newName, picture = picture))
-        recordLocalRoster(groupId, rosterTimestamp)
-
+        val updated = group.copy(name = newName, picture = picture)
+        // Il signer può rifiutare o cambiare il timestamp. Per il Tipo B firma
+        // PRIMA di mutare Room: un rifiuto non deve sembrare una modifica riuscita.
         if (group.groupType == "large") {
-            // Tipo B: ripubblica i metadata kind:39100 (cifrati con la group key).
-            publishGroupMetadata(groupId)
+            val prepared = prepareGroupMetadata(updated)
+            check(keyManager.getPublicKeyHex() == myPubkey) { "Identity changed while signing" }
+            check(replaceableSync.shouldApply(replaceableSync.groupKey(groupId, 39100), prepared.event.createdAt)) {
+                "A newer group update arrived while signing"
+            }
+            check(groupDao.updatePreparedLargeGroupMetadata(groupId, newName, picture,
+                group.name, group.picture, prepared.keyVersion) == 1) { "Group changed while signing" }
+            replaceableSync.markApplied(replaceableSync.groupKey(groupId, 39100), prepared.event.createdAt)
+            check(keyManager.getPublicKeyHex() == myPubkey) { "Identity changed while signing" }
+            wsClient.publish(prepared.event)
         } else {
+            val rosterTimestamp = reserveRosterTimestamp(groupId)
+            groupDao.upsertGroup(updated)
+            recordLocalRoster(groupId, rosterTimestamp)
             // Tipo A: ri-manda il group_invite (nome/foto/lista) a tutti i membri.
             val recipients = groupDao.getMembersForGroup(groupId).map { it.pubkey }.filter { it != myPubkey }
             notifyMembersJoined(groupId, newName, recipients, myPubkey, rosterTimestamp)
         }
     }
 
-    /** Pubblica il kind:39100 (metadata cifrato) per un gruppo Tipo B. */
-    private suspend fun publishGroupMetadata(groupId: String) {
-        val group = groupDao.getGroupById(groupId) ?: return
-        if (group.groupType != "large") return
-        val key = groupDao.getCurrentGroupKey(groupId) ?: return
+    private data class PreparedGroupMetadata(val event: NostrEvent, val keyVersion: Int)
+
+    /** Prepara il kind:39100 senza modificare Room né pubblicare nulla. */
+    private suspend fun prepareGroupMetadata(group: GroupEntity): PreparedGroupMetadata {
+        val groupId = group.groupId
+        val key = groupDao.getCurrentGroupKey(groupId) ?: error("Nessuna group key")
         val metadataJson = gsonNulls.toJson(mapOf(
             "groupId" to groupId,
             "name" to group.name,
             "picture" to group.picture,
             "keyVersion" to key.keyVersion
         ))
-        val event = groupCrypto.buildAndSignAddressableEvent(39100, groupId, key.keyHex, metadataJson)
-        wsClient.publish(event)
+        return PreparedGroupMetadata(
+            groupCrypto.buildAndSignAddressableEvent(39100, groupId, key.keyHex, metadataJson,
+                replaceableSync.nextIssuedRoster(replaceableSync.groupKey(groupId, 39100), System.currentTimeMillis() / 1000)),
+            key.keyVersion,
+        )
     }
 
     suspend fun addMember(groupId: String, newPubkey: String) {

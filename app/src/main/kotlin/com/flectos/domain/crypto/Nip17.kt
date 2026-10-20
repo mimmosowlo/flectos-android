@@ -658,9 +658,10 @@ class Nip17 @Inject constructor(
      * gestendo i tre metodi di firma (Amber, NIP-46, chiave locale). Usato per i
      * kind:1060 e per gli addressable Tipo B (39100 metadata, 39101 lista membri).
      */
-    suspend fun buildAndSignEvent(kind: Int, tags: List<List<String>>, content: String): NostrEvent {
+    suspend fun buildAndSignEvent(kind: Int, tags: List<List<String>>, content: String,
+        createdAt: Long = System.currentTimeMillis() / 1000): NostrEvent {
         val pubHex = keyManager.getPublicKeyHex() ?: error("Nessuna pubkey")
-        val event = NostrEvent("", pubHex, System.currentTimeMillis() / 1000, kind, tags, content, "")
+        val event = NostrEvent("", pubHex, createdAt, kind, tags, content, "")
         return when {
             keyManager.isAmberLogin() ->
                 gson.fromJson(signer.signEvent(gson.toJson(event)), NostrEvent::class.java)

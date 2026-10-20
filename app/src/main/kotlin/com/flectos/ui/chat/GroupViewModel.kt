@@ -312,14 +312,16 @@ class GroupViewModel @Inject constructor(
         }
     }
 
+    private val metadataUpdateState = GroupMetadataUpdateState()
+    val metadataUpdateError = metadataUpdateState.error
+    fun clearMetadataUpdateError() = metadataUpdateState.dismissError()
+
     /** Aggiorna nome/foto del gruppo attivo (solo admin) e propaga ai membri. */
     fun updateGroupMetadata(name: String, picture: String?) {
         val groupId = _activeGroupId.value ?: return
         viewModelScope.launch {
-            try {
+            metadataUpdateState.update {
                 groupRepository.updateGroupMetadata(groupId, name, picture)
-            } catch (e: Exception) {
-                android.util.Log.e("GroupViewModel", "updateGroupMetadata fallito: ${e.message}")
             }
         }
     }

@@ -239,6 +239,9 @@
       verificabile da fuori; il motivo tecnico resta nel log.
     -->
     <string name="signer_error_response_mismatch">The signer returned an event that does not match the request. Nothing was sent.</string>
+    <string name="signer_error_group_timestamp">Your signer changed the requested timestamp. The group update was not published. Use a signer that preserves the requested timestamp and try again.</string>
+    <string name="group_metadata_update_failed_title">Group update failed</string>
+    <string name="group_metadata_update_failed">The group update could not be completed. Local changes may already be present. Check the group before trying again.</string>
 
     <!-- ── Blocco biometrico ─────────────────────────────────────────────── -->
     <string name="lock_title">Unlock Flectos</string>

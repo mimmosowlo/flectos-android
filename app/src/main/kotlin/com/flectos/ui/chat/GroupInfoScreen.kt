@@ -40,6 +40,20 @@ fun GroupInfoScreen(
     val members by groupViewModel.members.collectAsState()
     val memberNames by groupViewModel.memberNames.collectAsState()
     val joinRequests by groupViewModel.joinRequests.collectAsState()
+    val metadataUpdateError by groupViewModel.metadataUpdateError.collectAsState()
+
+    metadataUpdateError?.let { error ->
+        AlertDialog(
+            onDismissRequest = groupViewModel::clearMetadataUpdateError,
+            title = { Text(stringResource(R.string.group_metadata_update_failed_title)) },
+            text = { Text(stringResource(error.messaggio)) },
+            confirmButton = {
+                TextButton(onClick = groupViewModel::clearMetadataUpdateError) {
+                    Text(stringResource(R.string.common_ok))
+                }
+            },
+        )
+    }
 
     val myPubkey = groupViewModel.publicKey
     val myRole = members.firstOrNull { it.pubkey == myPubkey }?.role ?: "member"
