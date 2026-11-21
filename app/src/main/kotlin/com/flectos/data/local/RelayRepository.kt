@@ -41,12 +41,13 @@ class RelayRepository @Inject constructor(
         // Allineata al sito (src/store/relayStore.ts). Due client Flectos devono
         // pubblicare i gift wrap sullo stesso insieme di relay: prima l'app ne aveva
         // uno che il sito considera dannoso e le mancavano i due che il sito ha in
-        // più — fra cui relay.0xchat.com, specializzato in DM NIP-17.
+        // più. Il 2026-11-21 relay.0xchat.com (NXDOMAIN) è stato sostituito da
+        // nostr.mom, verificato: serve kind:1059 recenti senza AUTH.
         val DEFAULT_RELAYS = listOf(
             "wss://nos.lol",
             "wss://relay.primal.net",
             "wss://relay.damus.io",
-            "wss://relay.0xchat.com"
+            "wss://nostr.mom"
         )
 
         // Relay da ritirare anche a chi ha già una lista salvata: fonti di errori
@@ -62,8 +63,32 @@ class RelayRepository @Inject constructor(
             // 503 continuativo, verificato il 2026-08-27 con una richiesta diretta e
             // da due sessioni di test indipendenti. Aggiunto ai default il giorno
             // prima proprio per allinearsi al sito: era un relay guasto, propagato.
-            "wss://relay.snort.social"
+            "wss://relay.snort.social",
+            // NXDOMAIN, verificato il 2026-11-21 sui resolver pubblici.
+            "wss://relay.0xchat.com"
         )
+
+        // Un relay ritirato che era un DEFAULT ha un sostituto: chi lo aveva in
+        // lista riceve il rimpiazzo, altrimenti la sola rimozione lascerebbe gli
+        // utenti esistenti con un relay in meno dei nuovi. Parità col sito
+        // (REPLACED_RELAYS in src/store/relayStore.ts).
+        private val REPLACED_RELAYS = mapOf(
+            "wss://relay.0xchat.com" to "wss://nostr.mom"
+        )
+
+        /**
+         * Normalizza una lista salvata: sostituisce i relay ritirati che hanno un
+         * rimpiazzo, scarta deprecati e non validi, toglie i doppioni. Ordinata,
+         * come la lettura precedente. Vuota → default.
+         */
+        fun migrateStoredRelays(stored: Collection<String>?): List<String> {
+            val live = stored.orEmpty()
+                .map { REPLACED_RELAYS[it] ?: it }
+                .filter { isValidRelayUrl(it) && it !in DEPRECATED_RELAYS }
+                .distinct()
+                .sorted()
+            return live.ifEmpty { DEFAULT_RELAYS }
+        }
         const val DEFAULT_UPLOAD_SERVER = "https://nostr.build/api/v2/upload/files"
         // Server Blossom per i MEDIA CIFRATI E2E: i server NIP-96 rifiutano il
         // ciphertext octet-stream, Blossom lo accetta (store di blob per SHA-256).
@@ -193,12 +218,9 @@ class RelayRepository @Inject constructor(
     // o un backup corrotto potrebbero aver scritto URL non-wss nel datastore.
     val relays: Flow<List<String>> = context.dataStore.data
         .map { prefs ->
-            val stored = prefs[RELAY_KEY]
-                ?.filter { isValidRelayUrl(it) && it !in DEPRECATED_RELAYS }
-                ?.toList()?.sorted()
             // Il fallback copre anche il caso in cui il filtro svuoti la lista: senza,
             // chi avesse SOLO relay deprecati resterebbe senza alcun relay.
-            if (stored.isNullOrEmpty()) DEFAULT_RELAYS else stored
+            migrateStoredRelays(prefs[RELAY_KEY])
         }
 
     suspend fun addRelay(url: String) {
