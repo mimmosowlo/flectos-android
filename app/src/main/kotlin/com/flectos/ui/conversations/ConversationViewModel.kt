@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.flectos.data.local.MessageDao
 import com.flectos.data.local.ReadStatusRepository
+import com.flectos.data.local.countUnreadForConversations
 import com.flectos.data.local.RelayRepository
 import com.flectos.data.local.entities.PendingGroupInviteEntity
 import com.flectos.data.local.entities.ProfileEntity
@@ -17,6 +18,9 @@ import com.flectos.data.repository.ProfileRepository
 import com.flectos.domain.DisplayNameResolver
 import com.flectos.domain.crypto.KeyManager
 import com.flectos.domain.crypto.NpubUtils
+import com.flectos.R
+import com.flectos.util.ErroreUi
+import kotlinx.coroutines.CancellationException
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -35,7 +39,8 @@ data class MessageSearchResult(
     val conversationId: String,
     val content: String,
     val createdAt: Long,
-    val isOwn: Boolean
+    val isOwn: Boolean,
+    val groupId: String? = null,
 )
 
 @HiltViewModel
@@ -107,11 +112,22 @@ class ConversationViewModel @Inject constructor(
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun acceptPendingInvite(groupId: String, senderPubkey: String) {
-        viewModelScope.launch { groupRepository.acceptPendingInvite(groupId, senderPubkey) }
+        groupAction { groupRepository.acceptPendingInvite(groupId, senderPubkey) }
     }
 
     fun declinePendingInvite(groupId: String, senderPubkey: String) {
-        viewModelScope.launch { groupRepository.declinePendingInvite(groupId, senderPubkey) }
+        groupAction { groupRepository.declinePendingInvite(groupId, senderPubkey) }
+    }
+
+    private val _groupActionError = MutableStateFlow<ErroreUi?>(null)
+    val groupActionError: StateFlow<ErroreUi?> = _groupActionError
+    fun clearGroupActionError() { _groupActionError.value = null }
+    private fun groupAction(action: suspend () -> Unit) {
+        viewModelScope.launch {
+            try { action() }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { _groupActionError.value = ErroreUi(R.string.group_action_save_failed) }
+        }
     }
 
     val publicKey: String? get() = keyManager.getPublicKeyHex()
@@ -139,21 +155,20 @@ class ConversationViewModel @Inject constructor(
     }
 
     private fun loadConversations() {
-        // combine() accetta lambda suspend: possiamo chiamare countUnreadFromLastSent
-        // (suspend) direttamente nel blocco senza operatori aggiuntivi.
         combine(
             repository.getConversations(),
             readStatusRepository.getAllLastRead()
         ) { messages, lastRead ->
+            val counts = messageDao.countUnreadForConversations(
+                messages.associate { it.conversationId to (lastRead[it.conversationId] ?: 0L) }
+            )
             messages.map { msg ->
-                val since = lastRead[msg.conversationId] ?: 0L
-                val unread = messageDao.countUnreadFromLastSent(msg.conversationId, since)
                 ConversationItem(
                     contactPubkey = msg.conversationId,
                     lastMessage = msg.content.take(60),
                     lastTimestamp = msg.createdAt,
                     isOwn = msg.isOwn,
-                    unreadCount = unread
+                    unreadCount = counts[msg.conversationId] ?: 0
                 )
             }
         }
@@ -240,7 +255,7 @@ class ConversationViewModel @Inject constructor(
         viewModelScope.launch {
             val results = messageDao.searchMessages(query)
             _messageSearchResults.value = results.map {
-                MessageSearchResult(it.id, it.conversationId, it.content, it.createdAt, it.isOwn)
+                MessageSearchResult(it.id, it.conversationId, it.content, it.createdAt, it.isOwn, it.groupId)
             }
         }
     }

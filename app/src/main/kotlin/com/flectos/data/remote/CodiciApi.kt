@@ -90,6 +90,7 @@ object CodiciApi {
         "NIP05_STATUS_NOT_RENEWABLE" to R.string.api_nip05_status_not_renewable,
         "NIP05_TIER_INVALID" to R.string.api_nip05_tier_invalid,
         "NIP05_TOO_MANY_PENDING" to R.string.api_nip05_too_many_pending,
+        "INVOICE_CREATION_PAUSED" to R.string.api_invoice_creation_paused,
         "PAY_TIER_NOT_PURCHASABLE" to R.string.api_pay_tier_not_purchasable,
         "PAY_UNAVAILABLE" to R.string.api_pay_unavailable,
         "PUSH_SUBSCRIPTION_INVALID" to R.string.api_push_subscription_invalid,

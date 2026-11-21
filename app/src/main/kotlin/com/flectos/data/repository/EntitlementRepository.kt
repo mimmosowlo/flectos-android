@@ -1,21 +1,15 @@
 package com.flectos.data.repository
 
-import android.util.Base64
+import com.flectos.data.remote.SignedHttpTransport
 import com.flectos.domain.crypto.KeyManager
-import com.flectos.domain.crypto.Nip17
-import com.flectos.domain.model.NostrEvent
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import java.net.URLEncoder
-import java.security.MessageDigest
 import javax.inject.Inject
 import com.flectos.R
-import com.flectos.data.remote.CodiciApi
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Singleton
 
@@ -78,23 +72,19 @@ class EntitlementException(message: String, val code: Int? = null) : Exception(m
 /**
  * Client degli endpoint entitlement (Fase 0) @flectos.com. Stesso schema di
  * [Nip05Repository]: catalogo pubblico non firmato, azioni firmate NIP-98
- * (kind:27235) via [Nip17.createNip98AuthEventAny] (locale/Amber/NIP-46). Il body
+ * (kind:27235) via [SignedHttpTransport] (locale/Amber/NIP-46). Il body
  * firmato è IDENTICO a quello inviato (serializzato una volta, di cui si hasha il
  * payload). La pubkey è ricavata dalla firma, non dal body.
  */
 @Singleton
 class EntitlementRepository @Inject constructor(
-    // Serve a tradurre i codici d'errore dell'API (`CodiciApi`) e le due frasi
-    // di questa classe. La lingua si risolve qui e non a valle perche'
-    // l'eccezione viene mostrata subito da chi la cattura.
+    // Identity errors remain domain errors; transport errors use the same resources.
     @ApplicationContext private val context: android.content.Context,
     private val okHttpClient: OkHttpClient,
-    private val nip17: Nip17,
     private val keyManager: KeyManager,
     private val gson: Gson,
+    private val transport: SignedHttpTransport,
 ) {
-    private val jsonMedia = "application/json".toMediaTypeOrNull()
-
     /** Catalogo pubblico dei tier di un servizio (prezzi/durate/quota). */
     suspend fun fetchCatalog(service: String): List<EntitlementTier> = withContext(Dispatchers.IO) {
         val req = Request.Builder()
@@ -152,47 +142,10 @@ class EntitlementRepository @Inject constructor(
         withContext(Dispatchers.IO) {
             keyManager.getPublicKeyHex()
                 ?: throw EntitlementException(context.getString(R.string.nip05_error_no_identity))
-            val url = BASE + path
-            val body = gson.toJson(bodyObj)
-            val payloadHash = sha256Hex(body.toByteArray(Charsets.UTF_8))
-            val authEvent = nip17.createNip98AuthEventAny(url, "POST", payloadHash)
-            val req = Request.Builder()
-                .url(url)
-                .header("Authorization", authHeader(authEvent))
-                .post(body.toRequestBody(jsonMedia))
-                .build()
-            okHttpClient.newCall(req).execute().use { res ->
-                val raw = res.body?.string()
-                if (!res.isSuccessful) throw EntitlementException(
-                    serverError(raw) ?: context.getString(R.string.nip05_error_http, res.code),
-                    res.code
-                )
-                if (raw.isNullOrBlank()) throw EntitlementException(
-                    context.getString(R.string.nip05_error_empty_response, res.code),
-                    res.code
-                )
-                gson.fromJson(raw, type)
-            }
+            transport.post(BASE + path, bodyObj, type, ::EntitlementException)
         }
 
-    /**
-     * Il motivo mandato dal server, tradotto.
-     *
-     * Era `message ?: error`, e il campo `message` non esiste piu': l'API manda
-     * un CODICE, e la frase vive nel dizionario dell'app. Vedi `CodiciApi`.
-     */
-    private fun serverError(raw: String?): String? = CodiciApi.messaggio(context, raw)
-
-    private fun authHeader(authEvent: NostrEvent): String {
-        val json = gson.toJson(authEvent)
-        val b64 = Base64.encodeToString(json.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-        return "Nostr $b64"
-    }
-
     private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
-
-    private fun sha256Hex(bytes: ByteArray): String =
-        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
     companion object {
         const val BASE = "https://flectos.com"

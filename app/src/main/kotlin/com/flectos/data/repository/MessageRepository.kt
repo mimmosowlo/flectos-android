@@ -112,9 +112,6 @@ class MessageRepository @Inject constructor(
         }
     }
 
-    fun getMessages(contactPubkey: String): Flow<List<MessageEntity>> =
-        messageDao.getMessagesForConversation(contactPubkey)
-
     fun getConversations(): Flow<List<MessageEntity>> =
         messageDao.getLatestMessagePerConversation()
 

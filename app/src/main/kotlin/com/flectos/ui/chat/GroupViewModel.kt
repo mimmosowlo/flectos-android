@@ -20,6 +20,10 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import com.flectos.util.MAX_ATTACHMENT_BYTES
 import javax.inject.Inject
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -59,12 +63,15 @@ class GroupViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    val groupMessages: StateFlow<List<MessageEntity>> = _activeGroupId
-        .flatMapLatest { groupId ->
-            if (groupId == null) flowOf(emptyList())
-            else messageDao.getMessagesForConversation(groupId)
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    private val historyController = ChatHistoryController(messageDao, viewModelScope)
+    val history = historyController.state
+    val historyMissing = historyController.missing
+    fun dismissHistoryMissing() = historyController.dismissMissing()
+    fun olderMessages() = historyController.older()
+    fun newerMessages() = historyController.newer()
+    fun latestMessages() = historyController.latest()
+    fun pauseHistoryFollowing() = historyController.pauseFollowing()
+    fun jumpToMessage(wireId: String) = historyController.jump(wireId)
 
     private val _members = MutableStateFlow<List<GroupMemberEntity>>(emptyList())
     val members: StateFlow<List<GroupMemberEntity>> = _members
@@ -187,8 +194,9 @@ class GroupViewModel @Inject constructor(
 
     // ── Azioni ───────────────────────────────────────────────────────────────────
 
-    fun openGroup(groupId: String) {
+    fun openGroup(groupId: String, initialMessageId: String? = null) {
         _activeGroupId.value = groupId
+        historyController.open(groupId, initialMessageId)
         viewModelScope.launch {
             groupRepository.markGroupRead(groupId)
             _members.value = groupRepository.getMembersForGroup(groupId)
@@ -197,11 +205,13 @@ class GroupViewModel @Inject constructor(
 
     fun closeGroup() {
         _activeGroupId.value = null
+        historyController.close()
         _members.value = emptyList()
     }
 
     fun sendMessage(content: String, replyToId: String? = null) {
         val groupId = _activeGroupId.value ?: return
+        historyController.latest()
         viewModelScope.launch {
             try {
                 groupRepository.sendGroupMessage(groupId, content, replyToId, groupExpiration(groupId))
@@ -217,18 +227,26 @@ class GroupViewModel @Inject constructor(
     private val _uploadError = kotlinx.coroutines.flow.MutableStateFlow<ErroreUi?>(null)
     val uploadError: StateFlow<ErroreUi?> = _uploadError
     fun clearUploadError() { _uploadError.value = null }
+    fun reportAttachmentError(error: ErroreUi) { _uploadError.value = error }
 
     /** Invio media E2E in un gruppo: cifra → Blossom → kind:15 (A) o envelope 1060 (B). */
     fun sendMedia(bytes: ByteArray, mimeType: String, fileName: String) {
         val groupId = _activeGroupId.value ?: return
         if (_uploading.value) return
+        if (bytes.size.toLong() > MAX_ATTACHMENT_BYTES) {
+            reportAttachmentError(ErroreUi(R.string.chat_attachment_too_large))
+            return
+        }
+        historyController.latest()
         viewModelScope.launch {
             _uploading.value = true; _uploadError.value = null
             try {
-                val enc = mediaCrypto.encrypt(bytes, mimeType)
+                val enc = withContext(Dispatchers.Default) { mediaCrypto.encrypt(bytes, mimeType) }
                 val blossomUrl = relayRepository.blossomServer.first()
                 val url = blossom.upload(enc.ciphertext, blossomUrl)
                 groupRepository.sendGroupMediaMessage(groupId, url, enc.meta, groupExpiration(groupId))
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 android.util.Log.e("GroupViewModel", "sendMedia fallito: ${e.message}")
                 // Il motivo VERO invece di un generico "controlla la connessione":
@@ -356,11 +374,19 @@ class GroupViewModel @Inject constructor(
         groupRepository.removeJoinRequest(groupId, pubkey)
     }
 
-    fun leaveGroup() {
+    private val _groupActionError = MutableStateFlow<ErroreUi?>(null)
+    val groupActionError: StateFlow<ErroreUi?> = _groupActionError
+    fun clearGroupActionError() { _groupActionError.value = null }
+
+    fun leaveGroup(onLeft: () -> Unit = {}) {
         val groupId = _activeGroupId.value ?: return
         viewModelScope.launch {
-            groupRepository.leaveGroup(groupId)
-            closeGroup()
+            try {
+                groupRepository.leaveGroup(groupId)
+                closeGroup()
+                onLeft()
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { _groupActionError.value = ErroreUi(R.string.group_action_save_failed) }
         }
     }
 

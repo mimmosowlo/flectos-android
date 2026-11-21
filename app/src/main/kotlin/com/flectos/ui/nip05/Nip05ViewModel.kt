@@ -4,14 +4,18 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.flectos.data.repository.Nip05Exception
 import com.flectos.data.repository.Nip05Repository
+import com.flectos.data.repository.Nip05PolicyRepository
+import com.flectos.domain.model.Nip05Policy
+import com.flectos.domain.model.Nip05PolicyState
+import com.flectos.domain.model.Nip05PolicySource
 import com.flectos.data.repository.ProfileRepository
 import com.flectos.domain.crypto.KeyManager
-import com.flectos.domain.model.EntryStatus
 import com.flectos.domain.model.MyName
 import com.flectos.domain.model.Nip05Names
 import com.flectos.domain.model.ReservePayment
 import com.flectos.domain.model.Tier
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,6 +37,7 @@ enum class Availability { IDLE, CHECKING, AVAILABLE, TAKEN }
 enum class RegPhase { FORM, RESERVING, INVOICE, ACTIVATED }
 
 data class Nip05UiState(
+    val policy: Nip05PolicyState = Nip05PolicyState(Nip05Policy.EMBEDDED, Nip05PolicySource.EMBEDDED),
     // --- Registrazione ---
     val name: String = "",
     val nameError: Nip05Names.Validation.Error? = null,
@@ -62,6 +67,7 @@ data class Nip05UiState(
 @HiltViewModel
 class Nip05ViewModel @Inject constructor(
     private val repo: Nip05Repository,
+    private val policyRepo: Nip05PolicyRepository,
     private val profileRepo: ProfileRepository,
     keyManager: KeyManager,
 ) : ViewModel() {
@@ -72,15 +78,18 @@ class Nip05ViewModel @Inject constructor(
         // Con Amber/NIP-46 la lista richiede una firma (popup del signer): non la
         // carichiamo all'apertura, l'utente la chiede esplicitamente. Con chiave
         // locale la firma è silenziosa → carichiamo subito.
-        Nip05UiState(autoLoadNames = !keyManager.isAmberLogin() && !keyManager.isNip46Login()),
+        Nip05UiState(policy = policyRepo.initial(), autoLoadNames = !keyManager.isAmberLogin() && !keyManager.isNip46Login()),
     )
     val ui: StateFlow<Nip05UiState> = _ui.asStateFlow()
 
+    private var policyJob: Job? = null
     private var availabilityJob: Job? = null
     private var pollJob: Job? = null
+    private var pollExpectsLifetime = false
     private var pollTargetExpiry: Long? = null // rinnovo: scadenza minima attesa
 
     init {
+        refreshPolicy()
         if (_ui.value.autoLoadNames) loadMyNames()
         // Osserva il nip05 dichiarato nel proprio kind:0 per marcare quale nome
         // è quello attualmente impostato come identità.
@@ -88,6 +97,15 @@ class Nip05ViewModel @Inject constructor(
             profileRepo.getProfile(pk)
                 .onEach { p -> _ui.update { it.copy(currentNip05 = p?.nip05) } }
                 .launchIn(viewModelScope)
+        }
+    }
+
+    fun refreshPolicy() {
+        policyJob?.cancel()
+        policyJob = viewModelScope.launch {
+            val loaded = policyRepo.load()
+            _ui.update { state -> state.copy(policy = loaded, tier = state.tier.takeIf { it in loaded.policy.knownTiers } ?: loaded.policy.knownTiers.first()) }
+            onNameChange(_ui.value.name)
         }
     }
 
@@ -109,13 +127,13 @@ class Nip05ViewModel @Inject constructor(
     fun onNameChange(raw: String) {
         val name = Nip05Names.normalize(raw)
         availabilityJob?.cancel()
-        val formatError = Nip05Names.validate(name).takeIf { it is Nip05Names.Validation.Error }
+        val formatError = Nip05Names.validate(name, _ui.value.policy.policy).takeIf { it is Nip05Names.Validation.Error }
         when {
             name.isEmpty() ->
                 _ui.update { it.copy(name = name, nameError = null, availability = Availability.IDLE) }
             formatError is Nip05Names.Validation.Error ->
                 _ui.update { it.copy(name = name, nameError = formatError, availability = Availability.IDLE) }
-            Nip05Names.isReserved(name) ->
+            Nip05Names.isReserved(name, _ui.value.policy.policy) ->
                 _ui.update {
                     it.copy(
                         name = name,
@@ -123,14 +141,17 @@ class Nip05ViewModel @Inject constructor(
                         availability = Availability.IDLE
                     )
                 }
+            _ui.value.policy.source != Nip05PolicySource.NETWORK ->
+                _ui.update { it.copy(name = name, nameError = null, availability = Availability.IDLE) }
             else -> {
                 _ui.update { it.copy(name = name, nameError = null, availability = Availability.CHECKING) }
                 availabilityJob = viewModelScope.launch {
                     delay(400) // debounce
-                    val taken = runCatching { repo.lookupActiveName(name) }.getOrNull() != null
+                    val lookup = runCatching { repo.lookupActiveName(name) }
+                        .onFailure { if (it is CancellationException) throw it }
                     if (_ui.value.name == name) {
                         _ui.update {
-                            it.copy(availability = if (taken) Availability.TAKEN else Availability.AVAILABLE)
+                            it.copy(availability = lookup.fold({ if (it == null) Availability.AVAILABLE else Availability.TAKEN }, { Availability.IDLE }))
                         }
                     }
                 }
@@ -138,13 +159,14 @@ class Nip05ViewModel @Inject constructor(
         }
     }
 
-    fun selectTier(tier: Tier) = _ui.update { it.copy(tier = tier) }
+    fun selectTier(tier: Tier) { if (tier in _ui.value.policy.policy.knownTiers) _ui.update { it.copy(tier = tier) } }
 
     fun canReserve(): Boolean {
         val s = _ui.value
         return s.name.isNotEmpty() &&
             s.nameError == null &&
-            s.availability == Availability.AVAILABLE &&
+            s.tier in s.policy.policy.knownTiers &&
+            (s.availability == Availability.AVAILABLE || s.policy.source != Nip05PolicySource.NETWORK) &&
             s.phase == RegPhase.FORM
     }
 
@@ -156,7 +178,8 @@ class Nip05ViewModel @Inject constructor(
             runCatching { repo.reserve(s.name, s.tier) }
                 .onSuccess { res ->
                     pollTargetExpiry = null
-                    enterInvoice(res.name, res.payment, res.payment.amountSat ?: s.tier.priceSat.toLong())
+                    pollExpectsLifetime = s.tier == Tier.LIFETIME
+                    enterInvoice(res.name, res.payment, res.payment.amountSat ?: s.policy.policy.priceFor(s.tier) ?: 0L)
                 }
                 .onFailure { e ->
                     _ui.update {
@@ -188,13 +211,16 @@ class Nip05ViewModel @Inject constructor(
 
     fun renew(name: String, tier: Tier) {
         if (_ui.value.busyName != null) return
+        val estimatedPrice = _ui.value.policy.policy.priceFor(tier)
+        if (estimatedPrice == null) { _ui.update { it.copy(rowError = R.string.nip05_error_renew) }; return }
         _ui.update { it.copy(busyName = name, rowError = null) }
         viewModelScope.launch {
             runCatching { repo.renew(name, tier) }
                 .onSuccess { res ->
                     pollTargetExpiry = res.wouldExpireAt
+                    pollExpectsLifetime = tier == Tier.LIFETIME
                     _ui.update { it.copy(busyName = null) }
-                    enterInvoice(res.name, res.payment, res.payment.amountSat ?: tier.priceSat.toLong())
+                    enterInvoice(res.name, res.payment, res.payment.amountSat ?: estimatedPrice)
                 }
                 .onFailure { e ->
                     _ui.update { it.copy(busyName = null, rowError = R.string.nip05_error_renew) }
@@ -253,26 +279,22 @@ class Nip05ViewModel @Inject constructor(
     private fun startPolling(name: String) {
         pollJob?.cancel()
         val target = pollTargetExpiry
+        val lifetime = pollExpectsLifetime
         pollJob = viewModelScope.launch {
-            repeat(320) { // ~16 min a 3s/giro
-                delay(3_000)
-                val st = runCatching { repo.getStatus(name) }.getOrNull() ?: return@repeat
-                val activeNow = st.status == EntryStatus.ACTIVE || st.status == EntryStatus.GRACE
-                // Rinnovo: serve che la scadenza sia AVANZATA (o lifetime = null).
-                val targetReached = target == null || st.expiresAt == null || st.expiresAt >= target
-                if (activeNow && targetReached) {
+            when (pollNip05Payment(target, lifetime, { repo.getStatus(name) },
+                getOwnedName = { repo.listMyNames().firstOrNull { it.name == name } })) {
+                Nip05PollingResult.ACTIVATED -> {
                     _ui.update { it.copy(phase = RegPhase.ACTIVATED) }
                     loadMyNames()
-                    return@launch
                 }
-                if (st.status == EntryStatus.FREE || st.status == EntryStatus.REVOKED) {
-                    _ui.update {
-                        it.copy(
-                            phase = RegPhase.FORM,
-                            actionError = ErroreUi(R.string.nip05_error_expired)
-                        )
-                    }
-                    return@launch
+                Nip05PollingResult.OWNERSHIP_UNCONFIRMED -> _ui.update {
+                    it.copy(actionError = ErroreUi(R.string.nip05_error_ownership_unconfirmed))
+                }
+                Nip05PollingResult.EXPIRED -> _ui.update {
+                    it.copy(phase = RegPhase.FORM, actionError = ErroreUi(R.string.nip05_error_expired))
+                }
+                Nip05PollingResult.TIMED_OUT -> _ui.update {
+                    it.copy(actionError = ErroreUi(R.string.nip05_error_poll_timeout))
                 }
             }
         }
@@ -283,6 +305,7 @@ class Nip05ViewModel @Inject constructor(
         availabilityJob?.cancel()
         pollJob?.cancel()
         pollTargetExpiry = null
+        pollExpectsLifetime = false
         _ui.update {
             it.copy(
                 name = "", nameError = null, availability = Availability.IDLE, tier = Tier.ONE_YEAR,

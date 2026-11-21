@@ -61,7 +61,7 @@ private enum class HomeTab(
 @Composable
 fun HomeShell(
     onOpenChat: (pubkey: String, messageId: String?) -> Unit,
-    onOpenGroup: (groupId: String) -> Unit,
+    onOpenGroup: (groupId: String, messageId: String?) -> Unit,
     onNewGroup: () -> Unit,
     onOpenNip05: () -> Unit,
     onOpenProfileEdit: () -> Unit,

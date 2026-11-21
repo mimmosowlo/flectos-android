@@ -88,8 +88,9 @@ class StringheHardcodedTest {
         // qualunque altro client Nostr. `video/*` e' il filtro MIME del
         // selettore di file: un tipo, non un'etichetta.
         "com/flectos/ui/chat/ChatViewModel.kt" to setOf("video/", "video"),
-        "com/flectos/ui/chat/ChatScreen.kt" to setOf("video", "video/*"),
-        "com/flectos/ui/chat/GroupChatScreen.kt" to setOf("video/*"),
+        "com/flectos/ui/chat/ChatScreen.kt" to setOf("video"),
+        "com/flectos/ui/chat/ChatMediaContent.kt" to setOf("video"),
+        "com/flectos/ui/chat/AttachmentPicker.kt" to setOf("video/*"),
         // Id interni delle esposizioni di privacy: valori di una lista, non
         // etichette. Le etichette sono `labelRes` (risorse).
         "com/flectos/domain/settings/PrivacyPosture.kt" to setOf("anteprima-elenco"),

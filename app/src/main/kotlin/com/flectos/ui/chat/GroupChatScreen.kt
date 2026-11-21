@@ -1,14 +1,8 @@
 package com.flectos.ui.chat
 
-import android.provider.OpenableColumns
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -33,17 +27,15 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.flectos.R
+import com.flectos.util.ErroreUi
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.flectos.data.local.entities.MessageEntity
@@ -54,33 +46,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import java.util.*
-import kotlin.math.roundToInt
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-
-// ─── Modello lista ────────────────────────────────────────────────────────────
-
-private sealed interface GroupChatListItem {
-    data class DateHeader(val date: String) : GroupChatListItem
-    data class MessageItem(val message: MessageEntity) : GroupChatListItem
-}
-
-private fun List<MessageEntity>.toGroupChatListItems(locale: Locale): List<GroupChatListItem> {
-    // Formato di sistema per la lingua in uso: «5 marzo 2026» / «March 5, 2026».
-    val formatter = java.text.DateFormat.getDateInstance(java.text.DateFormat.LONG, locale)
-    var lastDate = ""
-    return buildList {
-        for (msg in this@toGroupChatListItems) {
-            val date = formatter.format(Date(msg.createdAt * 1000))
-            if (date != lastDate) {
-                add(GroupChatListItem.DateHeader(date))
-                lastDate = date
-            }
-            add(GroupChatListItem.MessageItem(msg))
-        }
-    }
-}
 
 // ─── GroupChatScreen ──────────────────────────────────────────────────────────
 
@@ -90,10 +56,17 @@ fun GroupChatScreen(
     groupId: String,
     onBack: () -> Unit,
     onOpenInfo: () -> Unit,
+    initialMessageId: String? = null,
     groupViewModel: GroupViewModel = hiltViewModel()
 ) {
+    val uploadError by groupViewModel.uploadError.collectAsState()
+    val groupActionError by groupViewModel.groupActionError.collectAsState()
+    GroupActionErrorToast(groupActionError, groupViewModel::clearGroupActionError)
     val activeGroup by groupViewModel.activeGroup.collectAsState()
-    val messages by groupViewModel.groupMessages.collectAsState()
+    val history by groupViewModel.history.collectAsState()
+    val messages = history.messages
+    val historyMissing by groupViewModel.historyMissing.collectAsState()
+    HistoryMissingToast(historyMissing, groupViewModel::dismissHistoryMissing)
     val members by groupViewModel.members.collectAsState()
 
     val memberCount = members.size
@@ -113,6 +86,7 @@ fun GroupChatScreen(
     var optimisticText by remember { mutableStateOf<String?>(null) }
     var replyTo by remember { mutableStateOf<MessageEntity?>(null) }
     var selectedMessage by remember { mutableStateOf<MessageEntity?>(null) }
+    var highlightedMessageId by remember { mutableStateOf<String?>(null) }
     var profilePubkey by remember { mutableStateOf<String?>(null) }
 
     val memberProfiles by groupViewModel.memberProfiles.collectAsState()
@@ -145,28 +119,31 @@ fun GroupChatScreen(
 
     // La lingua fra le chiavi del `remember`, o le date restano indietro al cambio.
     val locale = LocalConfiguration.current.locales[0]
-    val chatItems = remember(messages, locale) { messages.toGroupChatListItems(locale) }
+    val chatItems = remember(messages, locale) { messages.toHistoryListItems(locale = locale) }
 
     // Mappa pubkey → nome visualizzato dai membri caricati
     // Nomi membri con l'ordine UNICO (nickname → display_name → name → nip05 → npub).
     val memberNames by groupViewModel.memberNames.collectAsState()
 
-    LaunchedEffect(groupId) {
-        groupViewModel.openGroup(groupId)
+    LaunchedEffect(groupId, initialMessageId) {
+        groupViewModel.openGroup(groupId, initialMessageId)
     }
 
     DisposableEffect(groupId) {
         onDispose { groupViewModel.closeGroup() }
     }
 
-    // Auto-scroll all'ultimo messaggio o all'arrivo di ottimistico
-    LaunchedEffect(chatItems.size, optimisticText) {
-        val lastIndex = chatItems.size + (if (optimisticText != null) 1 else 0) - 1
-        if (lastIndex < 0) return@LaunchedEffect
-        val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
-        if (optimisticText != null || lastVisible >= lastIndex - 2) {
-            listState.animateScrollToItem(lastIndex)
-        }
+    HistoryListScroll(
+        history, listState, chatItems.size + if (optimisticText != null) 1 else 0,
+        optimisticText != null,
+        indexOfMessage = { id -> chatItems.indexOfFirst {
+            it is ChatHistoryListItem.MessageItem && it.message.id == id
+        }.takeIf { it >= 0 }?.plus(1) },
+        onPauseFollowing = groupViewModel::pauseHistoryFollowing,
+        onHighlight = { highlightedMessageId = it },
+    )
+    LaunchedEffect(highlightedMessageId) {
+        if (highlightedMessageId != null) { kotlinx.coroutines.delay(1800); highlightedMessageId = null }
     }
 
     // Cancella la bolla ottimistica non appena il messaggio reale arriva
@@ -262,7 +239,7 @@ fun GroupChatScreen(
                                 )
                             }
                             DropdownMenu(expanded = showTimerMenu, onDismissRequest = { showTimerMenu = false }) {
-                                GROUP_EPHEMERAL_OPTIONS.forEach { (label, secs) ->
+                                EPHEMERAL_OPTIONS.forEach { (label, secs) ->
                                     DropdownMenuItem(
                                         text = { Text((if (ephemeralSeconds == secs) "✓ " else "") + stringResource(label)) },
                                         onClick = { groupViewModel.setEphemeralTimer(secs); showTimerMenu = false }
@@ -290,6 +267,7 @@ fun GroupChatScreen(
                         onLeave = { showLeaveConfirm = true }
                     )
                 }
+                ChatErrorBanner(uploadError, groupViewModel::clearUploadError)
                 if (removed) {
                     RemovedFromGroupBar()
                 } else {
@@ -305,6 +283,7 @@ fun GroupChatScreen(
                         },
                         enabled = selectedMessage == null && !unconfirmed,
                         onSendMedia = { bytes, mime, name -> groupViewModel.sendMedia(bytes, mime, name) },
+                        onAttachmentError = groupViewModel::reportAttachmentError,
                         replyTo = replyTo,
                         replyToSenderLabel = when {
                             replyTo?.isOwn == true -> stringResource(R.string.chat_you)
@@ -326,18 +305,21 @@ fun GroupChatScreen(
             verticalArrangement = Arrangement.spacedBy(4.dp),
             contentPadding = PaddingValues(vertical = 8.dp)
         ) {
+            item(key = "history_start") { HistoryStartControls(history, groupViewModel::olderMessages) }
             items(
                 chatItems,
                 key = { item ->
                     when (item) {
-                        is GroupChatListItem.DateHeader -> "date_${item.date}"
-                        is GroupChatListItem.MessageItem -> item.message.id
+                        is ChatHistoryListItem.DateHeader -> "date_${item.date}"
+                        is ChatHistoryListItem.UnreadHeader -> "unread_header"
+                        is ChatHistoryListItem.MessageItem -> item.message.id
                     }
                 }
             ) { item ->
                 when (item) {
-                    is GroupChatListItem.DateHeader -> GroupDateSeparator(item.date)
-                    is GroupChatListItem.MessageItem -> {
+                    is ChatHistoryListItem.DateHeader -> DateSeparator(item.date)
+                    is ChatHistoryListItem.UnreadHeader -> Unit // Group read markers remain managed by GroupRepository.
+                    is ChatHistoryListItem.MessageItem -> {
                         val msg = item.message
                         val senderLabel = memberNames[msg.senderPubkey] ?: NpubUtils.npubShort(msg.senderPubkey)
                         val replyToSender = when (msg.replyToIsOwn) {
@@ -355,6 +337,8 @@ fun GroupChatScreen(
                                 isOwn = msg.isOwn,
                                 senderLabel = senderLabel,
                                 isSelected = selectedMessage?.id == msg.id,
+                                isHighlighted = highlightedMessageId == msg.id,
+                                onOpenReply = { msg.replyToId?.let(groupViewModel::jumpToMessage) },
                                 replyToSenderLabel = replyToSender,
                                 onClick = { if (selectedMessage != null) selectedMessage = null },
                                 onLongClick = {
@@ -369,7 +353,7 @@ fun GroupChatScreen(
                                 onDecryptMedia = { groupViewModel.decryptMediaBytes(it) }
                             )
                             if (!msgReactions.isNullOrEmpty()) {
-                                GroupReactionRow(msgReactions.values.map { it.emoji })
+                                ReactionRow(msgReactions.values.map { it.emoji })
                             }
                         }
                     }
@@ -408,6 +392,7 @@ fun GroupChatScreen(
                     }
                 }
             }
+            item(key = "history_end") { HistoryEndControls(history, groupViewModel::newerMessages, groupViewModel::latestMessages) }
         }
     }
 
@@ -451,8 +436,7 @@ fun GroupChatScreen(
             confirmButton = {
                 TextButton(onClick = {
                     showLeaveConfirm = false
-                    groupViewModel.leaveGroup()
-                    onBack()
+                    groupViewModel.leaveGroup(onBack)
                 }) { Text(stringResource(R.string.conv_leave), color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
@@ -472,7 +456,7 @@ fun GroupChatScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
-                    GROUP_QUICK_REACTIONS.forEach { emoji ->
+                    QUICK_REACTIONS.forEach { emoji ->
                         Text(
                             emoji,
                             style = MaterialTheme.typography.headlineSmall,
@@ -512,34 +496,6 @@ fun GroupChatScreen(
     }
 }
 
-private val GROUP_QUICK_REACTIONS = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
-
-private val GROUP_EPHEMERAL_OPTIONS = listOf(
-    R.string.chat_ephemeral_off to 0,
-    R.string.chat_ephemeral_1h to 3600,
-    R.string.chat_ephemeral_1d to 86400,
-    R.string.chat_ephemeral_1w to 604800,
-)
-
-@Composable
-private fun GroupReactionRow(emojis: List<String>) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-    ) {
-        emojis.forEach { emoji ->
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
-            ) {
-                Text(emoji, style = MaterialTheme.typography.bodySmall)
-            }
-        }
-    }
-}
-
 // ─── GroupMessageBubble ───────────────────────────────────────────────────────
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -549,48 +505,19 @@ private fun GroupMessageBubble(
     isOwn: Boolean,
     senderLabel: String,
     isSelected: Boolean,
+    isHighlighted: Boolean = false,
     replyToSenderLabel: String? = null,
+    onOpenReply: () -> Unit = {},
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onReply: () -> Unit,
     onSenderClick: (() -> Unit)? = null,
     onDecryptMedia: (suspend (MessageEntity) -> ByteArray)? = null
 ) {
-    val haptic = LocalHapticFeedback.current
-    val scope = rememberCoroutineScope()
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val swipeThresholdPx = remember(density) { with(density) { 80.dp.toPx() } }
-
-    var dragOffset by remember { mutableFloatStateOf(0f) }
-    val snapAnim = remember { Animatable(0f) }
-    var isSnapping by remember { mutableStateOf(false) }
-    var replyFired by remember { mutableStateOf(false) }
-    val visualOffset = if (isSnapping) snapAnim.value else dragOffset
-
-    fun snapBack() {
-        scope.launch {
-            isSnapping = true
-            snapAnim.snapTo(dragOffset)
-            snapAnim.animateTo(0f, tween(220, easing = FastOutSlowInEasing))
-            dragOffset = 0f
-            isSnapping = false
-        }
-    }
-
-    val replyIconAlpha = (visualOffset / swipeThresholdPx).coerceIn(0f, 1f)
-
     val bubbleColor = if (isOwn) MaterialTheme.colorScheme.primary
                      else MaterialTheme.colorScheme.surfaceVariant
     val textColor = if (isOwn) MaterialTheme.colorScheme.onPrimary
                    else MaterialTheme.colorScheme.onSurfaceVariant
-
-    val rowBackground by animateColorAsState(
-        targetValue = if (isSelected)
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-        else Color.Transparent,
-        animationSpec = tween(durationMillis = 400),
-        label = "group_bubble_bg"
-    )
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -609,42 +536,7 @@ private fun GroupMessageBubble(
             )
         }
 
-        Box(modifier = Modifier.fillMaxWidth()) {
-            Icon(
-                Icons.AutoMirrored.Filled.Reply,
-                contentDescription = null,
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .padding(start = 12.dp)
-                    .size(24.dp)
-                    .alpha(replyIconAlpha),
-                tint = MaterialTheme.colorScheme.primary
-            )
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .offset { IntOffset(visualOffset.roundToInt(), 0) }
-                    .background(rowBackground)
-                    .pointerInput(Unit) {
-                        detectHorizontalDragGestures(
-                            onDragStart = { replyFired = false; isSnapping = false },
-                            onDragEnd = { if (!replyFired) snapBack() },
-                            onDragCancel = { snapBack() }
-                        ) { change, delta ->
-                            change.consume()
-                            dragOffset = (dragOffset + delta).coerceIn(0f, swipeThresholdPx * 1.3f)
-                            if (!replyFired && dragOffset >= swipeThresholdPx) {
-                                replyFired = true
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onReply()
-                                snapBack()
-                            }
-                        }
-                    }
-                    .combinedClickable(onClick = onClick, onLongClick = onLongClick),
-                horizontalArrangement = if (isOwn) Arrangement.End else Arrangement.Start
-            ) {
+        ChatBubbleGestureRow(isOwn, isSelected, isHighlighted, onClick, onLongClick, onReply) {
                 Surface(
                     shape = RoundedCornerShape(
                         topStart = 16.dp, topEnd = 16.dp,
@@ -657,50 +549,7 @@ private fun GroupMessageBubble(
                     Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                         // Anteprima risposta
                         if (message.replyToContent != null && replyToSenderLabel != null) {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = if (isOwn)
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-                                else
-                                    MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 6.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .padding(6.dp)
-                                        .height(IntrinsicSize.Min)
-                                ) {
-                                    Box(
-                                        Modifier
-                                            .width(3.dp)
-                                            .fillMaxHeight()
-                                            .background(
-                                                if (isOwn) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.6f)
-                                                else MaterialTheme.colorScheme.primary,
-                                                RoundedCornerShape(2.dp)
-                                            )
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Column {
-                                        Text(
-                                            replyToSenderLabel,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (isOwn) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
-                                                    else MaterialTheme.colorScheme.primary,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                        Text(
-                                            message.replyToContent.take(80),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = textColor.copy(alpha = 0.7f),
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                            }
+                            ReplyQuote(message.replyToContent, replyToSenderLabel, isOwn, textColor, onOpenReply.takeIf { message.replyToId != null })
                         }
 
                         // Media E2EE (kind:15 Tipo A / envelope 1060 Tipo B): decrypt
@@ -728,7 +577,7 @@ private fun GroupMessageBubble(
                             horizontalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             Text(
-                                formatGroupMessageTime(message.createdAt),
+                                formatMessageTime(message.createdAt),
                                 color = textColor.copy(alpha = 0.75f),
                                 style = MaterialTheme.typography.labelSmall
                             )
@@ -742,79 +591,14 @@ private fun GroupMessageBubble(
                         }
                     }
                 }
-            }
+
         }
     }
 }
 
 // ─── GroupDateSeparator ───────────────────────────────────────────────────────
 
-@Composable
-private fun GroupDateSeparator(date: String) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
-        ) {
-            Text(
-                text = date,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
 // ─── GroupMessageInputBar ─────────────────────────────────────────────────────
-
-@Composable
-private fun GroupReplyPreviewBanner(senderLabel: String, previewText: String, onDismiss: () -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.9f)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                Modifier
-                    .width(3.dp)
-                    .height(36.dp)
-                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp))
-            )
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    senderLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    previewText.ifBlank { stringResource(R.string.chat_attachment) },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-                Icon(
-                    Icons.Default.Close,
-                    contentDescription = stringResource(R.string.chat_cancel_reply),
-                    modifier = Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f)
-                )
-            }
-        }
-    }
-}
 
 @Composable
 private fun GroupMessageInputBar(
@@ -823,35 +607,17 @@ private fun GroupMessageInputBar(
     onSend: () -> Unit,
     enabled: Boolean,
     onSendMedia: (bytes: ByteArray, mimeType: String, fileName: String) -> Unit = { _, _, _ -> },
+    onAttachmentError: (ErroreUi) -> Unit,
     replyTo: MessageEntity? = null,
     replyToSenderLabel: String? = null,
     onCancelReply: () -> Unit = {}
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
-    val fileLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        uri ?: return@rememberLauncherForActivityResult
-        scope.launch(Dispatchers.IO) {
-            runCatching {
-                val mimeType = context.contentResolver.getType(uri) ?: "application/octet-stream"
-                val fileName = context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                        if (idx >= 0) cursor.getString(idx) else "upload"
-                    } else "upload"
-                } ?: "upload"
-                val bytes = context.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
-                withContext(Dispatchers.Main) { onSendMedia(bytes, mimeType, fileName) }
-            }
-        }
-    }
+    val attachmentPicker = rememberAttachmentPicker(onSendMedia, onAttachmentError)
     Column {
         if (replyTo != null && replyToSenderLabel != null) {
-            GroupReplyPreviewBanner(
+            ReplyPreviewBanner(
                 senderLabel = replyToSenderLabel,
                 previewText = replyTo.content,
                 onDismiss = onCancelReply
@@ -867,24 +633,22 @@ private fun GroupMessageInputBar(
                 verticalAlignment = Alignment.Bottom
             ) {
                 IconButton(
-                    onClick = { fileLauncher.launch(arrayOf("image/*", "video/*", "audio/*", "application/pdf", "text/plain", "application/zip")) },
-                    enabled = enabled,
+                    onClick = attachmentPicker.open,
+                    enabled = enabled && !attachmentPicker.reading,
                     modifier = Modifier.size(40.dp)
                 ) {
-                    Icon(Icons.Default.AttachFile, stringResource(R.string.chat_attach_file),
+                    if (attachmentPicker.reading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    else Icon(Icons.Default.AttachFile, stringResource(R.string.chat_attach_file),
                         tint = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
                                else MaterialTheme.colorScheme.outline)
                 }
-                OutlinedTextField(
+                ChatComposerField(
                     value = text,
                     // Nessun cap di lunghezza (parità col web): un paste lungo non
                     // va scartato. Il limite reale è NIP-44 (65535 byte) lato invio.
                     onValueChange = { onTextChange(it) },
-                    placeholder = { Text(stringResource(R.string.chat_input_placeholder)) },
                     modifier = Modifier.weight(1f).focusRequester(focusRequester),
                     enabled = enabled,
-                    maxLines = 5,
-                    shape = RoundedCornerShape(24.dp),
                 )
                 Spacer(Modifier.width(4.dp))
                 FilledIconButton(
@@ -905,14 +669,6 @@ private fun GroupMessageInputBar(
 }
 
 // ─── Helper ───────────────────────────────────────────────────────────────────
-
-@Composable
-private fun formatGroupMessageTime(epochSeconds: Long): String {
-    val locale = LocalConfiguration.current.locales[0]
-    return java.text.DateFormat
-        .getTimeInstance(java.text.DateFormat.SHORT, locale)
-        .format(Date(epochSeconds * 1000))
-}
 
 /**
  * Sostituisce la barra di scrittura quando siamo stati rimossi dal gruppo.

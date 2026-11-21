@@ -289,7 +289,7 @@ fun LoginScreen(
 // ── Remote signer panel ───────────────────────────────────────────────────────
 
 @Composable
-private fun RemoteSignerPanel(
+internal fun RemoteSignerPanel(
     uiState: LoginUiState,
     onConnectBunker: (String) -> Unit,
     onStartNostrConnect: () -> Unit,
@@ -312,7 +312,7 @@ private fun RemoteSignerPanel(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            TabRow(selectedTabIndex = selectedTab) {
+            PrimaryTabRow(selectedTabIndex = selectedTab) {
                 tabs.forEachIndexed { i, title ->
                     Tab(selected = selectedTab == i, onClick = { selectedTab = i },
                         text = { Text(title, style = MaterialTheme.typography.labelMedium) })

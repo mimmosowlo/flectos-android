@@ -3,9 +3,6 @@ package com.flectos.data.repository
 import android.content.Context
 import com.flectos.data.local.SecurePreferences
 import com.flectos.domain.crypto.KeystoreSecretCrypto
-import com.google.gson.Gson
-import com.google.gson.GsonBuilder
-import com.google.gson.reflect.TypeToken
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -34,42 +31,19 @@ class DeclinedGroupInvitesStore @Inject constructor(
     keystoreCrypto: KeystoreSecretCrypto,
 ) {
     private val prefs = SecurePreferences(context, PREFS_NAME, keystoreCrypto)
-    private val gson: Gson = GsonBuilder().create()
-    private val mapType = object : TypeToken<MutableMap<String, MutableList<String>>>() {}.type
+    // Same encrypted namespace and JSON format as earlier app versions.
+    private val rawPrefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val store = IdentityTombstoneStore(
+        revision = { rawPrefs.getString(KEY, null) },
+        read = { prefs.getString(KEY) },
+        write = { prefs.edit().putString(KEY, it).apply() },
+    )
 
-    private fun load(): MutableMap<String, MutableList<String>> {
-        val raw = prefs.getString(KEY) ?: return mutableMapOf()
-        return runCatching {
-            gson.fromJson<MutableMap<String, MutableList<String>>>(raw, mapType)
-        }.getOrNull() ?: mutableMapOf()
-    }
+    fun markDeclined(pubkey: String, groupId: String) = store.add(pubkey, groupId)
 
-    private fun save(map: Map<String, List<String>>) {
-        prefs.edit().putString(KEY, gson.toJson(map)).apply()
-    }
+    fun clearDeclined(pubkey: String, groupId: String) = store.remove(pubkey, groupId)
 
-    /** Marca [groupId] come "invito rifiutato" per [pubkey]. Idempotente. */
-    @Synchronized
-    fun markDeclined(pubkey: String, groupId: String) {
-        val map = load()
-        val list = map.getOrPut(pubkey) { mutableListOf() }
-        if (!list.contains(groupId)) {
-            list.add(groupId)
-            save(map)
-        }
-    }
-
-    /** Rimuove il tombstone (ri-accettazione dell'invito). No-op se assente. */
-    @Synchronized
-    fun clearDeclined(pubkey: String, groupId: String) {
-        val map = load()
-        val list = map[pubkey] ?: return
-        if (list.remove(groupId)) save(map)
-    }
-
-    @Synchronized
-    fun isDeclined(pubkey: String, groupId: String): Boolean =
-        load()[pubkey]?.contains(groupId) == true
+    fun isDeclined(pubkey: String, groupId: String): Boolean = store.contains(pubkey, groupId)
 
     companion object {
         private const val PREFS_NAME = "flectos_declined_group_invites"

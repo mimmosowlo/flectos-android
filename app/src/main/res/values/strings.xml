@@ -877,6 +877,7 @@
     <string name="api_nip05_too_many_pending">You have too many reservations awaiting payment: complete one or wait for them to expire.</string>
     <string name="api_pay_tier_not_purchasable">Tier not purchasable.</string>
     <string name="api_pay_unavailable">Payment temporarily unavailable, try again shortly.</string>
+    <string name="api_invoice_creation_paused">New invoices are temporarily paused for maintenance. Try again shortly.</string>
     <string name="api_push_subscription_invalid">Invalid Web Push subscription.</string>
     <string name="api_request_body_invalid">Invalid JSON body.</string>
     <string name="api_request_endpoint_required">Required field: \"endpoint\".</string>
@@ -915,6 +916,21 @@
     <string name="settings_legal_terms">Terms of service</string>
     <string name="settings_legal_security">Report a vulnerability</string>
     <string name="settings_legal_no_browser">No browser available to open the page.</string>
+    <string name="nip05_error_poll_timeout">Payment confirmation is taking longer than expected. Your invoice remains valid until its expiry. Check your names or try again later.</string>
+    <string name="drive_text_truncated">Preview truncated. Open externally to read the complete file.</string>
+    <string name="drive_previous_page">Previous</string>
+    <string name="drive_next_page">Next</string>
+    <string name="drive_page_number">Page %1$d of %2$d</string>
+    <string name="chat_attachment_too_large">The file is too large to attach. Choose a file smaller than 100 MiB.</string>
+    <string name="chat_attachment_read_failed">Unable to read this file. Try selecting it again.</string>
+    <string name="group_action_save_failed">Unable to save the group action. Please try again.</string>
+    <string name="chat_history_older">Older messages</string>
+    <string name="chat_history_newer">Newer messages</string>
+    <string name="chat_history_latest">Latest messages</string>
+    <string name="chat_history_missing">This message is no longer available in this conversation.</string>
+    <string name="nip05_policy_fallback">Saved name policy %1$s. Prices and availability will be confirmed by the server.</string>
+    <string name="nip05_policy_refresh">Refresh name policy</string>
+    <string name="nip05_error_ownership_unconfirmed">The name is active, but ownership by your account could not be confirmed. Check your names before making another payment.</string>
 </resources>
 
 

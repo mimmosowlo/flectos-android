@@ -211,8 +211,6 @@ dependencies {
 
     implementation(libs.okhttp)
     debugImplementation(libs.okhttp.logging)
-    implementation(libs.retrofit)
-    implementation(libs.retrofit.gson)
 
     implementation(libs.bouncycastle)
     implementation(libs.coroutines.android)

@@ -19,7 +19,6 @@ room = "2.8.4"
 lifecycle = "2.10.0"
 navigation = "2.9.8"
 okhttp = "4.12.0"
-retrofit = "2.12.0"
 # FL-48 (audit 2026-09-21): 1.84 ha advisory corretti in 1.85 (la 1.85 chiude 32
 # CVE, vedi l'annuncio oss-sec). Il bump resta nella stessa linea 1.x, quindi non
 # cambia API: le reti di sicurezza sono i test sui vettori (NIP-44, BIP-340,
@@ -93,8 +92,6 @@ room-ktx = { group = "androidx.room", name = "room-ktx", version.ref = "room" }
 room-compiler = { group = "androidx.room", name = "room-compiler", version.ref = "room" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
 okhttp-logging = { group = "com.squareup.okhttp3", name = "logging-interceptor", version.ref = "okhttp" }
-retrofit = { group = "com.squareup.retrofit2", name = "retrofit", version.ref = "retrofit" }
-retrofit-gson = { group = "com.squareup.retrofit2", name = "converter-gson", version.ref = "retrofit" }
 bouncycastle = { group = "org.bouncycastle", name = "bcprov-jdk18on", version.ref = "bouncycastle" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }

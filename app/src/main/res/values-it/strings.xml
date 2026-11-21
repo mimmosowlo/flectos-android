@@ -809,6 +809,7 @@
     <string name="api_nip05_too_many_pending">Hai troppe prenotazioni in attesa di pagamento: completane una o aspetta che scadano.</string>
     <string name="api_pay_tier_not_purchasable">Tier non acquistabile.</string>
     <string name="api_pay_unavailable">Pagamento momentaneamente non disponibile, riprova tra poco.</string>
+    <string name="api_invoice_creation_paused">Le nuove fatture sono temporaneamente sospese per manutenzione. Riprova tra poco.</string>
     <string name="api_push_subscription_invalid">Subscription Web Push non valida.</string>
     <string name="api_request_body_invalid">Body JSON non valido.</string>
     <string name="api_request_endpoint_required">Campo \"endpoint\" obbligatorio.</string>
@@ -841,6 +842,21 @@
     <string name="settings_legal_terms">Termini di servizio</string>
     <string name="settings_legal_security">Segnala una vulnerabilità</string>
     <string name="settings_legal_no_browser">Nessun browser disponibile per aprire la pagina.</string>
+    <string name="nip05_error_poll_timeout">La conferma del pagamento sta richiedendo più tempo del previsto. La fattura resta valida fino alla sua scadenza. Controlla i tuoi nomi o riprova più tardi.</string>
+    <string name="drive_text_truncated">Anteprima troncata. Apri con un’app esterna per leggere il file completo.</string>
+    <string name="drive_previous_page">Precedente</string>
+    <string name="drive_next_page">Successiva</string>
+    <string name="drive_page_number">Pagina %1$d di %2$d</string>
+    <string name="chat_attachment_too_large">Il file è troppo grande da allegare. Scegli un file più piccolo di 100 MiB.</string>
+    <string name="chat_attachment_read_failed">Impossibile leggere il file. Prova a selezionarlo di nuovo.</string>
+    <string name="group_action_save_failed">Impossibile salvare l’operazione sul gruppo. Riprova.</string>
+    <string name="chat_history_older">Messaggi precedenti</string>
+    <string name="chat_history_newer">Messaggi successivi</string>
+    <string name="chat_history_latest">Ultimi messaggi</string>
+    <string name="chat_history_missing">Questo messaggio non è più disponibile in questa conversazione.</string>
+    <string name="nip05_policy_fallback">Policy nomi salvata %1$s. Prezzi e disponibilità saranno confermati dal server.</string>
+    <string name="nip05_policy_refresh">Aggiorna policy nomi</string>
+    <string name="nip05_error_ownership_unconfirmed">Il nome è attivo, ma non risulta appartenere al tuo account. Controlla i tuoi nomi prima di effettuare un altro pagamento.</string>
 </resources>
 
 

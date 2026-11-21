@@ -90,5 +90,7 @@ class ProfileEditViewModel @Inject constructor(
         }
     }
 
+    fun reportImageReadError(error: ErroreUi) { _error.value = error }
+
     fun clearError() { _error.value = null }
 }

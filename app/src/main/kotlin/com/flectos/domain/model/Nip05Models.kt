@@ -14,20 +14,16 @@ enum class Tier(
     val wire: String,
     @StringRes val labelRes: Int,
     @StringRes val hintRes: Int,
-    val priceSat: Int,
 ) {
-    @SerializedName("1y") ONE_YEAR("1y", R.string.nip05_tier_1y, R.string.nip05_tier_1y_hint, 2_500),
-    @SerializedName("5y") FIVE_YEARS("5y", R.string.nip05_tier_5y, R.string.nip05_tier_5y_hint, 10_000),
+    @SerializedName("1y") ONE_YEAR("1y", R.string.nip05_tier_1y, R.string.nip05_tier_1y_hint),
+    @SerializedName("5y") FIVE_YEARS("5y", R.string.nip05_tier_5y, R.string.nip05_tier_5y_hint),
     @SerializedName("lifetime")
-    LIFETIME("lifetime", R.string.nip05_tier_lifetime, R.string.nip05_tier_lifetime_hint, 30_000);
+    LIFETIME("lifetime", R.string.nip05_tier_lifetime, R.string.nip05_tier_lifetime_hint);
 
     companion object {
         fun fromWire(w: String?): Tier? = entries.firstOrNull { it.wire == w }
     }
 }
-
-/** Tutti i tier mostrabili in UI (ordine crescente). */
-val TIERS: List<Tier> = Tier.entries
 
 /** Stato di una entry lato server. */
 enum class EntryStatus {
@@ -73,9 +69,16 @@ data class ReserveResult(
     val payment: ReservePayment,
 )
 
+/** Public endpoint deliberately hides pending/grace/revoked details. Unknown wire values remain null. */
+enum class PublicNameStatus {
+    @SerializedName("free") FREE,
+    @SerializedName("active") ACTIVE,
+    @SerializedName("taken") TAKEN,
+}
+
 data class StatusResult(
     val name: String,
-    val status: EntryStatus,
+    val status: PublicNameStatus?,
     @SerializedName("expires_at") val expiresAt: Long? = null,
     @SerializedName("reserved_until") val reservedUntil: Long? = null,
 )
@@ -116,36 +119,21 @@ data class RevokeResult(
 // --- Validazione locale (feedback immediato; il server resta la verità) -------
 
 object Nip05Names {
-    const val NAME_MIN = 2
-    const val NAME_MAX = 30
-    private val NAME_RE = Regex("^[a-z0-9_-]+$")
-
-    /** Mirror di functions/lib/names.ts RESERVED_NAMES. TENERE IN SYNC. */
-    private val RESERVED: Set<String> = setOf(
-        "_",
-        "flectos", "flecto", "team", "official", "staff", "owner",
-        "admin", "administrator", "root", "mod", "moderator", "support", "help",
-        "info", "contact", "abuse", "security", "privacy", "legal", "billing",
-        "payments", "donate", "noreply", "no-reply", "postmaster", "webmaster",
-        "api", "app", "www", "mail", "status", "relay", "relays", "well-known",
-        "nostr", "pay", "invoice", "register", "login", "auth",
-    )
-
     /** Normalizza la local-part: trim + lowercase (come il server). */
     fun normalize(raw: String): String = raw.trim().lowercase()
 
     /** True se il nome (già normalizzato) è riservato. */
-    fun isReserved(name: String): Boolean = name in RESERVED
+    fun isReserved(name: String, policy: Nip05Policy = Nip05Policy.EMBEDDED): Boolean = name in policy.reserved
 
     /**
      * Validazione di formato. Ritorna un messaggio d'errore oppure null se ok.
      * Non controlla i riservati: quello è isReserved() / il server (409).
      */
-    fun validate(name: String): Validation = when {
+    fun validate(name: String, policy: Nip05Policy = Nip05Policy.EMBEDDED): Validation = when {
         name.isEmpty() -> Validation.Error(R.string.nip05_validate_required)
-        name.length < NAME_MIN -> Validation.Error(R.string.nip05_validate_too_short, NAME_MIN)
-        name.length > NAME_MAX -> Validation.Error(R.string.nip05_validate_too_long, NAME_MAX)
-        !NAME_RE.matches(name) -> Validation.Error(R.string.nip05_validate_charset)
+        name.length < policy.minLength -> Validation.Error(R.string.nip05_validate_too_short, policy.minLength)
+        name.length > policy.maxLength -> Validation.Error(R.string.nip05_validate_too_long, policy.maxLength)
+        !policy.matches(name) -> Validation.Error(R.string.nip05_validate_charset)
         else -> Validation.Ok
     }
 

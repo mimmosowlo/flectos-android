@@ -3,22 +3,17 @@ package com.flectos.ui.chat
 import android.Manifest
 import android.content.ClipData
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
-import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -45,7 +40,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -56,15 +50,12 @@ import com.flectos.util.ErroreUi
 import com.flectos.ui.calls.CallActions
 import com.flectos.ui.theme.FlectosBrand
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalUriHandler
@@ -79,12 +70,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
-import kotlin.math.roundToInt
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.FileProvider
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import coil3.compose.AsyncImage
 import com.flectos.data.local.entities.MessageEntity
@@ -92,61 +80,23 @@ import com.flectos.ui.conversations.NicknameDialog
 import com.flectos.ui.conversations.ProfileAvatar
 import com.flectos.ui.profile.ProfileDialog
 import com.flectos.domain.crypto.NpubUtils
-import com.flectos.util.SafeMime
 import java.io.File
 import java.util.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-// ─── Modello lista chat (messaggi + separatori data) ─────────────────────────
-
-private sealed interface ChatListItem {
-    data class DateHeader(val date: String) : ChatListItem
-    data class UnreadHeader(val count: Int) : ChatListItem
-    data class MessageItem(val message: MessageEntity) : ChatListItem
-}
-
-// Costruisce la lista con i separatori data e — col principio "ultimo inviato" — il
-// separatore "N non letti" subito prima del primo messaggio RICEVUTO dopo il confine
-// (unreadBoundary = più recente tra ultima apertura e ultimo inviato). N = ricevuti
-// dopo il confine, coerente col badge nella lista conversazioni.
-private fun List<MessageEntity>.toChatListItems(
-    unreadBoundary: Long,
-    locale: Locale
-): List<ChatListItem> {
-    // Il formato lo decide il sistema per la lingua in uso (GLOSSARIO §4.4):
-    // «5 marzo 2026» in italiano, «March 5, 2026» in inglese. Il pattern
-    // `d MMMM yyyy` era italiano per costruzione, e in inglese avrebbe prodotto
-    // comunque «March 5 2026» con l'ordine sbagliato.
-    val formatter = java.text.DateFormat.getDateInstance(java.text.DateFormat.LONG, locale)
-    var lastDate = ""
-    val unreadCount = if (unreadBoundary > 0L)
-        count { !it.isOwn && it.createdAt > unreadBoundary } else 0
-    var unreadHeaderAdded = false
-    return buildList {
-        for (msg in this@toChatListItems) {
-            val date = formatter.format(Date(msg.createdAt * 1000))
-            if (date != lastDate) {
-                add(ChatListItem.DateHeader(date))
-                lastDate = date
-            }
-            if (!unreadHeaderAdded && unreadCount > 0 && !msg.isOwn && msg.createdAt > unreadBoundary) {
-                add(ChatListItem.UnreadHeader(unreadCount))
-                unreadHeaderAdded = true
-            }
-            add(ChatListItem.MessageItem(msg))
-        }
-    }
-}
 
 // ─── ChatScreen ───────────────────────────────────────────────────────────────
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
-    val messages by viewModel.messages.collectAsState()
+    val history by viewModel.history.collectAsState()
+    val messages = history.messages
+    val historyMissing by viewModel.historyMissing.collectAsState()
+    HistoryMissingToast(historyMissing, viewModel::dismissHistoryMissing)
     val sending by viewModel.sending.collectAsState()
     val sendError by viewModel.sendError.collectAsState()
     val uploading by viewModel.uploading.collectAsState()
@@ -195,64 +145,27 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     // (max lastRead / ultimo inviato) e l'ultimo inviato CORRENTE. Così, se rispondi
     // mentre la chat è aperta, il confine avanza oltre i ricevuti e il separatore
     // sparisce — stesso comportamento del web (che si basa sull'ultimo isOwn).
-    val unreadBoundary = remember(messages, firstUnreadTs) {
+    val unreadBoundary = remember(history.lastSent, firstUnreadTs) {
         val snapshot = firstUnreadTs ?: return@remember Long.MAX_VALUE // non ancora caricato
-        val lastOwnTs = messages.lastOrNull { it.isOwn }?.createdAt ?: 0L
-        maxOf(snapshot, lastOwnTs)
+        maxOf(snapshot, history.lastSent)
     }
     // La lingua entra fra le chiavi del `remember`: senza, cambiando lingua le
     // date gia' calcolate resterebbero nella lingua di prima.
     val locale = LocalConfiguration.current.locales[0]
-    val chatItems = remember(messages, unreadBoundary, locale) {
-        messages.toChatListItems(unreadBoundary, locale)
+    val chatItems = remember(messages, unreadBoundary, history.unreadCount, history.firstUnreadId, locale) {
+        messages.toHistoryListItems(history.unreadCount, history.firstUnreadId, locale, unreadBoundary)
     }
-    var initialScrollDone by remember { mutableStateOf(false) }
-
-    // Primo scroll: al messaggio target dalla ricerca, o al primo non letto, o all'ultimo.
-    // Settle 300ms prima di atterrare: in sessione nuova i messaggi arrivano a
-    // blocchi dal DB locale + relay, e il primo run atterra su history parziale
-    // con una boundary calcolata solo sui primi N messaggi. Se nel frattempo
-    // arriva un altro blocco, il LaunchedEffect viene cancelato e il delay
-    // ricomincia: l'utente atterra SOLO quando la history si è stabilizzata per
-    // 300ms (parità concettuale col web: anche lì la prima landing aspetta che
-    // `loading === false` prima di partire, e i messaggi successivi non
-    // ri-ancorano perché `landedRef` blocca le run dopo la prima).
-    LaunchedEffect(chatItems.size, firstUnreadTs) {
-        if (initialScrollDone || chatItems.isEmpty() || firstUnreadTs == null) return@LaunchedEffect
-        delay(300)
-        if (initialScrollDone) return@LaunchedEffect
-
-        val targetId = viewModel.scrollToMessageId
-        val targetIdx = when {
-            targetId != null -> chatItems.indexOfFirst {
-                it is ChatListItem.MessageItem && it.message.id == targetId
-            }.takeIf { it >= 0 }
-            firstUnreadTs!! > 0L -> chatItems.indexOfFirst { item ->
-                item is ChatListItem.MessageItem &&
-                !item.message.isOwn &&
-                item.message.createdAt > firstUnreadTs!!
-            }.takeIf { it >= 0 }
-            else -> null
-        }
-        listState.scrollToItem(targetIdx ?: (chatItems.size - 1))
-        initialScrollDone = true
-        if (targetId != null && targetIdx != null) {
-            highlightedMessageId = targetId
-            delay(1800)
-            highlightedMessageId = null
-        }
-    }
-
-    // Auto-scroll per nuovi messaggi: solo se l'utente è già in fondo
-    // oppure ha appena inviato (optimisticText presente).
-    LaunchedEffect(chatItems.size, optimisticText) {
-        if (!initialScrollDone) return@LaunchedEffect
-        val lastIndex = chatItems.size + (if (optimisticText != null) 1 else 0) - 1
-        if (lastIndex < 0) return@LaunchedEffect
-        val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
-        if (optimisticText != null || lastVisible >= lastIndex - 2) {
-            listState.animateScrollToItem(lastIndex)
-        }
+    HistoryListScroll(
+        history, listState, chatItems.size + if (optimisticText != null) 1 else 0,
+        optimisticText != null,
+        indexOfMessage = { id -> chatItems.indexOfFirst {
+            it is ChatHistoryListItem.MessageItem && it.message.id == id
+        }.takeIf { it >= 0 }?.plus(1) },
+        onPauseFollowing = viewModel::pauseHistoryFollowing,
+        onHighlight = { highlightedMessageId = it },
+    )
+    LaunchedEffect(highlightedMessageId) {
+        if (highlightedMessageId != null) { delay(1800); highlightedMessageId = null }
     }
 
     LaunchedEffect(sending) { if (!sending) optimisticText = null }
@@ -444,26 +357,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                         }
                     }
                 }
-                uploadError?.let { error ->
-                    Surface(color = MaterialTheme.colorScheme.errorContainer) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                            Arrangement.SpaceBetween, Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Default.Warning, contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                stringResource(error.messaggio, error.dettaglio.orEmpty()),
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                style = MaterialTheme.typography.labelMedium,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TextButton(onClick = viewModel::clearUploadError) { Text(stringResource(R.string.common_ok)) }
-                        }
-                    }
-                }
+                ChatErrorBanner(uploadError, viewModel::clearUploadError)
                 MessageInputBar(
                     text = inputText,
                     onTextChange = { inputText = it },
@@ -476,6 +370,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                     onSendMedia = { bytes, mimeType, fileName ->
                         viewModel.sendMedia(bytes, mimeType, fileName)
                     },
+                    onAttachmentError = viewModel::reportAttachmentError,
                     onSendLocation = { content ->
                         // La posizione è un normale messaggio DM (content = geo: URI):
                         // nessun tag "g", che su Flectos instraderebbe come msg di gruppo.
@@ -508,20 +403,21 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
             verticalArrangement = Arrangement.spacedBy(4.dp),
             contentPadding = PaddingValues(vertical = 8.dp)
         ) {
+            item(key = "history_start") { HistoryStartControls(history, viewModel::olderMessages) }
             items(
                 chatItems,
                 key = { item ->
                     when (item) {
-                        is ChatListItem.DateHeader -> "date_${item.date}"
-                        is ChatListItem.UnreadHeader -> "unread_header"
-                        is ChatListItem.MessageItem -> item.message.id
+                        is ChatHistoryListItem.DateHeader -> "date_${item.date}"
+                        is ChatHistoryListItem.UnreadHeader -> "unread_header"
+                        is ChatHistoryListItem.MessageItem -> item.message.id
                     }
                 }
             ) { item ->
                 when (item) {
-                    is ChatListItem.DateHeader -> DateSeparator(item.date)
-                    is ChatListItem.UnreadHeader -> UnreadSeparator(item.count)
-                    is ChatListItem.MessageItem -> {
+                    is ChatHistoryListItem.DateHeader -> DateSeparator(item.date)
+                    is ChatHistoryListItem.UnreadHeader -> UnreadSeparator(item.count)
+                    is ChatHistoryListItem.MessageItem -> {
                         val msg = item.message
                         val msgReactions = msg.rumorId?.let { reactions[it] }
                         Column(
@@ -533,6 +429,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                                 isOwn = msg.isOwn,
                                 isSelected = selectedMessage?.id == msg.id,
                                 isHighlighted = highlightedMessageId == msg.id,
+                                onOpenReply = { msg.replyToId?.let(viewModel::jumpToMessage) },
                                 replyToSenderLabel = when (msg.replyToIsOwn) {
                                     true -> stringResource(R.string.chat_you)
                                     false -> title
@@ -589,6 +486,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                     }
                 }
             }
+            item(key = "history_end") { HistoryEndControls(history, viewModel::newerMessages, viewModel::latestMessages) }
         }
     }
 
@@ -708,7 +606,6 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
 }
 
 // Emoji del picker rapido delle reazioni (parità web).
-private val QUICK_REACTIONS = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
 
 // Durate del timer messaggi effimeri (NIP-40). 0 = disattivato.
 //
@@ -716,32 +613,8 @@ private val QUICK_REACTIONS = listOf("👍", "❤️", "😂", "😮", "😢", "
 // sola, all'avvio del processo, e una frase risolta li' dentro resterebbe nella
 // lingua di partenza per tutta la vita dell'app — cambiare lingua non la
 // toccherebbe, perche' non c'e' nessuna ricomposizione che la rilegga.
-private val EPHEMERAL_OPTIONS = listOf(
-    R.string.chat_ephemeral_off to 0,
-    R.string.chat_ephemeral_1h to 3600,
-    R.string.chat_ephemeral_1d to 86400,
-    R.string.chat_ephemeral_1w to 604800,
-)
 
 // Riga di pill delle reazioni sotto una bolla.
-@Composable
-private fun ReactionRow(emojis: List<String>) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-    ) {
-        emojis.forEach { emoji ->
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
-            ) {
-                Text(emoji, style = MaterialTheme.typography.bodySmall)
-            }
-        }
-    }
-}
 
 // ─── MessageBubble ────────────────────────────────────────────────────────────
 
@@ -753,87 +626,18 @@ private fun MessageBubble(
     isSelected: Boolean,
     isHighlighted: Boolean = false,
     replyToSenderLabel: String? = null,
+    onOpenReply: () -> Unit = {},
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onReply: () -> Unit,
     onDecryptMedia: (suspend (MessageEntity) -> ByteArray)? = null
 ) {
-    val haptic = LocalHapticFeedback.current
-    val scope = rememberCoroutineScope()
-    val density = LocalDensity.current
-    val swipeThresholdPx = remember(density) { with(density) { 80.dp.toPx() } }
-
-    // Stato per lo swipe-to-reply
-    var dragOffset by remember { mutableFloatStateOf(0f) }
-    val snapAnim = remember { Animatable(0f) }
-    var isSnapping by remember { mutableStateOf(false) }
-    var replyFired by remember { mutableStateOf(false) }
-    val visualOffset = if (isSnapping) snapAnim.value else dragOffset
-
-    fun snapBack() {
-        scope.launch {
-            isSnapping = true
-            snapAnim.snapTo(dragOffset)
-            snapAnim.animateTo(0f, tween(220, easing = FastOutSlowInEasing))
-            dragOffset = 0f
-            isSnapping = false
-        }
-    }
-
-    val replyIconAlpha = (visualOffset / swipeThresholdPx).coerceIn(0f, 1f)
-
     val bubbleColor = if (isOwn) MaterialTheme.colorScheme.primary
                      else MaterialTheme.colorScheme.surfaceVariant
     val textColor = if (isOwn) MaterialTheme.colorScheme.onPrimary
                    else MaterialTheme.colorScheme.onSurfaceVariant
 
-    val rowBackground by animateColorAsState(
-        targetValue = when {
-            isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-            isHighlighted -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)
-            else -> Color.Transparent
-        },
-        animationSpec = tween(durationMillis = 400),
-        label = "bubble_bg"
-    )
-
-    Box(modifier = Modifier.fillMaxWidth()) {
-        // Icona reply rivelata durante lo swipe (rimane fissa, la bubble scorre sopra)
-        Icon(
-            Icons.AutoMirrored.Filled.Reply,
-            contentDescription = null,
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .padding(start = 12.dp)
-                .size(24.dp)
-                .alpha(replyIconAlpha),
-            tint = MaterialTheme.colorScheme.primary
-        )
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .offset { IntOffset(visualOffset.roundToInt(), 0) }
-                .background(rowBackground)
-                .pointerInput(Unit) {
-                    detectHorizontalDragGestures(
-                        onDragStart = { replyFired = false; isSnapping = false },
-                        onDragEnd = { if (!replyFired) snapBack() },
-                        onDragCancel = { snapBack() }
-                    ) { change, delta ->
-                        change.consume()
-                        dragOffset = (dragOffset + delta).coerceIn(0f, swipeThresholdPx * 1.3f)
-                        if (!replyFired && dragOffset >= swipeThresholdPx) {
-                            replyFired = true
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onReply()
-                            snapBack()
-                        }
-                    }
-                }
-                .combinedClickable(onClick = onClick, onLongClick = onLongClick),
-            horizontalArrangement = if (isOwn) Arrangement.End else Arrangement.Start
-        ) {
+    ChatBubbleGestureRow(isOwn, isSelected, isHighlighted, onClick, onLongClick, onReply) {
             val bubbleShape = RoundedCornerShape(
                 topStart = 16.dp, topEnd = 16.dp,
                 bottomStart = if (isOwn) 16.dp else 4.dp,
@@ -855,50 +659,7 @@ private fun MessageBubble(
                 Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                     // Anteprima del messaggio a cui si risponde
                     if (message.replyToContent != null && replyToSenderLabel != null) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = if (isOwn)
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-                            else
-                                MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 6.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .padding(6.dp)
-                                    .height(IntrinsicSize.Min)
-                            ) {
-                                Box(
-                                    Modifier
-                                        .width(3.dp)
-                                        .fillMaxHeight()
-                                        .background(
-                                            if (isOwn) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.6f)
-                                            else MaterialTheme.colorScheme.primary,
-                                            RoundedCornerShape(2.dp)
-                                        )
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Column {
-                                    Text(
-                                        replyToSenderLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (isOwn) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
-                                                else MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(
-                                        message.replyToContent.take(80),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = textColor.copy(alpha = 0.7f),
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
+                        ReplyQuote(message.replyToContent, replyToSenderLabel, isOwn, textColor, onOpenReply.takeIf { message.replyToId != null })
                     }
 
                     val linkColor = if (isOwn) textColor else MaterialTheme.colorScheme.primary
@@ -1031,33 +792,11 @@ private fun MessageBubble(
                     }
                 }
             }
+
         }
-    }
 }
 
 // ─── DateSeparator ────────────────────────────────────────────────────────────
-
-@Composable
-private fun DateSeparator(date: String) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
-        ) {
-            Text(
-                text = date,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
 
 // ─── UnreadSeparator ("N non letti") ────────────────────────────────────────────
 
@@ -1131,53 +870,11 @@ private fun ForwardDialog(
 // ─── MessageInputBar ──────────────────────────────────────────────────────────
 
 @Composable
-private fun ReplyPreviewBanner(senderLabel: String, previewText: String, onDismiss: () -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.9f)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                Modifier
-                    .width(3.dp)
-                    .height(36.dp)
-                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp))
-            )
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    senderLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    previewText.ifBlank { stringResource(R.string.chat_attachment) },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-                Icon(
-                    Icons.Default.Close,
-                    contentDescription = stringResource(R.string.chat_cancel_reply),
-                    modifier = Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f)
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun MessageInputBar(
     text: String, onTextChange: (String) -> Unit,
     onSend: () -> Unit,
     onSendMedia: (bytes: ByteArray, mimeType: String, fileName: String) -> Unit,
+    onAttachmentError: (ErroreUi) -> Unit,
     onSendLocation: (String) -> Unit = {},
     sending: Boolean,
     uploading: Boolean,
@@ -1200,24 +897,7 @@ private fun MessageInputBar(
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
 
-    val fileLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        uri ?: return@rememberLauncherForActivityResult
-        scope.launch(Dispatchers.IO) {
-            runCatching {
-                val mimeType = context.contentResolver.getType(uri) ?: "application/octet-stream"
-                val fileName = context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                        if (idx >= 0) cursor.getString(idx) else "upload"
-                    } else "upload"
-                } ?: "upload"
-                val bytes = context.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
-                withContext(Dispatchers.Main) { onSendMedia(bytes, mimeType, fileName) }
-            }
-        }
-    }
+    val attachmentPicker = rememberAttachmentPicker(onSendMedia, onAttachmentError)
 
     var showLocationSheet by remember { mutableStateOf(false) }
     val locationPermLauncher = rememberLauncherForActivityResult(
@@ -1249,11 +929,12 @@ private fun MessageInputBar(
             verticalAlignment = Alignment.Bottom
         ) {
             IconButton(
-                onClick = { fileLauncher.launch(arrayOf("image/*", "video/*", "audio/*", "application/pdf", "text/plain", "application/zip")) },
-                enabled = enabled,
+                onClick = attachmentPicker.open,
+                enabled = enabled && !attachmentPicker.reading,
                 modifier = Modifier.size(40.dp)
             ) {
-                Icon(Icons.Default.AttachFile, stringResource(R.string.chat_attach_file),
+                if (attachmentPicker.reading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    else Icon(Icons.Default.AttachFile, stringResource(R.string.chat_attach_file),
                     tint = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
                            else MaterialTheme.colorScheme.outline)
             }
@@ -1270,15 +951,13 @@ private fun MessageInputBar(
             ) {
                 Text("📍")
             }
-            OutlinedTextField(
+            ChatComposerField(
                 value = text,
                 // Nessun cap di lunghezza (parità col web): un paste lungo non va
                 // scartato. Il limite reale è NIP-44 (65535 byte) lato invio, non
                 // qui sull'input.
                 onValueChange = { onTextChange(it) },
-                placeholder = { Text(stringResource(R.string.chat_input_placeholder)) },
                 modifier = Modifier.weight(1f).focusRequester(focusRequester), enabled = typingEnabled,
-                maxLines = 5, shape = RoundedCornerShape(24.dp),
                 // Pill "filled" senza bordo: sfondo surfaceVariant, look di brand.
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = Color.Transparent,
@@ -1292,6 +971,7 @@ private fun MessageInputBar(
             Spacer(Modifier.width(4.dp))
             VoiceRecorderButton(
                 enabled = enabled,
+                onFailure = onAttachmentError,
                 onRecordingComplete = { bytes, mimeType, fileName ->
                     onSendMedia(bytes, mimeType, fileName)
                 }
@@ -1456,7 +1136,8 @@ private fun String.annotateMarkdown(linkColor: Color): AnnotatedString = buildAn
 @Composable
 private fun VoiceRecorderButton(
     enabled: Boolean,
-    onRecordingComplete: (ByteArray, String, String) -> Unit
+    onRecordingComplete: (ByteArray, String, String) -> Unit,
+    onFailure: (ErroreUi) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1468,14 +1149,18 @@ private fun VoiceRecorderButton(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (!granted) return@rememberLauncherForActivityResult
-        startAudioRecording(context, recorderRef, tempFile)
-        isRecording = true
+        try {
+            startAudioRecording(context, recorderRef, tempFile)
+            isRecording = true
+        } catch (_: Exception) { onFailure(ErroreUi(R.string.chat_attachment_read_failed)) }
     }
 
     DisposableEffect(Unit) {
         onDispose {
             runCatching { recorderRef.value?.release() }
             recorderRef.value = null
+            tempFile.value?.delete()
+            tempFile.value = null
         }
     }
 
@@ -1490,21 +1175,31 @@ private fun VoiceRecorderButton(
                 if (file != null && file.exists() && file.length() > 0) {
                     val mimeType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) "audio/mp4" else "audio/3gpp"
                     val ext = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) "mp4" else "3gp"
-                    // readBytes su IO per non bloccare il main thread con file da MB
-                    scope.launch(Dispatchers.IO) {
-                        runCatching {
-                            val bytes = file.readBytes()
-                            file.delete()
-                            withContext(Dispatchers.Main) {
-                                onRecordingComplete(bytes, mimeType, "voice-${System.currentTimeMillis()}.$ext")
+                    tempFile.value = null // the read coroutine now owns cleanup
+                    scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                        try {
+                            val bytes = withContext(Dispatchers.IO) {
+                                val task = kotlinx.coroutines.currentCoroutineContext()
+                                com.flectos.util.readTemporaryAttachmentFile(file) { task.ensureActive() }
                             }
-                        }
+                            onRecordingComplete(bytes, mimeType, "voice-${System.currentTimeMillis()}.$ext")
+                        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+                        catch (_: com.flectos.util.AttachmentTooLargeException) {
+                            onFailure(ErroreUi(R.string.chat_attachment_too_large))
+                        } catch (_: Exception) {
+                            onFailure(ErroreUi(R.string.chat_attachment_read_failed))
+                        } finally { file.delete() }
                     }
+                } else {
+                    file?.delete()
+                    tempFile.value = null
                 }
             } else {
                 if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                    startAudioRecording(context, recorderRef, tempFile)
-                    isRecording = true
+                    try {
+                        startAudioRecording(context, recorderRef, tempFile)
+                        isRecording = true
+                    } catch (_: Exception) { onFailure(ErroreUi(R.string.chat_attachment_read_failed)) }
                 } else {
                     permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                 }
@@ -1534,7 +1229,8 @@ private fun startAudioRecording(
     runCatching { recorderRef.value?.release() }
     recorderRef.value = null
 
-    val file = File(context.cacheDir, "voice_${System.currentTimeMillis()}.tmp")
+    tempFileRef.value?.delete()
+    val file = File.createTempFile("voice_", ".tmp", context.cacheDir)
     tempFileRef.value = file
     val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         MediaRecorder(context)
@@ -1542,13 +1238,21 @@ private fun startAudioRecording(
         @Suppress("DEPRECATION")
         MediaRecorder()
     }
-    recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
+    try {
+        recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
     recorder.setOutputFormat(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) MediaRecorder.OutputFormat.MPEG_4 else MediaRecorder.OutputFormat.THREE_GPP)
     recorder.setAudioEncoder(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) MediaRecorder.AudioEncoder.AAC else MediaRecorder.AudioEncoder.AMR_NB)
-    recorder.setOutputFile(file.absolutePath)
-    recorder.prepare()
-    recorder.start()
-    recorderRef.value = recorder
+        recorder.setOutputFile(file.absolutePath)
+        recorder.setMaxFileSize(com.flectos.util.MAX_ATTACHMENT_BYTES)
+        recorder.prepare()
+        recorder.start()
+        recorderRef.value = recorder
+    } catch (error: Exception) {
+        runCatching { recorder.release() }
+        file.delete()
+        tempFileRef.value = null
+        throw error
+    }
 }
 
 // ─── AudioPlayerBubble ────────────────────────────────────────────────────────
@@ -1557,239 +1261,4 @@ private fun fileNameFromUrl(url: String): String =
     try { url.substringAfterLast('/').substringBefore('?').ifBlank { "file" } }
     catch (_: Exception) { "file" }
 
-/**
- * Rendering dei media E2EE (kind:15). Scarica il ciphertext, verifica l'hash e
- * decifra tramite [onDecryptMedia]; per i ricevuti serve il consenso dell'utente
- * (niente fetch automatico → niente leak di IP/orario al server), automatico per
- * i propri. Immagine → Coil da file; audio → file di cache + player; video/file →
- * apertura esterna via FileProvider.
- */
-@Composable
-internal fun DecryptedMediaContent(
-    message: MessageEntity,
-    isOwn: Boolean,
-    textColor: Color,
-    onDecryptMedia: suspend (MessageEntity) -> ByteArray
-) {
-    val context = LocalContext.current
-    val stringResources = LocalResources.current
-    var consented by remember(message.id) { mutableStateOf(isOwn) }
-    var bytes by remember(message.id) { mutableStateOf<ByteArray?>(null) }
-    var errore by remember(message.id) { mutableStateOf<ErroreUi?>(null) }
-    var loading by remember(message.id) { mutableStateOf(false) }
-
-    LaunchedEffect(message.id, consented) {
-        if (!consented || bytes != null) return@LaunchedEffect
-        loading = true; errore = null
-        try {
-            bytes = onDecryptMedia(message)
-        } catch (e: Throwable) {
-            // `Throwable` e non `Exception`: un media enorme fa OutOfMemoryError,
-            // che è un Error e non veniva catturato — l'app spariva al tap su un
-            // allegato dall'aria del tutto normale. Il tetto in
-            // BlossomUploader.download rende il caso raro, questo lo rende non
-            // fatale comunque.
-            // Il dettaglio tecnico, quando c'e', si mostra cosi' com'e': e' cio'
-            // che distingue un media corrotto da un file mancante. Solo se manca
-            // si ripiega sulla frase tradotta.
-            errore = when (e) {
-                is MediaDecryptException -> ErroreUi(e.messaggio)
-                else -> ErroreUi(R.string.chat_media_decrypt_failed, e.message)
-            }
-        } finally {
-            loading = false
-        }
-    }
-
-    val erroreCorrente = errore
-    when {
-        erroreCorrente != null -> Text(
-            "⚠️ " + (erroreCorrente.dettaglio ?: stringResource(erroreCorrente.messaggio)),
-            color = MaterialTheme.colorScheme.error,
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(bottom = 4.dp)
-        )
-        !consented -> {
-            val label = when (message.mediaType) {
-                "image" -> stringResource(R.string.chat_load_image)
-                "audio" -> stringResource(R.string.chat_play_audio)
-                "video" -> stringResource(R.string.chat_load_video)
-                else -> stringResource(R.string.chat_download_attachment)
-            }
-            TextButton(onClick = { consented = true }, modifier = Modifier.padding(bottom = 4.dp)) {
-                Text(
-                    "🔐 " + stringResource(R.string.chat_encrypted_label, label),
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-        }
-        loading || bytes == null -> Text(
-            "🔐 " + stringResource(R.string.chat_decrypting),
-            color = textColor.copy(alpha = 0.7f),
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(bottom = 4.dp)
-        )
-        else -> {
-            val data = bytes!!
-            // Scriviamo il blob decifrato in un file di cache e passiamo il File ai
-            // renderer: Coil supporta il model File, MediaPlayer un path locale.
-            // Evita di dipendere dal supporto (incerto) di Coil per il ByteArray grezzo.
-            val ext = when (message.mediaType) { "image" -> "img"; "audio" -> "m4a"; "video" -> "mp4"; else -> "bin" }
-            val path = remember(message.id) { writeEncryptedMediaCache(context, message.id, data, ext) }
-            when {
-                path == null -> Text(
-                    "⚠️ " + stringResource(R.string.chat_media_unavailable),
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall
-                )
-                message.mediaType == "image" -> AsyncImage(
-                    model = java.io.File(path),
-                    contentDescription = stringResource(R.string.chat_image),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .padding(bottom = 4.dp)
-                )
-                message.mediaType == "audio" -> AudioPlayerBubble(url = path, textColor = textColor)
-                else -> {
-                    // Video/file: apri il blob decifrato con un'app esterna via FileProvider.
-                    val icon = if (message.mediaType == "video") "🎬" else "📎"
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                runCatching {
-                                    val uri = FileProvider.getUriForFile(
-                                        context, "${context.packageName}.fileprovider", java.io.File(path)
-                                    )
-                                    val intent = Intent(Intent.ACTION_VIEW).apply {
-                                        // SECURITY: `message.mediaMime` viene dal tag `file-type`
-                                        // del rumor kind:15 (unsigned dentro il gift wrap
-                                        // NIP-59 — input dell'attaccante). SafeMime.sanitize
-                                        // riduce tutto ciò che è "attivo" (svg/html/xml/js…)
-                                        // a `application/octet-stream`, inerte. Vedi SafeMime
-                                        // per il razionale e gli insiemi consentiti.
-                                        setDataAndType(uri, SafeMime.sanitize(message.mediaMime))
-                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                    }
-                                    context.startActivity(
-                                        Intent.createChooser(
-                                            intent,
-                                            // `getString` e non `stringResource`: qui siamo
-                                            // dentro un `clickable`, che non e' un contesto
-                                            // di composizione.
-                                            stringResources.getString(R.string.chat_open_with)
-                                        )
-                                    )
-                                }
-                            }
-                            .padding(bottom = 4.dp)
-                    ) {
-                        Row(
-                            Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(icon)
-                            Text(
-                                if (message.mediaType == "video") stringResource(R.string.chat_open_video)
-                                else stringResource(R.string.chat_open_attachment),
-                                color = textColor,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-// Scrive il blob decifrato in un file di cache locale (per il player audio, che
-// richiede un path). La cacheDir dell'app è privata; i file restano finché il
-// sistema non li ripulisce.
-internal fun writeEncryptedMediaCache(context: android.content.Context, id: String, bytes: ByteArray, ext: String): String? =
-    try {
-        val dir = java.io.File(context.cacheDir, "enc_media").apply { mkdirs() }
-        val safeId = id.filter { it.isLetterOrDigit() }.take(40).ifEmpty { "media" }
-        val f = java.io.File(dir, "$safeId.$ext")
-        f.writeBytes(bytes)
-        f.absolutePath
-    } catch (_: Exception) { null }
-
-@Composable
-private fun AudioPlayerBubble(url: String, textColor: Color) {
-    var isPlaying by remember(url) { mutableStateOf(false) }
-    var isLoading by remember(url) { mutableStateOf(false) }
-    var isPrepared by remember(url) { mutableStateOf(false) }
-
-    val player = remember(url) { MediaPlayer() }
-
-    DisposableEffect(url) {
-        player.setOnPreparedListener {
-            isPrepared = true; isLoading = false; isPlaying = true; it.start()
-        }
-        player.setOnCompletionListener { isPlaying = false }
-        player.setOnErrorListener { _, _, _ ->
-            isLoading = false; isPlaying = false; isPrepared = false
-            // Riporta il player allo stato Idle dopo un errore, altrimenti
-            // il prossimo start() in stato Error lancia IllegalStateException.
-            runCatching { player.reset() }
-            true
-        }
-        onDispose {
-            runCatching { player.stop() }
-            runCatching { player.release() }
-        }
-    }
-
-    Row(
-        modifier = Modifier.padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        if (isLoading) {
-            CircularProgressIndicator(Modifier.size(24.dp), color = textColor, strokeWidth = 2.dp)
-        } else {
-            IconButton(
-                onClick = {
-                    when {
-                        isPlaying -> { player.pause(); isPlaying = false }
-                        isPrepared -> { player.start(); isPlaying = true }
-                        else -> runCatching {
-                            isLoading = true
-                            player.setDataSource(url)
-                            player.prepareAsync()
-                        }.onFailure { isLoading = false }
-                    }
-                },
-                modifier = Modifier.size(32.dp)
-            ) {
-                Icon(
-                    if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = if (isPlaying) stringResource(R.string.chat_pause)
-                    else stringResource(R.string.chat_play),
-                    tint = textColor,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
-        Icon(Icons.Default.Mic, null, tint = textColor.copy(alpha = 0.7f), modifier = Modifier.size(14.dp))
-        Text(stringResource(R.string.chat_voice_message), color = textColor.copy(alpha = 0.85f),
-            style = MaterialTheme.typography.bodySmall)
-    }
-}
-
 // ─── Helpers ──────────────────────────────────────────────────────────────────
-
-@Composable
-private fun formatMessageTime(epochSeconds: Long): String {
-    // 24 ore in italiano, 12 con AM/PM in inglese americano: e' la differenza che
-    // il GLOSSARIO §4.4 mette in tabella, e a decidere e' il sistema.
-    val locale = LocalConfiguration.current.locales[0]
-    return java.text.DateFormat
-        .getTimeInstance(java.text.DateFormat.SHORT, locale)
-        .format(Date(epochSeconds * 1000))
-}

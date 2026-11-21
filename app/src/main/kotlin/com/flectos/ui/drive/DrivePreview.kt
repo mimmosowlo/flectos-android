@@ -12,6 +12,7 @@ import android.widget.VideoView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,8 +22,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -38,8 +37,19 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.key
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlin.coroutines.coroutineContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -108,6 +118,7 @@ fun DrivePreviewDialog(data: PreviewData, onDismiss: () -> Unit) {
                     )
                 }
                 Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                    key(data.file, data.category) {
                     when (data.category) {
                         "image" -> AsyncImage(
                             model = data.file,
@@ -129,6 +140,7 @@ fun DrivePreviewDialog(data: PreviewData, onDismiss: () -> Unit) {
                         "pdf" -> PdfPreview(data.file, onFallback = apriEsternamente)
                         else -> ExternalOnly(onOpen = apriEsternamente)
                     }
+                    }
                 }
             }
         }
@@ -137,18 +149,25 @@ fun DrivePreviewDialog(data: PreviewData, onDismiss: () -> Unit) {
 
 @Composable
 private fun TextPreview(file: File) {
-    // Risolto fuori dal `remember`: dentro non c'e' un contesto di
-    // composizione, e `stringResource` li' non si puo' chiamare.
-    val previewTextUnreadable = stringResource(R.string.drive_text_unreadable)
-    val text = remember(file, previewTextUnreadable) {
-        runCatching { file.readText().take(500_000) }.getOrDefault(previewTextUnreadable)
+    val excerpt by produceState<Result<TextExcerpt>?>(null, file) {
+        value = try {
+            Result.success(withContext(Dispatchers.IO) { file.bufferedReader().use { readTextExcerpt(it) } })
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { Result.failure(e) }
     }
-    Text(
-        text,
-        style = MaterialTheme.typography.bodySmall,
-        fontFamily = FontFamily.Monospace,
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-    )
+    val current = excerpt
+    if (current == null) {
+        CircularProgressIndicator()
+    } else {
+        val content = current.getOrNull()
+        val text = content?.text ?: stringResource(R.string.drive_text_unreadable)
+        Text(
+            if (content?.truncated == true) text + "\n\n" + stringResource(R.string.drive_text_truncated) else text,
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = FontFamily.Monospace,
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        )
+    }
 }
 
 @Composable
@@ -170,42 +189,82 @@ private fun ExternalOnly(onOpen: () -> Unit) {
 
 @Composable
 private fun PdfPreview(file: File, onFallback: () -> Unit) {
-    val bitmaps = remember(file) {
-        runCatching {
-            val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-            val renderer = PdfRenderer(pfd)
-            try {
-                (0 until minOf(renderer.pageCount, 40)).map { i ->
-                    val page = renderer.openPage(i)
-                    try {
-                        val scale = 1600f / page.width.coerceAtLeast(1)
-                        val w = (page.width * scale).toInt().coerceIn(1, 2400)
-                        val h = (page.height * scale).toInt().coerceIn(1, 4000)
-                        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                        bmp.eraseColor(AColor.WHITE)
-                        page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                        bmp
-                    } finally {
-                        page.close()
+    // Page navigation bounds memory independently of page count. Open/render/close
+    // are serialized off-main; no renderer survives dismissal or rotation.
+    var pageIndex by remember(file) { mutableIntStateOf(0) }
+    val renderMutex = remember(file) { Mutex() }
+    val pageCount by produceState<Int?>(null, file) {
+        value = try {
+            withContext(Dispatchers.IO) {
+                ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+                    PdfRenderer(fd).use { it.pageCount }
+                }
+            }
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { 0 }
+    }
+    when (val count = pageCount) {
+        null -> CircularProgressIndicator()
+        0 -> ExternalOnly(onOpen = onFallback)
+        else -> BoxWithConstraints(Modifier.fillMaxSize()) {
+            val pixels = with(LocalDensity.current) { maxWidth.roundToPx() }
+            Column(Modifier.fillMaxSize()) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.TextButton(onClick = { pageIndex-- }, enabled = pageIndex > 0) {
+                        Text(stringResource(R.string.drive_previous_page))
+                    }
+                    Text(stringResource(R.string.drive_page_number, pageIndex + 1, count))
+                    androidx.compose.material3.TextButton(onClick = { pageIndex++ }, enabled = pageIndex + 1 < count) {
+                        Text(stringResource(R.string.drive_next_page))
                     }
                 }
-            } finally {
-                renderer.close()
-                pfd.close()
+                // A new page gets fresh loading/error state. Never recycle a
+                // bitmap handed to Compose: rendering can still reference it.
+                key(file, pageIndex, pixels) {
+                    PdfPage(file, pageIndex, pixels, renderMutex, Modifier.weight(1f), onFallback)
+                }
             }
-        }.getOrDefault(emptyList())
+        }
     }
-    if (bitmaps.isEmpty()) {
-        ExternalOnly(onOpen = onFallback)
-    } else {
-        LazyColumn(Modifier.fillMaxSize().padding(8.dp)) {
-            items(bitmaps) { bmp ->
-                Image(
-                    bitmap = bmp.asImageBitmap(),
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                )
+}
+
+@Composable
+private fun PdfPage(file: File, index: Int, pixels: Int, mutex: Mutex, modifier: Modifier, onFallback: () -> Unit) {
+    val bitmap by produceState<Result<Bitmap>?>(null) {
+        var rendered: Bitmap? = null
+        var published = false
+        try {
+            withContext(Dispatchers.IO) {
+                mutex.withLock {
+                    coroutineContext.ensureActive()
+                    ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+                        PdfRenderer(fd).use { renderer ->
+                            renderer.openPage(index).use { page ->
+                                val (w, h) = pdfPreviewSize(page.width, page.height, pixels)
+                                rendered = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also {
+                                    it.eraseColor(AColor.WHITE)
+                                    page.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                }
+                            }
+                        }
+                    }
+                }
             }
+            coroutineContext.ensureActive()
+            value = Result.success(checkNotNull(rendered))
+            published = true
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { value = Result.failure(e) }
+        finally { if (!published) rendered?.recycle() }
+    }
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        val current = bitmap
+        when {
+            current == null -> CircularProgressIndicator()
+            current.isFailure -> ExternalOnly(onOpen = onFallback)
+            else -> Image(bitmap = current.getOrThrow().asImageBitmap(), contentDescription = null,
+                modifier = Modifier.fillMaxSize().padding(8.dp))
         }
     }
 }

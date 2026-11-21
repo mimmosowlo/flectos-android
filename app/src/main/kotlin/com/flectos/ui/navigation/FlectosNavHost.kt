@@ -86,7 +86,9 @@ fun FlectosNavHost(
                                 navController.navigate("chat/$pubkey")
                             }
                         },
-                        onOpenGroup = { groupId -> navController.navigate("group/$groupId") },
+                        onOpenGroup = { groupId, messageId ->
+                            navController.navigate("group/$groupId" + (messageId?.let { "?messageId=$it" } ?: ""))
+                        },
                         onNewGroup = { navController.navigate("new_group") },
                         onOpenNip05 = { navController.navigate("nip05") },
                         onOpenProfileEdit = { navController.navigate("profile_edit") },
@@ -130,12 +132,16 @@ fun FlectosNavHost(
                 }
 
                 composable(
-                    route = "group/{groupId}",
-                    arguments = listOf(navArgument("groupId") { type = NavType.StringType })
+                    route = "group/{groupId}?messageId={messageId}",
+                    arguments = listOf(
+                        navArgument("groupId") { type = NavType.StringType },
+                        navArgument("messageId") { type = NavType.StringType; nullable = true; defaultValue = null },
+                    )
                 ) { backStackEntry ->
                     val groupId = backStackEntry.arguments?.getString("groupId") ?: return@composable
                     GroupChatScreen(
                         groupId = groupId,
+                        initialMessageId = backStackEntry.arguments?.getString("messageId"),
                         onBack = { navController.popBackStack() },
                         onOpenInfo = { navController.navigate("group/$groupId/info") }
                     )

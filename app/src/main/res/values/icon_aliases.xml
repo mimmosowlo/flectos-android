@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Same pixels in every density; preserve launcher and themed-icon IDs. -->
+    <item name="ic_launcher_round" type="mipmap">@mipmap/ic_launcher</item>
+    <item name="ic_launcher_monochrome" type="mipmap">@mipmap/ic_launcher_foreground</item>
+</resources>

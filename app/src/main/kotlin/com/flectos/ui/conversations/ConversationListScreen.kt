@@ -57,6 +57,7 @@ import com.flectos.ui.theme.FlectosLogoChip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import android.widget.Toast
+import com.flectos.ui.chat.GroupActionErrorToast
 import com.flectos.ui.chat.GroupViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -66,7 +67,7 @@ import java.util.*
 @Composable
 fun ConversationListScreen(
     onOpenChat: (pubkey: String, messageId: String?) -> Unit,
-    onOpenGroup: (groupId: String) -> Unit,
+    onOpenGroup: (groupId: String, messageId: String?) -> Unit,
     onNewGroup: () -> Unit,
     viewModel: ConversationViewModel = hiltViewModel(),
     groupViewModel: GroupViewModel = hiltViewModel()
@@ -78,6 +79,10 @@ fun ConversationListScreen(
     val messageSearchResults by viewModel.messageSearchResults.collectAsState()
     val groups by groupViewModel.groups.collectAsState()
     val pendingInvites by viewModel.pendingGroupInvites.collectAsState()
+    val inviteError by viewModel.groupActionError.collectAsState()
+    val groupActionError by groupViewModel.groupActionError.collectAsState()
+    GroupActionErrorToast(inviteError, viewModel::clearGroupActionError)
+    GroupActionErrorToast(groupActionError, groupViewModel::clearGroupActionError)
     val showExternalAvatars by viewModel.showExternalAvatars.collectAsState()
     val showConversationPreview by viewModel.showConversationPreview.collectAsState()
     var showNewChatDialog by remember { mutableStateOf(false) }
@@ -285,14 +290,19 @@ fun ConversationListScreen(
                         )
                     }
                     items(messageSearchResults, key = { "msg_${it.messageId}" }) { result ->
-                        val contactName = DisplayNameResolver.resolve(nicknames[result.conversationId], profiles[result.conversationId], result.conversationId)
+                        val contactName = groups.firstOrNull { it.groupId == result.groupId }?.name
+                            ?: DisplayNameResolver.resolve(nicknames[result.conversationId], profiles[result.conversationId], result.conversationId)
                         MessageSearchResultItem(
                             result = result,
                             contactName = contactName,
                             profile = profiles[result.conversationId],
                             showExternalAvatars = showExternalAvatars,
                             query = searchQuery,
-                            onClick = { onOpenChat(result.conversationId, result.messageId) }
+                            onClick = {
+                                val group = result.groupId
+                                if (group == null) onOpenChat(result.conversationId, result.messageId)
+                                else onOpenGroup(group, result.messageId)
+                            }
                         )
                         HorizontalDivider(
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
@@ -318,9 +328,7 @@ fun ConversationListScreen(
                     // perché Compose deve ri-renderizzare se `profiles` cambia.
                     val displayName = DisplayNameResolver.resolve(nicknames[conv.contactPubkey], profile, conv.contactPubkey)
                     var showDeleteConfirm by remember { mutableStateOf(false) }
-                    val dismissState = rememberSwipeToDismissBoxState(
-                        confirmValueChange = { it == SwipeToDismissBoxValue.EndToStart }
-                    )
+                    val dismissState = rememberSwipeToDismissBoxState()
                     val scope = rememberCoroutineScope()
                     val haptic = LocalHapticFeedback.current
 
@@ -330,9 +338,8 @@ fun ConversationListScreen(
                         }
                     }
 
-                    SwipeToDismissBox(
+                    ConversationSwipeToDismiss(
                         state = dismissState,
-                        enableDismissFromStartToEnd = false,
                         backgroundContent = {
                             Box(
                                 Modifier
@@ -415,7 +422,7 @@ fun ConversationListScreen(
                         val haptic = LocalHapticFeedback.current
                         GroupConversationItem(
                             group = group,
-                            onClick = { onOpenGroup(group.groupId) },
+                            onClick = { onOpenGroup(group.groupId, null) },
                             onLongClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 showLeaveGroupConfirmFor = group

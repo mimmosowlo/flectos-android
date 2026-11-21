@@ -6,7 +6,7 @@ import androidx.room.PrimaryKey
 
 @Entity(
     tableName = "messages",
-    indices = [Index("conversationId"), Index("createdAt"), Index("groupId")]
+    indices = [Index("conversationId"), Index("createdAt"), Index("groupId"), Index(value = ["conversationId", "createdAt", "id"])]
 )
 data class MessageEntity(
     @PrimaryKey val id: String,

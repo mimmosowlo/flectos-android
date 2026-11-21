@@ -22,6 +22,10 @@ import com.flectos.domain.crypto.SignerResponseMismatchException
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import com.flectos.util.MAX_ATTACHMENT_BYTES
 import javax.inject.Inject
 
 // Sentinel: null = non ancora caricato (attendi prima di scrollare)
@@ -55,7 +59,8 @@ class ChatViewModel @Inject constructor(
     private val blockRepository: com.flectos.data.repository.BlockRepository,
     private val reactionRepository: com.flectos.data.repository.ReactionRepository,
     private val ephemeralTimerRepository: com.flectos.data.repository.EphemeralTimerRepository,
-    private val savedContactRepository: com.flectos.data.repository.SavedContactRepository
+    private val savedContactRepository: com.flectos.data.repository.SavedContactRepository,
+    private val messageDao: com.flectos.data.local.MessageDao,
 ) : ViewModel() {
 
     val contactPubkey: String = checkNotNull(savedStateHandle["pubkey"])
@@ -67,6 +72,16 @@ class ChatViewModel @Inject constructor(
     private val _firstUnreadTimestamp = MutableStateFlow<Long?>(null)
     val firstUnreadTimestamp: StateFlow<Long?> = _firstUnreadTimestamp
 
+    private val historyController = ChatHistoryController(messageDao, viewModelScope)
+    val history = historyController.state
+    val historyMissing = historyController.missing
+    fun dismissHistoryMissing() = historyController.dismissMissing()
+    fun olderMessages() = historyController.older()
+    fun newerMessages() = historyController.newer()
+    fun latestMessages() = historyController.latest()
+    fun pauseHistoryFollowing() = historyController.pauseFollowing()
+    fun jumpToMessage(wireId: String) = historyController.jump(wireId)
+
     init {
         appState.activeChat = contactPubkey
         viewModelScope.launch {
@@ -77,6 +92,7 @@ class ChatViewModel @Inject constructor(
             val lastRead = readStatusRepository.getAllLastRead().first()[contactPubkey] ?: 0L
             val lastSent = repository.getLastSentTimestamp(contactPubkey)
             _firstUnreadTimestamp.value = maxOf(lastRead, lastSent)
+            historyController.open(contactPubkey, scrollToMessageId, maxOf(lastRead, lastSent))
 
             profileRepository.setTrackedContacts(
                 contactPubkeys = setOf(contactPubkey),
@@ -86,10 +102,6 @@ class ChatViewModel @Inject constructor(
             readStatusRepository.markAsRead(contactPubkey)
         }
     }
-
-    val messages: StateFlow<List<MessageEntity>> =
-        repository.getMessages(contactPubkey)
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val myPublicKey: String? get() = keyManager.getPublicKeyHex()
 
@@ -200,6 +212,7 @@ class ChatViewModel @Inject constructor(
     fun sendMessage(content: String, replyToMessage: MessageEntity? = null) {
         if (content.isBlank() || _sending.value) return
         _replyTo.value = null
+        historyController.latest()
         viewModelScope.launch {
             _sending.value = true; _sendError.value = null
             try {
@@ -257,6 +270,11 @@ class ChatViewModel @Inject constructor(
 
     fun sendMedia(bytes: ByteArray, mimeType: String, fileName: String) {
         if (_uploading.value) return
+        if (bytes.size.toLong() > MAX_ATTACHMENT_BYTES) {
+            reportAttachmentError(ErroreUi(R.string.chat_attachment_too_large))
+            return
+        }
+        historyController.latest()
         viewModelScope.launch {
             _uploading.value = true; _uploadError.value = null
             try {
@@ -269,10 +287,12 @@ class ChatViewModel @Inject constructor(
                 // Media E2EE: cifra il file, carica SOLO il ciphertext su Blossom
                 // (i server NIP-96 rifiutano l'octet-stream); chiave/nonce/hash
                 // viaggiano nei tag del rumor kind:15 (cifrato).
-                val enc = mediaCrypto.encrypt(bytes, mimeType)
+                val enc = withContext(Dispatchers.Default) { mediaCrypto.encrypt(bytes, mimeType) }
                 val blossomUrl = relayRepository.blossomServer.first()
                 val url = blossom.upload(enc.ciphertext, blossomUrl)
                 repository.sendMediaMessage(url, mediaType, contactPubkey, file = enc.meta)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 android.util.Log.e("ChatVM", "sendMedia error", e)
                 // Il motivo VERO invece di un generico "controlla la connessione":
@@ -297,6 +317,7 @@ class ChatViewModel @Inject constructor(
     }
 
     fun clearUploadError() { _uploadError.value = null }
+    fun reportAttachmentError(error: ErroreUi) { _uploadError.value = error }
 
     // ── Dettagli di consegna ────────────────────────────────────────────────────
     val deliveryTraces = deliveryTrace.traces

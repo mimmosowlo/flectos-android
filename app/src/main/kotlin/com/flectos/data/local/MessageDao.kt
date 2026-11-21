@@ -1,14 +1,35 @@
 package com.flectos.data.local
 
 import androidx.room.*
+import androidx.sqlite.db.SupportSQLiteQuery
 import com.flectos.data.local.entities.MessageEntity
 import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface MessageDao {
 
-    @Query("SELECT * FROM messages WHERE conversationId = :pubkey ORDER BY createdAt ASC")
-    fun getMessagesForConversation(pubkey: String): Flow<List<MessageEntity>>
+    @RawQuery(observedEntities = [MessageEntity::class])
+    fun observeMessageWindow(query: SupportSQLiteQuery): Flow<List<MessageEntity>>
+
+    @Query("SELECT * FROM messages WHERE conversationId = :conversation AND (id = :wireId OR rumorId = :wireId) ORDER BY CASE WHEN id = :wireId THEN 0 ELSE 1 END, createdAt ASC, id ASC LIMIT 1")
+    suspend fun findConversationMessage(conversation: String, wireId: String): MessageEntity?
+
+    @Query("SELECT * FROM messages WHERE conversationId = :conversation AND isOwn = 0 AND createdAt > :boundary ORDER BY createdAt ASC, id ASC LIMIT 1")
+    suspend fun firstUnreadMessage(conversation: String, boundary: Long): MessageEntity?
+
+    @Query("""
+        SELECT
+        EXISTS(SELECT 1 FROM messages WHERE conversationId = :conversation AND (createdAt, id) < (:firstTime, :firstId)) AS hasOlder,
+        EXISTS(SELECT 1 FROM messages WHERE conversationId = :conversation AND (createdAt, id) > (:lastTime, :lastId)) AS hasNewer,
+        (SELECT COALESCE(MAX(createdAt), 0) FROM messages WHERE conversationId = :conversation AND isOwn = 1) AS lastSent,
+        (SELECT id FROM messages WHERE conversationId = :conversation AND isOwn = 0 AND createdAt > MAX(:unreadAfter,
+            (SELECT COALESCE(MAX(createdAt), 0) FROM messages WHERE conversationId = :conversation AND isOwn = 1))
+            ORDER BY createdAt ASC, id ASC LIMIT 1) AS firstUnreadId,
+        (SELECT COUNT(*) FROM messages WHERE conversationId = :conversation AND isOwn = 0 AND createdAt > MAX(:unreadAfter,
+            (SELECT COALESCE(MAX(createdAt), 0) FROM messages WHERE conversationId = :conversation AND isOwn = 1))) AS unreadCount
+    """)
+    suspend fun getWindowMetadata(conversation: String, firstTime: Long, firstId: String,
+        lastTime: Long, lastId: String, unreadAfter: Long): MessageWindowMetadata
 
     // Backup: snapshot dell'intera tabella messaggi. Solo suspend (non Flow)
     // perché il backup è un'operazione one-shot guidata da BackupRepository.
@@ -31,9 +52,6 @@ interface MessageDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(message: MessageEntity)
 
-    @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insertAll(messages: List<MessageEntity>)
-
     @Query("SELECT * FROM messages WHERE id = :id LIMIT 1")
     suspend fun findById(id: String): MessageEntity?
 
@@ -54,20 +72,8 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE mediaUrl IS NOT NULL ORDER BY createdAt ASC")
     suspend fun getMediaMessages(): List<MessageEntity>
 
-    // Non letti col principio "ultimo inviato": conta i messaggi RICEVUTI dopo il
-    // confine, dove il confine è il più recente tra l'ultima apertura (:lastRead) e
-    // il tuo ultimo messaggio INVIATO. Inviare implica aver letto ciò che precede,
-    // quindi un invio azzera i non letti anche senza aprire la chat. Coerente col
-    // separatore in chat e con la versione web.
-    @Query("""
-        SELECT COUNT(*) FROM messages
-        WHERE conversationId = :pubkey AND isOwn = 0
-        AND createdAt > MAX(:lastRead, (
-            SELECT COALESCE(MAX(createdAt), 0) FROM messages
-            WHERE conversationId = :pubkey AND isOwn = 1
-        ))
-    """)
-    suspend fun countUnreadFromLastSent(pubkey: String, lastRead: Long): Int
+    @RawQuery
+    suspend fun getConversationUnreadCounts(query: SupportSQLiteQuery): List<ConversationUnreadCount>
 
     /** Epoch (secondi) dell'ultimo messaggio INVIATO in questa conversazione, o 0 se non hai mai inviato. */
     @Query("SELECT COALESCE(MAX(createdAt), 0) FROM messages WHERE conversationId = :pubkey AND isOwn = 1")

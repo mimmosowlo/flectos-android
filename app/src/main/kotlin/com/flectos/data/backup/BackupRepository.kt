@@ -490,7 +490,7 @@ class BackupRepository @Inject constructor(
 
     companion object {
         // Versione schema Room corrente. Da tenere in sync con AppDatabase.
-        const val DB_VERSION = 19
+        const val DB_VERSION = 20
         private val HEX64 = Regex("^[0-9a-fA-F]{64}$")
     }
 }

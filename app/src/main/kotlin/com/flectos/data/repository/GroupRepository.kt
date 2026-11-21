@@ -870,6 +870,10 @@ class GroupRepository @Inject constructor(
             .filter { it.role == "admin" && !it.pubkey.equals(myPubkey, ignoreCase = true) }
             .map { it.pubkey }
 
+        // Persist the local decision before notifying others or removing data.
+        // An unreadable tombstone store must leave this action retryable.
+        leftGroups.markLeft(myPubkey, groupId)
+
         // Avvisa gli admin PRIMA di cancellare tutto in locale: dopo non
         // sapremmo più né chi sono né che il gruppo esisteva.
         //
@@ -900,7 +904,6 @@ class GroupRepository @Inject constructor(
         // Tombstone PRIMA della cancellazione locale: impedisce che il replay
         // dell'invito/chiave dai relay ricrei il gruppo al re-sync (vedi
         // LeftGroupsRepository). Si azzera solo con un re-join esplicito via link.
-        leftGroups.markLeft(myPubkey, groupId)
         groupDao.removeMember(groupId, myPubkey)
         groupDao.deleteGroup(groupId)
         messageDao.deleteConversation(groupId)
@@ -1305,8 +1308,10 @@ class GroupRepository @Inject constructor(
     /** Rifiuta un invito pendente (chiamato dalla UI). Persistente: replay ignorato. */
     suspend fun declinePendingInvite(groupId: String, senderPubkey: String) {
         val me = keyManager.getPublicKeyHex() ?: return
-        pendingInvites.delete(groupId, senderPubkey)
+        // Persist the replay decision before removing its pending UI record.
+        // If encryption/storage fails, keep the invitation available for retry.
         declinedInvites.markDeclined(me, groupId)
+        pendingInvites.delete(groupId, senderPubkey)
         Log.d(TAG, "Invito rifiutato: $groupId da ${senderPubkey.take(8)}")
     }
 

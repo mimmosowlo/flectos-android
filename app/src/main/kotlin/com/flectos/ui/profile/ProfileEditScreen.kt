@@ -27,6 +27,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.res.stringResource
 import com.flectos.R
+import com.flectos.ui.chat.rememberAttachmentPicker
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -38,30 +39,16 @@ fun ProfileEditScreen(onBack: () -> Unit, viewModel: ProfileEditViewModel = hilt
     val error by viewModel.error.collectAsState()
     val saved by viewModel.saved.collectAsState()
 
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-
     // Al salvataggio riuscito torna indietro.
     LaunchedEffect(saved) { if (saved) onBack() }
-
-    fun handleUri(uri: android.net.Uri?, field: String) {
-        uri ?: return
-        scope.launch(Dispatchers.IO) {
-            runCatching {
-                val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
-                val name = context.contentResolver.query(uri, null, null, null, null)?.use { c ->
-                    if (c.moveToFirst()) {
-                        val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                        if (idx >= 0) c.getString(idx) else "image"
-                    } else "image"
-                } ?: "image"
-                val bytes = context.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
-                withContext(Dispatchers.Main) { viewModel.uploadImage(bytes, mime, name, field) }
-            }
-        }
-    }
-    val pictureLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { handleUri(it, "picture") }
-    val bannerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { handleUri(it, "banner") }
+    val picturePicker = rememberAttachmentPicker(
+        { bytes, mime, name -> viewModel.uploadImage(bytes, mime, name, "picture") },
+        viewModel::reportImageReadError, arrayOf("image/*"),
+    )
+    val bannerPicker = rememberAttachmentPicker(
+        { bytes, mime, name -> viewModel.uploadImage(bytes, mime, name, "banner") },
+        viewModel::reportImageReadError, arrayOf("image/*"),
+    )
 
     Scaffold(
         topBar = {
@@ -105,7 +92,7 @@ fun ProfileEditScreen(onBack: () -> Unit, viewModel: ProfileEditViewModel = hilt
                         .fillMaxWidth()
                         .height(110.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .clickable { bannerLauncher.launch(arrayOf("image/*")) }
+                        .clickable { bannerPicker.open() }
                 ) {
                     val banner = fields["banner"]
                     if (!banner.isNullOrBlank()) {
@@ -131,7 +118,7 @@ fun ProfileEditScreen(onBack: () -> Unit, viewModel: ProfileEditViewModel = hilt
                         .offset(y = 78.dp)
                         .size(64.dp)
                         .clip(CircleShape)
-                        .clickable { pictureLauncher.launch(arrayOf("image/*")) },
+                        .clickable { picturePicker.open() },
                     color = MaterialTheme.colorScheme.surfaceVariant,
                     border = androidx.compose.foundation.BorderStroke(3.dp, MaterialTheme.colorScheme.surface)
                 ) {

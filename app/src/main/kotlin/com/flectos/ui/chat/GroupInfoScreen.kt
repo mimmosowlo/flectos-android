@@ -36,6 +36,8 @@ fun GroupInfoScreen(
     onBack: () -> Unit,
     groupViewModel: GroupViewModel = hiltViewModel()
 ) {
+    val groupActionError by groupViewModel.groupActionError.collectAsState()
+    GroupActionErrorToast(groupActionError, groupViewModel::clearGroupActionError)
     val activeGroup by groupViewModel.activeGroup.collectAsState()
     val members by groupViewModel.members.collectAsState()
     val memberNames by groupViewModel.memberNames.collectAsState()
@@ -383,8 +385,7 @@ fun GroupInfoScreen(
             confirmButton = {
                 TextButton(onClick = {
                     showLeaveConfirm = false
-                    groupViewModel.leaveGroup()
-                    onBack()
+                    groupViewModel.leaveGroup(onBack)
                 }) {
                     Text(stringResource(R.string.conv_leave), color = MaterialTheme.colorScheme.error)
                 }

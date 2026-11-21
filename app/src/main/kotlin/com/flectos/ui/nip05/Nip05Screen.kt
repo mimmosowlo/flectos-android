@@ -61,7 +61,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.flectos.domain.model.FLECTOS_SERVICE_NPUB
-import com.flectos.domain.model.TIERS
+import com.flectos.domain.model.Nip05PolicySource
 import com.flectos.domain.model.Tier
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
@@ -186,8 +186,12 @@ private fun RegistrationForm(ui: Nip05UiState, viewModel: Nip05ViewModel) {
         fontWeight = FontWeight.SemiBold
     )
     Spacer(Modifier.height(8.dp))
-    TIERS.forEach { tier ->
-        TierOption(tier = tier, selected = ui.tier == tier, onClick = { viewModel.selectTier(tier) })
+    if (ui.policy.source != Nip05PolicySource.NETWORK) {
+        Text(stringResource(R.string.nip05_policy_fallback, ui.policy.policy.version), style = MaterialTheme.typography.bodySmall)
+        TextButton(onClick = viewModel::refreshPolicy) { Text(stringResource(R.string.nip05_policy_refresh)) }
+    }
+    ui.policy.policy.knownTiers.forEach { tier ->
+        TierOption(tier = tier, priceSat = ui.policy.policy.priceFor(tier) ?: 0L, selected = ui.tier == tier, onClick = { viewModel.selectTier(tier) })
         Spacer(Modifier.height(8.dp))
     }
 
@@ -212,13 +216,13 @@ private fun RegistrationForm(ui: Nip05UiState, viewModel: Nip05ViewModel) {
             Spacer(Modifier.size(8.dp))
             Text(stringResource(R.string.nip05_creating_invoice))
         } else {
-            Text(stringResource(R.string.nip05_register_amount, ui.tier.priceSat))
+            Text(stringResource(R.string.nip05_register_amount, ui.policy.policy.priceFor(ui.tier) ?: 0L))
         }
     }
 }
 
 @Composable
-private fun TierOption(tier: Tier, selected: Boolean, onClick: () -> Unit) {
+private fun TierOption(tier: Tier, priceSat: Long, selected: Boolean, onClick: () -> Unit) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -241,7 +245,7 @@ private fun TierOption(tier: Tier, selected: Boolean, onClick: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Text(stringResource(R.string.sat_amount, tier.priceSat), fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.sat_amount, priceSat), fontWeight = FontWeight.SemiBold)
         }
     }
 }

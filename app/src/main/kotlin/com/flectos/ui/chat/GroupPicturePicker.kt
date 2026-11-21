@@ -14,6 +14,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import com.flectos.util.ErroreUi
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,29 +48,22 @@ fun GroupPicturePicker(
     onRemove: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri ?: return@rememberLauncherForActivityResult
-        scope.launch(Dispatchers.IO) {
-            runCatching {
-                val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
-                val bytes = context.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
-                withContext(Dispatchers.Main) { onPick(bytes, mime, "group.jpg") }
-            }
-        }
-    }
+    var readError by remember { mutableStateOf<ErroreUi?>(null) }
+    val picker = rememberAttachmentPicker(
+        { bytes, mime, name -> readError = null; onPick(bytes, mime, name) },
+        { readError = it }, arrayOf("image/*"),
+    )
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = modifier) {
         Box(
             modifier = Modifier
                 .size(72.dp)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.primary)
-                .clickable(enabled = !uploading) { launcher.launch(arrayOf("image/*")) },
+                .clickable(enabled = !uploading && !picker.reading) { readError = null; picker.open() },
             contentAlignment = Alignment.Center
         ) {
             when {
-                uploading -> CircularProgressIndicator(modifier = Modifier.size(24.dp), color = Color.White)
+                uploading || picker.reading -> CircularProgressIndicator(modifier = Modifier.size(24.dp), color = Color.White)
                 picture != null -> AsyncImage(
                     model = picture,
                     contentDescription = stringResource(R.string.group_picture),
@@ -79,6 +77,7 @@ fun GroupPicturePicker(
                 )
             }
         }
+        readError?.let { Text(stringResource(it.messaggio), color = MaterialTheme.colorScheme.error) }
         if (picture != null && !uploading) {
             TextButton(onClick = onRemove) {
                 Text(stringResource(R.string.group_remove_picture), style = MaterialTheme.typography.labelSmall)
