@@ -1,5 +1,8 @@
 package com.flectos
 
+import android.widget.Toast
+import com.flectos.ui.navigation.IncomingContact
+import com.flectos.domain.contact.ContactInputParser
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
@@ -366,6 +369,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         handleNotificationIntent(intent)
+        // Solo al primo avvio: dopo una rotazione l'intent e' lo stesso e il
+        // dialog si riaprirebbe a ogni ricreazione dell'Activity.
+        if (savedInstanceState == null) handleContactIntent(intent)
         handleCallAccept(intent)
 
         setContent {
@@ -394,6 +400,28 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         handleNotificationIntent(intent)
         handleCallAccept(intent)
+        handleContactIntent(intent)
+    }
+
+    /**
+     * Link `nostr:` (NIP-21) aperto da un'altra app, o testo condiviso verso
+     * Flectos. L'intent viene da qualunque app installata: il testo passa dal
+     * parser dei contatti e, se e' un contatto o un invito, finisce SOLO nel
+     * campo "Nuova chat". Niente si apre o si invia senza la conferma
+     * dell'utente.
+     */
+    private fun handleContactIntent(intent: Intent?) {
+        val text = when (intent?.action) {
+            Intent.ACTION_VIEW -> intent.data?.takeIf { it.scheme.equals("nostr", ignoreCase = true) }?.toString()
+            Intent.ACTION_SEND -> if (intent.type == "text/plain") intent.getStringExtra(Intent.EXTRA_TEXT) else null
+            else -> null
+        } ?: return
+        val found = ContactInputParser.findIn(text)
+        if (found == null) {
+            Toast.makeText(this, R.string.contact_intent_unrecognized, Toast.LENGTH_LONG).show()
+            return
+        }
+        IncomingContact.offer(ContactInputParser.displayForm(found))
     }
 
     /**

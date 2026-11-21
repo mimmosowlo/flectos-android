@@ -1,5 +1,7 @@
 package com.flectos.ui.navigation
 
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
@@ -70,6 +72,10 @@ fun HomeShell(
     onLogout: () -> Unit,
 ) {
     var tab by rememberSaveable { mutableStateOf(HomeTab.CHAT) }
+
+    // Un contatto in arrivo si apre nella tab Chat, dove sta "Nuova chat".
+    val incomingContact by IncomingContact.pending.collectAsState()
+    LaunchedEffect(incomingContact) { if (incomingContact != null) tab = HomeTab.CHAT }
 
     // Il back di sistema riporta alla tab Chat prima di uscire dall'app.
     BackHandler(enabled = tab != HomeTab.CHAT) { tab = HomeTab.CHAT }

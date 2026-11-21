@@ -100,6 +100,7 @@
     <string name="conv_input_label">npub, hex, nome@dominio o link d’invito</string>
     <string name="conv_new_group">Crea un nuovo gruppo</string>
     <string name="conv_input_invalid">npub1…, hex o NIP-05 (nome@dominio) non valido</string>
+    <string name="contact_intent_unrecognized">Non è un contatto Nostr né un invito Flectos</string>
     <string name="conv_resolving">Risolvo…</string>
     <string name="conv_group_fallback">Gruppo</string>
     <string name="conv_invite_from">Invito da %1$s</string>

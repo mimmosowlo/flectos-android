@@ -60,6 +60,18 @@ fun FlectosNavHost(
         }
     }
 
+    // Contatto da link `nostr:` o da Condividi: torna alla home, dove la lista
+    // conversazioni apre "Nuova chat" gia' compilato. Aspetta accesso e sblocco.
+    val incomingContact by IncomingContact.pending.collectAsState()
+    LaunchedEffect(incomingContact, isLoggedIn, isAppLocked) {
+        if (incomingContact != null && isLoggedIn && !isAppLocked) {
+            navController.navigate("home") {
+                popUpTo("home") { inclusive = false }
+                launchSingleTop = true
+            }
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         // Il NavHost non viene composto durante il blocco biometrico: nessun ViewModel
         // che dipende dal DB viene creato prima che DatabaseHolder sia inizializzato.

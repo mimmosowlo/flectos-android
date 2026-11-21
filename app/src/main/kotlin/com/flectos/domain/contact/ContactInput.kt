@@ -66,6 +66,29 @@ object ContactInputParser {
         return null
     }
 
+    /**
+     * Il primo contatto dentro un testo libero: chi condivide da un'altra app
+     * spesso manda "Ecco il mio npub: npub1…" o un invito con una frase intorno.
+     * Prova il testo intero, poi le singole parole ripulite dalla punteggiatura.
+     */
+    fun findIn(text: String): ContactInput? {
+        if (text.length > MAX_LEN * 4) return null
+        parse(text)?.let { return it }
+        return text.split(Regex("\\s+")).asSequence()
+            .take(200)
+            .map { it.trim('"', '\'', '(', ')', '<', '>', '[', ']', ',', ';', '.', '!', '?', '«', '»') }
+            .filter { it.isNotEmpty() }
+            .mapNotNull { parse(it) }
+            .firstOrNull()
+    }
+
+    /** Come mostrarlo nel campo "Nuova chat": la forma che l'utente riconosce. */
+    fun displayForm(input: ContactInput): String = when (input) {
+        is ContactInput.Pubkey -> Bech32.encode("npub", input.hex)
+        is ContactInput.Nip05 -> input.address
+        is ContactInput.GroupInvite -> input.url
+    }
+
     /** npub o nprofile (TLV tipo 0 = pubkey a 32 byte) in pubkey hex. */
     private fun bech32Pubkey(value: String): String? {
         val hex = runCatching { Bech32.decode(value) }.getOrNull() ?: return null

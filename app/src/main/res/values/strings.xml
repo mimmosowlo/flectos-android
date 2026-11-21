@@ -130,6 +130,7 @@
     <string name="conv_input_label">npub, hex, name@domain or invite link</string>
     <string name="conv_new_group">Create a new group</string>
     <string name="conv_input_invalid">npub1…, hex or NIP-05 (name@domain) is not valid</string>
+    <string name="contact_intent_unrecognized">This is not a Nostr contact or a Flectos invite</string>
     <string name="conv_resolving">Resolving…</string>
     <string name="conv_group_fallback">Group</string>
     <string name="conv_invite_from">Invitation from %1$s</string>

@@ -92,4 +92,18 @@ class ContactInputParserTest {
         assertNull(parseNip05Address("mario@https://x.com"))
         assertNull(parseNip05Address("ma rio@flectos.com"))
     }
+
+    @Test fun `trova il contatto dentro un testo condiviso`() {
+        assertEquals(ContactInput.Pubkey(hex), ContactInputParser.findIn("Ecco il mio npub: nostr:$npub."))
+        assertEquals(
+            ContactInput.GroupInvite("https://flectos.com/#/group/join?id=$uuid"),
+            ContactInputParser.findIn("Entra nel gruppo (https://flectos.com/#/group/join?id=$uuid)!"),
+        )
+        assertNull(ContactInputParser.findIn("niente di utile qui, solo https://evil.example"))
+    }
+
+    @Test fun `forma mostrata nel campo`() {
+        assertEquals(npub, ContactInputParser.displayForm(ContactInput.Pubkey(hex)))
+        assertEquals("mario@flectos.com", ContactInputParser.displayForm(ContactInput.Nip05("mario@flectos.com")))
+    }
 }

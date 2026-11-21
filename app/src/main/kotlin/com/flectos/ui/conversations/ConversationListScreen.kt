@@ -1,5 +1,6 @@
 package com.flectos.ui.conversations
 
+import com.flectos.ui.navigation.IncomingContact
 import com.flectos.domain.contact.ContactInput
 import com.flectos.domain.contact.ContactInputParser
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -88,6 +89,15 @@ fun ConversationListScreen(
     val showExternalAvatars by viewModel.showExternalAvatars.collectAsState()
     val showConversationPreview by viewModel.showConversationPreview.collectAsState()
     var showNewChatDialog by remember { mutableStateOf(false) }
+    // Testo con cui aprire "Nuova chat" (link nostr:, Condividi, QR).
+    var newChatInitial by remember { mutableStateOf("") }
+    val incomingContact by IncomingContact.pending.collectAsState()
+    LaunchedEffect(incomingContact) {
+        IncomingContact.consume()?.let { text ->
+            newChatInitial = text
+            showNewChatDialog = true
+        }
+    }
     var showNicknameDialogFor by remember { mutableStateOf<String?>(null) }
     var showLeaveGroupConfirmFor by remember { mutableStateOf<GroupEntity?>(null) }
 
@@ -190,7 +200,7 @@ fun ConversationListScreen(
                         .shadow(10.dp, fabShape)
                         .clip(fabShape)
                         .background(FlectosBrand.gradient())
-                        .clickable { showNewChatDialog = true }
+                        .clickable { newChatInitial = ""; showNewChatDialog = true }
                         .heightIn(min = 56.dp)
                         .padding(horizontal = 20.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -239,7 +249,7 @@ fun ConversationListScreen(
                             textAlign = TextAlign.Center
                         )
                         Spacer(Modifier.height(24.dp))
-                        Button(onClick = { showNewChatDialog = true }) {
+                        Button(onClick = { newChatInitial = ""; showNewChatDialog = true }) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(stringResource(R.string.conv_start_chat))
@@ -474,7 +484,8 @@ fun ConversationListScreen(
         val context = LocalContext.current
         val stringResources = LocalResources.current
         NewChatDialog(
-            onDismiss = { showNewChatDialog = false },
+            initialInput = newChatInitial,
+            onDismiss = { showNewChatDialog = false; newChatInitial = "" },
             onConfirm = { pubkey -> showNewChatDialog = false; onOpenChat(pubkey, null) },
             onNewGroup = { showNewChatDialog = false; onNewGroup() },
             // Risoluzione npub/hex/NIP-05 (nome@dominio) via lo stesso resolver dei gruppi.
@@ -871,13 +882,14 @@ fun NicknameDialog(
 
 @Composable
 private fun NewChatDialog(
+    initialInput: String = "",
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
     onResolve: (String, (String?) -> Unit) -> Unit,
     onJoinLink: (String) -> Unit,
     onNewGroup: () -> Unit
 ) {
-    var input by remember { mutableStateOf("") }
+    var input by remember(initialInput) { mutableStateOf(initialInput) }
     // L'errore e' un ID di risorsa, non una frase gia' scritta: una frase
     // risolta non si rilegge al cambio di lingua (vedi `LoginUiState.Error`).
     var error by remember { mutableStateOf<Int?>(null) }
