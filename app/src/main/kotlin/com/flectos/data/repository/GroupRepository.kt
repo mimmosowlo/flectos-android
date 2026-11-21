@@ -1,5 +1,7 @@
 package com.flectos.data.repository
 
+import com.flectos.domain.contact.ContactInput
+import com.flectos.domain.contact.ContactInputParser
 import android.util.Log
 import com.flectos.data.local.GroupDao
 import com.flectos.data.local.MessageDao
@@ -16,7 +18,6 @@ import com.flectos.data.notifications.NotificationHelper
 import com.flectos.data.remote.routeGroupGiftWraps
 import com.flectos.data.remote.NostrWebSocketClient
 import com.flectos.data.remote.Nip05Verifier
-import com.flectos.domain.crypto.Bech32
 import com.flectos.domain.crypto.GroupCryptoService
 import com.flectos.domain.crypto.KeyManager
 import com.flectos.domain.crypto.Nip17
@@ -78,20 +79,16 @@ class GroupRepository @Inject constructor(
     private val rosterUpdates: GroupRosterUpdates,
 ) {
 
-    /** Risolve npub1…/hex/NIP-05 (nome@dominio) in pubkey hex lowercase, o null. */
-    suspend fun resolvePubkeyInput(input: String): String? {
-        val v = input.trim()
-        if (v.isEmpty()) return null
-        val hex64 = Regex("^[0-9a-fA-F]{64}$")
-        return when {
-            v.startsWith("npub1") -> try {
-                Bech32.decode(v).takeIf { it.length == 64 }?.lowercase()
-            } catch (_: Exception) { null }
-            v.matches(hex64) -> v.lowercase()
-            v.contains('@') -> nip05Verifier.lookup(v)
-            else -> null
+    /**
+     * Risolve npub, nostr:npub, nprofile, hex o NIP-05 (nome@dominio) in pubkey
+     * hex lowercase, o null. Le regole sono quelle di [ContactInputParser].
+     */
+    suspend fun resolvePubkeyInput(input: String): String? =
+        when (val parsed = ContactInputParser.parse(input)) {
+            is ContactInput.Pubkey -> parsed.hex
+            is ContactInput.Nip05 -> nip05Verifier.lookup(parsed.address)
+            is ContactInput.GroupInvite, null -> null
         }
-    }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /**

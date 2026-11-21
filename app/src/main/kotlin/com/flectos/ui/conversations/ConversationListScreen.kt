@@ -1,5 +1,7 @@
 package com.flectos.ui.conversations
 
+import com.flectos.domain.contact.ContactInput
+import com.flectos.domain.contact.ContactInputParser
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -903,10 +905,12 @@ private fun NewChatDialog(
         confirmButton = {
             TextButton(enabled = !resolving, onClick = {
                 val t = input.trim()
+                val parsed = ContactInputParser.parse(t)
                 when {
                     t.isEmpty() -> {}
-                    // Link d'invito a un gruppo (stesso formato del sito web)
-                    t.contains("/group/join") -> onJoinLink(t)
+                    // Link d'invito a un gruppo di flectos.com (stesso formato del
+                    // sito web), ricostruito dal parser dai soli parametri noti.
+                    parsed is ContactInput.GroupInvite -> onJoinLink(parsed.url)
                     // npub1…/hex/NIP-05 (nome@dominio): risolto async (il NIP-05 richiede rete).
                     else -> {
                         resolving = true

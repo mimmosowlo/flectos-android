@@ -1,5 +1,6 @@
 package com.flectos.data.remote
 
+import com.flectos.domain.contact.parseNip05Address
 import android.util.Log
 import com.google.gson.JsonParser
 import kotlinx.coroutines.Dispatchers
@@ -11,14 +12,6 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 private const val TAG = "Nip05"
-
-// NIP-05 local-part: solo caratteri ASCII safe per evitare URL malformate e
-// payload che potrebbero confondere il server. La spec dice "case insensitive".
-private val NIP05_NAME_REGEX = Regex("^[a-zA-Z0-9._-]+$")
-
-// Domain regex minimale (no path, no port, no schema): blocca tentativi di
-// iniettare URL completi nel campo nip05 del kind:0.
-private val NIP05_DOMAIN_REGEX = Regex("^[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$")
 
 private const val MAX_RESPONSE_BYTES = 64 * 1024L
 private const val TIMEOUT_SECONDS = 5L
@@ -185,17 +178,7 @@ class Nip05Verifier @Inject constructor() {
 
     private data class Parsed(val name: String, val domain: String)
 
-    private fun parse(nip05: String): Parsed? {
-        val trimmed = nip05.trim()
-        val at = trimmed.indexOf('@')
-        if (at <= 0 || at == trimmed.length - 1) return null
-        // NIP-05: il local-part e il dominio sono case-insensitive. Normalizziamo a
-        // lowercase così la query `?name=` e il match della chiave in "names"
-        // combaciano coi server che listano i nomi in minuscolo (convenzione della spec).
-        val name = trimmed.substring(0, at).lowercase()
-        val domain = trimmed.substring(at + 1).lowercase()
-        if (!NIP05_NAME_REGEX.matches(name)) return null
-        if (!NIP05_DOMAIN_REGEX.matches(domain)) return null
-        return Parsed(name, domain)
-    }
+    // Sintassi in un punto solo, condivisa col parser dei contatti.
+    private fun parse(nip05: String): Parsed? =
+        parseNip05Address(nip05)?.let { Parsed(it.name, it.domain) }
 }
