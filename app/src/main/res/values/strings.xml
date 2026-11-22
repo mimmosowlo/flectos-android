@@ -131,6 +131,17 @@
     <string name="conv_new_group">Create a new group</string>
     <string name="conv_input_invalid">npub1…, hex or NIP-05 (name@domain) is not valid</string>
     <string name="contact_intent_unrecognized">This is not a Nostr contact or a Flectos invite</string>
+    <string name="qr_scan_open">Scan a QR code</string>
+    <string name="qr_scan_title">Scan a QR code</string>
+    <string name="qr_scan_starting">Starting the camera…</string>
+    <string name="qr_scan_aim">Fit the contact\'s QR code inside the frame</string>
+    <string name="qr_scan_not_contact">This QR code is not a Nostr contact or a Flectos invite</string>
+    <string name="qr_scan_no_qr_in_photo">No readable QR code in this image</string>
+    <string name="qr_scan_denied">Camera access denied. You can allow it in Android settings, or pick a photo of the QR code.</string>
+    <string name="qr_scan_no_camera">The camera is not available. Pick a photo or a screenshot of the QR code.</string>
+    <string name="qr_scan_from_photo">Pick a photo</string>
+    <string name="qr_scan_reading_photo">Reading the photo…</string>
+    <string name="qr_scan_privacy">The QR code is read on your phone: images are not sent anywhere.</string>
     <string name="conv_resolving">Resolving…</string>
     <string name="conv_group_fallback">Group</string>
     <string name="conv_invite_from">Invitation from %1$s</string>

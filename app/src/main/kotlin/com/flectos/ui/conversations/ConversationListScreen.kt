@@ -1,6 +1,7 @@
 package com.flectos.ui.conversations
 
 import com.flectos.ui.navigation.IncomingContact
+import com.flectos.ui.contacts.QrScanDialog
 import com.flectos.domain.contact.ContactInput
 import com.flectos.domain.contact.ContactInputParser
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -23,6 +24,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -894,6 +896,14 @@ private fun NewChatDialog(
     // risolta non si rilegge al cambio di lingua (vedi `LoginUiState.Error`).
     var error by remember { mutableStateOf<Int?>(null) }
     var resolving by remember { mutableStateOf(false) }
+    var scanning by remember { mutableStateOf(false) }
+    if (scanning) {
+        // Il QR riempie solo il campo: l'utente vede cosa e' stato letto e conferma.
+        QrScanDialog(
+            onDismiss = { scanning = false },
+            onResult = { input = it; error = null; scanning = false },
+        )
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.conv_new_chat_or_group)) },
@@ -904,6 +914,11 @@ private fun NewChatDialog(
                     label = { Text(stringResource(R.string.conv_input_label)) },
                     isError = error != null,
                     supportingText = error?.let { id -> { Text(stringResource(id)) } },
+                    trailingIcon = {
+                        IconButton(onClick = { scanning = true }, enabled = !resolving) {
+                            Icon(Icons.Default.QrCodeScanner, contentDescription = stringResource(R.string.qr_scan_open))
+                        }
+                    },
                     singleLine = true, modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(8.dp))
