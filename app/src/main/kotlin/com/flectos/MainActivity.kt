@@ -68,6 +68,7 @@ class MainActivity : AppCompatActivity() {
     @Inject lateinit var themeRepository: ThemeRepository
     @Inject lateinit var biometricRepository: BiometricRepository
     @Inject lateinit var biometricKeyManager: BiometricKeyManager
+    @Inject lateinit var pushController: com.flectos.data.push.PushController
     @Inject lateinit var databaseHolder: DatabaseHolder
     @Inject lateinit var callManager: com.flectos.domain.calls.CallManager
     @Inject lateinit var accountsRepository: com.flectos.data.repository.AccountsRepository
@@ -181,6 +182,7 @@ class MainActivity : AppCompatActivity() {
         if (!databaseHolder.isReady()) {
             runBlocking { openDbNonBiometric() }
             NostrWebSocketService.start(this)
+            syncPush()
         } else {
             // DB già aperto = si è AGGIUNTO un account mentre un altro era attivo
             // (multi-account). Riavvia il processo così il grafo DI (DB + repo)
@@ -367,6 +369,9 @@ class MainActivity : AppCompatActivity() {
         if (keyManager.hasKeys() && databaseHolder.isReady()) {
             NostrWebSocketService.start(this)
         }
+        // Notifiche push: riallinea il server alla modalita' scelta e
+        // all'identita' attiva. Non serve il database, solo la chiave.
+        if (keyManager.hasKeys()) syncPush()
 
         handleNotificationIntent(intent)
         // Solo al primo avvio: dopo una rotazione l'intent e' lo stesso e il
@@ -526,6 +531,13 @@ class MainActivity : AppCompatActivity() {
         super.onStop()
         appState.isForeground = false
         backgroundedAt = System.currentTimeMillis()
+    }
+
+    private fun syncPush() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching { pushController.onAppStart() }
+                .onFailure { Log.w(TAG, "sync push fallito: ${it.message}") }
+        }
     }
 
     private fun handleNotificationIntent(intent: Intent?) {

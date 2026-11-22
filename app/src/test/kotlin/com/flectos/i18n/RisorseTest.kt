@@ -251,7 +251,7 @@ class RisorseTest {
         fun nomi(lingua: String): Pair<String, String> {
             val contesto = contestoIn(lingua)
             val gestore = contesto.getSystemService(NotificationManager::class.java)
-            NotificationHelper(contesto).ensureChannels()
+            NotificationHelper(contesto, com.flectos.data.push.PushSettings(contesto)).ensureChannels()
             val messaggi = gestore.getNotificationChannel(NotificationHelper.CHANNEL_MESSAGES).name.toString()
             val servizio = gestore.getNotificationChannel(NotificationHelper.CHANNEL_SERVICE).name.toString()
             return messaggi to servizio

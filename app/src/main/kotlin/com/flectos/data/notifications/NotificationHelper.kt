@@ -13,17 +13,22 @@ import androidx.core.app.NotificationManagerCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.flectos.data.push.NotificationContent
+import com.flectos.data.push.PushSettings
 import kotlin.math.absoluteValue
 
 @Singleton
 class NotificationHelper @Inject constructor(
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    private val pushSettings: PushSettings,
 ) {
     companion object {
         const val CHANNEL_MESSAGES = "messages"
         const val CHANNEL_SERVICE  = "service"
         const val SERVICE_NOTIFICATION_ID = 1001
         const val SUMMARY_NOTIFICATION_ID = 1000
+        const val WAKE_NOTIFICATION_ID = 1002
+        private const val WAKE_TAG = "push_wake"
         const val EXTRA_OPEN_CHAT = "open_chat"
         // Usato come conversationId per le notifiche Amber-pending: non è una
         // pubkey hex valida quindi handleNotificationIntent lo scarta e l'app
@@ -108,19 +113,32 @@ class NotificationHelper @Inject constructor(
         context.getString(bodyRes)
     )
 
+    /**
+     * [preview] e' il testo del messaggio: si mostra SOLO se l'utente ha scelto
+     * "nome e testo" (Impostazioni → Notifiche). Di default resta fuori, come
+     * e' sempre stato. Con "nessun dettaglio" sparisce anche il nome.
+     */
     fun showMessageNotification(
         conversationId: String,
         senderName: String,
-        body: String = context.getString(R.string.notif_new_message)
+        body: String = context.getString(R.string.notif_new_message),
+        preview: String? = null,
+        attachment: Boolean = false,
     ) {
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
 
+        // Un gruppo senza nome (invito arrivato senza `&name=`) arriva qui con la
+        // stringa vuota: un titolo vuoto in una notifica e' peggio di un titolo
+        // generico, perche' non si capisce nemmeno da cosa arriva.
+        val shown = notificationText(
+            pushSettings.content.value, senderName, body,
+            preview = if (attachment) context.getString(R.string.notif_preview_attachment) else preview,
+            appName = context.getString(R.string.app_name),
+            genericBody = context.getString(R.string.notif_new_message),
+        )
         val notification = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
-            // Un gruppo senza nome (invito arrivato senza `&name=`) arriva qui
-            // con la stringa vuota: un titolo vuoto in una notifica e' peggio di
-            // un titolo generico, perche' non si capisce nemmeno da cosa arriva.
-            .setContentTitle(senderName.ifBlank { context.getString(R.string.app_name) })
-            .setContentText(body)
+            .setContentTitle(shown.first)
+            .setContentText(shown.second)
             .setSmallIcon(R.drawable.ic_notification)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -135,6 +153,26 @@ class NotificationHelper @Inject constructor(
         // Tag = conversationId → una notifica per conversazione (le nuove sostituiscono).
         manager.notify(conversationId, conversationId.hashCode().absoluteValue, notification)
         updateMessageSummary()
+    }
+
+    /**
+     * "Hai nuovi messaggi", senza nomi: per quando una sveglia push arriva ma
+     * l'app non puo' leggere (database bloccato dalla biometrica, servizio
+     * negato dal sistema). Una sola, che si sostituisce a se stessa.
+     */
+    fun showWakeNotification() {
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
+        val notification = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
+            .setContentTitle(context.getString(R.string.app_name))
+            .setContentText(context.getString(R.string.notif_new_messages_generic))
+            .setSmallIcon(R.drawable.ic_notification)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            .setContentIntent(openAppIntent(null))
+            .build()
+        manager.notify(WAKE_TAG, WAKE_NOTIFICATION_ID, notification)
     }
 
     private fun updateMessageSummary() {
@@ -179,3 +217,23 @@ class NotificationHelper @Inject constructor(
         )
     }
 }
+
+/**
+ * Titolo e testo di una notifica secondo il livello scelto. Pura, per i test.
+ * Il testo del messaggio passa solo con NAME_AND_TEXT e solo se c'e'.
+ */
+internal fun notificationText(
+    level: NotificationContent,
+    senderName: String,
+    body: String,
+    preview: String?,
+    appName: String,
+    genericBody: String,
+): Pair<String, String> = when (level) {
+    NotificationContent.NOTHING -> appName to genericBody
+    NotificationContent.NAME_ONLY -> senderName.ifBlank { appName } to body
+    NotificationContent.NAME_AND_TEXT ->
+        senderName.ifBlank { appName } to (preview?.trim()?.takeIf { it.isNotEmpty() }?.take(PREVIEW_MAX) ?: body)
+}
+
+private const val PREVIEW_MAX = 200

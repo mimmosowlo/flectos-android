@@ -7,13 +7,16 @@ import android.os.IBinder
 import android.util.Log
 import com.flectos.data.local.RelayRepository
 import com.flectos.data.notifications.NotificationHelper
+import com.flectos.data.push.PushSettings
 import com.flectos.data.repository.InboxRepository
 import com.flectos.data.repository.MessageRepository
 import com.flectos.domain.crypto.KeyManager
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -47,20 +50,53 @@ class NostrWebSocketService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var started = false
+    /** Fine della finestra di una sveglia push; ogni sveglia nuova la sposta. */
+    private var wakeStop: Job? = null
 
     companion object {
         private const val TAG = "NostrWSService"
 
-        /** Avvia il Service se l'utente è loggato. Idempotente. */
+        private const val EXTRA_WAKE = "wake"
+        private const val EXTRA_WAKE_CALL = "wake_call"
+        /** Quanto resta acceso dopo una sveglia push: il tempo di scaricare i messaggi. */
+        private const val WAKE_WINDOW_MS = 30_000L
+        /** Per una chiamata di piu': deve poter squillare finche' il chiamante aspetta. */
+        private const val WAKE_WINDOW_CALL_MS = 60_000L
+
+        /**
+         * Avvia il Service se l'utente è loggato. Idempotente.
+         *
+         * Solo in modalita' "connessione diretta": con le notifiche push il
+         * servizio sempre acceso e' proprio cio' che si vuole evitare, e ci
+         * pensa [wake] ad accenderlo quando arriva qualcosa.
+         */
         fun start(context: Context) {
-            val intent = Intent(context, NostrWebSocketService::class.java)
+            if (!PushSettings.modeOf(context).keepsServiceRunning) return
+            startService(context, Intent(context, NostrWebSocketService::class.java))
+        }
+
+        /**
+         * Sveglia push: il servizio parte, scarica, notifica e si ferma da solo.
+         * Ritorna false se il sistema non l'ha lasciato partire (chi chiama
+         * mostra allora una notifica generica).
+         *
+         * Un messaggio FCM ad alta priorita' concede proprio questo permesso
+         * (avviare un servizio in primo piano dal background); per UnifiedPush
+         * lo concede il distributore.
+         */
+        fun wake(context: Context, isCall: Boolean): Boolean =
+            startService(context, Intent(context, NostrWebSocketService::class.java)
+                .putExtra(EXTRA_WAKE, true).putExtra(EXTRA_WAKE_CALL, isCall))
+
+        private fun startService(context: Context, intent: Intent): Boolean {
             // Anche l'AVVIO puo' essere rifiutato dal sistema: dall'API 31 se
             // parte dal background, e dall'API 35 quando la quota giornaliera
             // dataSync e' esaurita. Non e' un errore dell'app ed e' una
             // situazione prevista: si rinuncia al service, non si porta giu'
             // tutto. Chi chiama non deve nemmeno saperlo.
-            runCatching { context.startForegroundService(intent) }
+            return runCatching { context.startForegroundService(intent) }
                 .onFailure { Log.w(TAG, "service non avviato: ${it.message}") }
+                .isSuccess
         }
 
         fun stop(context: Context) {
@@ -169,6 +205,23 @@ class NostrWebSocketService : Service() {
                         Log.d(TAG, "Inbox nel set relay: ${inbox.isNotEmpty()}")
                     }
             }
+        }
+
+        // Sveglia push: si resta accesi il tempo di scaricare e poi ci si ferma.
+        // In modalita' diretta la sveglia non cambia niente: il servizio resta.
+        if (intent?.getBooleanExtra(EXTRA_WAKE, false) == true &&
+            !PushSettings.modeOf(this).keepsServiceRunning
+        ) {
+            val window = if (intent.getBooleanExtra(EXTRA_WAKE_CALL, false)) WAKE_WINDOW_CALL_MS else WAKE_WINDOW_MS
+            wakeStop?.cancel()
+            wakeStop = scope.launch {
+                delay(window)
+                Log.d(TAG, "finestra della sveglia push finita: il service si ferma")
+                stopSelf()
+            }
+            // Non STICKY: il sistema non deve resuscitarlo, la prossima sveglia
+            // arrivera' dal server.
+            return START_NOT_STICKY
         }
 
         // START_STICKY: se il SO uccide il service per memoria, lo ricrea appena può.

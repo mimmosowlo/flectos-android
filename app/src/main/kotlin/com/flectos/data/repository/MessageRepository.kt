@@ -570,7 +570,9 @@ class MessageRepository @Inject constructor(
             // Notifica S59: solo messaggi altrui e solo se non stai già guardando quella chat.
             if (!isOwn && appState.shouldNotify(conversationId)) {
                 val senderName = getDisplayName(conversationId)
-                notificationHelper.showMessageNotification(conversationId, senderName)
+                notificationHelper.showMessageNotification(
+                    conversationId, senderName, preview = storedContent, attachment = mediaUrl != null || file != null,
+                )
             }
         } catch (e: Exception) {
             android.util.Log.e("MessageRepo", "Unwrap fallito ${event.id}: ${e.message}")

@@ -64,6 +64,20 @@ class SignedHttpTransport internal constructor(
         execute(request, type, exception)
     }
 
+    /** Come [post], col metodo DELETE: il server firma e verifica anche il corpo. */
+    suspend fun <T> delete(
+        url: String, body: Any, type: Class<T>, exception: (String, Int) -> Exception,
+    ): T = withContext(Dispatchers.IO) {
+        val bytes = gson.toJson(body).toByteArray(Charsets.UTF_8)
+        val auth = sign(url, "DELETE", sha256(bytes))
+        coroutineContext.ensureActive()
+        val request = Request.Builder().url(url)
+            .header("Authorization", authorization(auth))
+            .delete(bytes.toRequestBody("application/json; charset=utf-8".toMediaTypeOrNull()))
+            .build()
+        execute(request, type, exception)
+    }
+
     suspend fun <T> get(
         url: String, type: Class<T>, exception: (String, Int) -> Exception,
     ): T = withContext(Dispatchers.IO) {

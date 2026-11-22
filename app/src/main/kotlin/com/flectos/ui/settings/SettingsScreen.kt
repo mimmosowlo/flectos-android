@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.ManageAccounts
 import androidx.compose.material.icons.filled.Palette
@@ -1047,6 +1048,13 @@ fun SettingsScreen(
                 }
             }
 
+            // ── Sezione Notifiche ───────────────────────────────────
+            item {
+                Spacer(Modifier.height(8.dp))
+                SettingsSectionHeader(stringResource(R.string.settings_notifications), Icons.Default.Notifications)
+            }
+            item { NotificationSettingsCard() }
+
             // ── Sezione Chiamate ────────────────────────────────────
             item {
                 Spacer(Modifier.height(8.dp))
@@ -1371,7 +1379,7 @@ fun SettingsScreen(
                             .fillMaxWidth()
                             .padding(vertical = 3.dp)
                             .clickable(enabled = !isActive) {
-                                if (viewModel.switchAccount(acc.pubkeyHex)) {
+                                viewModel.switchAccount(acc.pubkeyHex) {
                                     com.flectos.AppRestart.restart(context)
                                 }
                             }

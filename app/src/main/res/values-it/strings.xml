@@ -711,6 +711,8 @@
     <string name="notif_service_title">FLECTOS attivo</string>
     <string name="notif_service_text">In ascolto di nuovi messaggi</string>
     <string name="notif_new_message">Nuovo messaggio</string>
+    <string name="notif_new_messages_generic">Hai nuovi messaggi</string>
+    <string name="notif_preview_attachment">Allegato</string>
     <plurals name="notif_summary" tools:ignore="MissingQuantity">
         <item quantity="one">1 nuovo messaggio</item>
         <item quantity="other">%1$d nuovi messaggi</item>
@@ -867,6 +869,30 @@
     <string name="nip05_policy_fallback">Policy nomi salvata %1$s. Prezzi e disponibilità saranno confermati dal server.</string>
     <string name="nip05_policy_refresh">Aggiorna policy nomi</string>
     <string name="nip05_error_ownership_unconfirmed">Il nome è attivo, ma non risulta appartenere al tuo account. Controlla i tuoi nomi prima di effettuare un altro pagamento.</string>
+    <string name="settings_notifications">Notifiche</string>
+    <string name="settings_notif_mode">Con l’app chiusa</string>
+    <string name="settings_notif_google">Tramite Google</string>
+    <string name="settings_notif_google_desc">Consuma pochissima batteria. A Google arriva solo una sveglia: non sa chi ti scrive né cosa. Il server Flectos sa che questo telefono usa la tua identità.</string>
+    <string name="settings_notif_unifiedpush">Tramite UnifiedPush</string>
+    <string name="settings_notif_unifiedpush_desc">Poca batteria e niente Google: la sveglia passa dall’app che hai scelto (per esempio ntfy). Anche lei non vede chi scrive né cosa.</string>
+    <string name="settings_notif_unifiedpush_missing">Serve prima un’app UnifiedPush, per esempio ntfy (su F-Droid o Play Store).</string>
+    <string name="settings_notif_direct">Connessione diretta</string>
+    <string name="settings_notif_direct_desc">Flectos resta sempre collegato ai relay, senza intermediari. Consuma più batteria e Android può fermarlo dopo circa 6 ore al giorno.</string>
+    <string name="settings_notif_off">Spente</string>
+    <string name="settings_notif_off_desc">Nessuna notifica quando l’app è chiusa.</string>
+    <string name="settings_notif_saving">Aggiorno le notifiche…</string>
+    <string name="settings_notif_err_google">Google Play Services non è disponibile su questo telefono. Scegli UnifiedPush o la connessione diretta.</string>
+    <string name="settings_notif_err_distributor">Nessuna app UnifiedPush ha risposto. Aprila, controlla che sia attiva e riprova.</string>
+    <string name="settings_notif_err_server">Il server Flectos non ha ancora attivato le notifiche Google. Per ora scegli un’altra modalità.</string>
+    <string name="settings_notif_err_failed">Registrazione non riuscita (rete o server). Riprovo da sola alla prossima apertura dell’app.</string>
+    <string name="settings_notif_content">Cosa mostra la notifica</string>
+    <string name="settings_notif_content_text">Nome e testo</string>
+    <string name="settings_notif_content_text_desc">Il testo del messaggio è visibile anche alle app che leggono le notifiche (smartwatch, assistenti).</string>
+    <string name="settings_notif_content_name">Solo il nome</string>
+    <string name="settings_notif_content_name_desc">Chi ti ha scritto, ma non cosa.</string>
+    <string name="settings_notif_content_none">Nessun dettaglio</string>
+    <string name="settings_notif_content_none_desc">Solo «Nuovo messaggio», senza nome né testo.</string>
+    <string name="settings_notif_lockscreen">Sulla schermata di blocco le notifiche di Flectos restano sempre nascoste.</string>
 </resources>
 
 

@@ -259,7 +259,7 @@ class GroupRepository @Inject constructor(
         if (!isOwn && appState.shouldNotify(groupId)) {
             groupDao.incrementUnread(groupId)
             val groupName = groupDao.getGroupById(groupId)?.name ?: groupId
-            notificationHelper.showMessageNotification(groupId, groupName)
+            notificationHelper.showMessageNotification(groupId, groupName, preview = content, attachment = file != null)
         }
     }
 
@@ -380,7 +380,7 @@ class GroupRepository @Inject constructor(
         groupDao.updateLastMessageAt(groupId, event.createdAt)
         if (!isOwn && appState.shouldNotify(groupId)) {
             groupDao.incrementUnread(groupId)
-            notificationHelper.showMessageNotification(groupId, group.name)
+            notificationHelper.showMessageNotification(groupId, group.name, preview = parsed.text, attachment = parsed.url != null)
         }
     }
 

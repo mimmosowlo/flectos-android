@@ -1,0 +1,204 @@
+package com.flectos.ui.settings
+
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.flectos.R
+import com.flectos.data.push.NotificationContent
+import com.flectos.data.push.PushController
+import com.flectos.data.push.PushMode
+import com.flectos.data.push.PushSettings
+import com.flectos.data.push.PushSyncResult
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+@HiltViewModel
+class NotificationSettingsViewModel @Inject constructor(
+    private val settings: PushSettings,
+    private val controller: PushController,
+) : ViewModel() {
+    val mode: StateFlow<PushMode> = settings.mode
+    val content: StateFlow<NotificationContent> = settings.content
+    val googleAvailable: Boolean = controller.googleAvailable
+
+    private val _busy = MutableStateFlow(false)
+    val busy: StateFlow<Boolean> = _busy.asStateFlow()
+
+    /** Esito dell'ultimo cambio, da spiegare all'utente se qualcosa manca. */
+    private val _result = MutableStateFlow<PushSyncResult?>(null)
+    val result: StateFlow<PushSyncResult?> = _result.asStateFlow()
+
+    fun hasDistributor(): Boolean = controller.distributors().isNotEmpty()
+
+    fun setMode(mode: PushMode, activity: Activity?) {
+        if (_busy.value || mode == settings.mode.value) return
+        _busy.value = true
+        _result.value = null
+        viewModelScope.launch {
+            _result.value = runCatching { controller.changeMode(mode, activity) }.getOrDefault(PushSyncResult.FAILED)
+            _busy.value = false
+        }
+    }
+
+    fun setContent(v: NotificationContent) = settings.setContent(v)
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+/**
+ * Impostazioni → Notifiche: come arrivano con l'app chiusa, e cosa mostrano.
+ * Ogni voce dice in chiaro chi vede cosa, perche' e' una scelta di privacy.
+ */
+@Composable
+fun NotificationSettingsCard(viewModel: NotificationSettingsViewModel = hiltViewModel()) {
+    val mode by viewModel.mode.collectAsState()
+    val content by viewModel.content.collectAsState()
+    val busy by viewModel.busy.collectAsState()
+    val result by viewModel.result.collectAsState()
+    val activity = LocalContext.current.findActivity()
+    val hasDistributor = viewModel.hasDistributor()
+
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Text(
+                stringResource(R.string.settings_notif_mode),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(4.dp))
+            Column(Modifier.selectableGroup()) {
+                if (viewModel.googleAvailable) {
+                    ChoiceRow(
+                        stringResource(R.string.settings_notif_google),
+                        stringResource(R.string.settings_notif_google_desc),
+                        selected = mode == PushMode.GOOGLE, enabled = !busy,
+                    ) { viewModel.setMode(PushMode.GOOGLE, activity) }
+                }
+                ChoiceRow(
+                    stringResource(R.string.settings_notif_unifiedpush),
+                    stringResource(
+                        if (hasDistributor || mode == PushMode.UNIFIED_PUSH) R.string.settings_notif_unifiedpush_desc
+                        else R.string.settings_notif_unifiedpush_missing
+                    ),
+                    selected = mode == PushMode.UNIFIED_PUSH, enabled = !busy && hasDistributor,
+                ) { viewModel.setMode(PushMode.UNIFIED_PUSH, activity) }
+                ChoiceRow(
+                    stringResource(R.string.settings_notif_direct),
+                    stringResource(R.string.settings_notif_direct_desc),
+                    selected = mode == PushMode.DIRECT, enabled = !busy,
+                ) { viewModel.setMode(PushMode.DIRECT, activity) }
+                ChoiceRow(
+                    stringResource(R.string.settings_notif_off),
+                    stringResource(R.string.settings_notif_off_desc),
+                    selected = mode == PushMode.OFF, enabled = !busy,
+                ) { viewModel.setMode(PushMode.OFF, activity) }
+            }
+            if (busy) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CircularProgressIndicator(Modifier.padding(4.dp).heightIn(max = 16.dp), strokeWidth = 2.dp)
+                    Text(stringResource(R.string.settings_notif_saving), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            resultMessage(result)?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+
+            HorizontalDivider(Modifier.padding(vertical = 12.dp))
+
+            Text(
+                stringResource(R.string.settings_notif_content),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(4.dp))
+            Column(Modifier.selectableGroup()) {
+                ChoiceRow(
+                    stringResource(R.string.settings_notif_content_text),
+                    stringResource(R.string.settings_notif_content_text_desc),
+                    selected = content == NotificationContent.NAME_AND_TEXT,
+                ) { viewModel.setContent(NotificationContent.NAME_AND_TEXT) }
+                ChoiceRow(
+                    stringResource(R.string.settings_notif_content_name),
+                    stringResource(R.string.settings_notif_content_name_desc),
+                    selected = content == NotificationContent.NAME_ONLY,
+                ) { viewModel.setContent(NotificationContent.NAME_ONLY) }
+                ChoiceRow(
+                    stringResource(R.string.settings_notif_content_none),
+                    stringResource(R.string.settings_notif_content_none_desc),
+                    selected = content == NotificationContent.NOTHING,
+                ) { viewModel.setContent(NotificationContent.NOTHING) }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                stringResource(R.string.settings_notif_lockscreen),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun resultMessage(result: PushSyncResult?): String? = when (result) {
+    null, PushSyncResult.OK -> null
+    PushSyncResult.NOT_AVAILABLE -> stringResource(R.string.settings_notif_err_google)
+    PushSyncResult.WAITING_DISTRIBUTOR -> stringResource(R.string.settings_notif_err_distributor)
+    PushSyncResult.SERVER_NOT_CONFIGURED -> stringResource(R.string.settings_notif_err_server)
+    PushSyncResult.FAILED -> stringResource(R.string.settings_notif_err_failed)
+}
+
+@Composable
+private fun ChoiceRow(title: String, description: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = null, enabled = enabled)
+        Column(Modifier.padding(start = 8.dp).weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}

@@ -767,6 +767,8 @@
     <string name="notif_service_title">FLECTOS active</string>
     <string name="notif_service_text">Listening for new messages</string>
     <string name="notif_new_message">New message</string>
+    <string name="notif_new_messages_generic">You have new messages</string>
+    <string name="notif_preview_attachment">Attachment</string>
     <plurals name="notif_summary">
         <item quantity="one">1 new message</item>
         <item quantity="other">%1$d new messages</item>
@@ -941,6 +943,30 @@
     <string name="nip05_policy_fallback">Saved name policy %1$s. Prices and availability will be confirmed by the server.</string>
     <string name="nip05_policy_refresh">Refresh name policy</string>
     <string name="nip05_error_ownership_unconfirmed">The name is active, but ownership by your account could not be confirmed. Check your names before making another payment.</string>
+    <string name="settings_notifications">Notifications</string>
+    <string name="settings_notif_mode">When the app is closed</string>
+    <string name="settings_notif_google">Through Google</string>
+    <string name="settings_notif_google_desc">Uses very little battery. Google only receives a wake-up: it does not know who writes to you or what. The Flectos server knows this phone uses your identity.</string>
+    <string name="settings_notif_unifiedpush">Through UnifiedPush</string>
+    <string name="settings_notif_unifiedpush_desc">Little battery and no Google: the wake-up goes through the app you chose (for example ntfy). It cannot see who writes or what either.</string>
+    <string name="settings_notif_unifiedpush_missing">You first need a UnifiedPush app, for example ntfy (on F-Droid or Play Store).</string>
+    <string name="settings_notif_direct">Direct connection</string>
+    <string name="settings_notif_direct_desc">Flectos stays connected to the relays, with no intermediary. Uses more battery, and Android may stop it after about 6 hours a day.</string>
+    <string name="settings_notif_off">Off</string>
+    <string name="settings_notif_off_desc">No notifications while the app is closed.</string>
+    <string name="settings_notif_saving">Updating notifications…</string>
+    <string name="settings_notif_err_google">Google Play Services is not available on this phone. Choose UnifiedPush or the direct connection.</string>
+    <string name="settings_notif_err_distributor">No UnifiedPush app answered. Open it, check it is running and try again.</string>
+    <string name="settings_notif_err_server">The Flectos server has not enabled Google notifications yet. Choose another mode for now.</string>
+    <string name="settings_notif_err_failed">Registration failed (network or server). It will retry by itself next time you open the app.</string>
+    <string name="settings_notif_content">What the notification shows</string>
+    <string name="settings_notif_content_text">Name and text</string>
+    <string name="settings_notif_content_text_desc">The message text is also visible to apps that read notifications (smartwatches, assistants).</string>
+    <string name="settings_notif_content_name">Name only</string>
+    <string name="settings_notif_content_name_desc">Who wrote to you, but not what.</string>
+    <string name="settings_notif_content_none">No details</string>
+    <string name="settings_notif_content_none_desc">Just \"New message\", with no name or text.</string>
+    <string name="settings_notif_lockscreen">On the lock screen, Flectos notifications always stay hidden.</string>
 </resources>
 
 

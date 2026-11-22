@@ -17,4 +17,5 @@ interface KeyManagerEntryPoint {
     fun biometricKeyManager(): BiometricKeyManager
     fun databaseHolder(): DatabaseHolder
     fun accountsRepository(): AccountsRepository
+    fun backgroundDbOpener(): com.flectos.data.local.BackgroundDbOpener
 }

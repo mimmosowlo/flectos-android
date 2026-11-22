@@ -145,6 +145,15 @@
             android:name=".data.calls.CallActionReceiver"
             android:exported="false" />
 
+        <!-- Sveglie UnifiedPush (ntfy, Sunup...): vedi FlectosUnifiedPushService. -->
+        <service
+            android:name=".data.push.FlectosUnifiedPushService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="org.unifiedpush.android.connector.PUSH_EVENT" />
+            </intent-filter>
+        </service>
+
         <receiver
             android:name=".data.remote.BootReceiver"
             android:exported="false"

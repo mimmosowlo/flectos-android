@@ -78,6 +78,7 @@ class SettingsViewModel @Inject constructor(
     private val callManager: com.flectos.domain.calls.CallManager,
     private val callSettingsRepository: com.flectos.data.local.CallSettingsRepository,
     private val iceServersRepository: com.flectos.data.repository.IceServersRepository,
+    private val pushController: com.flectos.data.push.PushController,
     private val accountDataRepository: com.flectos.data.repository.AccountDataRepository,
 ) : ViewModel() {
 
@@ -91,12 +92,18 @@ class SettingsViewModel @Inject constructor(
      * Ritorna true se ok: la UI deve poi riavviare l'app ([AppRestart]) perché il
      * DB riparta sull'identità scelta. No-op se è già l'account attivo.
      */
-    fun switchAccount(pubkeyHex: String): Boolean {
-        if (pubkeyHex == activePubkey) return false
+    fun switchAccount(pubkeyHex: String, onSwitched: () -> Unit) {
+        if (pubkeyHex == activePubkey) return
         // Stesso motivo del logout: la chiamata appartiene all'identità che si
         // sta lasciando, e le credenziali TURN pure.
         callManager.teardown()
-        return accountsRepository.activate(pubkeyHex)
+        viewModelScope.launch {
+            // Le notifiche push vanno tolte all'identità che si lascia PRIMA di
+            // cambiare chiave: dopo non potrebbe più firmare la richiesta, e lo
+            // stesso telefono resterebbe legato a due identità.
+            runCatching { pushController.leaveIdentity() }
+            if (accountsRepository.activate(pubkeyHex)) onSwitched()
+        }
     }
 
     val relays: StateFlow<List<String>> = relayRepository.relays
@@ -540,6 +547,9 @@ class SettingsViewModel @Inject constructor(
             // cache delle credenziali TURN passava all'identità successiva, che
             // avrebbe usato l'entitlement di quella precedente.
             callManager.teardown()
+            // Finché la chiave c'è ancora: toglie questo telefono dalle notifiche
+            // push dell'identità che esce. Ha un tetto di tempo interno.
+            runCatching { pushController.leaveIdentity() }
             wsClient.disconnectAll()
             withContext(Dispatchers.IO) {
                 // Wipe completo e ATTESO di tutti i dati dell'identità. Il DB SQLCipher
