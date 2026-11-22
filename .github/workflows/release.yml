@@ -140,8 +140,14 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          mv app/build/outputs/apk/release/app-release.apk \
+          # Due versioni (vedi productFlavors in app/build.gradle.kts). La play
+          # tiene il nome di sempre, cosi' Obtainium continua a trovarla; la
+          # foss (senza codice Google) ha il suffisso -foss.
+          mkdir -p app/build/outputs/apk/release
+          mv app/build/outputs/apk/play/release/app-play-release.apk \
              "app/build/outputs/apk/release/flectos-$REF_NAME.apk"
+          mv app/build/outputs/apk/foss/release/app-foss-release.apk \
+             "app/build/outputs/apk/release/flectos-$REF_NAME-foss.apk"
 
       # Checksum pubblicati insieme all'APK: chi installa da Obtainium o a mano
       # può verificare di avere il file che è uscito da questa build.
@@ -151,7 +157,7 @@ jobs:
         run: |
           set -euo pipefail
           cd app/build/outputs/apk/release
-          sha256sum "flectos-$REF_NAME.apk" > SHA256SUMS
+          sha256sum "flectos-$REF_NAME.apk" "flectos-$REF_NAME-foss.apk" > SHA256SUMS
 
       # FL-82 (audit 2026-09-21): il checksum dice che il file non è corrotto,
       # non dice CHI l'ha prodotto. Chiunque può mettere un APK e il suo
@@ -210,6 +216,7 @@ jobs:
           preserve_order: true
           files: |
             app/build/outputs/apk/release/flectos-${{ github.ref_name }}.apk
+            app/build/outputs/apk/release/flectos-${{ github.ref_name }}-foss.apk
             app/build/outputs/apk/release/SHA256SUMS
             app/build/outputs/apk/release/SHA256SUMS.sigstore.json
 
@@ -225,7 +232,7 @@ jobs:
         run: |
           set -euo pipefail
           presenti=$(gh release view "$REF_NAME" --json assets --jq '.assets[].name')
-          for f in "flectos-$REF_NAME.apk" SHA256SUMS SHA256SUMS.sigstore.json; do
+          for f in "flectos-$REF_NAME.apk" "flectos-$REF_NAME-foss.apk" SHA256SUMS SHA256SUMS.sigstore.json; do
             printf '%s\n' "$presenti" | grep -qx -- "$f" || { echo "ASSET MANCANTE nella release: $f" >&2; exit 1; }
           done
           echo "asset presenti: $(printf '%s' "$presenti" | tr '\n' ' ')"

@@ -7,6 +7,7 @@ plugins {
     alias(libs.plugins.hilt)
     alias(libs.plugins.ksp)
     alias(libs.plugins.screenshot)
+    alias(libs.plugins.google.services)
 }
 
 // Legge local.properties per le credenziali keystore (mai nel repo)
@@ -104,6 +105,23 @@ android {
         debug {
             // debug usa il debug keystore automatico di Android Studio
             applicationIdSuffix = ".debug"
+        }
+    }
+
+    // Due versioni dell'app, identiche tranne che per le notifiche:
+    //  - play: puo' farsi svegliare da Google (FCM). Contiene la libreria Firebase.
+    //  - foss: nessuna riga di codice Google, per F-Droid e per chi non lo vuole.
+    // Entrambe hanno UnifiedPush e la connessione diretta. Stesso applicationId:
+    // sono la stessa app, installarne una sostituisce l'altra (stessa firma).
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("play") {
+            dimension = "distribution"
+            buildConfigField("boolean", "HAS_FCM", "true")
+        }
+        create("foss") {
+            dimension = "distribution"
+            buildConfigField("boolean", "HAS_FCM", "false")
         }
     }
 
@@ -238,6 +256,10 @@ dependencies {
     implementation(libs.camerax.lifecycle)
     implementation(libs.camerax.view)
 
+    // Sveglia push. UnifiedPush in entrambe; Firebase SOLO nella versione play.
+    implementation(libs.unifiedpush.connector)
+    "playImplementation"(libs.firebase.messaging)
+
     implementation(libs.biometric)
     implementation(libs.appcompat)
 
@@ -289,6 +311,16 @@ dependencies {
 //
 // Il vincolo e' d'ordine, non di dipendenza: non forza a eseguire l'altra task,
 // dice solo che se ci sono entrambe non devono sovrapporsi.
-tasks.matching { it.name == "kspReleaseKotlin" }.configureEach {
-    mustRunAfter("kspDebugKotlin")
+//
+// Con le due versioni (play/foss) le task KSP diventano quattro, e la regola
+// vale fra tutte: ognuna aspetta quelle che la precedono in questa lista.
+val kspInOrdine = listOf("kspPlayDebugKotlin", "kspFossDebugKotlin", "kspPlayReleaseKotlin", "kspFossReleaseKotlin")
+kspInOrdine.forEachIndexed { i, nome ->
+    tasks.matching { it.name == nome }.configureEach { mustRunAfter(kspInOrdine.take(i)) }
+}
+
+// La versione foss non ha il google-services.json, ed e' voluto: il plugin non
+// deve fallire per questo. Nella play il file c'e' (app/src/play/).
+googleServices {
+    missingGoogleServicesStrategy = com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy.IGNORE
 }

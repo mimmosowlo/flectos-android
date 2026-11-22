@@ -74,6 +74,15 @@ webrtc = "150.7871.01"
 sqlite = "2.6.2"
 biometric = "1.1.0"
 appcompat = "1.7.1"
+# Notifiche push (versione Play). 26.0.1 e non 26.0.2: la .2 e' uscita da meno di
+# due settimane quando e' stata scelta (2026-11-22).
+firebase-messaging = "26.0.1"
+# 4.5.0: la 4.6.0 era appena uscita. Serve `missingGoogleServicesStrategy`
+# (dalla 4.4.1) per la versione FOSS, che il google-services.json non ce l'ha.
+google-services = "4.5.0"
+# UnifiedPush (entrambe le versioni): sveglia tramite un distributore scelto
+# dall'utente (ntfy, Sunup...), senza Google.
+unifiedpush = "3.3.5"
 
 [libraries]
 compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "compose-bom" }
@@ -111,6 +120,8 @@ zxing = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
 camerax-camera2 = { group = "androidx.camera", name = "camera-camera2", version.ref = "camerax" }
 camerax-lifecycle = { group = "androidx.camera", name = "camera-lifecycle", version.ref = "camerax" }
 camerax-view = { group = "androidx.camera", name = "camera-view", version.ref = "camerax" }
+firebase-messaging = { group = "com.google.firebase", name = "firebase-messaging", version.ref = "firebase-messaging" }
+unifiedpush-connector = { group = "org.unifiedpush.android", name = "connector", version.ref = "unifiedpush" }
 coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
 lifecycle-viewmodel-compose = { group = "androidx.lifecycle", name = "lifecycle-viewmodel-compose", version.ref = "lifecycle" }
 lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycle" }
@@ -131,3 +142,4 @@ kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "ko
 hilt = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 screenshot = { id = "com.android.compose.screenshot", version.ref = "screenshot" }
+google-services = { id = "com.google.gms.google-services", version.ref = "google-services" }

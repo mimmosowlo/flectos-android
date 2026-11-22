@@ -132,5 +132,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         with:
           name: flectos-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: |
+            app/build/outputs/apk/play/debug/app-play-debug.apk
+            app/build/outputs/apk/foss/debug/app-foss-debug.apk
           retention-days: 3
