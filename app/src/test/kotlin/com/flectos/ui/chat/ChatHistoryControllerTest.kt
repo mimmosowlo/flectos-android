@@ -107,4 +107,44 @@ class ChatHistoryControllerTest {
         withTimeout(10_000) { pager.state.first { it.conversation == null } }
         assertTrue(pager.state.value.messages.isEmpty())
     }
+
+    @Test fun `continuous scrolling shifts the window by half a page and keeps the visible messages`() = runBlocking {
+        pager.open("chat")
+        var page = ready()
+        val firstBefore = page.messages.first().id
+        pager.extendOlder(); page = ready(page.generation)
+        // Finestra centrata sul primo messaggio di prima: meta' vecchi, meta' gia' a schermo.
+        assertEquals(HistoryLanding.KEEP, page.landing)
+        assertEquals(100, page.messages.size)
+        assertTrue(page.messages.any { it.id == firstBefore })
+        assertEquals(firstBefore, page.messages[50].id)
+        assertFalse(page.followingLatest)
+        val lastBefore = page.messages.last().id
+        pager.extendNewer(); page = ready(page.generation)
+        assertEquals(HistoryLanding.KEEP, page.landing)
+        assertEquals(lastBefore, page.messages[50].id)
+    }
+
+    @Test fun `at the end of the last window following resumes without a landing`() = runBlocking {
+        pager.open("chat")
+        var page = ready()
+        pager.extendOlder(); page = ready(page.generation)
+        pager.resumeFollowing() // c'e' ancora altro sotto: non deve fare nulla
+        delay(200)
+        assertEquals(page.generation, pager.state.value.generation)
+        while (page.hasNewer) { pager.extendNewer(); page = ready(page.generation) }
+        assertFalse(page.followingLatest)
+        pager.resumeFollowing(); page = ready(page.generation)
+        assertTrue(page.followingLatest)
+        assertEquals(HistoryLanding.KEEP, page.landing)
+        assertEquals("m01000", page.messages.last().id)
+    }
+
+    @Test fun `extending past the edges does nothing`() = runBlocking {
+        pager.open("chat")
+        val page = ready()
+        pager.extendNewer() // gia' sugli ultimi
+        delay(200)
+        assertEquals(page.generation, pager.state.value.generation)
+    }
 }

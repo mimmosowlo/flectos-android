@@ -141,6 +141,9 @@ fun GroupChatScreen(
         }.takeIf { it >= 0 }?.plus(1) },
         onPauseFollowing = groupViewModel::pauseHistoryFollowing,
         onHighlight = { highlightedMessageId = it },
+        onExtendOlder = groupViewModel::extendOlderMessages,
+        onExtendNewer = groupViewModel::extendNewerMessages,
+        onResumeFollowing = groupViewModel::resumeHistoryFollowing,
     )
     LaunchedEffect(highlightedMessageId) {
         if (highlightedMessageId != null) { kotlinx.coroutines.delay(1800); highlightedMessageId = null }
@@ -296,16 +299,16 @@ fun GroupChatScreen(
             }
         }
     ) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding)) {
         LazyColumn(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
                 .padding(horizontal = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
             contentPadding = PaddingValues(vertical = 8.dp)
         ) {
-            item(key = "history_start") { HistoryStartControls(history, groupViewModel::olderMessages) }
+            item(key = "history_start") { HistoryStartLoading(history) }
             items(
                 chatItems,
                 key = { item ->
@@ -392,7 +395,17 @@ fun GroupChatScreen(
                     }
                 }
             }
-            item(key = "history_end") { HistoryEndControls(history, groupViewModel::newerMessages, groupViewModel::latestMessages) }
+        }
+        // Il solo controllo della cronologia: compare quando non si e' in fondo.
+        val notAtEnd by remember { derivedStateOf { listState.canScrollForward } }
+        JumpToLatestButton(
+            visible = (notAtEnd || history.hasNewer) && history.messages.isNotEmpty(),
+            onClick = {
+                if (history.hasNewer || !history.followingLatest) groupViewModel.latestMessages()
+                else scope.launch { listState.animateScrollToItem((listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)) }
+            },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+        )
         }
     }
 

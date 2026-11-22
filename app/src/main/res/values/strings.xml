@@ -936,8 +936,6 @@
     <string name="chat_attachment_too_large">The file is too large to attach. Choose a file smaller than 100 MiB.</string>
     <string name="chat_attachment_read_failed">Unable to read this file. Try selecting it again.</string>
     <string name="group_action_save_failed">Unable to save the group action. Please try again.</string>
-    <string name="chat_history_older">Older messages</string>
-    <string name="chat_history_newer">Newer messages</string>
     <string name="chat_history_latest">Latest messages</string>
     <string name="chat_history_missing">This message is no longer available in this conversation.</string>
     <string name="nip05_policy_fallback">Saved name policy %1$s. Prices and availability will be confirmed by the server.</string>

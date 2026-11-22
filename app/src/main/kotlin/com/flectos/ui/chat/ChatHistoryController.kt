@@ -111,6 +111,33 @@ internal class ChatHistoryController(private val dao: MessageDao, private val sc
     }
     fun latest() { lookup?.cancel(); navigate(MessageWindowAnchor.Latest, HistoryLanding.END) }
 
+    /**
+     * Scorrimento continuo: sposta la finestra di mezza pagina verso un bordo,
+     * centrandola sul primo (o ultimo) messaggio caricato. Meta' dei messaggi
+     * restano, e la LazyColumn con chiavi stabili tiene fermo il messaggio sullo
+     * schermo: nessun atterraggio ([HistoryLanding.KEEP]).
+     */
+    fun extendOlder() {
+        val current = state.value
+        if (current.loading || !current.hasOlder) return
+        lookup?.cancel()
+        current.messages.firstOrNull()?.let { navigate(MessageWindowAnchor.Around(MessageCursor(it)), HistoryLanding.KEEP) }
+    }
+    fun extendNewer() {
+        val current = state.value
+        if (current.loading || !current.hasNewer) return
+        lookup?.cancel()
+        current.messages.lastOrNull()?.let { navigate(MessageWindowAnchor.Around(MessageCursor(it)), HistoryLanding.KEEP) }
+    }
+
+    /** Arrivati in fondo all'ultima finestra: si torna a seguire i messaggi nuovi, senza spostare la vista. */
+    fun resumeFollowing() {
+        val current = state.value
+        if (current.loading || current.followingLatest || current.hasNewer) return
+        lookup?.cancel()
+        navigate(MessageWindowAnchor.Latest, HistoryLanding.KEEP)
+    }
+
     /** Freeze the lower boundary when the user leaves the bottom of a live page. */
     fun pauseFollowing() {
         val current = state.value

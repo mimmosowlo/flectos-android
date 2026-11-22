@@ -67,9 +67,10 @@ class GroupViewModel @Inject constructor(
     val history = historyController.state
     val historyMissing = historyController.missing
     fun dismissHistoryMissing() = historyController.dismissMissing()
-    fun olderMessages() = historyController.older()
-    fun newerMessages() = historyController.newer()
     fun latestMessages() = historyController.latest()
+    fun extendOlderMessages() = historyController.extendOlder()
+    fun extendNewerMessages() = historyController.extendNewer()
+    fun resumeHistoryFollowing() = historyController.resumeFollowing()
     fun pauseHistoryFollowing() = historyController.pauseFollowing()
     fun jumpToMessage(wireId: String) = historyController.jump(wireId)
 
