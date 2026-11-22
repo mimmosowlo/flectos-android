@@ -53,9 +53,9 @@ class RelayRepository @Inject constructor(
         // Relay da ritirare anche a chi ha già una lista salvata: fonti di errori
         // AUTH/timeout senza beneficio. Cambiare solo DEFAULT_RELAYS non basterebbe,
         // perché vale unicamente per le nuove installazioni — chi ha l'app da prima
-        // resterebbe sul relay guasto per sempre. Filtrati a ogni lettura, come fa il
-        // sito in onRehydrateStorage: se l'utente lo riaggiunge a mano sparisce di
-        // nuovo, ed è voluto.
+        // resterebbe sul relay guasto per sempre. Il ritiro vale UNA VOLTA per le
+        // liste salvate prima di RELAY_LIST_VERSION: se l'utente poi lo riaggiunge
+        // a mano, resta (prima spariva in silenzio a ogni lettura).
         private val DEPRECATED_RELAYS = setOf(
             "wss://nostr.wine",
             "wss://nostr.bans",
@@ -77,18 +77,33 @@ class RelayRepository @Inject constructor(
         )
 
         /**
-         * Normalizza una lista salvata: sostituisce i relay ritirati che hanno un
-         * rimpiazzo, scarta deprecati e non validi, toglie i doppioni. Ordinata,
-         * come la lettura precedente. Vuota → default.
+         * Versione della lista salvata, parità con RELAY_STORE_VERSION del sito.
+         * Si incrementa quando si ritira un relay (DEPRECATED_RELAYS o
+         * REPLACED_RELAYS): il ritiro gira una volta per chi ha la lista vecchia.
+         * Assente = 0, cioè salvata prima di questa regola.
          */
-        fun migrateStoredRelays(stored: Collection<String>?): List<String> {
-            val live = stored.orEmpty()
+        const val RELAY_LIST_VERSION = 1
+
+        /**
+         * Controllo a ogni lettura (fix SEC-12): solo URL validi, niente doppioni,
+         * ordinata. Vuota → default. NON tocca i relay ritirati.
+         */
+        fun sanitizeRelays(stored: Collection<String>?): List<String> =
+            stored.orEmpty().filter { isValidRelayUrl(it) }.distinct().sorted()
+                .ifEmpty { DEFAULT_RELAYS }
+
+        /**
+         * Ritiro una tantum: sostituisce i relay ritirati che hanno un rimpiazzo,
+         * scarta i deprecati, poi `sanitizeRelays`.
+         */
+        fun migrateStoredRelays(stored: Collection<String>?): List<String> =
+            sanitizeRelays(stored.orEmpty()
                 .map { REPLACED_RELAYS[it] ?: it }
-                .filter { isValidRelayUrl(it) && it !in DEPRECATED_RELAYS }
-                .distinct()
-                .sorted()
-            return live.ifEmpty { DEFAULT_RELAYS }
-        }
+                .filter { it !in DEPRECATED_RELAYS })
+
+        /** La lista in uso, dato quanto salvato e con quale versione. */
+        fun effectiveRelays(stored: Collection<String>?, version: Int?): List<String> =
+            if ((version ?: 0) < RELAY_LIST_VERSION) migrateStoredRelays(stored) else sanitizeRelays(stored)
         const val DEFAULT_UPLOAD_SERVER = "https://nostr.build/api/v2/upload/files"
         // Server Blossom per i MEDIA CIFRATI E2E: i server NIP-96 rifiutano il
         // ciphertext octet-stream, Blossom lo accetta (store di blob per SHA-256).
@@ -105,6 +120,7 @@ class RelayRepository @Inject constructor(
         const val DEFAULT_INBOX_HOST = "wss://inbox.flectos.com"
         fun inboxRelayUrl(host: String, pubkeyHex: String) = "$host/$pubkeyHex"
         private val RELAY_KEY = stringSetPreferencesKey("relay_list")
+        private val RELAY_VERSION_KEY = intPreferencesKey("relay_list_version")
         private val UPLOAD_SERVER_KEY = stringPreferencesKey("nip96_upload_server")
         private val BLOSSOM_SERVER_KEY = stringPreferencesKey("blossom_server")
         private val SHOW_EXTERNAL_AVATARS_KEY = booleanPreferencesKey("show_external_avatars")
@@ -220,32 +236,32 @@ class RelayRepository @Inject constructor(
         .map { prefs ->
             // Il fallback copre anche il caso in cui il filtro svuoti la lista: senza,
             // chi avesse SOLO relay deprecati resterebbe senza alcun relay.
-            migrateStoredRelays(prefs[RELAY_KEY])
+            effectiveRelays(prefs[RELAY_KEY], prefs[RELAY_VERSION_KEY])
         }
+
+    /**
+     * Ogni scrittura parte dalla lista IN USO (già migrata se era vecchia) e
+     * segna la versione corrente: da lì in poi le scelte dell'utente restano,
+     * anche un relay ritirato riaggiunto apposta.
+     */
+    private suspend fun editRelays(change: (List<String>) -> List<String>) {
+        context.dataStore.edit { prefs ->
+            val current = effectiveRelays(prefs[RELAY_KEY], prefs[RELAY_VERSION_KEY])
+            // Non permettere lista vuota
+            prefs[RELAY_KEY] = change(current).toSet().ifEmpty { DEFAULT_RELAYS.toSet() }
+            prefs[RELAY_VERSION_KEY] = RELAY_LIST_VERSION
+        }
+    }
 
     suspend fun addRelay(url: String) {
         // Fix SEC-8: validazione URL più rigorosa — controlla schema e hostname.
         if (!isValidRelayUrl(url)) throw IllegalArgumentException("URL relay non valido: richiesto wss://<hostname>")
-        context.dataStore.edit { prefs ->
-            val current = prefs[RELAY_KEY] ?: DEFAULT_RELAYS.toSet()
-            prefs[RELAY_KEY] = current + url
-        }
+        editRelays { it + url }
     }
 
-    suspend fun removeRelay(url: String) {
-        context.dataStore.edit { prefs ->
-            val current = prefs[RELAY_KEY] ?: DEFAULT_RELAYS.toSet()
-            val updated = current - url
-            // Non permettere lista vuota
-            prefs[RELAY_KEY] = if (updated.isEmpty()) DEFAULT_RELAYS.toSet() else updated
-        }
-    }
+    suspend fun removeRelay(url: String) = editRelays { it - url }
 
-    suspend fun resetToDefaults() {
-        context.dataStore.edit { prefs ->
-            prefs[RELAY_KEY] = DEFAULT_RELAYS.toSet()
-        }
-    }
+    suspend fun resetToDefaults() = editRelays { DEFAULT_RELAYS }
 
     val uploadServer: Flow<String> = context.dataStore.data
         .map { prefs -> prefs[UPLOAD_SERVER_KEY] ?: DEFAULT_UPLOAD_SERVER }

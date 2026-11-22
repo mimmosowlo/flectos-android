@@ -1,6 +1,8 @@
 package com.flectos.data.local
 
 import com.flectos.data.local.RelayRepository.Companion.DEFAULT_RELAYS
+import com.flectos.data.local.RelayRepository.Companion.RELAY_LIST_VERSION
+import com.flectos.data.local.RelayRepository.Companion.effectiveRelays
 import com.flectos.data.local.RelayRepository.Companion.migrateStoredRelays
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -49,5 +51,27 @@ class RelayMigrationTest {
     fun `i default non contengono relay ritirati e sono allineati al sito`() {
         assertFalse("wss://relay.0xchat.com" in DEFAULT_RELAYS)
         assertEquals(listOf("wss://nos.lol", "wss://relay.primal.net", "wss://relay.damus.io", "wss://nostr.mom"), DEFAULT_RELAYS)
+    }
+
+    // Il ritiro è una tantum, legato alla versione salvata (parità col sito).
+    // Prima spariva a ogni lettura anche un relay riaggiunto apposta.
+
+    @Test
+    fun `lista senza versione - riceve il ritiro`() {
+        assertEquals(listOf("wss://nos.lol", "wss://nostr.mom"),
+            effectiveRelays(setOf("wss://nos.lol", "wss://relay.0xchat.com", "wss://relay.snort.social"), null))
+    }
+
+    @Test
+    fun `lista alla versione corrente - un relay ritirato riaggiunto resta`() {
+        assertEquals(listOf("wss://nos.lol", "wss://relay.0xchat.com"),
+            effectiveRelays(setOf("wss://nos.lol", "wss://relay.0xchat.com"), RELAY_LIST_VERSION))
+    }
+
+    @Test
+    fun `alla versione corrente restano controllo URL e default`() {
+        assertEquals(listOf("wss://nos.lol"),
+            effectiveRelays(setOf("https://evil.example", "wss://nos.lol"), RELAY_LIST_VERSION))
+        assertEquals(DEFAULT_RELAYS, effectiveRelays(emptySet(), RELAY_LIST_VERSION))
     }
 }
