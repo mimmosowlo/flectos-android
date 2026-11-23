@@ -24,6 +24,11 @@ object FcmModule {
  * Il token si genera solo quando serve (auto-init spento nel manifest): chi non
  * sceglie "Google" non viene mai registrato presso Firebase.
  */
+// getToken/deleteToken sono deprecati da firebase-messaging 26 a favore di
+// register()/unregister(), che pero' consegnano il token solo in
+// FlectosFirebaseService.onRegistered: cambia il flusso, va provato sul
+// telefono prima di passare. Fino ad allora restano, e funzionano.
+@Suppress("DEPRECATION")
 private class FirebaseTokenSource(private val context: Context) : FcmTokenSource {
     override val available: Boolean
         get() = GoogleApiAvailabilityLight.getInstance().isGooglePlayServicesAvailable(context) == ConnectionResult.SUCCESS

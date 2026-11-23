@@ -30,6 +30,8 @@ class FlectosFirebaseService : FirebaseMessagingService() {
         runBlocking { wakeHandler.onWake(isCall = message.data["t"] == "c") }
     }
 
+    // Deprecato con getToken (vedi FcmModule): resta finche' si usa quello.
+    @Suppress("OVERRIDE_DEPRECATION")
     override fun onNewToken(token: String) {
         if (settings.mode.value != PushMode.GOOGLE) return
         scope.launch { registrar.sync() }

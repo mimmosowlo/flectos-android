@@ -51,7 +51,7 @@ class LibwebrtcProvenienzaTest {
 
     private fun repoRoot(): File {
         var dir = File(".").absoluteFile
-        while (!File(dir, "README.md").exists() && dir.parentFile != null) dir = dir.parentFile
+        while (!File(dir, "README.md").exists()) dir = dir.parentFile ?: break
         return dir
     }
 

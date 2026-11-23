@@ -29,7 +29,7 @@ class ReadmeLimitiTest {
     /** La radice del repo: questo test vive in `app/src/test/kotlin/com/flectos/`. */
     private fun repoRoot(): File {
         var dir = File(".").absoluteFile
-        while (!File(dir, "README.md").exists() && dir.parentFile != null) dir = dir.parentFile
+        while (!File(dir, "README.md").exists()) dir = dir.parentFile ?: break
         return dir
     }
 
