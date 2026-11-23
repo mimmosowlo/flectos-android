@@ -79,6 +79,7 @@ class SettingsViewModel @Inject constructor(
     private val callSettingsRepository: com.flectos.data.local.CallSettingsRepository,
     private val iceServersRepository: com.flectos.data.repository.IceServersRepository,
     private val pushController: com.flectos.data.push.PushController,
+    private val relaySession: com.flectos.data.remote.RelaySession,
     private val accountDataRepository: com.flectos.data.repository.AccountDataRepository,
 ) : ViewModel() {
 
@@ -550,6 +551,7 @@ class SettingsViewModel @Inject constructor(
             // Finché la chiave c'è ancora: toglie questo telefono dalle notifiche
             // push dell'identità che esce. Ha un tetto di tempo interno.
             runCatching { pushController.leaveIdentity() }
+            relaySession.stop()
             wsClient.disconnectAll()
             withContext(Dispatchers.IO) {
                 // Wipe completo e ATTESO di tutti i dati dell'identità. Il DB SQLCipher

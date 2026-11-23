@@ -70,6 +70,7 @@ class MainActivity : AppCompatActivity() {
     @Inject lateinit var biometricKeyManager: BiometricKeyManager
     @Inject lateinit var pushController: com.flectos.data.push.PushController
     @Inject lateinit var databaseHolder: DatabaseHolder
+    @Inject lateinit var relaySession: com.flectos.data.remote.RelaySession
     @Inject lateinit var callManager: com.flectos.domain.calls.CallManager
     @Inject lateinit var accountsRepository: com.flectos.data.repository.AccountsRepository
     // Lazy: creare BackupAuto tira dentro BackupRepository e i suoi 9 DAO, e ogni
@@ -155,7 +156,7 @@ class MainActivity : AppCompatActivity() {
                 withContext(Dispatchers.Main) {
                     _isLocked.value = false
                     _dbUnreadable.value = false
-                    NostrWebSocketService.start(this@MainActivity)
+                    startRelays()
                 }
             }
         } else {
@@ -167,6 +168,15 @@ class MainActivity : AppCompatActivity() {
      * Chiamato da FlectosNavHost quando l'autenticazione biometrica è stata invalidata
      * e l'utente ha scelto di cancellare tutti i dati.
      */
+    /**
+     * Relay, inbox e chiamate per l'app aperta, in qualunque modalita' di
+     * notifica; il servizio sempre acceso solo in connessione diretta.
+     */
+    private fun startRelays() {
+        relaySession.start()
+        NostrWebSocketService.start(this)
+    }
+
     fun onLockLogout() {
         _isLocked.value = false
         NostrWebSocketService.stop(this)
@@ -181,7 +191,7 @@ class MainActivity : AppCompatActivity() {
     fun onLoggedIn() {
         if (!databaseHolder.isReady()) {
             runBlocking { openDbNonBiometric() }
-            NostrWebSocketService.start(this)
+            startRelays()
             syncPush()
         } else {
             // DB già aperto = si è AGGIUNTO un account mentre un altro era attivo
@@ -367,7 +377,7 @@ class MainActivity : AppCompatActivity() {
         // Il Service viene avviato solo se il DB è già pronto (no biometrica).
         // Con biometrica attiva, il Service parte in onBiometricUnlocked().
         if (keyManager.hasKeys() && databaseHolder.isReady()) {
-            NostrWebSocketService.start(this)
+            startRelays()
         }
         // Notifiche push: riallinea il server alla modalita' scelta e
         // all'identita' attiva. Non serve il database, solo la chiave.

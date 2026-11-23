@@ -5,11 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.os.IBinder
 import android.util.Log
-import com.flectos.data.local.RelayRepository
 import com.flectos.data.notifications.NotificationHelper
 import com.flectos.data.push.PushSettings
-import com.flectos.data.repository.InboxRepository
-import com.flectos.data.repository.MessageRepository
 import com.flectos.domain.crypto.KeyManager
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
@@ -18,38 +15,19 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @AndroidEntryPoint
 class NostrWebSocketService : Service() {
 
-    @Inject lateinit var wsClient: NostrWebSocketClient
-    /**
-     * Lazy, non iniettato subito: MessageRepository dipende dai DAO, e ogni provider
-     * di DAO chiama DatabaseHolder.get(), che LANCIA finché il database non è stato
-     * aperto. Con l'iniezione diretta l'eccezione partiva durante onCreate — prima
-     * che qualunque nostro controllo potesse girare — e faceva crashare il service.
-     */
-    @Inject lateinit var messageRepository: dagger.Lazy<MessageRepository>
+    @Inject lateinit var relaySession: RelaySession
     /** Serve a sapere se il DB è pronto PRIMA di toccare qualsiasi cosa lo usi. */
     @Inject lateinit var databaseHolder: com.flectos.data.local.DatabaseHolder
-    @Inject lateinit var relayRepository: RelayRepository
-    @Inject lateinit var inboxRepository: InboxRepository
-    /**
-     * Segnalazione delle chiamate. Non è lazy come MessageRepository perché non
-     * tocca nessun DAO: dipende solo dal client WebSocket e dalla cifratura,
-     * quindi può esistere anche prima che il database sia stato aperto.
-     */
-    @Inject lateinit var callSignaling: com.flectos.data.repository.CallSignalingRepository
-    @Inject lateinit var networkMonitor: NetworkMonitor
     @Inject lateinit var keyManager: KeyManager
     @Inject lateinit var notificationHelper: NotificationHelper
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var started = false
     /** Fine della finestra di una sveglia push; ogni sveglia nuova la sposta. */
     private var wakeStop: Job? = null
 
@@ -154,58 +132,10 @@ class NostrWebSocketService : Service() {
             return START_NOT_STICKY
         }
 
-        if (!started) {
-            started = true
-            // Rete tornata → riconnetti subito i relay giù, azzerandone il backoff.
-            // Senza, dopo un blackout si aspetterebbe la scadenza della fascia lenta
-            // (fino a 5 minuti) pur avendo di nuovo connettività.
-            networkMonitor.onAvailable { wsClient.reconnectAllNow() }
-            scope.launch {
-                // Stesso ordine del ViewModel (FIX S55): registra la sub PRIMA di
-                // connettere i relay, così è sempre presente quando arriva l'OK dell'AUTH.
-                messageRepository.get().subscribeToMessages(pubkey)
-                // Segnalazione chiamate: subscription separata dai DM, con un
-                // `since` diverso e nessuno storico da recuperare. Qui e non nel
-                // ViewModel perché una chiamata deve poter squillare anche con
-                // l'app in background — è il Service a tenere vive le connessioni.
-                callSignaling.subscribe(pubkey)
-                // Idratazione di riserva dello stato inbox, dal proprio kind:10050.
-                // La via principale è l'entitlement (ConversationViewModel.reconcileInbox);
-                // questa copre i casi in cui quella non risponde — offline, server giù,
-                // bunker NIP-46 irraggiungibile — e non richiede firme. Serve perché
-                // l'attivazione è persistita solo in locale: chi ha comprato l'inbox sul
-                // web, o rientra su un device nuovo, altrimenti non se la vedrebbe fra i
-                // relay. Non blocca: i collect sotto partono subito.
-                inboxRepository.reconcileFromOwnDmRelayList()
-                // Lista utente e inbox viaggiano su canali SEPARATI del client.
-                // Prima erano fusi in un unico updateRelays: ma quella stessa
-                // funzione la chiamano anche ConversationViewModel (all'avvio) e
-                // SettingsViewModel (aggiungi/rimuovi/ripristina relay) passando la
-                // sola lista utente — e ogni loro chiamata cancellava l'inbox appena
-                // aggiunta qui, chiudendone la connessione un istante dopo l'apertura.
-                // Con updateExtraRelays l'inbox non dipende più da cosa passano gli
-                // altri chiamanti.
-                launch {
-                    relayRepository.relays
-                        .distinctUntilChanged()
-                        .collect { relays ->
-                            wsClient.updateRelays(relays)
-                            Log.d(TAG, "Relay utente aggiornati: ${relays.size} (+ discovery)")
-                        }
-                }
-                combine(
-                    relayRepository.inboxEnabled(pubkey),
-                    relayRepository.inboxHost,
-                ) { inboxOn, host ->
-                    if (inboxOn) setOf(RelayRepository.inboxRelayUrl(host, pubkey)) else emptySet()
-                }
-                    .distinctUntilChanged()
-                    .collect { inbox ->
-                        wsClient.updateExtraRelays(inbox)
-                        Log.d(TAG, "Inbox nel set relay: ${inbox.isNotEmpty()}")
-                    }
-            }
-        }
+        // Relay utente, inbox, DM e chiamate: li tiene RelaySession, che vive col
+        // processo. Il servizio la avvia (connessione diretta, sveglia push) e la
+        // tiene viva in background; ad app aperta la avvia anche MainActivity.
+        relaySession.start()
 
         // Sveglia push: si resta accesi il tempo di scaricare e poi ci si ferma.
         // In modalita' diretta la sveglia non cambia niente: il servizio resta.
@@ -255,6 +185,5 @@ class NostrWebSocketService : Service() {
         // NON chiudiamo le connessioni: il NostrWebSocketClient è @Singleton e può
         // essere ancora usato dalla UI. La disconnessione avviene solo al logout.
         scope.cancel()
-        started = false
     }
 }
