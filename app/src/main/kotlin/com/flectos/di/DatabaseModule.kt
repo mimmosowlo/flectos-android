@@ -305,6 +305,14 @@ internal val MIGRATION_19_20 = object : Migration(19, 20) {
     }
 }
 
+// Coda di uscita dei messaggi diretti: tabella nuova, nessun dato esistente toccato.
+internal val MIGRATION_20_21 = object : Migration(20, 21) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS `outbox` (`messageId` TEXT NOT NULL, `recipientPubkey` TEXT NOT NULL, `recipientEventId` TEXT NOT NULL, `recipientEventJson` TEXT NOT NULL, `selfEventJson` TEXT, `createdAt` INTEGER NOT NULL, `attempts` INTEGER NOT NULL, PRIMARY KEY(`messageId`))")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_outbox_recipientPubkey` ON `outbox` (`recipientPubkey`)")
+    }
+}
+
 @Module
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
@@ -397,7 +405,7 @@ object DatabaseModule {
         val factory = SupportOpenHelperFactory(passphrase, null, false)
         val db = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
             .openHelperFactory(factory)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21)
             // SECURITY: NON usare fallbackToDestructiveMigration — cancellerebbe
             // silenziosamente tutti i messaggi in caso di migrazione mancante.
             .build()
@@ -415,6 +423,9 @@ object DatabaseModule {
     // (MainActivity lo popola prima di rendere il NavHost o avviare il Service).
     @Provides
     fun provideMessageDao(holder: DatabaseHolder): MessageDao = holder.get().messageDao()
+
+    @Provides
+    fun provideOutboxDao(holder: DatabaseHolder): com.flectos.data.local.OutboxDao = holder.get().outboxDao()
 
     @Provides
     fun provideContactDao(holder: DatabaseHolder): ContactDao = holder.get().contactDao()

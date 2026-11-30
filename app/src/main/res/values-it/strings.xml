@@ -247,6 +247,9 @@
     <string name="chat_ephemeral_1d">1 giorno</string>
     <string name="chat_ephemeral_1w">1 settimana</string>
     <string name="chat_image">Immagine</string>
+    <string name="chat_send_failed_retry">Non inviato · Riprova</string>
+    <string name="chat_sending">Invio in corso</string>
+    <string name="chat_sent">Inviato</string>
     <string name="chat_show_image">Mostra immagine</string>
     <string name="chat_play_audio">Riproduci audio</string>
     <string name="chat_video">Video</string>

@@ -13,6 +13,7 @@ import com.flectos.data.local.entities.GroupEntity
 import com.flectos.data.local.entities.GroupKeyEntity
 import com.flectos.data.local.entities.GroupMemberEntity
 import com.flectos.data.local.entities.MessageEntity
+import com.flectos.data.local.entities.OutboxEntity
 import com.flectos.data.local.entities.ProfileEntity
 
 @Database(
@@ -29,12 +30,14 @@ import com.flectos.data.local.entities.ProfileEntity
         SavedContactEntity::class,
         HiddenMessageEntity::class,
         PendingGroupInviteEntity::class,
+        OutboxEntity::class,
     ],
-    version = 20,
+    version = 21,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun messageDao(): MessageDao
+    abstract fun outboxDao(): OutboxDao
     abstract fun contactDao(): ContactDao
     abstract fun profileDao(): ProfileDao
     abstract fun groupDao(): GroupDao

@@ -47,6 +47,7 @@ class MessageRepository @Inject constructor(
     private val appState: AppStateTracker,
     private val dmRelayRepository: DmRelayRepository,
     private val deliveryTrace: com.flectos.data.remote.DeliveryTraceStore,
+    private val outboxDao: com.flectos.data.local.OutboxDao,
     // Lazy per evitare dipendenza circolare (GroupRepository → MessageRepository transitivo via Nip17)
     private val groupRepository: dagger.Lazy<GroupRepository>
 ) {
@@ -122,8 +123,10 @@ class MessageRepository @Inject constructor(
     suspend fun searchMessages(query: String): List<MessageEntity> =
         messageDao.searchMessages(query)
 
-    suspend fun deleteConversation(contactPubkey: String) =
+    suspend fun deleteConversation(contactPubkey: String) {
         messageDao.deleteConversation(contactPubkey)
+        outboxDao.deleteConversation(contactPubkey)
+    }
 
     /**
      * Elimina SOLO per sé. Il tombstone va scritto prima: il gift wrap resta sui
@@ -142,6 +145,8 @@ class MessageRepository @Inject constructor(
             }
         }
         messageDao.deleteMessage(messageId)
+        // Eliminato prima che partisse: non deve partire piu'.
+        outboxDao.delete(messageId)
     }
 
     /** True se QUESTA identità ha eliminato in locale il messaggio con questo id. */
@@ -201,6 +206,7 @@ class MessageRepository @Inject constructor(
             replyToId = replyToId,
             expiration = expiresAt
         )
+        enqueue(pair.toSelf, pair.toRecipient, recipientPubkeyHex)
         routeToRecipient(pair.toRecipient, recipientPubkeyHex, pair.toSelf.id)
         wsClient.publish(pair.toSelf)
         messageDao.insert(MessageEntity(
@@ -216,6 +222,33 @@ class MessageRepository @Inject constructor(
             replyToIsOwn = replyToIsOwn,
             expiresAt = expiresAt
         ))
+    }
+
+    /**
+     * Mette il messaggio nella coda di uscita PRIMA di pubblicarlo: se il processo
+     * muore a meta', o nessun relay e' raggiungibile, alla prossima connessione
+     * riparte da solo (vedi OutboxRepository).
+     */
+    private suspend fun enqueue(toSelf: NostrEvent, toRecipient: NostrEvent, recipientPubkeyHex: String) {
+        outboxDao.insert(com.flectos.data.local.entities.OutboxEntity(
+            messageId = toSelf.id,
+            recipientPubkey = recipientPubkeyHex,
+            recipientEventId = toRecipient.id,
+            recipientEventJson = gson.toJson(toRecipient),
+            selfEventJson = gson.toJson(toSelf),
+            createdAt = System.currentTimeMillis(),
+        ))
+    }
+
+    /**
+     * Ripubblica un messaggio della coda di uscita: gli stessi eventi gia' firmati,
+     * sugli stessi percorsi del primo invio (pool, DM-relay del destinatario).
+     * Idempotente: i relay deduplicano per id.
+     */
+    internal fun republish(row: com.flectos.data.local.entities.OutboxEntity) {
+        val toRecipient = gson.fromJson(row.recipientEventJson, NostrEvent::class.java)
+        routeToRecipient(toRecipient, row.recipientPubkey, row.messageId)
+        row.selfEventJson?.let { wsClient.publish(gson.fromJson(it, NostrEvent::class.java)) }
     }
 
     /** Scadenza NIP-40 per un nuovo messaggio verso `peer` (null se il timer è off). */
@@ -259,6 +292,7 @@ class MessageRepository @Inject constructor(
             file = file,
             expiration = expiresAt
         )
+        enqueue(pair.toSelf, pair.toRecipient, recipientPubkeyHex)
         routeToRecipient(pair.toRecipient, recipientPubkeyHex, pair.toSelf.id)
         wsClient.publish(pair.toSelf)
         messageDao.insert(MessageEntity(

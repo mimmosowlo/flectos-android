@@ -3,6 +3,7 @@ package com.flectos.data.local
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import com.flectos.di.MIGRATION_19_20
+import com.flectos.di.MIGRATION_20_21
 import com.google.gson.JsonParser
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -38,7 +39,7 @@ class MessageWindowMigrationTest {
             old.execSQL("INSERT INTO groups (groupId,name,groupType,access,myRole,createdAt,lastMessageAt,unreadCount,unconfirmed,pendingRoster) VALUES ('group','kept-group','small','closed','member',100,100,7,1,'pending')")
             old.version = 19
         }
-        val db = Room.databaseBuilder(context, AppDatabase::class.java, filename).addMigrations(MIGRATION_19_20).build()
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, filename).addMigrations(MIGRATION_19_20, MIGRATION_20_21).build()
         try {
             val dao = db.messageDao()
             val saved = dao.getAll()

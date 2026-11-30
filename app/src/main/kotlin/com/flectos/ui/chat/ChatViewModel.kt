@@ -61,7 +61,34 @@ class ChatViewModel @Inject constructor(
     private val ephemeralTimerRepository: com.flectos.data.repository.EphemeralTimerRepository,
     private val savedContactRepository: com.flectos.data.repository.SavedContactRepository,
     private val messageDao: com.flectos.data.local.MessageDao,
+    private val outbox: com.flectos.data.repository.OutboxRepository,
 ) : ViewModel() {
+
+    /**
+     * Stato di invio dei propri messaggi ancora senza OK da un relay: "in invio",
+     * poi "non inviato" con la possibilita' di riprovare. Gli altri non compaiono
+     * nella mappa, e sono consegnati ad almeno un relay.
+     *
+     * Ricalcolato ogni due secondi finche' c'e' qualcosa in coda: lo stato dipende
+     * dal tempo trascorso, non solo da un evento.
+     */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val sendStates: StateFlow<Map<String, com.flectos.data.repository.SendState>> = outbox.pending
+        .flatMapLatest { pending ->
+            if (pending.isEmpty()) flowOf(emptyMap())
+            else flow {
+                while (true) {
+                    val now = System.currentTimeMillis()
+                    emit(pending.mapValues { com.flectos.data.repository.OutboxPolicy.stateOf(it.value, now) })
+                    kotlinx.coroutines.delay(2_000)
+                }
+            }
+        }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    /** "Riprova" su un messaggio non inviato. */
+    fun retrySend(messageId: String) = outbox.retry(messageId)
 
     val contactPubkey: String = checkNotNull(savedStateHandle["pubkey"])
     val scrollToMessageId: String? = savedStateHandle["messageId"]

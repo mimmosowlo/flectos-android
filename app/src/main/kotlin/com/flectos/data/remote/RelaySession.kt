@@ -43,6 +43,7 @@ class RelaySession @Inject constructor(
     private val callSignaling: CallSignalingRepository,
     private val networkMonitor: NetworkMonitor,
     private val keyManager: KeyManager,
+    private val outbox: com.flectos.data.repository.OutboxRepository,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
@@ -71,6 +72,9 @@ class RelaySession @Inject constructor(
             // Registra la sub PRIMA di connettere i relay (FIX S55), cosi' e' gia'
             // presente quando arriva l'OK dell'AUTH.
             messageRepository.get().subscribeToMessages(pk)
+            // Coda di uscita: i messaggi rimasti senza OK ripartono da soli appena
+            // un relay si connette (vedi OutboxRepository).
+            outbox.start()
             // Segnalazione chiamate: sub separata dai DM, con un `since` diverso e
             // nessuno storico da recuperare.
             callSignaling.subscribe(pk)
@@ -127,7 +131,10 @@ class RelaySession @Inject constructor(
         backgroundedAt = 0L
         val backgroundMs = if (since > 0) SystemClock.elapsedRealtime() - since else 0L
         wsClient.onForeground(backgroundMs)
-        if (start()) Log.d(TAG, "Primo piano dopo ${backgroundMs}ms: connessioni svegliate")
+        if (start()) {
+            Log.d(TAG, "Primo piano dopo ${backgroundMs}ms: connessioni svegliate")
+            outbox.flush()
+        }
     }
 
     fun onBackground() {

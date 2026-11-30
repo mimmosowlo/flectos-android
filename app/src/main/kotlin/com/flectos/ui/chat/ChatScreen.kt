@@ -1,5 +1,8 @@
 package com.flectos.ui.chat
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import android.Manifest
 import android.content.ClipData
 import android.content.Context
@@ -107,6 +110,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     val isContactBlocked by viewModel.isContactBlocked.collectAsState()
     val isContactSaved by viewModel.isContactSaved.collectAsState()
     val reactions by viewModel.reactions.collectAsState()
+    val sendStates by viewModel.sendStates.collectAsState()
     val ephemeralSeconds by viewModel.ephemeralSeconds.collectAsState()
     val conversationsForForward by viewModel.conversationsForForward.collectAsState()
 
@@ -447,7 +451,9 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     viewModel.setReplyTo(msg)
                                 },
-                                onDecryptMedia = { viewModel.decryptMediaBytes(it) }
+                                onDecryptMedia = { viewModel.decryptMediaBytes(it) },
+                                sendState = if (msg.isOwn) sendStates[msg.id] else null,
+                                onRetry = { viewModel.retrySend(msg.id) },
                             )
                             if (!msgReactions.isNullOrEmpty()) {
                                 ReactionRow(msgReactions.values.map { it.emoji })
@@ -643,8 +649,13 @@ private fun MessageBubble(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onReply: () -> Unit,
-    onDecryptMedia: (suspend (MessageEntity) -> ByteArray)? = null
+    onDecryptMedia: (suspend (MessageEntity) -> ByteArray)? = null,
+    /** Solo per i propri messaggi ancora senza OK da un relay. */
+    sendState: com.flectos.data.repository.SendState? = null,
+    onRetry: () -> Unit = {},
 ) {
+    val sentDescription = stringResource(R.string.chat_sent)
+    val sendingDescription = stringResource(R.string.chat_sending)
     val bubbleColor = if (isOwn) MaterialTheme.colorScheme.primary
                      else MaterialTheme.colorScheme.surfaceVariant
     val textColor = if (isOwn) MaterialTheme.colorScheme.onPrimary
@@ -792,15 +803,35 @@ private fun MessageBubble(
                             color = textColor.copy(alpha = 0.75f),
                             style = MaterialTheme.typography.labelSmall
                         )
-                        // Spunta "inviato": un messaggio proprio già persistito è stato
-                        // accettato da almeno un relay (tornato via echo). Diverso dal ✓
-                        // verde di Nip05Line, che indica la verifica NIP-05.
+                        // Spunta "inviato": almeno un relay ha accettato il gift wrap per
+                        // il destinatario (il messaggio non e' piu' nella coda di uscita).
+                        // Prima compariva sempre, anche a relay irraggiungibili. Diverso
+                        // dal ✓ verde di Nip05Line, che indica la verifica NIP-05.
                         if (isOwn) {
-                            Text(
-                                "✓",
-                                color = textColor.copy(alpha = 0.75f),
-                                style = MaterialTheme.typography.labelSmall
-                            )
+                            when (sendState) {
+                                null -> Text(
+                                    "✓",
+                                    color = textColor.copy(alpha = 0.75f),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.semantics { contentDescription = sentDescription }
+                                )
+                                com.flectos.data.repository.SendState.SENDING -> Text(
+                                    "🕓",
+                                    color = textColor.copy(alpha = 0.75f),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.semantics { contentDescription = sendingDescription }
+                                )
+                                com.flectos.data.repository.SendState.FAILED -> Text(
+                                    stringResource(R.string.chat_send_failed_retry),
+                                    color = textColor,
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .clickable(role = Role.Button, onClick = onRetry)
+                                        .padding(horizontal = 2.dp)
+                                )
+                            }
                         }
                     }
                 }
