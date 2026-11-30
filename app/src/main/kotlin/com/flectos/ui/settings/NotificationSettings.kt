@@ -18,11 +18,13 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -34,6 +36,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.flectos.R
+import com.flectos.data.push.BackgroundStart
 import com.flectos.data.push.NotificationContent
 import com.flectos.data.push.PushController
 import com.flectos.data.push.PushMode
@@ -140,6 +143,7 @@ fun NotificationSettingsCard(viewModel: NotificationSettingsViewModel = hiltView
             resultMessage(result)?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
+            BackgroundStartGuide(mode)
 
             HorizontalDivider(Modifier.padding(vertical = 12.dp))
 
@@ -173,6 +177,41 @@ fun NotificationSettingsCard(viewModel: NotificationSettingsViewModel = hiltView
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+}
+
+/**
+ * Avvio automatico: senza, su molti telefoni chiudere l'app dalle recenti la
+ * ferma del tutto e le sveglie push non arrivano piu'. Vedi [BackgroundStart].
+ */
+@Composable
+private fun BackgroundStartGuide(mode: PushMode) {
+    val context = LocalContext.current
+    val vendor = remember { BackgroundStart.currentVendor() }
+    // Letto una volta per apertura della schermata: l'ultima uscita non cambia
+    // mentre l'utente e' qui.
+    val forceStopped = remember { BackgroundStart.lastExitWasForceStop(context) }
+    if (!BackgroundStart.shouldGuide(mode, vendor, forceStopped)) return
+    Spacer(Modifier.height(8.dp))
+    Text(
+        stringResource(R.string.settings_notif_autostart_title),
+        style = MaterialTheme.typography.bodyMedium,
+        fontWeight = FontWeight.Medium,
+    )
+    if (forceStopped) {
+        Text(
+            stringResource(R.string.settings_notif_autostart_stopped),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+        )
+    }
+    Text(
+        stringResource(R.string.settings_notif_autostart_desc),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    OutlinedButton(onClick = { BackgroundStart.openSettings(context) }, modifier = Modifier.padding(top = 4.dp)) {
+        Text(stringResource(R.string.settings_notif_autostart_open))
     }
 }
 
