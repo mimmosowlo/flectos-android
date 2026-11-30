@@ -63,6 +63,14 @@ private const val FAST_RETRY_ATTEMPTS = 6
 private const val SLOW_RETRY_USER_MS = 5 * 60_000L
 private const val SLOW_RETRY_DISCOVERY_MS = 15 * 60_000L
 
+// Dopo quanto tempo in background un socket che risulta aperto non e' piu' credibile.
+// Con l'app in background Android congela il processo (e con lui il ping di OkHttp):
+// il relay intanto chiude, ma noi lo scopriamo solo al primo ping mancato DOPO il
+// ritorno, fino a un minuto in cui l'app sembra connessa e non riceve nulla. Oltre
+// questa soglia, tornando in primo piano, il socket si riapre e basta. Pari al
+// pingInterval: un socket vivo in quell'intervallo avrebbe dovuto rispondere a un ping.
+internal const val RECYCLE_AFTER_BACKGROUND_MS = 30_000L
+
 // Quanto attendere l'esito dell'AUTH prima di mandare comunque le subscription a un
 // relay che le rifiuta senza autenticazione. Generoso: con un signer esterno la firma
 // può richiedere un round-trip (Amber) o passare da un bunker remoto (NIP-46).
@@ -184,7 +192,9 @@ class NostrRelayConnection(
     /** EOSE ricevuto per un subId (NIP-01): il relay ha finito gli storici.
      *  Callback verso NostrWebSocketClient, che possiede il flow SubEvent
      *  (la classe interna non lo vede). */
-    private val onEose: (subId: String) -> Unit = {}
+    private val onEose: (subId: String) -> Unit = {},
+    /** App in primo piano: niente fascia lenta del backoff, l'utente sta guardando. */
+    private val isForeground: () -> Boolean = { false }
 ) {
     private var ws: WebSocket? = null
     /** Fallimenti consecutivi dall'ultima connessione riuscita. Guida il backoff. */
@@ -216,6 +226,15 @@ class NostrRelayConnection(
     // ConcurrentLinkedDeque è thread-safe: send() e onOpen() accedono da thread diversi.
     private val pendingMessages = ConcurrentLinkedDeque<String>()
     @Volatile private var isConnected = false
+    /** Un handshake e' in corso: non aprirne un secondo in parallelo. */
+    @Volatile private var connecting = false
+    /**
+     * Identifica il socket CORRENTE. Ogni openSocket() lo incrementa e i callback
+     * di un socket superato vengono ignorati: senza, un vecchio socket che fallisce
+     * dopo una riapertura forzata metterebbe in errore (e farebbe ritentare) la
+     * connessione nuova e sana.
+     */
+    @Volatile private var socketGen = 0
 
     // ConcurrentHashMap.newKeySet() è thread-safe: handleAuth e handleOk corrono
     // su coroutine che possono essere schedulati su thread diversi dell'IO pool.
@@ -250,7 +269,7 @@ class NostrRelayConnection(
         // arrivava fino a onOpen. cancel() lo abortisce subito.
         ws?.close(NORMAL_CLOSURE, "Disconnessione volontaria")
         ws?.cancel()
-        ws = null; isConnected = false
+        ws = null; isConnected = false; connecting = false
         // Nessun cambio di stato: una rimozione voluta non è un errore, e la voce
         // viene comunque eliminata da updateRelays/disconnectAll.
     }
@@ -260,10 +279,20 @@ class NostrRelayConnection(
         else pendingMessages.add(message)
     }
 
+    @Synchronized
     private fun openSocket() {
+        val gen = ++socketGen
+        // Un socket precedente ancora in mano (zombie o handshake in volo) va chiuso:
+        // da qui in poi i suoi callback non contano piu'.
+        ws?.cancel()
+        isConnected = false
+        connecting = true
         val request = Request.Builder().url(url).build()
         ws = okHttpClient.newWebSocket(request, object : WebSocketListener() {
+            private fun stale() = gen != socketGen
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                if (stale()) { webSocket.cancel(); return }
+                connecting = false
                 // Il relay può essere stato rimosso mentre il socket si apriva: in tal
                 // caso non va usato, o ci ritroveremmo a mandare le nostre REQ (con la
                 // pubkey nei filtri #p) a un relay che non è più nel set dell'utente.
@@ -320,9 +349,12 @@ class NostrRelayConnection(
                 }
             }
             override fun onMessage(webSocket: WebSocket, text: String) {
+                if (stale()) return
                 scope.launch { handleMessage(text) }
             }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                if (stale()) return
+                connecting = false
                 // I DISCOVERY_RELAYS sono best-effort e non configurati dall'utente:
                 // i loro fallimenti sono attesi e non azionabili → debug, per non
                 // riempire logcat di warning ripetuti. Per i relay dell'utente resta warn.
@@ -334,6 +366,7 @@ class NostrRelayConnection(
                 scheduleReconnect()
             }
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                if (stale()) { webSocket.cancel(); return }
                 // Il peer ha iniziato la chiusura: distingue "il relay ci ha chiuso"
                 // da "il socket e' morto" (onFailure), che in logcat si confondono.
                 onLog("CHIUSURA dal peer code=$code reason='${reason.take(80)}'")
@@ -344,6 +377,8 @@ class NostrRelayConnection(
                 webSocket.close(NORMAL_CLOSURE, null)
             }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (stale()) return
+                connecting = false
                 Log.d(TAG, "[$url] Chiuso ($code)")
                 onLog("CHIUSA code=$code reason='${reason.take(80)}' volontaria=$intentionallyClosed")
                 isConnected = false
@@ -522,6 +557,11 @@ class NostrRelayConnection(
     private fun nextRetryDelayMs(): Long =
         if (consecutiveFailures < FAST_RETRY_ATTEMPTS) {
             minOf(INITIAL_RETRY_MS shl consecutiveFailures, MAX_RETRY_DELAY_MS)
+        } else if (isForeground()) {
+            // Con l'app aperta la fascia lenta non ha senso: l'utente aspetta i
+            // messaggi ADESSO, e cinque minuti tra un tentativo e l'altro sono
+            // un'app che sembra rotta. La batteria si risparmia in background.
+            MAX_RETRY_DELAY_MS
         } else {
             if (isUserRelay(url)) SLOW_RETRY_USER_MS else SLOW_RETRY_DISCOVERY_MS
         }
@@ -532,7 +572,7 @@ class NostrRelayConnection(
      * non a un relay malmesso, quindi non devono pesare sui prossimi tentativi.
      */
     fun retryNow() {
-        if (intentionallyClosed || isConnected) return
+        if (intentionallyClosed || isConnected || connecting) return
         // Si ritenta sempre — anche un relay mai connesso merita un tentativo, o
         // un'app aperta in aereo non si riprenderebbe più al ritorno della rete.
         // Cambia solo se il BACKOFF viene azzerato:
@@ -553,6 +593,48 @@ class NostrRelayConnection(
         try {
             openSocket()
         } catch (t: Throwable) {
+            connecting = false
+            onLog("openSocket ha lanciato: ${t::class.java.simpleName}: ${t.message}")
+            setStatus(RelayStatus.ERROR)
+            scheduleReconnect()
+        }
+    }
+
+    /**
+     * L'app torna in primo piano dopo [backgroundMs] di background.
+     *
+     * - relay giu': si riprova SUBITO e da capo, annullando l'attesa in corso. Senza,
+     *   un relay finito in fascia lenta mentre l'app era in background restava giu'
+     *   fino a cinque minuti con l'app aperta — e il timer del backoff non avanza
+     *   nemmeno, mentre il telefono dorme. Qui si azzera anche per i relay mai
+     *   connessi: l'utente e' davanti allo schermo, un tentativo glielo dobbiamo.
+     * - socket "aperto" dopo un background lungo: riaperto, vedi
+     *   [RECYCLE_AFTER_BACKGROUND_MS].
+     * - handshake in corso: lo si lascia finire, col backoff azzerato.
+     */
+    fun wake(backgroundMs: Long) {
+        if (intentionallyClosed) return
+        if (connecting) {
+            // Handshake gia' in volo (finisce entro il connectTimeout): lo si lascia
+            // stare, ma se fallisce deve ripartire dalla scala veloce, non da dove
+            // l'aveva lasciato il background.
+            consecutiveFailures = 0
+            return
+        }
+        if (isConnected) {
+            if (backgroundMs < RECYCLE_AFTER_BACKGROUND_MS) return
+            onLog("primo piano dopo ${backgroundMs / 1000}s di background → riapro il socket")
+        } else {
+            onLog("primo piano → riconnessione immediata")
+        }
+        consecutiveFailures = 0
+        reconnectGeneration++ // annulla i retry in attesa: qui riapriamo noi
+        pendingAuthEventIds.clear()
+        setStatus(RelayStatus.CONNECTING)
+        try {
+            openSocket()
+        } catch (t: Throwable) {
+            connecting = false
             onLog("openSocket ha lanciato: ${t::class.java.simpleName}: ${t.message}")
             setStatus(RelayStatus.ERROR)
             scheduleReconnect()
@@ -595,6 +677,7 @@ class NostrRelayConnection(
             try {
                 openSocket()
             } catch (t: Throwable) {
+                connecting = false
                 onLog("openSocket ha lanciato: ${t::class.java.simpleName}: ${t.message}")
                 setStatus(RelayStatus.ERROR)
                 scheduleReconnect()
@@ -742,6 +825,23 @@ class NostrWebSocketClient @Inject constructor(
      */
     fun reconnectAllNow() {
         connections.values.forEach { it.retryNow() }
+    }
+
+    /** App visibile: decide la fascia del backoff (vedi NostrRelayConnection). */
+    @Volatile var inForeground = false
+        private set
+
+    /**
+     * L'app torna in primo piano: riconnette subito i relay giu' e riapre quelli
+     * rimasti "aperti" durante un background lungo (vedi [NostrRelayConnection.wake]).
+     */
+    fun onForeground(backgroundMs: Long) {
+        inForeground = true
+        connections.values.forEach { it.wake(backgroundMs) }
+    }
+
+    fun onBackground() {
+        inForeground = false
     }
 
     fun disconnectAll() {
@@ -967,7 +1067,8 @@ class NostrWebSocketClient @Inject constructor(
                 deliveryTrace.recordOutcome(eventId, url, ok, reason)
             },
             onEventSeen = { eventId -> deliveryTrace.recordSeen(eventId, url) },
-            onEose = { subId -> _subEvents.tryEmit(SubEvent.Eose(subId)) }
+            onEose = { subId -> _subEvents.tryEmit(SubEvent.Eose(subId)) },
+            isForeground = { inForeground }
         )
         connections[url] = conn; conn.connect()
     }

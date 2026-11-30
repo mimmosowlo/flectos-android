@@ -535,12 +535,32 @@ class MainActivity : AppCompatActivity() {
         // Rimandato = il debito resta: il cronometro NON si azzera, e il primo
         // ritorno in primo piano dopo la chiamata riscuote il blocco dovuto.
         if (BloccoAppPolicy.azzeraCronometro(esito)) backgroundedAt = 0L
+        riprendiRelay()
+    }
+
+    /**
+     * Ritorno in primo piano: relay, inbox e chiamate devono ripartire da soli.
+     *
+     * Anche col blocco biometrico attivo: il DB resta aperto mentre l'app e'
+     * bloccata (lo sblocco "sblocca soltanto l'UI"), e i relay giravano gia' in
+     * background — fermarli qui vorrebbe dire non ricevere niente finche' l'utente
+     * non sblocca. Il servizio va riavviato perche' puo' essersi fermato nel
+     * frattempo (quota dataSync esaurita, fine della finestra di una sveglia push).
+     * Il tempo passato in background lo misura RelaySession, non questa Activity:
+     * Android puo' distruggerla in background e ricrearla al ritorno, e un
+     * cronometro tenuto qui ripartirebbe da zero proprio nel caso che conta.
+     */
+    private fun riprendiRelay() {
+        relaySession.onForeground()
+        // Al primo avvio il DB non e' ancora aperto: il servizio lo avvia startRelays.
+        if (keyManager.hasKeys() && databaseHolder.isReady()) NostrWebSocketService.start(this)
     }
 
     override fun onStop() {
         super.onStop()
         appState.isForeground = false
         backgroundedAt = System.currentTimeMillis()
+        relaySession.onBackground()
     }
 
     private fun syncPush() {

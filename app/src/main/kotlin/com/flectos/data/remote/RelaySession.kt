@@ -1,5 +1,6 @@
 package com.flectos.data.remote
 
+import android.os.SystemClock
 import android.util.Log
 import com.flectos.data.local.DatabaseHolder
 import com.flectos.data.local.RelayRepository
@@ -103,6 +104,35 @@ class RelaySession @Inject constructor(
                 }
         }
         return true
+    }
+
+    /** Inizio del background corrente (elapsedRealtime), 0 = app in primo piano. */
+    @Volatile private var backgroundedAt = 0L
+
+    /**
+     * L'app torna in primo piano.
+     *
+     * Sveglia le connessioni: i relay finiti in fascia lenta mentre l'app era in
+     * background ripartono subito, e i socket rimasti "aperti" a processo congelato
+     * vengono riaperti. Poi avvia la sessione se non e' attiva (mai partita, o il
+     * job e' morto): [start] non fa nulla se c'e' gia', o se mancano identita' o DB.
+     * Prima di questo, riaprire l'app dopo un po' la lasciava senza relay finche'
+     * non la si chiudeva del tutto.
+     *
+     * Il tempo si misura qui, che vive quanto il processo, e con elapsedRealtime:
+     * conta anche il sonno profondo, che e' proprio quando i socket muoiono.
+     */
+    fun onForeground() {
+        val since = backgroundedAt
+        backgroundedAt = 0L
+        val backgroundMs = if (since > 0) SystemClock.elapsedRealtime() - since else 0L
+        wsClient.onForeground(backgroundMs)
+        if (start()) Log.d(TAG, "Primo piano dopo ${backgroundMs}ms: connessioni svegliate")
+    }
+
+    fun onBackground() {
+        backgroundedAt = SystemClock.elapsedRealtime()
+        wsClient.onBackground()
     }
 
     /** Al logout: niente deve riaprire connessioni per un'identita' uscita. */
