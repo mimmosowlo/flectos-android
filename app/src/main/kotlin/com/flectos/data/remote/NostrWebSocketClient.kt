@@ -686,6 +686,10 @@ class NostrRelayConnection(
     }
 }
 
+/** Relay da interrogare con un socket temporaneo: solo wss://, esclusi quelli gia' dell'utente. */
+internal fun ephemeralTargets(urls: Collection<String>, mine: Set<String>): List<String> =
+    urls.filter { it.startsWith("wss://") && it !in mine }.distinct()
+
 @Singleton
 class NostrWebSocketClient @Inject constructor(
     private val okHttpClient: OkHttpClient,
@@ -1101,12 +1105,34 @@ class NostrWebSocketClient @Inject constructor(
         if (cleaned.isEmpty()) return
         coroutineScope {
             cleaned.forEach { url ->
-                launch { fetchProfileEphemeralOne(url, subId, msg) }
+                launch {
+                    fetchEphemeralOne(url, subId, msg) { event ->
+                        if (!_events.tryEmit(event)) Log.w(TAG, "[$url] ephemeral fetch overflow")
+                    }
+                }
             }
         }
     }
 
-    private suspend fun fetchProfileEphemeralOne(url: String, subId: String, reqMsg: String) {
+    /**
+     * Lettura one-shot di [filter] da relay FUORI dalla lista dell'utente: socket
+     * temporanei, solo eventi con firma verificata, niente dedup di sessione.
+     * I relay che sono gia' fra quelli dell'utente si saltano: li copre la
+     * subscription normale. Ritorna cio' che e' arrivato entro EOSE o timeout.
+     */
+    suspend fun fetchEphemeral(urls: Collection<String>, filter: Map<String, Any>, label: String): List<NostrEvent> {
+        val targets = ephemeralTargets(urls, userRelays + extraRelays)
+        if (targets.isEmpty()) return emptyList()
+        val subId = "$label-${System.currentTimeMillis()}"
+        val msg = gson.toJson(listOf("REQ", subId, filter))
+        val found = java.util.concurrent.ConcurrentLinkedQueue<NostrEvent>()
+        coroutineScope {
+            targets.forEach { url -> launch { fetchEphemeralOne(url, subId, msg) { found.add(it) } } }
+        }
+        return found.toList()
+    }
+
+    internal suspend fun fetchEphemeralOne(url: String, subId: String, reqMsg: String, onEvent: (NostrEvent) -> Unit) {
         try {
             val eoseOrTimeout = CompletableDeferred<Unit>()
             val request = Request.Builder().url(url).build()
@@ -1133,9 +1159,7 @@ class NostrWebSocketClient @Inject constructor(
                                     Log.w(TAG, "[$url] ephemeral fetch: evento non verificato, scartato")
                                     return
                                 }
-                                if (!_events.tryEmit(event)) {
-                                    Log.w(TAG, "[$url] ephemeral fetch overflow")
-                                }
+                                onEvent(event)
                             }
                             "EOSE" -> {
                                 if (array[1].asString == subId) eoseOrTimeout.complete(Unit)
