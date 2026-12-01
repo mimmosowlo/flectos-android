@@ -258,7 +258,7 @@ library** (`jni/<abi>/libjingle_peerconnection_so.so`, four ABIs). Nothing in
 this repository compiles WebRTC from source, so the provenance that matters is
 the provenance of the **binary**. It arrives from Maven Central, published by the
 `webrtc-sdk/webrtc` fork, and its version tracks the **Chromium milestone**:
-`150.7871.01` is M150, the Chromium 150 branch upstream. That number is the link
+`150.7871.08` is M150, the Chromium 150 branch upstream. That number is the link
 back: when a WebRTC CVE is fixed in Chromium, it is how you find out whether this
 build already contains the fix.
 
@@ -271,7 +271,7 @@ build already contains the fix.
   [`m150_release`](https://github.com/webrtc-sdk/webrtc/tree/m150_release).
 - [Releases of `flutter-webrtc/flutter-webrtc`](https://github.com/flutter-webrtc/flutter-webrtc/releases)
   — the other fork that consumes exactly this artifact
-  (`io.github.webrtc-sdk:android:150.7871.01` in its `android/build.gradle`), so
+  (`io.github.webrtc-sdk:android` in its `android/build.gradle`), so
   its release notes are where a bump of the prebuilt is announced first.
 - [Chrome Releases](https://chromereleases.googleblog.com/) — Google's release
   feed for Chrome/Chromium. WebRTC fixes ship inside the milestone updates listed
@@ -307,7 +307,7 @@ in the catalog and the component pinned in that file diverge.
 nativa** (`jni/<abi>/libjingle_peerconnection_so.so`, quattro ABI). Qui WebRTC
 non si compila dai sorgenti, quindi la provenienza che conta è quella del
 **binario**. Arriva da Maven Central, pubblicato dal fork `webrtc-sdk/webrtc`, e
-la sua versione segue la **milestone Chromium**: `150.7871.01` è la M150, il
+la sua versione segue la **milestone Chromium**: `150.7871.08` è la M150, il
 branch Chromium 150 a monte. È quel numero il legame con l'upstream: quando una
 CVE di WebRTC viene corretta in Chromium, è così che si risale a sapere se questa
 build la contiene già.
@@ -321,7 +321,7 @@ build la contiene già.
   [`m150_release`](https://github.com/webrtc-sdk/webrtc/tree/m150_release).
 - [Release di `flutter-webrtc/flutter-webrtc`](https://github.com/flutter-webrtc/flutter-webrtc/releases)
   — l'altro fork che consuma esattamente questo artefatto
-  (`io.github.webrtc-sdk:android:150.7871.01` nel suo `android/build.gradle`),
+  (`io.github.webrtc-sdk:android` nel suo `android/build.gradle`),
   quindi le sue note di rilascio sono il posto dove un bump del precompilato si
   vede per primo.
 - [Chrome Releases](https://chromereleases.googleblog.com/) — il feed delle
