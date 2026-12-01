@@ -23,13 +23,14 @@ private class FakeOutboxDao : OutboxDao {
     val rows = MutableStateFlow<List<OutboxEntity>>(emptyList())
     override suspend fun insert(row: OutboxEntity) { rows.value = rows.value.filter { it.messageId != row.messageId } + row }
     override suspend fun all() = rows.value
-    override suspend fun find(messageId: String) = rows.value.firstOrNull { it.messageId == messageId }
+    override suspend fun findAll(messageId: String) = rows.value.filter { it.messageId == messageId }
     override fun observe(): Flow<List<OutboxEntity>> = rows
     override suspend fun deleteByRecipientEvent(eventId: String) { rows.value = rows.value.filter { it.recipientEventId != eventId } }
     override suspend fun delete(messageId: String) { rows.value = rows.value.filter { it.messageId != messageId } }
-    override suspend fun deleteConversation(pubkey: String) { rows.value = rows.value.filter { it.recipientPubkey != pubkey } }
-    override suspend fun countAttempt(messageId: String) {
-        rows.value = rows.value.map { if (it.messageId == messageId) it.copy(attempts = it.attempts + 1) else it }
+    override suspend fun deleteConversation(pubkey: String) { rows.value = rows.value.filter { it.recipientPubkey != pubkey || it.groupId != null } }
+    override suspend fun deleteGroup(groupId: String) { rows.value = rows.value.filter { it.groupId != groupId } }
+    override suspend fun countAttempt(messageId: String, eventId: String) {
+        rows.value = rows.value.map { if (it.messageId == messageId && it.recipientEventId == eventId) it.copy(attempts = it.attempts + 1) else it }
     }
 }
 
@@ -49,6 +50,7 @@ class OutboxRepositoryTest {
         wsClient = NostrWebSocketClient(OkHttpClient(), Gson(), trace),
         deliveryTrace = trace,
         messageRepository = { error("non usato in questo test") },
+        groupRepository = { error("non usato in questo test") },
     )
 
     private fun riga() = OutboxEntity(
@@ -73,5 +75,24 @@ class OutboxRepositoryTest {
             withTimeoutOrNull(2_000) { repo.pending.first { it.isEmpty() } },
         )
         assertEquals(0, dao.rows.value.size)
+    }
+
+    @Test
+    fun `un messaggio a un gruppo piccolo resta in coda finche' ogni gift wrap non e' accettato`() = runBlocking {
+        fun wrap(evento: String, membro: String) = OutboxEntity(
+            messageId = "rumor-1", recipientPubkey = membro, recipientEventId = evento,
+            recipientEventJson = "{}", selfEventJson = null, createdAt = System.currentTimeMillis(), groupId = "g1",
+        )
+        dao.insert(wrap("w-bob", "bob"))
+        dao.insert(wrap("w-carla", "carla"))
+        repo.start()
+        assertEquals(setOf("rumor-1"), withTimeoutOrNull(2_000) { repo.pending.first { it.isNotEmpty() } }?.keys)
+
+        trace.recordOutcome("w-bob", "wss://a", ok = true)
+        Thread.sleep(300)
+        assertEquals("con un solo wrap accettato il messaggio e' ancora in coda", setOf("rumor-1"), repo.pending.value.keys)
+
+        trace.recordOutcome("w-carla", "wss://a", ok = true)
+        assertNotNull(withTimeoutOrNull(2_000) { repo.pending.first { it.isEmpty() } })
     }
 }

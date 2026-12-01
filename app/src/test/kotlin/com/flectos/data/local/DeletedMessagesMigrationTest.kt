@@ -8,6 +8,7 @@ import com.flectos.di.MIGRATION_17_18
 import com.flectos.di.MIGRATION_18_19
 import com.flectos.di.MIGRATION_19_20
 import com.flectos.di.MIGRATION_20_21
+import com.flectos.di.MIGRATION_21_22
 import com.google.gson.JsonParser
 import java.io.File
 import kotlinx.coroutines.runBlocking
@@ -111,7 +112,7 @@ class DeletedMessagesMigrationTest {
     /** Apre il file con Room e la migrazione vera, forzando migrazione + validazione. */
     private fun apriMigrato(): AppDatabase =
         Room.databaseBuilder(context, AppDatabase::class.java, nomeDb)
-            .addMigrations(MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21)
+            .addMigrations(MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22)
             .build()
             .also { it.openHelper.writableDatabase }
 

@@ -1,5 +1,8 @@
 package com.flectos.ui.chat
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -64,6 +67,7 @@ fun GroupChatScreen(
     GroupActionErrorToast(groupActionError, groupViewModel::clearGroupActionError)
     val activeGroup by groupViewModel.activeGroup.collectAsState()
     val history by groupViewModel.history.collectAsState()
+    val sendStates by groupViewModel.sendStates.collectAsState()
     val messages = history.messages
     val historyMissing by groupViewModel.historyMissing.collectAsState()
     HistoryMissingToast(historyMissing, groupViewModel::dismissHistoryMissing)
@@ -353,7 +357,9 @@ fun GroupChatScreen(
                                     replyTo = msg
                                 },
                                 onSenderClick = { profilePubkey = msg.senderPubkey },
-                                onDecryptMedia = { groupViewModel.decryptMediaBytes(it) }
+                                onDecryptMedia = { groupViewModel.decryptMediaBytes(it) },
+                                sendState = if (msg.isOwn) sendStates[msg.id] else null,
+                                onRetry = { groupViewModel.retrySend(msg.id) },
                             )
                             if (!msgReactions.isNullOrEmpty()) {
                                 ReactionRow(msgReactions.values.map { it.emoji })
@@ -525,8 +531,13 @@ private fun GroupMessageBubble(
     onLongClick: () -> Unit,
     onReply: () -> Unit,
     onSenderClick: (() -> Unit)? = null,
-    onDecryptMedia: (suspend (MessageEntity) -> ByteArray)? = null
+    onDecryptMedia: (suspend (MessageEntity) -> ByteArray)? = null,
+    /** Solo per i propri messaggi ancora senza OK da un relay. */
+    sendState: com.flectos.data.repository.SendState? = null,
+    onRetry: () -> Unit = {},
 ) {
+    val sentDescription = stringResource(R.string.chat_sent)
+    val sendingDescription = stringResource(R.string.chat_sending)
     val bubbleColor = if (isOwn) MaterialTheme.colorScheme.primary
                      else MaterialTheme.colorScheme.surfaceVariant
     val textColor = if (isOwn) MaterialTheme.colorScheme.onPrimary
@@ -594,12 +605,33 @@ private fun GroupMessageBubble(
                                 color = textColor.copy(alpha = 0.75f),
                                 style = MaterialTheme.typography.labelSmall
                             )
+                            // Come nella chat 1:1: la spunta solo quando un relay ha
+                            // accettato ogni evento del messaggio (vedi OutboxRepository).
                             if (isOwn) {
-                                Text(
-                                    "✓",
-                                    color = textColor.copy(alpha = 0.75f),
-                                    style = MaterialTheme.typography.labelSmall
-                                )
+                                when (sendState) {
+                                    null -> Text(
+                                        "✓",
+                                        color = textColor.copy(alpha = 0.75f),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        modifier = Modifier.semantics { contentDescription = sentDescription }
+                                    )
+                                    com.flectos.data.repository.SendState.SENDING -> Text(
+                                        "🕓",
+                                        color = textColor.copy(alpha = 0.75f),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        modifier = Modifier.semantics { contentDescription = sendingDescription }
+                                    )
+                                    com.flectos.data.repository.SendState.FAILED -> Text(
+                                        stringResource(R.string.chat_send_failed_retry),
+                                        color = textColor,
+                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .clickable(role = Role.Button, onClick = onRetry)
+                                            .padding(horizontal = 2.dp)
+                                    )
+                                }
                             }
                         }
                     }

@@ -313,6 +313,21 @@ internal val MIGRATION_20_21 = object : Migration(20, 21) {
     }
 }
 
+// Coda di uscita anche per i gruppi: una riga per EVENTO (un gift wrap per membro
+// nei gruppi piccoli), quindi la chiave diventa (messageId, recipientEventId), e
+// compare groupId. SQLite non cambia una chiave primaria: si ricrea la tabella
+// copiando le righe (tutte di messaggi diretti, groupId NULL).
+internal val MIGRATION_21_22 = object : Migration(21, 22) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS `outbox_new` (`messageId` TEXT NOT NULL, `recipientPubkey` TEXT NOT NULL, `recipientEventId` TEXT NOT NULL, `recipientEventJson` TEXT NOT NULL, `selfEventJson` TEXT, `createdAt` INTEGER NOT NULL, `attempts` INTEGER NOT NULL, `groupId` TEXT, PRIMARY KEY(`messageId`, `recipientEventId`))")
+        db.execSQL("INSERT INTO outbox_new (messageId, recipientPubkey, recipientEventId, recipientEventJson, selfEventJson, createdAt, attempts, groupId) SELECT messageId, recipientPubkey, recipientEventId, recipientEventJson, selfEventJson, createdAt, attempts, NULL FROM outbox")
+        db.execSQL("DROP TABLE outbox")
+        db.execSQL("ALTER TABLE outbox_new RENAME TO outbox")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_outbox_recipientPubkey` ON `outbox` (`recipientPubkey`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_outbox_groupId` ON `outbox` (`groupId`)")
+    }
+}
+
 @Module
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
@@ -405,7 +420,7 @@ object DatabaseModule {
         val factory = SupportOpenHelperFactory(passphrase, null, false)
         val db = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
             .openHelperFactory(factory)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22)
             // SECURITY: NON usare fallbackToDestructiveMigration — cancellerebbe
             // silenziosamente tutti i messaggi in caso di migrazione mancante.
             .build()

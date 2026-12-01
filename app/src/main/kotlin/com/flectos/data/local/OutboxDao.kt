@@ -16,7 +16,7 @@ interface OutboxDao {
     suspend fun all(): List<OutboxEntity>
 
     @Query("SELECT * FROM outbox WHERE messageId = :messageId")
-    suspend fun find(messageId: String): OutboxEntity?
+    suspend fun findAll(messageId: String): List<OutboxEntity>
 
     @Query("SELECT * FROM outbox ORDER BY createdAt")
     fun observe(): Flow<List<OutboxEntity>>
@@ -27,9 +27,13 @@ interface OutboxDao {
     @Query("DELETE FROM outbox WHERE messageId = :messageId")
     suspend fun delete(messageId: String)
 
-    @Query("DELETE FROM outbox WHERE recipientPubkey = :pubkey")
+    /** Conversazione diretta eliminata. I messaggi di gruppo restano. */
+    @Query("DELETE FROM outbox WHERE recipientPubkey = :pubkey AND groupId IS NULL")
     suspend fun deleteConversation(pubkey: String)
 
-    @Query("UPDATE outbox SET attempts = attempts + 1 WHERE messageId = :messageId")
-    suspend fun countAttempt(messageId: String)
+    @Query("DELETE FROM outbox WHERE groupId = :groupId")
+    suspend fun deleteGroup(groupId: String)
+
+    @Query("UPDATE outbox SET attempts = attempts + 1 WHERE messageId = :messageId AND recipientEventId = :eventId")
+    suspend fun countAttempt(messageId: String, eventId: String)
 }

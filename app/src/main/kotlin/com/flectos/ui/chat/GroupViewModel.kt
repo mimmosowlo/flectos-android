@@ -42,7 +42,27 @@ class GroupViewModel @Inject constructor(
     private val savedContactRepository: com.flectos.data.repository.SavedContactRepository,
     private val reactionRepository: com.flectos.data.repository.ReactionRepository,
     private val ephemeralTimerRepository: com.flectos.data.repository.EphemeralTimerRepository,
+    private val outbox: com.flectos.data.repository.OutboxRepository,
 ) : ViewModel() {
+
+    /** Stato di invio dei propri messaggi di gruppo ancora in coda (vedi ChatViewModel). */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val sendStates: StateFlow<Map<String, com.flectos.data.repository.SendState>> = outbox.pending
+        .flatMapLatest { pending ->
+            if (pending.isEmpty()) flowOf(emptyMap())
+            else flow {
+                while (true) {
+                    val now = System.currentTimeMillis()
+                    emit(pending.mapValues { com.flectos.data.repository.OutboxPolicy.stateOf(it.value, now) })
+                    kotlinx.coroutines.delay(2_000)
+                }
+            }
+        }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    /** "Riprova" su un messaggio di gruppo non inviato. */
+    fun retrySend(messageId: String) = outbox.retry(messageId)
 
     /** Pubkey dell'identità attiva. Serve al numero di sicurezza nel dialog profilo. */
     val myPublicKey: String? get() = keyManager.getPublicKeyHex()

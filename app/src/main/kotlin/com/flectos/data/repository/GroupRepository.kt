@@ -77,6 +77,7 @@ class GroupRepository @Inject constructor(
     private val declinedInvites: DeclinedGroupInvitesStore,
     private val replaceableSync: ReplaceableSyncStore,
     private val rosterUpdates: GroupRosterUpdates,
+    private val outboxDao: com.flectos.data.local.OutboxDao,
 ) {
 
     /**
@@ -117,6 +118,8 @@ class GroupRepository @Inject constructor(
             }
         }
         messageDao.deleteMessage(messageId)
+        // Eliminato prima che partisse: non deve partire piu'.
+        outboxDao.delete(messageId)
     }
 
     /** True se QUESTA identità ha eliminato in locale il messaggio con questo id. */
@@ -904,6 +907,8 @@ class GroupRepository @Inject constructor(
         groupDao.removeMember(groupId, myPubkey)
         groupDao.deleteGroup(groupId)
         messageDao.deleteConversation(groupId)
+        // Usciti: quello che era ancora in coda non deve partire piu'.
+        outboxDao.deleteGroup(groupId)
     }
 
     /**
@@ -1012,6 +1017,40 @@ class GroupRepository @Inject constructor(
         groupDao.updateLastMessageAt(groupId, now)
     }
 
+    /**
+     * Coda di uscita, gruppo piccolo: una riga per gift wrap (uno per membro). Il
+     * messaggio risulta inviato quando un relay ha accettato ciascuno di essi.
+     */
+    private suspend fun enqueueGiftWraps(groupId: String, messageId: String, wraps: List<NostrEvent>) {
+        val now = System.currentTimeMillis()
+        wraps.forEach { wrap ->
+            val recipient = wrap.tags.firstOrNull { it.firstOrNull() == "p" }?.getOrNull(1) ?: return@forEach
+            outboxDao.insert(com.flectos.data.local.entities.OutboxEntity(
+                messageId = messageId, recipientPubkey = recipient, recipientEventId = wrap.id,
+                recipientEventJson = gson.toJson(wrap), selfEventJson = null, createdAt = now, groupId = groupId,
+            ))
+        }
+    }
+
+    /** Coda di uscita, gruppo grande: un solo kind:1060, senza destinatario. */
+    private suspend fun enqueueGroupEvent(groupId: String, messageId: String, event: NostrEvent) {
+        outboxDao.insert(com.flectos.data.local.entities.OutboxEntity(
+            messageId = messageId, recipientPubkey = "", recipientEventId = event.id,
+            recipientEventJson = gson.toJson(event), selfEventJson = null,
+            createdAt = System.currentTimeMillis(), groupId = groupId,
+        ))
+    }
+
+    /**
+     * Ripubblica un evento di gruppo rimasto in coda, sullo stesso percorso del
+     * primo invio. Idempotente: i relay deduplicano per id.
+     */
+    internal fun republishGroupEvent(row: com.flectos.data.local.entities.OutboxEntity) {
+        val event = gson.fromJson(row.recipientEventJson, NostrEvent::class.java)
+        if (row.recipientPubkey.isEmpty()) wsClient.publish(event)
+        else routeToRecipient(event, row.recipientPubkey)
+    }
+
     suspend fun sendGroupMessage(groupId: String, content: String, replyToId: String? = null, expiration: Long? = null) {
         val group = groupDao.getGroupById(groupId) ?: error("Gruppo non trovato")
         val myPubkey = keyManager.getPublicKeyHex() ?: error("Nessuna pubkey")
@@ -1029,6 +1068,7 @@ class GroupRepository @Inject constructor(
             // uscendo dalla schermata, e col tondino di attesa per tutto il giro.
             // La chat 1:1 salvava gia' cosi'; solo i gruppi no.
             saveOwnGroupMessage(groupId, myPubkey, content, sent.rumorId, sent.rumorId, replyToId, expiration)
+            enqueueGiftWraps(groupId, sent.rumorId, sent.wraps)
             // Un wrap per membro: mandarli TUTTI alla propria inbox le rivelerebbe
             // l'elenco dei destinatari di ogni messaggio di gruppo — peggio del caso
             // 1:1. Ci va solo quello indirizzato a noi, che è anche l'unico che
@@ -1040,6 +1080,7 @@ class GroupRepository @Inject constructor(
             // Stessa ragione del Tipo A. Qui l'id e' gia' noto (l'evento e' firmato in
             // locale), quindi l'eco cade sul dedup findById di handleGroupEvent.
             saveOwnGroupMessage(groupId, myPubkey, content, event.id, null, replyToId, expiration)
+            enqueueGroupEvent(groupId, event.id, event)
             wsClient.publish(event)
         }
     }
@@ -1114,12 +1155,14 @@ class GroupRepository @Inject constructor(
             val members = groupDao.getMembersForGroup(groupId).map { it.pubkey }
             val sent = nip17.createGroupGiftWrapsAny(url, groupId, members, myPubkey, file = file, expiration = expiration)
             saveOwnGroupMessage(groupId, myPubkey, url, sent.rumorId, sent.rumorId, null, expiration, file)
+            enqueueGiftWraps(groupId, sent.rumorId, sent.wraps)
             routeGroupGiftWraps(sent.wraps, ::routeToRecipient)
         } else {
             val key = groupDao.getCurrentGroupKey(groupId) ?: error("Nessuna group key")
             val envelope = groupCrypto.encodeGroupFileContent(url, file)
             val event = groupCrypto.buildAndSignGroupEvent(envelope, groupId, key.keyHex, key.keyVersion, expiration)
             saveOwnGroupMessage(groupId, myPubkey, url, event.id, null, null, expiration, file)
+            enqueueGroupEvent(groupId, event.id, event)
             wsClient.publish(event)
         }
     }

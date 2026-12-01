@@ -32,7 +32,7 @@ import com.flectos.data.local.entities.ProfileEntity
         PendingGroupInviteEntity::class,
         OutboxEntity::class,
     ],
-    version = 21,
+    version = 22,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {

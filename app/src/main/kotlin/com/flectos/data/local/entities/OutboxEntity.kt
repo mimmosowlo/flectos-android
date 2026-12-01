@@ -2,7 +2,6 @@ package com.flectos.data.local.entities
 
 import androidx.room.Entity
 import androidx.room.Index
-import androidx.room.PrimaryKey
 
 /**
  * Un messaggio diretto proprio che nessun relay ha ancora accettato.
@@ -19,12 +18,24 @@ import androidx.room.PrimaryKey
  *
  * Non fa parte dei backup: e' stato di invio di questo dispositivo.
  */
-@Entity(tableName = "outbox", indices = [Index("recipientPubkey")])
+@Entity(
+    tableName = "outbox",
+    primaryKeys = ["messageId", "recipientEventId"],
+    indices = [Index("recipientPubkey"), Index("groupId")],
+)
 data class OutboxEntity(
     /** id del messaggio mostrato in chat (la copia per se'). */
-    @PrimaryKey val messageId: String,
+    val messageId: String,
+    /**
+     * Destinatario del gift wrap. Vuoto per un evento di gruppo Tipo B (kind:1060),
+     * che non ha un destinatario: e' cifrato con la chiave del gruppo.
+     */
     val recipientPubkey: String,
-    /** id del gift wrap per il destinatario: e' il suo OK che conta. */
+    /**
+     * id dell'evento da far accettare: il gift wrap per il destinatario, o il
+     * kind:1060 di un gruppo grande. Un messaggio a un gruppo piccolo ha una riga
+     * per membro (un gift wrap ciascuno): e' inviato quando lo sono tutte.
+     */
     val recipientEventId: String,
     val recipientEventJson: String,
     /** Copia per se' (sincronizzazione con gli altri propri dispositivi). */
@@ -32,4 +43,6 @@ data class OutboxEntity(
     /** Epoch millisecondi della creazione. */
     val createdAt: Long,
     val attempts: Int = 0,
+    /** Gruppo del messaggio; null per i messaggi diretti. */
+    val groupId: String? = null,
 )

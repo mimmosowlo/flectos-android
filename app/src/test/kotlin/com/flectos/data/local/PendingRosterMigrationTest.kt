@@ -5,6 +5,7 @@ import androidx.room.Room
 import com.flectos.di.MIGRATION_18_19
 import com.flectos.di.MIGRATION_19_20
 import com.flectos.di.MIGRATION_20_21
+import com.flectos.di.MIGRATION_21_22
 import com.google.gson.JsonParser
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -37,7 +38,7 @@ class PendingRosterMigrationTest {
             old.execSQL("INSERT INTO groups (groupId,name,groupType,access,myRole,createdAt,lastMessageAt,unreadCount,unconfirmed) VALUES ('group','kept','small','closed','member',100,100,7,1)")
             old.version = 18
         }
-        val db = Room.databaseBuilder(context, AppDatabase::class.java, filename).addMigrations(MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21).build()
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, filename).addMigrations(MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22).build()
         try {
             val group = db.groupDao().getGroupById("group")!!
             assertEquals("kept", group.name)

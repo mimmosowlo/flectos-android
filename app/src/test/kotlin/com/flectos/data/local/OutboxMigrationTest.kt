@@ -4,6 +4,7 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import com.flectos.data.local.entities.OutboxEntity
 import com.flectos.di.MIGRATION_20_21
+import com.flectos.di.MIGRATION_21_22
 import com.google.gson.JsonParser
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -49,7 +50,7 @@ class OutboxMigrationTest {
             old.execSQL("INSERT INTO messages (id,conversationId,senderPubkey,content,createdAt,isOwn) VALUES ('kept','chat','me','ciao',123,1)")
             old.version = 20
         }
-        val db = Room.databaseBuilder(context, AppDatabase::class.java, filename).addMigrations(MIGRATION_20_21).build()
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, filename).addMigrations(MIGRATION_20_21, MIGRATION_21_22).build()
         try {
             assertEquals("ciao", db.messageDao().findById("kept")!!.content)
             val outbox = db.outboxDao()
@@ -60,19 +61,58 @@ class OutboxMigrationTest {
             outbox.insert(riga("m3", "bob", "e3"))
             assertEquals(listOf("m1", "m2", "m3"), outbox.observe().first().map { it.messageId })
 
-            outbox.countAttempt("m1")
-            assertEquals(1, outbox.find("m1")!!.attempts)
+            outbox.countAttempt("m1", "e1")
+            assertEquals(1, outbox.findAll("m1").single().attempts)
 
             // Un relay ha accettato il gift wrap del destinatario.
             outbox.deleteByRecipientEvent("e1")
-            assertNull(outbox.find("m1"))
+            assertEquals(0, outbox.findAll("m1").size)
             // Eliminato il messaggio prima che partisse.
             outbox.delete("m3")
-            assertNull(outbox.find("m3"))
+            assertEquals(0, outbox.findAll("m3").size)
             // Eliminata la conversazione.
             outbox.insert(riga("m4", "alice", "e4"))
             outbox.deleteConversation("alice")
             assertEquals(0, outbox.all().size)
+
+            // Gruppo: piu' righe per lo stesso messaggio, una per gift wrap.
+            outbox.insert(riga("g-msg", "bob", "w1").copy(groupId = "g1"))
+            outbox.insert(riga("g-msg", "carla", "w2").copy(groupId = "g1"))
+            assertEquals(2, outbox.findAll("g-msg").size)
+            // Eliminare la chat 1:1 con bob non tocca i messaggi di gruppo.
+            outbox.deleteConversation("bob")
+            assertEquals(2, outbox.findAll("g-msg").size)
+            outbox.deleteGroup("g1")
+            assertEquals(0, outbox.all().size)
+        } finally { db.close(); context.deleteDatabase(filename) }
+    }
+
+    @Test fun `la versione 21 migra alla 22 senza perdere la coda`() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val filename = "outbox-migration-21.db"
+        context.deleteDatabase(filename)
+        val schema = listOf(File("app/schemas/com.flectos.data.local.AppDatabase/21.json"),
+            File("schemas/com.flectos.data.local.AppDatabase/21.json")).first { it.isFile }
+        val entities = JsonParser.parseString(schema.readText()).asJsonObject.getAsJsonObject("database").getAsJsonArray("entities")
+        val file = context.getDatabasePath(filename).apply { parentFile!!.mkdirs() }
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { old ->
+            entities.forEach { element ->
+                val e = element.asJsonObject
+                val name = e.get("tableName").asString
+                old.execSQL(e.get("createSql").asString.replace("\${TABLE_NAME}", name))
+                e.getAsJsonArray("indices")?.forEach { index ->
+                    old.execSQL(index.asJsonObject.get("createSql").asString.replace("\${TABLE_NAME}", name))
+                }
+            }
+            old.execSQL("INSERT INTO outbox (messageId,recipientPubkey,recipientEventId,recipientEventJson,selfEventJson,createdAt,attempts) VALUES ('m1','alice','e1','{}','{}',1000,3)")
+            old.version = 21
+        }
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, filename).addMigrations(MIGRATION_21_22).build()
+        try {
+            val row = db.outboxDao().findAll("m1").single()
+            assertEquals("alice", row.recipientPubkey)
+            assertEquals(3, row.attempts)
+            assertNull(row.groupId)
         } finally { db.close(); context.deleteDatabase(filename) }
     }
 }

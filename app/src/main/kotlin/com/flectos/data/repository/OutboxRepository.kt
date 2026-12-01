@@ -68,11 +68,16 @@ class OutboxRepository @Inject constructor(
     private val deliveryTrace: DeliveryTraceStore,
     /** Lazy: MessageRepository scrive nella coda, qui la si ripubblica attraverso di lui. */
     private val messageRepository: dagger.Lazy<MessageRepository>,
+    /** Lazy, come sopra, per i messaggi di gruppo. */
+    private val groupRepository: dagger.Lazy<GroupRepository>,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
 
-    /** messageId -> createdAt (ms) dei messaggi in coda. */
+    /**
+     * messageId -> createdAt (ms) dei messaggi in coda. Un messaggio di gruppo ha
+     * piu' righe (una per evento): resta qui finche' ne rimane una.
+     */
     private val _pending = MutableStateFlow<Map<String, Long>>(emptyMap())
     val pending: StateFlow<Map<String, Long>> = _pending.asStateFlow()
 
@@ -84,7 +89,9 @@ class OutboxRepository @Inject constructor(
         val dao = outboxDao.get()
         job = scope.launch {
             launch {
-                dao.observe().collect { rows -> _pending.value = rows.associate { it.messageId to it.createdAt } }
+                dao.observe().collect { rows ->
+                    _pending.value = rows.groupBy { it.messageId }.mapValues { (_, r) -> r.minOf { it.createdAt } }
+                }
             }
             // OK di un relay: il messaggio e' consegnato almeno li', fuori dalla coda.
             launch {
@@ -120,12 +127,15 @@ class OutboxRepository @Inject constructor(
 
     /** "Riprova" dell'utente: subito, senza aspettare l'eta' minima. */
     fun retry(messageId: String) {
-        scope.launch { outboxDao.get().find(messageId)?.let { republish(it) } }
+        scope.launch { outboxDao.get().findAll(messageId).forEach { republish(it) } }
     }
 
     private suspend fun republish(row: OutboxEntity) {
-        outboxDao.get().countAttempt(row.messageId)
-        runCatching { messageRepository.get().republish(row) }
+        outboxDao.get().countAttempt(row.messageId, row.recipientEventId)
+        runCatching {
+            if (row.groupId == null) messageRepository.get().republish(row)
+            else groupRepository.get().republishGroupEvent(row)
+        }
             .onFailure { Log.w(TAG, "ripubblicazione fallita: ${it.message}") }
     }
 
