@@ -1,27 +1,25 @@
 [versions]
-agp = "8.13.2"
+agp = "9.5.3"
 screenshot = "0.0.1-alpha16"
-kotlin = "2.1.0"
-ksp = "2.1.0-1.0.29"
-hilt = "2.57.2"
-# FL-70 (audit 2026-09-21): era `2024.12.01`, ventun mesi dietro il catalogo.
-# Aggiornato al più recente che QUESTO toolchain supporta: `2026.06.01`, cioè
-# Compose 1.11.4 (diciotto mesi più recente, e una sola tornata di BOM dietro).
+kotlin = "2.4.21"
+ksp = "2.3.15"
+hilt = "2.61"
+# FL-70 (audit 2026-09-21): era `2024.12.01`, ventun mesi dietro il catalogo, poi
+# fermo a `2026.06.01` (Compose 1.11) perché le 1.12 chiedono «Android Gradle
+# plugin 9.1.0 or higher».
 #
-# Il catalogo è già a `2026.09.00` (Compose 1.12.1), e quel salto NON è una patch:
-# gli artefatti 1.12 chiedono «Android Gradle plugin 9.1.0 or higher» — verificato,
-# la build si ferma con 22 errori di AAR metadata. Serve una migrazione di AGP 9
-# (Gradle, Kotlin/KSP, Hilt, plugin screenshot), che è un progetto a sé e una
-# decisione: finché non si fa, questo è il tetto. Un BOM più vecchio di questo è
-# una regressione, e `ComposeBomTest` la fa fallire.
-compose-bom = "2026.06.01"
+# 2026-12-04: migrazione ad AGP 9 fatta (Gradle 9.9, Kotlin 2.4, KSP 2.3, Hilt
+# 2.61), quindi BOM all'ultima. Attenzione al requisito che si porta dietro: le
+# librerie Compose 1.12+/1.13 chiedono di compilare contro le API 37.1, da cui
+# `compileSdk = 37` + `compileSdkMinor = 1` nel build file. Un BOM più vecchio di
+# questo è una regressione, e `ComposeBomTest` la fa fallire.
+compose-bom = "2026.11.01"
 room = "2.8.5"
-# 2.10.0, navigation 2.9.8 e hilt-navigation-compose 1.3.0 sono le ultime prima di
-# AGP 9: lifecycle 2.11, navigation 2.10 e hilt-navigation-compose 1.4 chiedono
-# «Android Gradle plugin 9.1.0 or higher» (verificato 2026-12-01).
-lifecycle = "2.10.0"
-navigation = "2.9.8"
-okhttp = "4.12.0"
+# lifecycle 2.11, navigation 2.10 e hilt-navigation-compose 1.4 chiedono AGP 9.1:
+# adottati con la migrazione del 2026-12-04.
+lifecycle = "2.11.1"
+navigation = "2.10.2"
+okhttp = "5.5.1"
 # FL-48 (audit 2026-09-21): 1.84 ha advisory corretti in 1.85 (la 1.85 chiude 32
 # CVE, vedi l'annuncio oss-sec). 2026-12-01: 1.87, stessa linea 1.x. Il bump resta nella stessa linea 1.x, quindi non
 # cambia API: le reti di sicurezza sono i test sui vettori (NIP-44, BIP-340,
@@ -43,17 +41,17 @@ robolectric = "4.18.1"
 androidx-test-runner = "1.7.0"
 androidx-test-ext-junit = "1.3.0"
 zxing = "3.5.4"
-# Scansione QR dei contatti. 1.5.x e non 1.6+: dalla 1.6 camera-camera2 usa
-# camera2-pipe, che porta Dagger 2.59 e Guava completa a runtime, mentre Hilt
-# qui genera codice con Dagger 2.57.2. Prima di salire, allineare Hilt.
-camerax = "1.5.3"
+# Scansione QR dei contatti. Ferma alla 1.5.x finche' Hilt generava codice con
+# Dagger 2.57.2: dalla 1.6 camera-camera2 usa camera2-pipe, che porta Dagger 2.59.
+# 2026-12-04: con Hilt 2.61 (Dagger 2.61) il conflitto non c'e' piu'. Si porta
+# dietro Guava completa a runtime: il peso dell'APK di release va guardato.
+camerax = "1.7.0"
 coroutines = "1.11.0"
-# 3.3.0 e non oltre (verificato 2026-12-01): la 3.4 porta kotlin-stdlib 2.3, la 3.5
-# la 2.4, che Kotlin 2.1 non legge; la 3.6 porta anche Compose 1.12 (AGP 9). Si
-# sale insieme alla migrazione di AGP 9 e Kotlin.
-coil = "3.3.0"
+# 2026-12-04: con AGP 9 e Kotlin 2.4 nessun tetto (prima era ferma alla 3.3.0,
+# perché la 3.4+ porta kotlin-stdlib 2.3/2.4 e la 3.6 Compose 1.12).
+coil = "3.6.3"
 gson = "2.15.0"
-hilt-navigation-compose = "1.3.0"
+hilt-navigation-compose = "1.4.0"
 activity-compose = "1.13.0"
 datastore = "1.3.0"
 # 2026-12-01: 4.17 -> 4.20, stessa linea 4.x: dal changelog solo base SQLite e

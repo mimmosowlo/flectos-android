@@ -2,7 +2,6 @@ import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.hilt)
     alias(libs.plugins.ksp)
@@ -18,7 +17,8 @@ val localProperties = Properties().apply {
 
 android {
     namespace = "com.flectos"
-    compileSdk = 36
+    compileSdk = 37
+    compileSdkMinor = 1
 
     // Le anteprime Compose chiedono QUESTA riga E quella in `gradle.properties`:
     // il plugin controlla due volte, e i due messaggi d'errore dicono quale manca.
@@ -138,7 +138,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions { jvmTarget = "17" }
 
     buildFeatures {
         compose = true
@@ -319,8 +318,23 @@ kspInOrdine.forEachIndexed { i, nome ->
     tasks.matching { it.name == nome }.configureEach { mustRunAfter(kspInOrdine.take(i)) }
 }
 
+// Stesso genere di guasto, comparso con AGP 9: le analisi di lint di una variante
+// leggono anche `build/kspCaches/<altra variante>/backups`, una cartella che esiste
+// solo MENTRE quella KSP gira. In parallelo, un lint di fossDebug falliva con
+//     FileNotFoundException: .../kspCaches/fossRelease/backups/.../AppDatabase_Impl.kt
+// Anche qui solo ordine: se ci sono entrambe, lint aspetta che KSP abbia finito.
+tasks.matching { it.name.startsWith("lintAnalyze") }.configureEach { mustRunAfter(kspInOrdine) }
+
 // La versione foss non ha il google-services.json, ed e' voluto: il plugin non
 // deve fallire per questo. Nella play il file c'e' (app/src/play/).
 googleServices {
     missingGoogleServicesStrategy = com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy.IGNORE
+}
+
+// AGP 9: Kotlin e' integrato nel plugin Android (niente piu' `kotlin-android`), e
+// `kotlinOptions` dentro `android {}` non esiste piu'.
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
 }

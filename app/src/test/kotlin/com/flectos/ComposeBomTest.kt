@@ -24,6 +24,10 @@ import org.junit.Test
  *  2. la RAGIONE scritta accanto alla versione: chi arriva dopo deve trovare il
  *     muro di AGP 9.1 documentato dove sta la versione, non riscoprirlo con una
  *     build rossa e due ore di indagine (che e' quello che e' successo qui).
+ *
+ * 2026-12-04: la migrazione ad AGP 9 e' stata fatta. Il pavimento sale al BOM
+ * adottato allora, e il test controlla che il commento descriva il requisito
+ * nuovo (API 37.1) e che il build file lo rispetti.
  */
 class ComposeBomTest {
 
@@ -42,8 +46,8 @@ class ComposeBomTest {
         return m!!.groupValues[1]
     }
 
-    /** Il pavimento: l'ultima 1.11.x, che e' il massimo con AGP 8.x. */
-    private val pavimento = "2026.06.01"
+    /** Il pavimento: il BOM adottato con la migrazione ad AGP 9 (2026-12-04). */
+    private val pavimento = "2026.11.01"
 
     @Test
     fun `il Compose BOM non torna indietro sotto il pavimento`() {
@@ -57,22 +61,21 @@ class ComposeBomTest {
     }
 
     @Test
-    fun `accanto alla versione c'e' scritto perche' non e' l'ultima`() {
+    fun `accanto alla versione c'e' scritto cosa richiede`() {
         // La riga della versione, con il commento che la precede.
         val indice = catalog.indexOf("compose-bom = \"")
         val contesto = catalog.substring(maxOf(0, indice - 1200), indice)
+        assertTrue("manca la storia FL-70 accanto a compose-bom", contesto.contains("FL-70"))
         assertTrue(
-            "manca la ragione del tetto accanto a compose-bom: chi aggiorna deve sapere dell'AGP 9.1",
-            contesto.contains("FL-70"),
+            "il commento non dice che Compose 1.12+ richiede AGP 9 e le API 37.1",
+            contesto.contains("AGP 9") && contesto.contains("37.1"),
         )
+        // Il toolchain che il commento descrive deve essere quello vero.
+        assertTrue("l'AGP nel catalog non e' la 9.x a cui il commento si riferisce", versione("agp").startsWith("9."))
+        val build = File(repoRoot(), "app/build.gradle.kts").readText()
         assertTrue(
-            "il commento non nomina il muro di AGP 9",
-            contesto.contains("Android Gradle plugin 9.1.0") || contesto.contains("AGP 9"),
-        )
-        // E il toolchain che crea il muro deve essere quello che il commento dice.
-        assertTrue(
-            "l'AGP nel catalog non e' piu' la 8.x a cui il commento si riferisce",
-            versione("agp").startsWith("8."),
+            "il build file non compila contro le API 37.1 che Compose 1.13 pretende",
+            build.contains("compileSdk = 37") && build.contains("compileSdkMinor = 1"),
         )
     }
 

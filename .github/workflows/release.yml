@@ -77,6 +77,12 @@ jobs:
       - name: Grant execute permission to gradlew
         run: chmod +x gradlew
 
+      # AGP 9 + Compose 1.13 compilano contro le API 37.1 (compileSdk 37,
+      # compileSdkMinor 1). L'immagine del runner puo' non averla ancora: la si
+      # installa esplicitamente invece di contare sul download automatico di AGP.
+      - name: Install Android platform 37.1
+        run: yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" > /dev/null
+
       - name: Decode keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
