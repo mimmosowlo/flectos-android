@@ -40,7 +40,9 @@ object OutboxPolicy {
 
     /**
      * Un messaggio appena creato e' gia' in volo: ripubblicarlo subito non serve.
-     * Anche l'intervallo minimo fra due riprove automatiche dello stesso messaggio.
+     * Conta dalla creazione (o dall'ultimo "Riprova"), non dall'ultimo tentativo:
+     * le riprove automatiche seguono le riconnessioni dei relay e il ritorno in
+     * primo piano, e ripubblicare e' idempotente.
      */
     const val RETRY_MIN_AGE_MS = 5_000L
 
@@ -81,6 +83,17 @@ class OutboxRepository @Inject constructor(
     private val _pending = MutableStateFlow<Map<String, Long>>(emptyMap())
     val pending: StateFlow<Map<String, Long>> = _pending.asStateFlow()
 
+    /**
+     * Logout: si ferma e dimentica lo stato. Il contenuto della tabella lo
+     * svuota il logout stesso (OutboxDao.clearAll).
+     */
+    @Synchronized
+    fun stop() {
+        job?.cancel()
+        job = null
+        _pending.value = emptyMap()
+    }
+
     /** Avviata da RelaySession, a database aperto. Idempotente. */
     @Synchronized
     @OptIn(FlowPreview::class)
@@ -120,6 +133,10 @@ class OutboxRepository @Inject constructor(
     fun flush() {
         scope.launch {
             val now = System.currentTimeMillis()
+            // Prima si toglie cio' che non deve piu' partire (eliminati, effimeri
+            // scaduti): senza, un effimero inviato offline spariva dalla chat alla
+            // scadenza ma veniva ripubblicato a ogni riconnessione.
+            runCatching { outboxDao.get().pruneStale(now - OutboxPolicy.RETRY_MIN_AGE_MS, now / 1000) }
             val rows = runCatching { outboxDao.get().all() }.getOrDefault(emptyList())
             rows.filter { OutboxPolicy.dueForRetry(it.createdAt, now) }.forEach { republish(it) }
         }
@@ -127,7 +144,10 @@ class OutboxRepository @Inject constructor(
 
     /** "Riprova" dell'utente: subito, senza aspettare l'eta' minima. */
     fun retry(messageId: String) {
-        scope.launch { outboxDao.get().findAll(messageId).forEach { republish(it) } }
+        scope.launch {
+            outboxDao.get().restartClock(messageId, System.currentTimeMillis())
+            outboxDao.get().findAll(messageId).forEach { republish(it) }
+        }
     }
 
     private suspend fun republish(row: OutboxEntity) {

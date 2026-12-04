@@ -34,6 +34,26 @@ interface OutboxDao {
     @Query("DELETE FROM outbox WHERE groupId = :groupId")
     suspend fun deleteGroup(groupId: String)
 
+    /**
+     * Toglie dalla coda cio' che non deve piu' partire: i messaggi che in chat non
+     * esistono piu' (eliminati, o effimeri gia' ripuliti da purgeExpired) e quelli
+     * effimeri ormai scaduti. Le righe piu' giovani di [cutoffMs] restano: un
+     * messaggio appena accodato viene salvato in `messages` un istante DOPO.
+     */
+    @Query(
+        "DELETE FROM outbox WHERE (createdAt < :cutoffMs AND messageId NOT IN (SELECT id FROM messages)) " +
+            "OR messageId IN (SELECT id FROM messages WHERE expiresAt IS NOT NULL AND expiresAt <= :nowSec)"
+    )
+    suspend fun pruneStale(cutoffMs: Long, nowSec: Long)
+
+    /** Logout: la coda dell'identita' che esce non deve partire per quella che entra. */
+    @Query("DELETE FROM outbox")
+    suspend fun clearAll()
+
+    /** "Riprova" dell'utente: l'orologio riparte, la bolla torna "in invio". */
+    @Query("UPDATE outbox SET createdAt = :nowMs WHERE messageId = :messageId")
+    suspend fun restartClock(messageId: String, nowMs: Long)
+
     @Query("UPDATE outbox SET attempts = attempts + 1 WHERE messageId = :messageId AND recipientEventId = :eventId")
     suspend fun countAttempt(messageId: String, eventId: String)
 }

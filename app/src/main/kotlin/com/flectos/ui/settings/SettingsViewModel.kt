@@ -57,6 +57,7 @@ class SettingsViewModel @Inject constructor(
     private val wsClient: NostrWebSocketClient,
     private val keyManager: KeyManager,
     private val messageDao: MessageDao,
+    private val outboxDao: com.flectos.data.local.OutboxDao,
     private val hiddenMessageDao: com.flectos.data.local.HiddenMessageDao,
     private val groupDao: GroupDao,
     private val contactDao: ContactDao,
@@ -569,6 +570,9 @@ class SettingsViewModel @Inject constructor(
                 // peggio dell'effetto collaterale (al re-login qualche messaggio
                 // eliminato in locale puo' ricomparire dai relay).
                 hiddenMessageDao.clearAll()
+                // Coda di uscita: eventi gia' firmati dell'identita' che esce, con
+                // destinatari e gruppi. Lasciata qui, la ripubblicava la prossima.
+                outboxDao.clearAll()
                 // Media E2E decifrati in cache: sono plaintext su disco (il DB è
                 // cifrato da SQLCipher, questi file no) → non devono sopravvivere al
                 // logout. Parità col revokeAllDecryptedMedia del web.

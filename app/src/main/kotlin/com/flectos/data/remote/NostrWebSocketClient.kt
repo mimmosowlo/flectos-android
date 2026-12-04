@@ -261,8 +261,10 @@ class NostrRelayConnection(
         onStatusChange(url, status)
     }
 
+    @Synchronized
     fun disconnect() {
         intentionallyClosed = true
+        socketGen++ // i callback del socket in volo non contano piu'
         onLog("disconnect() volontario")
         // cancel(), non solo close(): close() è la chiusura garbata dell'handshake e
         // su un socket ancora in fase di connessione non ha effetto — restava vivo e
@@ -281,6 +283,9 @@ class NostrRelayConnection(
 
     @Synchronized
     private fun openSocket() {
+        // Stesso lock di disconnect(): un wake()/retryNow() che arriva mentre il
+        // relay viene rimosso non deve riaprirlo.
+        if (intentionallyClosed) return
         val gen = ++socketGen
         // Un socket precedente ancora in mano (zombie o handshake in volo) va chiuso:
         // da qui in poi i suoi callback non contano piu'.

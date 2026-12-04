@@ -84,6 +84,23 @@ class OutboxMigrationTest {
             assertEquals(2, outbox.findAll("g-msg").size)
             outbox.deleteGroup("g1")
             assertEquals(0, outbox.all().size)
+
+            // pruneStale: via gli orfani vecchi e gli effimeri scaduti, il resto resta.
+            db.messageDao().insert(com.flectos.data.local.entities.MessageEntity(
+                id = "vivo", conversationId = "c", senderPubkey = "me", content = "x", createdAt = 1, isOwn = true))
+            db.messageDao().insert(com.flectos.data.local.entities.MessageEntity(
+                id = "scaduto", conversationId = "c", senderPubkey = "me", content = "x", createdAt = 1, isOwn = true, expiresAt = 500))
+            outbox.insert(riga("vivo", "c", "e-vivo").copy(createdAt = 100))
+            outbox.insert(riga("scaduto", "c", "e-scaduto").copy(createdAt = 100))
+            outbox.insert(riga("orfano-vecchio", "c", "e-ov").copy(createdAt = 100))
+            outbox.insert(riga("orfano-giovane", "c", "e-og").copy(createdAt = 9_999))
+            outbox.pruneStale(cutoffMs = 5_000, nowSec = 1_000)
+            assertEquals(setOf("vivo", "orfano-giovane"), outbox.all().map { it.messageId }.toSet())
+
+            outbox.restartClock("vivo", 42)
+            assertEquals(42, outbox.findAll("vivo").single().createdAt)
+            outbox.clearAll()
+            assertEquals(0, outbox.all().size)
         } finally { db.close(); context.deleteDatabase(filename) }
     }
 

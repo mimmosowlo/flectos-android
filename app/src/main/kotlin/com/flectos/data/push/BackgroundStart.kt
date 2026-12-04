@@ -111,8 +111,19 @@ object BackgroundStart {
         val am = context.getSystemService(ActivityManager::class.java) ?: return false
         val last = runCatching { am.getHistoricalProcessExitReasons(context.packageName, 0, 1) }
             .getOrNull()?.firstOrNull() ?: return false
-        return last.reason == ApplicationExitInfo.REASON_USER_REQUESTED
+        return isForceStop(last.reason, last.description)
     }
+
+    /**
+     * REASON_USER_REQUESTED copre DUE cose diverse: l'arresto forzato (da
+     * Impostazioni, o dalle ROM che lo fanno allo swipe) e il semplice swipe dalle
+     * recenti su Android stock, che Android descrive come "remove task". Il
+     * secondo uccide il processo ma NON mette l'app in stato fermato: le sveglie
+     * push arrivano lo stesso, e dirlo all'utente di un Pixel sarebbe falso.
+     */
+    internal fun isForceStop(reason: Int, description: String?): Boolean =
+        reason == ApplicationExitInfo.REASON_USER_REQUESTED &&
+            description?.contains("remove task", ignoreCase = true) != true
 
     private const val TAG = "BackgroundStart"
 }

@@ -145,6 +145,7 @@ class RelaySession @Inject constructor(
     /** Al logout: niente deve riaprire connessioni per un'identita' uscita. */
     @Synchronized
     fun stop() {
+        outbox.stop()
         job?.cancel()
         job = null
         pubkey = null

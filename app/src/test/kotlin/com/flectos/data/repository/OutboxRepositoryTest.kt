@@ -21,7 +21,15 @@ import org.robolectric.annotation.Config
 /** DAO in memoria con la stessa semantica delle query Room. */
 private class FakeOutboxDao : OutboxDao {
     val rows = MutableStateFlow<List<OutboxEntity>>(emptyList())
-    override suspend fun insert(row: OutboxEntity) { rows.value = rows.value.filter { it.messageId != row.messageId } + row }
+    // Chiave composta come la tabella vera: (messageId, recipientEventId).
+    override suspend fun insert(row: OutboxEntity) {
+        rows.value = rows.value.filter { !(it.messageId == row.messageId && it.recipientEventId == row.recipientEventId) } + row
+    }
+    override suspend fun pruneStale(cutoffMs: Long, nowSec: Long) {}
+    override suspend fun clearAll() { rows.value = emptyList() }
+    override suspend fun restartClock(messageId: String, nowMs: Long) {
+        rows.value = rows.value.map { if (it.messageId == messageId) it.copy(createdAt = nowMs) else it }
+    }
     override suspend fun all() = rows.value
     override suspend fun findAll(messageId: String) = rows.value.filter { it.messageId == messageId }
     override fun observe(): Flow<List<OutboxEntity>> = rows
@@ -85,6 +93,7 @@ class OutboxRepositoryTest {
         )
         dao.insert(wrap("w-bob", "bob"))
         dao.insert(wrap("w-carla", "carla"))
+        assertEquals("due gift wrap dello stesso messaggio sono due righe", 2, dao.rows.value.size)
         repo.start()
         assertEquals(setOf("rumor-1"), withTimeoutOrNull(2_000) { repo.pending.first { it.isNotEmpty() } }?.keys)
 
@@ -92,7 +101,22 @@ class OutboxRepositoryTest {
         Thread.sleep(300)
         assertEquals("con un solo wrap accettato il messaggio e' ancora in coda", setOf("rumor-1"), repo.pending.value.keys)
 
+        assertEquals("il wrap di carla e' ancora in coda", listOf("w-carla"), dao.rows.value.map { it.recipientEventId })
+
         trace.recordOutcome("w-carla", "wss://a", ok = true)
         assertNotNull(withTimeoutOrNull(2_000) { repo.pending.first { it.isEmpty() } })
+    }
+
+    @Test
+    fun `stop al logout ferma la coda e ne dimentica lo stato`() = runBlocking {
+        dao.insert(riga())
+        repo.start()
+        assertNotNull(withTimeoutOrNull(2_000) { repo.pending.first { it.isNotEmpty() } })
+        repo.stop()
+        assertEquals(emptyMap<String, Long>(), repo.pending.value)
+        // Dopo lo stop un OK non tocca piu' la tabella: nessuno la sta guardando.
+        trace.recordOutcome("wrap-1", "wss://a", ok = true)
+        Thread.sleep(300)
+        assertEquals(1, dao.rows.value.size)
     }
 }

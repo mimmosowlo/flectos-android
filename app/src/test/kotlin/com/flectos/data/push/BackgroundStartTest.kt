@@ -31,6 +31,16 @@ class BackgroundStartTest {
     }
 
     @Test
+    fun `lo swipe dalle recenti non e' un arresto forzato, la Force stop si'`() {
+        val userRequested = android.app.ApplicationExitInfo.REASON_USER_REQUESTED
+        assertFalse(BackgroundStart.isForceStop(userRequested, "remove task"))
+        assertFalse(BackgroundStart.isForceStop(userRequested, "Remove Task"))
+        assertTrue(BackgroundStart.isForceStop(userRequested, "stop com.flectos due to from pid 1234"))
+        assertTrue(BackgroundStart.isForceStop(userRequested, null))
+        assertFalse(BackgroundStart.isForceStop(android.app.ApplicationExitInfo.REASON_LOW_MEMORY, null))
+    }
+
+    @Test
     fun `su un telefono qualsiasi compare solo se Android conferma l'arresto forzato`() {
         assertFalse(BackgroundStart.shouldGuide(PushMode.GOOGLE, Vendor.OTHER, false))
         assertTrue(BackgroundStart.shouldGuide(PushMode.GOOGLE, Vendor.OTHER, true))
