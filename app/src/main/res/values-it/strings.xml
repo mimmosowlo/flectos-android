@@ -315,6 +315,7 @@
     <string name="group_add_member">Aggiungi membro</string>
     <string name="group_member_already_added">Membro già aggiunto</string>
     <string name="group_create_title">Crea gruppo</string>
+    <string name="group_reply_unknown_author">Un membro</string>
     <string name="group_create_failed">Non è stato possibile creare il gruppo. Controlla la connessione e riprova.</string>
     <string name="group_create_in_progress">Creo il gruppo…</string>
     <string name="group_create_action">Crea</string>

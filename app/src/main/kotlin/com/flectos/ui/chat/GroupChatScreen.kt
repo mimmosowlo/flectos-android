@@ -153,8 +153,16 @@ fun GroupChatScreen(
         if (highlightedMessageId != null) { kotlinx.coroutines.delay(1800); highlightedMessageId = null }
     }
 
-    // Cancella la bolla ottimistica non appena il messaggio reale arriva
-    LaunchedEffect(messages.size) { optimisticText = null }
+    // Cancella la bolla ottimistica non appena il messaggio reale arriva.
+    // Sull'ULTIMO id e non sul conteggio: con la finestra già piena (100
+    // messaggi) il conteggio non cambia, e la bolla restava con lo spinner
+    // per sempre accanto al messaggio vero (audit 2026-12-05, A-UX-4).
+    LaunchedEffect(messages.size, messages.lastOrNull()?.id) { optimisticText = null }
+
+    // Autore di ogni messaggio caricato, per rumorId: serve a dire CHI è citato.
+    val autorePerRumor = remember(messages) {
+        messages.mapNotNull { m -> m.rumorId?.let { it to m.senderPubkey } }.toMap()
+    }
 
     // Purge periodico dei messaggi effimeri scaduti (NIP-40).
     LaunchedEffect(Unit) {
@@ -329,9 +337,14 @@ fun GroupChatScreen(
                     is ChatHistoryListItem.MessageItem -> {
                         val msg = item.message
                         val senderLabel = memberNames[msg.senderPubkey] ?: NpubUtils.npubShort(msg.senderPubkey)
+                        // L'autore del messaggio CITATO, non di chi risponde: prima
+                        // si usava msg.senderPubkey e la citazione portava il nome
+                        // sbagliato (A-UX-4). Se il citato non è fra quelli caricati
+                        // non si mette un nome piuttosto che metterne uno falso.
                         val replyToSender = when (msg.replyToIsOwn) {
                             true -> stringResource(R.string.chat_you)
-                            false -> memberNames[msg.senderPubkey] ?: NpubUtils.npubShort(msg.senderPubkey)
+                            false -> msg.replyToId?.let { autorePerRumor[it] }
+                                ?.let { autore -> memberNames[autore] ?: NpubUtils.npubShort(autore) }
                             null -> null
                         }
                         val msgReactions = wireKey(msg)?.let { reactions[it] }
@@ -572,8 +585,15 @@ private fun GroupMessageBubble(
                 ) {
                     Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                         // Anteprima risposta
-                        if (message.replyToContent != null && replyToSenderLabel != null) {
-                            ReplyQuote(message.replyToContent, replyToSenderLabel, isOwn, textColor, onOpenReply.takeIf { message.replyToId != null })
+                        // La citazione si mostra anche quando il suo autore non è
+                        // fra i messaggi caricati: si dice "un membro" invece di
+                        // farla sparire o di dare il nome di qualcun altro (A-UX-4).
+                        if (message.replyToContent != null && message.replyToIsOwn != null) {
+                            ReplyQuote(
+                                message.replyToContent,
+                                replyToSenderLabel ?: stringResource(R.string.group_reply_unknown_author),
+                                isOwn, textColor, onOpenReply.takeIf { message.replyToId != null },
+                            )
                         }
 
                         // Media E2EE (kind:15 Tipo A / envelope 1060 Tipo B): decrypt
