@@ -27,7 +27,9 @@ data class BunkerUri(
             val uri = Uri.parse(trimmed)
             val pubkey = uri.host?.lowercase() ?: return null
             if (!pubkey.matches(Regex("^[0-9a-f]{64}$"))) return null
-            val relay = uri.getQueryParameter("relay") ?: return null
+            // Solo wss:// (audit 2026-12-05, A-SEC-10): sul canale del bunker passano
+            // le richieste di firma, e in chiaro chiunque sulla rete le vedrebbe.
+            val relay = uri.getQueryParameter("relay")?.takeIf { it.startsWith("wss://", ignoreCase = true) } ?: return null
             BunkerUri(pubkey = pubkey, relay = relay, secret = uri.getQueryParameter("secret"))
         }.getOrNull()
     }

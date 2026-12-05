@@ -49,6 +49,12 @@ private const val NIP65_FETCH_TIMEOUT_MS = 4_000L
 internal const val MAX_FRAME_CHARS = 512 * 1024
 
 /** Decisione pura, per i test: un frame di [caratteri] è ammesso? */
+/** Messaggi in coda per un relay non connesso (A-SEC-10). */
+internal const val MAX_PENDING_MESSAGES = 512
+
+/** Eventi accettati da una lettura one-shot su un relay di terzi (A-SEC-10). */
+internal const val MAX_EPHEMERAL_EVENTS = 64
+
 internal fun frameAmmesso(caratteri: Int, massimo: Int = MAX_FRAME_CHARS): Boolean =
     caratteri <= massimo
 
@@ -277,8 +283,13 @@ class NostrRelayConnection(
     }
 
     fun send(message: String) {
-        if (isConnected) ws?.send(message)
-        else pendingMessages.add(message)
+        if (isConnected) { ws?.send(message); return }
+        // Tetto alla coda di un relay irraggiungibile (audit 2026-12-05,
+        // A-SEC-10): prima cresceva senza limite finché il relay restava giù.
+        // Si perdono i più vecchi; i messaggi veri hanno comunque la loro coda
+        // di uscita persistente, che li ripubblica.
+        while (pendingMessages.size >= MAX_PENDING_MESSAGES) pendingMessages.pollFirst()
+        pendingMessages.addLast(message)
     }
 
     @Synchronized
@@ -1112,6 +1123,10 @@ class NostrWebSocketClient @Inject constructor(
             cleaned.forEach { url ->
                 launch {
                     fetchEphemeralOne(url, subId, msg) { event ->
+                        // Solo il kind:0 di chi abbiamo chiesto: il relay è scelto da
+                        // terzi (NIP-65) e qualunque altro evento firmato finiva nel
+                        // flusso principale come se venisse dai relay dell'utente (A-SEC-10).
+                        if (event.kind != 0 || !event.pubkey.equals(target, ignoreCase = true)) return@fetchEphemeralOne
                         if (!_events.tryEmit(event)) Log.w(TAG, "[$url] ephemeral fetch overflow")
                     }
                 }
@@ -1141,11 +1156,15 @@ class NostrWebSocketClient @Inject constructor(
         try {
             val eoseOrTimeout = CompletableDeferred<Unit>()
             val request = Request.Builder().url(url).build()
+            var ricevuti = 0
             val ws = okHttpClient.newWebSocket(request, object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
                     webSocket.send(reqMsg)
                 }
                 override fun onMessage(webSocket: WebSocket, text: String) {
+                    // Stessi limiti della connessione normale: frame enormi e
+                    // un numero di eventi senza fine da un relay di terzi (A-SEC-10).
+                    if (!frameAmmesso(text.length)) return
                     try {
                         val array = JsonParser.parseString(text).asJsonArray
                         when (array[0].asString) {
@@ -1160,6 +1179,10 @@ class NostrWebSocketClient @Inject constructor(
                                 // Ed è il percorso più esposto di tutti: interroga
                                 // relay SCOPERTI da un kind:10002, cioè scelti da
                                 // qualcun altro, non configurati dall'utente.
+                                if (++ricevuti > MAX_EPHEMERAL_EVENTS) {
+                                    eoseOrTimeout.complete(Unit)
+                                    return
+                                }
                                 if (!NostrEventVerifier.verifyFully(event)) {
                                     Log.w(TAG, "[$url] ephemeral fetch: evento non verificato, scartato")
                                     return
