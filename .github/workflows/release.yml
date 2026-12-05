@@ -81,7 +81,7 @@ jobs:
       # compileSdkMinor 1). L'immagine del runner puo' non averla ancora: la si
       # installa esplicitamente invece di contare sul download automatico di AGP.
       - name: Install Android platform 37.1
-        run: yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" > /dev/null
+        run: (yes || true) | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" > /dev/null
 
       - name: Decode keystore
         env:

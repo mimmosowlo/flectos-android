@@ -125,14 +125,6 @@ android {
         }
     }
 
-    lint {
-        // Bug del detector lifecycle-lint 2.9.0 con Kotlin Analysis API 2.1.x:
-        // KaCallableMemberCall è diventata interfaccia in 2.1.0 ma il detector
-        // la cerca come classe → IncompatibleClassChangeError al lint check.
-        // Disabilitato fino a fix upstream in lifecycle-lint.
-        disable += "NullSafeMutableLiveData"
-    }
-
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -323,7 +315,7 @@ kspInOrdine.forEachIndexed { i, nome ->
 // solo MENTRE quella KSP gira. In parallelo, un lint di fossDebug falliva con
 //     FileNotFoundException: .../kspCaches/fossRelease/backups/.../AppDatabase_Impl.kt
 // Anche qui solo ordine: se ci sono entrambe, lint aspetta che KSP abbia finito.
-tasks.matching { it.name.startsWith("lintAnalyze") }.configureEach { mustRunAfter(kspInOrdine) }
+tasks.matching { it.name.startsWith("lintAnalyze") || it.name.startsWith("lintVitalAnalyze") }.configureEach { mustRunAfter(kspInOrdine) }
 
 // La versione foss non ha il google-services.json, ed e' voluto: il plugin non
 // deve fallire per questo. Nella play il file c'e' (app/src/play/).
