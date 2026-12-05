@@ -32,9 +32,19 @@ import kotlin.math.absoluteValue
 @Singleton
 class CallNotifier @Inject constructor(
     @ApplicationContext private val context: Context,
+    private val pushSettings: com.flectos.data.push.PushSettings,
 ) {
 
     private val manager = context.getSystemService(NotificationManager::class.java)
+
+    /**
+     * Con "Contenuto delle notifiche: niente" il nome di chi chiama non compare,
+     * come già per i messaggi (audit 2026-12-05, A-SEC-11): sulla schermata di
+     * blocco una chiamata persa diceva comunque chi era.
+     */
+    private fun nomeVisibile(peerName: String): String =
+        if (pushSettings.content.value == com.flectos.data.push.NotificationContent.NOTHING) context.getString(R.string.app_name)
+        else peerName
 
     fun ensureChannel() {
         val canale = NotificationChannel(
@@ -75,7 +85,7 @@ class CallNotifier @Inject constructor(
                     if (video) R.string.notif_call_incoming_video else R.string.notif_call_incoming
                 )
             )
-            .setContentText(peerName)
+            .setContentText(nomeVisibile(peerName))
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setOngoing(true)
@@ -102,7 +112,7 @@ class CallNotifier @Inject constructor(
                     if (video) R.string.notif_call_ongoing_video else R.string.notif_call_ongoing
                 )
             )
-            .setContentText(peerName)
+            .setContentText(nomeVisibile(peerName))
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setOngoing(true)
@@ -124,7 +134,7 @@ class CallNotifier @Inject constructor(
         val n = NotificationCompat.Builder(context, CHANNEL_CALLS)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(context.getString(R.string.notif_call_missed))
-            .setContentText(peerName)
+            .setContentText(nomeVisibile(peerName))
             .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
             .setAutoCancel(true)
             .setContentIntent(apriApp(peerPubkey))

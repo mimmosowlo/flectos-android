@@ -441,7 +441,14 @@ class GroupRepository @Inject constructor(
             // Cap per-gruppo: eviction FIFO del più vecchio. Il pattern della
             // chat è "arrivi in ordine" → i più vecchi sono anche i meno utili
             // da rivalutare.
-            while (list.size >= pendingMaxPerGroup) list.removeAt(0)
+            while (list.size >= pendingMaxPerGroup) {
+                // Anche l'evento scartato esce dal totale (audit 2026-12-05,
+                // A-SEC-11): prima il contatore restava gonfiato per sempre, e
+                // a forza di scarti raggiungeva il tetto globale bloccando il
+                // buffer di TUTTI i gruppi.
+                list.removeAt(0)
+                pendingTotalSize.decrementAndGet()
+            }
             list.add(r)
             pendingTotalSize.incrementAndGet()
         }
@@ -473,7 +480,14 @@ class GroupRepository @Inject constructor(
                 Log.w(TAG, "Pending kind:1060 scartato (cap totale $pendingMaxTotal raggiunto): ${event.id.take(8)}")
                 return@synchronized
             }
-            while (list.size >= pendingMaxPerGroup) list.removeAt(0)
+            while (list.size >= pendingMaxPerGroup) {
+                // Anche l'evento scartato esce dal totale (audit 2026-12-05,
+                // A-SEC-11): prima il contatore restava gonfiato per sempre, e
+                // a forza di scarti raggiungeva il tetto globale bloccando il
+                // buffer di TUTTI i gruppi.
+                list.removeAt(0)
+                pendingTotalSize.decrementAndGet()
+            }
             list.add(event)
             pendingTotalSize.incrementAndGet()
         }
@@ -515,7 +529,9 @@ class GroupRepository @Inject constructor(
             }
             // picture presente (anche null) = valore autorevole dall'admin (null = rimossa);
             // chiave assente (client vecchio) = invariata.
-            val newPicture = if (meta.containsKey("picture")) meta["picture"] as? String else group.picture
+            // HTTPS-only come in createGroup e nel group_invite: un http:// dell'admin
+            // finirebbe in AsyncImage in chiaro (A-SEC-11).
+            val newPicture = if (meta.containsKey("picture")) (meta["picture"] as? String)?.takeIf { it.startsWith("https://") } else group.picture
             groupDao.upsertGroup(
                 group.copy(
                     name = (meta["name"] as? String) ?: group.name,
