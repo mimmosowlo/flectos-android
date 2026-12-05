@@ -1,5 +1,6 @@
 package com.flectos.ui.navigation
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -7,6 +8,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -39,12 +41,14 @@ fun FlectosNavHost(
     dbUnreadable: StateFlow<Boolean> = MutableStateFlow(false),
     onUnlocked: (passphrase: ByteArray) -> Unit = {},
     onLockLogout: () -> Unit = {},
+    telefonoBloccato: StateFlow<Boolean> = MutableStateFlow(false),
 ) {
     val navController = rememberNavController()
     val isLoggedIn by loginViewModel.isLoggedIn.collectAsState()
     val chatToOpen by openChat.collectAsState()
     val isAppLocked by isLocked.collectAsState()
     val dbNonApribile by dbUnreadable.collectAsState()
+    val sopraTelefonoBloccato by telefonoBloccato.collectAsState()
 
     // Deep-link da notifica: naviga alla chat/gruppo solo quando sbloccato.
     LaunchedEffect(chatToOpen, isLoggedIn, isAppLocked) {
@@ -183,26 +187,32 @@ fun FlectosNavHost(
             }
         }
 
-        // La chiamata sta FUORI dal NavHost: deve poter comparire da qualunque
-        // schermata, e non è una destinazione di navigazione — tornarci col tasto
-        // indietro non avrebbe senso. Ultimo figlio del Box, quindi sopra a tutto
-        // tranne il blocco: con l'app bloccata non si risponde a niente, o la
-        // schermata di chiamata diventerebbe un modo per scavalcare la biometrica.
-        if (isLoggedIn && !isAppLocked) {
-            CallOverlay()
+        // Telefono bloccato mentre siamo visibili: succede solo per una chiamata
+        // mostrata sopra il blocco del telefono (D2). Il resto dell'app non deve
+        // vedersi nemmeno per un fotogramma, ad esempio fra la fine della chiamata
+        // e il momento in cui il sistema ci rimette dietro il blocco.
+        if (sopraTelefonoBloccato) {
+            Box(Modifier.fillMaxSize().background(Color.Black))
         }
 
         if (isAppLocked) {
             LockScreen(
                 dbUnreadable = dbNonApribile,
                 onUnlocked = onUnlocked,
-                onLogout = {
-                    onLockLogout()
-                    navController.navigate("login") {
-                        popUpTo(0) { inclusive = true }
-                    }
-                }
+                // Niente navigate: a freddo il NavHost non è composto e lanciava
+                // (A-UX-1). onLockLogout riavvia il processo, che riparte dal login.
+                onLogout = onLockLogout,
             )
+        }
+
+        // La chiamata sta FUORI dal NavHost: deve poter comparire da qualunque
+        // schermata, e non è una destinazione di navigazione. Ultimo figlio del
+        // Box, quindi sopra a TUTTO, blocco compreso (decisione D2, come il
+        // telefono normale): si risponde e si parla senza impronta, ma la
+        // schermata di chiamata non porta da nessuna parte — chat, contatti e
+        // impostazioni restano dietro il blocco, e a chiamata finita resta lui.
+        if (isLoggedIn) {
+            CallOverlay()
         }
     }
 }

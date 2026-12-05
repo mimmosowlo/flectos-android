@@ -155,13 +155,35 @@ fun LockScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                 )
+                // Un tocco solo cancellava TUTTO (audit 2026-12-05, A-UX-7): chat,
+                // chiavi dei gruppi, account. Ora chiede conferma, e dice cosa si perde.
+                var confermaCancellazione by remember { mutableStateOf(false) }
+                if (confermaCancellazione) {
+                    AlertDialog(
+                        onDismissRequest = { confermaCancellazione = false },
+                        title = { Text(stringResource(R.string.lock_wipe_confirm_title)) },
+                        text = { Text(stringResource(R.string.lock_wipe_confirm_body)) },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    confermaCancellazione = false
+                                    scope.launch {
+                                        viewModel.clearAllDataForRecovery()
+                                        onLogout()
+                                    }
+                                },
+                                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                            ) { Text(stringResource(R.string.lock_wipe_confirm_yes)) }
+                        },
+                        dismissButton = {
+                            Button(onClick = { confermaCancellazione = false }) {
+                                Text(stringResource(R.string.lock_wipe_confirm_no))
+                            }
+                        },
+                    )
+                }
                 Button(
-                    onClick = {
-                        scope.launch {
-                            viewModel.clearAllDataForRecovery()
-                            onLogout()
-                        }
-                    },
+                    onClick = { confermaCancellazione = true },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error
                     ),

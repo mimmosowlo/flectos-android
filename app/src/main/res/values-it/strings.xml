@@ -213,6 +213,10 @@
     <string name="lock_biometric_missing">Dati biometrici non trovati. Esegui logout e riaccedi.</string>
     <string name="lock_biometric_failed">Impossibile sbloccare con la biometrica attuale.</string>
     <string name="lock_db_unreadable">I dati di questo dispositivo non sono più apribili: la chiave che li protegge non è recuperabile.\n\nRicominciando si perdono i messaggi salvati qui e le chiavi dei gruppi (quelle NON si riscaricano dai relay). La tua identità non viene toccata.</string>
+    <string name="lock_wipe_confirm_title">Cancellare tutto da questo telefono?</string>
+    <string name="lock_wipe_confirm_body">Verranno cancellati chat, chiavi dei gruppi e account salvati su questo telefono. Potrai rientrare con la tua chiave (nsec) o ripristinare un backup, ma i messaggi che non sono più sui relay non si recuperano.</string>
+    <string name="lock_wipe_confirm_yes">Cancella tutto</string>
+    <string name="lock_wipe_confirm_no">Annulla</string>
     <string name="lock_wipe_restart">Cancella dati e ricomincia</string>
     <string name="lock_bad_context">Contesto non valido per la biometrica</string>
     <string name="lock_cipher_missing">Errore critico: nessun cipher disponibile dopo l’autenticazione</string>

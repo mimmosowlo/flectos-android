@@ -114,26 +114,6 @@ class CallManager @Inject constructor(
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
 
-    /**
-     * C'è una chiamata in corso — squillo compreso?
-     *
-     * Serve a chi deve decidere qualcosa "intorno" alla chiamata senza
-     * conoscerne la macchina a stati. Il caso concreto è il blocco dell'app al
-     * ritorno in primo piano: durante una chiamata non si blocca (vedi
-     * MainActivity), perché il telefono resta in tasca con lo schermo spento per
-     * minuti e al ritorno l'utente deve trovare i comandi della chiamata, non una
-     * richiesta di impronta.
-     *
-     * IDLE ed ENDED sono gli unici due stati in cui non c'è niente in corso:
-     * OFFERING è una chiamata in uscita che squilla, INCOMING una che sta
-     * squillando da noi, e in entrambi il dispositivo sta già usando microfono e
-     * altoparlante.
-     */
-    fun chiamataInCorso(): Boolean = when (_state.value.status) {
-        CallSession.State.IDLE, CallSession.State.ENDED -> false
-        else -> true
-    }
-
     // Le tracce video sono oggetti nativi, non dati: tenerle dentro UiState
     // renderebbe inaffidabile il confronto di uguaglianza che guida la
     // ricomposizione. Stanno in flussi separati.

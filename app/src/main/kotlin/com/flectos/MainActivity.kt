@@ -51,7 +51,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -124,7 +126,49 @@ class MainActivity : AppCompatActivity() {
     private val _dbUnreadable = MutableStateFlow(false)
     val dbUnreadable: StateFlow<Boolean> = _dbUnreadable
 
+    // `elapsedRealtime`, non l'orologio di sistema: quello si sposta a mano dalle
+    // impostazioni, e spostarlo indietro accorciava il tempo passato in sfondo.
     private var backgroundedAt = 0L
+
+    /**
+     * Il telefono è bloccato (keyguard) mentre questa Activity è visibile: succede
+     * solo durante una chiamata, quando compare sopra il blocco del telefono come
+     * fa il telefono normale (decisione D2). In quel caso il resto dell'app NON
+     * deve vedersi: la UI mette un velo opaco sotto la schermata di chiamata.
+     */
+    private val _telefonoBloccato = MutableStateFlow(false)
+    val telefonoBloccato: StateFlow<Boolean> = _telefonoBloccato
+
+    private fun aggiornaTelefonoBloccato() {
+        _telefonoBloccato.value = getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true
+    }
+
+    /** Sblocco del telefono durante una chiamata: il velo non serve più. */
+    private val sbloccoTelefono = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context, intent: Intent) = aggiornaTelefonoBloccato()
+    }
+
+    /**
+     * La schermata di chiamata compare sopra il blocco del telefono e, per lo
+     * squillo, accende lo schermo. Solo finché c'è una chiamata: a riposo
+     * l'Activity torna dietro il blocco come qualunque altra app.
+     */
+    private fun applicaChiamataSopraBlocco(stato: com.flectos.domain.calls.CallSession.State) {
+        val sopra = BloccoAppPolicy.mostraChiamataSopraBlocco(stato)
+        val accendi = BloccoAppPolicy.accendiSchermo(stato)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(sopra)
+            setTurnScreenOn(accendi)
+        } else {
+            @Suppress("DEPRECATION")
+            val flags = WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+            @Suppress("DEPRECATION")
+            val voluti = (if (sopra) WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED else 0) or
+                (if (accendi) WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON else 0)
+            window.setFlags(voluti, flags)
+        }
+        aggiornaTelefonoBloccato()
+    }
 
     companion object {
         private const val TAG = "MainActivity"
@@ -177,9 +221,17 @@ class MainActivity : AppCompatActivity() {
         NostrWebSocketService.start(this)
     }
 
+    /**
+     * "Cancella tutti i dati e ricomincia" dalla schermata di blocco.
+     *
+     * Si riavvia il processo invece di navigare al login: se l'app è partita già
+     * bloccata il NavHost non è mai stato composto, e `navigate("login")` lanciava
+     * IllegalStateException (A-UX-1). Il riavvio è anche la pulizia più completa:
+     * repository, cache in memoria, sessioni NIP-46 e chiamate muoiono col processo.
+     */
     fun onLockLogout() {
-        _isLocked.value = false
         NostrWebSocketService.stop(this)
+        AppRestart.restart(this)
     }
 
     /**
@@ -308,6 +360,17 @@ class MainActivity : AppCompatActivity() {
             .onEach { req -> dispatchToAmber(req) }
             .launchIn(lifecycleScope)
 
+        // D2: la chiamata compare sopra il blocco del telefono, come WhatsApp.
+        callManager.state
+            .map { it.status }
+            .distinctUntilChanged()
+            .onEach { applicaChiamataSopraBlocco(it) }
+            .launchIn(lifecycleScope)
+        ContextCompat.registerReceiver(
+            this, sbloccoTelefono, android.content.IntentFilter(Intent.ACTION_USER_PRESENT),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+
         // Inizializzazione sincrona del DB e dello stato di lock PRIMA di setContent.
         // Questo evita la race condition in cui il NavHost renderebbe "conversations"
         // e creerebbe ViewModel (che richiedono il DB) prima che DatabaseHolder sia pronto.
@@ -403,6 +466,7 @@ class MainActivity : AppCompatActivity() {
                     onChatOpened = { consumeOpenChat() },
                     onLoggedIn  = { onLoggedIn() },
                     isLocked    = isLocked,
+                    telefonoBloccato = telefonoBloccato,
                     dbUnreadable = dbUnreadable,
                     onUnlocked  = { passphrase -> onBiometricUnlocked(passphrase) },
                     onLockLogout = { onLockLogout() }
@@ -503,9 +567,15 @@ class MainActivity : AppCompatActivity() {
         callPermLauncher.launch(richiesti)
     }
 
+    override fun onDestroy() {
+        runCatching { unregisterReceiver(sbloccoTelefono) }
+        super.onDestroy()
+    }
+
     override fun onResume() {
         super.onResume()
         appState.isForeground = true
+        aggiornaTelefonoBloccato()
         // Auto-backup on app open (scelta utente, default ON): se l'ultimo backup
         // è più vecchio di 24h, ne lancia uno nuovo in background. Best-effort:
         // nessuna attesa per l'utente, l'errore è silente (vedi BackupAuto).
@@ -520,21 +590,19 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
-        val elapsed = if (backgroundedAt > 0) System.currentTimeMillis() - backgroundedAt else 0L
+        val adesso = android.os.SystemClock.elapsedRealtime()
+        val elapsed = if (backgroundedAt > 0) adesso - backgroundedAt else 0L
         // La regola sta in `BloccoAppPolicy`, che è pura e verificata: qui resta
-        // solo l'effetto. Durante una chiamata il blocco si RIMANDA e non si
-        // cancella — vedi il commento lì, è la differenza che conta.
-        val esito = BloccoAppPolicy.valuta(elapsed, LOCK_AFTER_BG_MS, callManager.chiamataInCorso())
-        if (esito == BloccoAppPolicy.Esito.BLOCCA) {
+        // solo l'effetto. Una chiamata NON rimanda più il blocco (A-SEC-1): la
+        // sua schermata compare sopra quella di blocco, vedi FlectosNavHost.
+        if (BloccoAppPolicy.valuta(elapsed, LOCK_AFTER_BG_MS) == BloccoAppPolicy.Esito.BLOCCA) {
             val shouldLock = runBlocking {
                 biometricRepository.isEnabled.first() && keyManager.hasKeys() &&
                 biometricRepository.getEncryptedPassphrase() != null
             }
             if (shouldLock) bloccaEAzzeraCache()
         }
-        // Rimandato = il debito resta: il cronometro NON si azzera, e il primo
-        // ritorno in primo piano dopo la chiamata riscuote il blocco dovuto.
-        if (BloccoAppPolicy.azzeraCronometro(esito)) backgroundedAt = 0L
+        backgroundedAt = 0L
         riprendiRelay()
     }
 
@@ -559,7 +627,7 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         appState.isForeground = false
-        backgroundedAt = System.currentTimeMillis()
+        backgroundedAt = android.os.SystemClock.elapsedRealtime()
         relaySession.onBackground()
     }
 

@@ -265,6 +265,10 @@
     <string name="lock_biometric_missing">Biometric data not found. Sign out and sign in again.</string>
     <string name="lock_biometric_failed">Could not unlock with the current biometrics.</string>
     <string name="lock_db_unreadable">The data on this device can no longer be opened: the key that protects it is not recoverable.\n\nStarting over loses the messages saved here and the group keys (those are NOT re-downloaded from relays). Your identity is not touched.</string>
+    <string name="lock_wipe_confirm_title">Delete everything on this phone?</string>
+    <string name="lock_wipe_confirm_body">Chats, group keys and the accounts saved on this phone will be deleted. You can sign in again with your key (nsec) or restore a backup, but messages that are no longer on the relays cannot be recovered.</string>
+    <string name="lock_wipe_confirm_yes">Delete everything</string>
+    <string name="lock_wipe_confirm_no">Cancel</string>
     <string name="lock_wipe_restart">Delete data and start over</string>
     <string name="lock_bad_context">Invalid context for biometrics</string>
     <string name="lock_cipher_missing">Critical error: no cipher available after authentication</string>

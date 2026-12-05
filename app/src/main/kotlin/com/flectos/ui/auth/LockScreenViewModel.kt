@@ -25,6 +25,8 @@ class LockScreenViewModel @Inject constructor(
     private val biometricKeyManager: BiometricKeyManager,
     private val keyManager: KeyManager,
     private val accountsRepository: AccountsRepository,
+    private val readStatusRepository: com.flectos.data.local.ReadStatusRepository,
+    private val ringBudgetRepository: com.flectos.data.repository.RingBudgetRepository,
 ) : ViewModel() {
 
     /**
@@ -83,6 +85,13 @@ class LockScreenViewModel @Inject constructor(
             // file decifrati in chiaro, e non la svuotava nessuno.
             // FL-39: stessa lista del logout, una sola dichiarazione.
             svuotaCacheDecifrata(context)
+            // Come il logout (SettingsViewModel): con chi si parla e quando si è
+            // letto, chi ha chiamato e quando. Stanno in file di preferenze fuori
+            // dai database, quindi cancellare i database non li toccava.
+            runCatching { readStatusRepository.clear() }
+                .onFailure { Log.e(TAG, "stato di lettura non cancellato", it) }
+            runCatching { ringBudgetRepository.azzeraTutto() }
+                .onFailure { Log.e(TAG, "registro degli squilli non cancellato", it) }
         }
     }
 }

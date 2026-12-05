@@ -1,7 +1,10 @@
 package com.flectos.domain.settings
 
+import com.flectos.domain.calls.CallSession
+
 /**
- * Se chiedere la biometrica quando l'app torna in primo piano.
+ * Se chiedere la biometrica quando l'app torna in primo piano, e cosa può
+ * comparire SOPRA il blocco.
  *
  * Funzione pura e separata dall'Activity perché è una DECISIONE di sicurezza, e
  * una decisione di sicurezza dentro `onStart()` si può verificare solo con un
@@ -14,51 +17,44 @@ object BloccoAppPolicy {
         /** Chiedi la biometrica adesso. */
         BLOCCA,
 
-        /**
-         * Il blocco spetterebbe, ma c'è una chiamata: si rimanda.
-         *
-         * Chi rimanda NON deve azzerare il cronometro dello sfondo, ed è il punto
-         * di tutta questa classe. Vedi [valuta].
-         */
-        RIMANDA,
-
         /** Non è passato abbastanza tempo: niente da fare. */
         NIENTE,
     }
 
     /**
-     * La regola.
+     * La regola: oltre la soglia si blocca. Sempre, anche durante una chiamata.
      *
-     * ── Perché una chiamata sospende il blocco ──────────────────────────────
+     * ── Perché la chiamata non c'entra più (audit 2026-12-05, A-SEC-1) ──────
      *
-     * In una chiamata vocale il telefono sta in tasca con lo schermo spento per
-     * minuti: è la norma, non il caso limite. Al ritorno l'utente deve trovare
-     * muto, vivavoce e riaggancia, non una richiesta di impronta — e la chiamata
-     * È l'interazione in corso, quindi l'app non è stata abbandonata.
+     * Prima una chiamata in corso RIMANDAVA il blocco, perché al ritorno l'utente
+     * doveva trovare i comandi della chiamata e non una richiesta di impronta.
+     * Ma "in corso" comprendeva lo squillo, che chiunque conosca il tuo numero
+     * Nostr sa produrre: bastava far squillare il telefono e aprire l'app per
+     * trovarla sbloccata, e restava sbloccata anche dopo — `onStop` riscriveva
+     * il cronometro e il blocco rimandato andava perso.
      *
-     * ── Perché rimandare non è cancellare ───────────────────────────────────
-     *
-     * Prima il cronometro dello sfondo veniva azzerato ANCHE quando il blocco
-     * veniva saltato per la chiamata. Conseguenza: bastava che l'app tornasse in
-     * primo piano mentre il telefono squillava — uno stato che dura fino a 60
-     * secondi e che chiunque possa chiamarti sa produrre — perché il blocco
-     * dovuto sparisse del tutto. Non per quei 60 secondi: per sempre, fino al
-     * successivo sfondo di cinque minuti.
-     *
-     * Non è un buco drammatico (serve il telefono in mano, e uno squillo non
-     * passa inosservato), ma è una protezione che si spegne per un evento che
-     * arriva da FUORI, e questo la rende diversa da una scelta dell'utente.
-     *
-     * Rimandare invece conserva il debito: finita la chiamata, il primo ritorno
-     * in primo piano lo riscuote. La chiamata non viene mai interrotta da una
-     * richiesta di impronta, che era tutto ciò che l'esenzione doveva ottenere.
+     * Ora la schermata della chiamata sta SOPRA la schermata di blocco (vedi
+     * [mostraChiamataSopraBlocco]): i comandi ci sono senza impronta, ma chat,
+     * contatti e impostazioni restano chiusi, e a chiamata finita resta il
+     * blocco. Non c'è più niente da rimandare.
      */
-    fun valuta(sfondoMs: Long, sogliaMs: Long, chiamataInCorso: Boolean): Esito = when {
-        sfondoMs <= sogliaMs -> Esito.NIENTE
-        chiamataInCorso -> Esito.RIMANDA
-        else -> Esito.BLOCCA
+    fun valuta(sfondoMs: Long, sogliaMs: Long): Esito =
+        if (sfondoMs > sogliaMs) Esito.BLOCCA else Esito.NIENTE
+
+    /**
+     * Stati in cui la schermata della chiamata compare sopra il blocco dell'app e
+     * sopra il blocco del telefono, come fa il telefono normale: squillo in
+     * arrivo, chiamata in uscita, connessione, chiamata attiva. Mai a riposo.
+     */
+    fun mostraChiamataSopraBlocco(stato: CallSession.State): Boolean = when (stato) {
+        CallSession.State.INCOMING,
+        CallSession.State.OFFERING,
+        CallSession.State.CONNECTING,
+        CallSession.State.CONNECTED -> true
+        CallSession.State.IDLE, CallSession.State.ENDED -> false
     }
 
-    /** Il cronometro dello sfondo si azzera solo se il conto è chiuso. */
-    fun azzeraCronometro(esito: Esito): Boolean = esito != Esito.RIMANDA
+    /** Lo schermo si accende solo per lo squillo in arrivo: è l'unico caso in
+     *  cui l'utente non ha appena toccato il telefono. */
+    fun accendiSchermo(stato: CallSession.State): Boolean = stato == CallSession.State.INCOMING
 }
