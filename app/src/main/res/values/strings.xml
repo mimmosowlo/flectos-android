@@ -470,8 +470,8 @@
     <string name="settings_calls_turn_required">Requires the Calls plan, or your own TURN server.</string>
     <string name="settings_privacy">Privacy</string>
     <string name="settings_privacy_avatars">Show profile pictures</string>
-    <string name="settings_privacy_avatars_on">The server hosting the image sees your network address.</string>
-    <string name="settings_privacy_avatars_off">No external server is contacted for images.</string>
+    <string name="settings_privacy_avatars_on">The servers hosting the pictures and those confirming NIP-05 addresses see your network address.</string>
+    <string name="settings_privacy_avatars_off">No external server is contacted for pictures or to verify NIP-05 addresses.</string>
     <string name="settings_privacy_preview">Message previews in the list</string>
     <string name="settings_privacy_preview_on">Anyone looking at the screen reads the last message without opening the chat.</string>
     <string name="settings_privacy_preview_off">The list shows the time only.</string>

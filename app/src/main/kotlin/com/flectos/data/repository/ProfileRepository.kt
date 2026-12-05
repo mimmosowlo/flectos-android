@@ -162,6 +162,13 @@ class ProfileRepository @Inject constructor(
      */
     fun verifyNip05IfNeeded(pubkey: String) {
         scope.launch {
+            // La verifica è una GET al dominio scelto da chi ha scritto il profilo:
+            // basta un messaggio da uno sconosciuto e il suo server vede il nostro
+            // IP e quando apriamo l'app, senza un tocco (audit 2026-12-05, A-SEC-4).
+            // Parte da sola SOLO se l'utente ha già scelto di contattare server
+            // esterni — lo stesso interruttore delle immagini profilo esterne,
+            // spento di default. È la regola che il web applica da tempo (#7).
+            if (!relayRepository.showExternalAvatars.first()) return@launch
             val profile = profileDao.getProfileOnce(pubkey) ?: return@launch
             val nip05 = profile.nip05 ?: return@launch
             val now = System.currentTimeMillis() / 1000

@@ -422,8 +422,8 @@
     <string name="settings_calls_turn_required">Richiede il piano Chiamate, oppure un tuo server TURN.</string>
     <string name="settings_privacy">Privacy</string>
     <string name="settings_privacy_avatars">Mostra avatar dei profili</string>
-    <string name="settings_privacy_avatars_on">Il server che ospita l’immagine vede il tuo indirizzo di rete.</string>
-    <string name="settings_privacy_avatars_off">Nessun server esterno viene contattato per le immagini.</string>
+    <string name="settings_privacy_avatars_on">I server che ospitano le immagini e quelli che confermano gli indirizzi NIP-05 vedono il tuo indirizzo di rete.</string>
+    <string name="settings_privacy_avatars_off">Nessun server esterno viene contattato per le immagini né per verificare gli indirizzi NIP-05.</string>
     <string name="settings_privacy_preview">Anteprima dei messaggi in elenco</string>
     <string name="settings_privacy_preview_on">Chi guarda lo schermo legge l’ultimo messaggio senza aprire la chat.</string>
     <string name="settings_privacy_preview_off">La lista mostra solo l’orario.</string>
