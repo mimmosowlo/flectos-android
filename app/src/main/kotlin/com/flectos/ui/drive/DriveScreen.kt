@@ -1,5 +1,6 @@
 package com.flectos.ui.drive
 
+import com.flectos.util.copiaSegretoNegliAppunti
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -344,8 +345,10 @@ fun DriveScreen(
             dismissButton = {
                 Row {
                     TextButton(onClick = {
-                        val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        cb.setPrimaryClip(ClipData.newPlainText(stringResources.getString(R.string.clip_label_drive_link), url))
+                        // Il link porta la chiave del file dopo `#k=`: chi lo legge
+                        // dagli appunti apre il file. Segnato sensibile e cancellato
+                        // da solo, come la nsec (audit 2026-12-05, A-SEC-8).
+                        copiaSegretoNegliAppunti(context, stringResources.getString(R.string.clip_label_drive_link), url)
                         Toast.makeText(
                             context,
                             stringResources.getString(R.string.drive_link_copied),

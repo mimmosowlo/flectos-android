@@ -1,5 +1,6 @@
 package com.flectos.ui.chat
 
+import com.flectos.util.copiaSegretoNegliAppunti
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -195,7 +196,9 @@ fun GroupInfoScreen(
                         OutlinedButton(onClick = {
                             groupViewModel.buildInviteLink(group.groupId) { link ->
                                 if (link != null) {
-                                    clipboard.setPrimaryClip(ClipData.newPlainText(stringResources.getString(R.string.clip_label_invite), link))
+                                    // L'invito fa entrare nel gruppo: stesso trattamento
+                                    // dei segreti negli appunti (A-SEC-8).
+                                    copiaSegretoNegliAppunti(context, stringResources.getString(R.string.clip_label_invite), link)
                                     Toast.makeText(
                                             context,
                                             stringResources.getString(R.string.group_invite_link_copied),

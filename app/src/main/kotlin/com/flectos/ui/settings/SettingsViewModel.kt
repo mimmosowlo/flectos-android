@@ -104,6 +104,11 @@ class SettingsViewModel @Inject constructor(
             // cambiare chiave: dopo non potrebbe più firmare la richiesta, e lo
             // stesso telefono resterebbe legato a due identità.
             runCatching { pushController.leaveIdentity() }
+            // Come il logout (audit 2026-12-05, A-SEC-9): i media decifrati in
+            // cache sono in chiaro su disco e appartengono all'identità che si
+            // lascia, e le notifiche già mostrate parlano delle sue chat.
+            withContext(Dispatchers.IO) { svuotaCacheDecifrata(context) }
+            (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancelAll()
             if (accountsRepository.activate(pubkeyHex)) onSwitched()
         }
     }

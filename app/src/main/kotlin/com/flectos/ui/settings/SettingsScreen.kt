@@ -1,5 +1,6 @@
 package com.flectos.ui.settings
 
+import com.flectos.util.copiaSegretoNegliAppunti
 import android.content.ClipDescription
 import android.os.Build
 import android.os.PersistableBundle
@@ -1563,7 +1564,10 @@ fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    clipboard.setPrimaryClip(ClipData.newPlainText(stringResources.getString(R.string.clip_label_relay_log), viewModel.relayLogAsText()))
+                    // Il log elenca i relay e l'indirizzo della propria inbox, che
+                    // contiene la pubkey: non deve finire nella cronologia degli
+                    // appunti né nei suggerimenti della tastiera (A-SEC-8).
+                    copiaSegretoNegliAppunti(context, stringResources.getString(R.string.clip_label_relay_log), viewModel.relayLogAsText())
                     showRelayLog = false
                 }) { Text(stringResource(R.string.settings_copy_all)) }
             },
