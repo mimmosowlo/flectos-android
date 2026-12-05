@@ -315,6 +315,8 @@
     <string name="group_add_member">Aggiungi membro</string>
     <string name="group_member_already_added">Membro già aggiunto</string>
     <string name="group_create_title">Crea gruppo</string>
+    <string name="group_create_failed">Non è stato possibile creare il gruppo. Controlla la connessione e riprova.</string>
+    <string name="group_create_in_progress">Creo il gruppo…</string>
     <string name="group_create_action">Crea</string>
     <string name="group_copy_invite_link">Copia link invito</string>
     <string name="group_invite_link_copied">Link invito copiato</string>

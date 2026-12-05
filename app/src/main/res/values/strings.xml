@@ -360,6 +360,8 @@
     <string name="group_add_member">Add member</string>
     <string name="group_member_already_added">Member already added</string>
     <string name="group_create_title">Create group</string>
+    <string name="group_create_failed">The group could not be created. Check your connection and try again.</string>
+    <string name="group_create_in_progress">Creating the group…</string>
     <string name="group_create_action">Create</string>
     <string name="group_copy_invite_link">Copy invite link</string>
     <string name="group_invite_link_copied">Invite link copied</string>

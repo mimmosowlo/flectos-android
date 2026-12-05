@@ -295,19 +295,46 @@ class GroupViewModel @Inject constructor(
         return mediaCrypto.decrypt(ciphertext, key, nonce, message.mediaHash)
     }
 
+    /** Creazione del gruppo in corso: il pulsante si disabilita e la schermata resta aperta. */
+    private val _creating = MutableStateFlow(false)
+    val creating: StateFlow<Boolean> = _creating
+
+    /** Creazione fallita: prima finiva solo nel log, e l'utente non vedeva niente. */
+    private val _createError = MutableStateFlow(false)
+    val createError: StateFlow<Boolean> = _createError
+
+    /**
+     * Crea il gruppo e chiama [onCreated] SOLO a lavoro finito.
+     *
+     * Prima la schermata si chiudeva subito dopo aver lanciato la creazione, e
+     * chiudendosi distruggeva questo ViewModel: `viewModelScope` veniva
+     * cancellato a metà, fra la scrittura nel database e l'invio degli inviti
+     * (audit 2026-12-05, A-UX-2). Con la rete lenta il gruppo nasceva senza
+     * membri, o non nasceva affatto.
+     */
     fun createGroup(
         name: String,
         picture: String? = null,
         memberPubkeys: List<String>,
         groupType: String,
-        access: String
+        access: String,
+        onCreated: (groupId: String) -> Unit = {},
     ) {
+        if (_creating.value) return
+        _creating.value = true
+        _createError.value = false
         viewModelScope.launch {
             try {
                 val group = groupRepository.createGroup(name, picture, memberPubkeys, groupType, access)
                 openGroup(group.groupId)
+                onCreated(group.groupId)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 android.util.Log.e("GroupViewModel", "createGroup fallito: ${e.message}")
+                _createError.value = true
+            } finally {
+                _creating.value = false
             }
         }
     }

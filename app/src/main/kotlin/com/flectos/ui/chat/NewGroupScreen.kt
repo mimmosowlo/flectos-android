@@ -35,6 +35,8 @@ fun NewGroupScreen(
     var resolving by remember { mutableStateOf(false) }
     var picture by remember { mutableStateOf<String?>(null) }
     val uploadingPicture by groupViewModel.uploadingPicture.collectAsState()
+    val creating by groupViewModel.creating.collectAsState()
+    val createError by groupViewModel.createError.collectAsState()
 
     val groupType = if (isLarge) "large" else "small"
     val access = if (isOpen) "open" else "closed"
@@ -229,18 +231,37 @@ fun NewGroupScreen(
                 Spacer(Modifier.weight(1f))
             }
 
+            if (createError) {
+                Text(
+                    stringResource(R.string.group_create_failed),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
             Button(
+                // Si esce dalla schermata solo a gruppo creato: uscendo prima, il
+                // ViewModel veniva distrutto e la creazione troncata (A-UX-2).
                 onClick = {
-                    groupViewModel.createGroup(name, picture, memberPubkeys, groupType, access)
-                    onCreated("")
+                    groupViewModel.createGroup(name, picture, memberPubkeys, groupType, access, onCreated)
                 },
-                enabled = canCreate,
+                enabled = canCreate && !creating && !uploadingPicture,
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .padding(bottom = 16.dp)
             ) {
-                Text(stringResource(R.string.group_create_action))
+                if (creating) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.group_create_in_progress))
+                } else {
+                    Text(stringResource(R.string.group_create_action))
+                }
             }
         }
     }

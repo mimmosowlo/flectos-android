@@ -177,9 +177,11 @@ fun FlectosNavHost(
                 composable("new_group") {
                     NewGroupScreen(
                         onBack = { navController.popBackStack() },
-                        onCreated = {
-                            navController.navigate("home") {
-                                popUpTo("home") { inclusive = true }
+                        onCreated = { groupId ->
+                            // Dritti nella chat del gruppo appena creato; indietro
+                            // si torna alla lista, non al modulo di creazione.
+                            navController.navigate("group/$groupId") {
+                                popUpTo("home")
                             }
                         }
                     )
