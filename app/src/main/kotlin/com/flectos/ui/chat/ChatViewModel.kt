@@ -275,9 +275,30 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch { repository.deleteMessage(messageId) }
     }
 
-    fun forwardMessage(content: String, targetPubkey: String) {
+    /**
+     * Inoltra un messaggio. Un media si inoltra come media (audit 2026-12-05,
+     * A-UX-10): prima si inoltrava `content`, che per un file cifrato è vuoto, e
+     * arrivava un messaggio vuoto. Il ciphertext è già online: si rimandano URL e
+     * chiave, nessun nuovo caricamento.
+     */
+    fun forwardMessage(msg: MessageEntity, targetPubkey: String) {
         viewModelScope.launch {
-            try { repository.sendMessage(content, targetPubkey) }
+            try {
+                val url = msg.mediaUrl
+                if (url != null) {
+                    val file = if (msg.mediaKey != null && msg.mediaNonce != null && msg.mediaHash != null) {
+                        com.flectos.domain.crypto.Nip17.FileMeta(
+                            fileType = msg.mediaMime ?: "application/octet-stream",
+                            decryptionKey = msg.mediaKey,
+                            decryptionNonce = msg.mediaNonce,
+                            hash = msg.mediaHash,
+                        )
+                    } else null
+                    repository.sendMediaMessage(url, msg.mediaType ?: "file", targetPubkey, file)
+                } else {
+                    repository.sendMessage(msg.content, targetPubkey)
+                }
+            }
             catch (e: Exception) {
                 android.util.Log.e("ChatVM", "forwardMessage error", e)
                 _sendError.value = ErroreUi(R.string.chat_error_forward)

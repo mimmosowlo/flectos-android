@@ -277,6 +277,7 @@
     <string name="chat_cancel_reply">Annulla risposta</string>
     <string name="chat_attach_file">Allega file</string>
     <string name="chat_input_placeholder">Scrivi un messaggio…</string>
+    <string name="chat_cancel_recording">Annulla registrazione</string>
     <string name="chat_stop_recording">Ferma registrazione</string>
     <string name="chat_start_recording">Registra audio</string>
     <string name="chat_pause">Pausa</string>

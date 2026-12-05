@@ -123,7 +123,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     val replyTo by viewModel.replyTo.collectAsState()
     var selectedMessage by remember { mutableStateOf<MessageEntity?>(null) }
     var deliveryFor by remember { mutableStateOf<MessageEntity?>(null) }
-    var forwardContent by remember { mutableStateOf<String?>(null) }
+    var forwardContent by remember { mutableStateOf<MessageEntity?>(null) }
     var showNicknameDialog by remember { mutableStateOf(false) }
     var showProfile by remember { mutableStateOf(false) }
     var reactingTo by remember { mutableStateOf<MessageEntity?>(null) }
@@ -227,7 +227,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                         }) { Icon(Icons.Default.ContentCopy, stringResource(R.string.common_copy)) }
 
                         IconButton(onClick = {
-                            forwardContent = selectedMessage!!.content
+                            forwardContent = selectedMessage!!
                             selectedMessage = null
                         }) { Icon(Icons.AutoMirrored.Filled.Forward, stringResource(R.string.common_forward)) }
 
@@ -1206,6 +1206,35 @@ private fun VoiceRecorderButton(
             tempFile.value?.delete()
             tempFile.value = null
         }
+    }
+
+    // Cronometro e Annulla (audit 2026-12-05, A-UX-10): un tocco per sbaglio
+    // avviava la registrazione e il secondo tocco la mandava per forza; e senza
+    // cronometro non si capiva che il microfono era aperto.
+    var secondi by remember { mutableIntStateOf(0) }
+    LaunchedEffect(isRecording) {
+        secondi = 0
+        while (isRecording) { kotlinx.coroutines.delay(1000); secondi++ }
+    }
+    if (isRecording) {
+        IconButton(
+            onClick = {
+                runCatching { recorderRef.value?.stop() }
+                runCatching { recorderRef.value?.release() }
+                recorderRef.value = null
+                isRecording = false
+                tempFile.value?.delete()
+                tempFile.value = null
+            },
+            modifier = Modifier.size(40.dp),
+        ) {
+            Icon(Icons.Default.Close, contentDescription = stringResource(R.string.chat_cancel_recording))
+        }
+        Text(
+            "%d:%02d".format(secondi / 60, secondi % 60),
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.labelLarge,
+        )
     }
 
     IconButton(

@@ -322,6 +322,7 @@
     <string name="chat_cancel_reply">Cancel reply</string>
     <string name="chat_attach_file">Attach file</string>
     <string name="chat_input_placeholder">Write a message…</string>
+    <string name="chat_cancel_recording">Discard recording</string>
     <string name="chat_stop_recording">Stop recording</string>
     <string name="chat_start_recording">Record audio</string>
     <string name="chat_pause">Pause</string>
