@@ -100,4 +100,8 @@ class CallViewModel @Inject constructor(
     fun refreshAudioDevices() = audioRouter.aggiornaDispositivi()
 
     fun dismissError() = calls.dismissError()
+
+    fun proceedWithoutRelay() = viewModelScope.launch { calls.proceedWithoutRelay() }
+
+    fun dismissRelayBlocked() = calls.dismissRelayBlocked()
 }

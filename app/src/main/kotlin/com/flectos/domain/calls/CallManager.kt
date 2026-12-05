@@ -85,7 +85,31 @@ class CallManager @Inject constructor(
          *  da relayActive di proposito: vedi CallSession.RelayStatus. */
         val addressExposed: Boolean = false,
         val error: ErroreUi? = null,
+        /**
+         * "Nascondi sempre il mio indirizzo" è acceso ma il relay non risponde:
+         * la chiamata (o la risposta) è stata FERMATA prima di aprire qualunque
+         * connessione, e si aspetta la scelta dell'utente. Decisione D1 del
+         * 2026-12-05, gemella di `relayBlocked` in `src/store/callStore.ts`.
+         */
+        val relayBlocked: RelayBlocked? = null,
     )
+
+    sealed interface RelayBlocked {
+        data class Out(val peerPubkey: String, val callType: NipAC.CallType) : RelayBlocked
+        data object In : RelayBlocked
+    }
+
+    /**
+     * Con "sempre relay" acceso, il relay c'è davvero? Solo la scelta ESPLICITA
+     * blocca: "relay verso sconosciuti" resta una protezione best-effort e non
+     * ferma mai una chiamata (decisione D1).
+     */
+    private suspend fun relayMancante(): Boolean {
+        // La rete si interroga solo se l'opzione è accesa: senza, la risposta
+        // non cambierebbe niente e costerebbe una richiesta firmata.
+        if (!settingsRepository.current().forceRelay) return false
+        return RelayGatePolicy.ferma(forceRelay = true, hasRelay = iceServers.resolve().hasRelay, allowDirect = false)
+    }
 
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -155,7 +179,11 @@ class CallManager @Inject constructor(
 
     // ── Comandi ──────────────────────────────────────────────────────────────
 
-    suspend fun startCall(peerPubkey: String, requestedType: NipAC.CallType) = mutex.withLock {
+    suspend fun startCall(
+        peerPubkey: String,
+        requestedType: NipAC.CallType,
+        allowDirect: Boolean = false,
+    ) = mutex.withLock {
         if (session != null) return@withLock
         // Senza identità non c'è pubkey con cui firmare né con cui risolvere il
         // glare: meglio non partire che partire a metà.
@@ -168,6 +196,11 @@ class CallManager @Inject constructor(
         val callType =
             if (requestedType == NipAC.CallType.VIDEO && settings.videoCallsEnabled) NipAC.CallType.VIDEO
             else NipAC.CallType.VOICE
+        if (!allowDirect && relayMancante()) {
+            Log.i(TAG, "sempre relay acceso e relay assente: chiamata fermata")
+            _state.value = UiState(relayBlocked = RelayBlocked.Out(peerPubkey, callType))
+            return@withLock
+        }
         // Scoperta dei relay del peer mentre l'altro squilla: la offer parte
         // comunque subito, ma answer, candidate e hangup troveranno la cache
         // calda e passeranno anche dalla sua inbox.
@@ -235,8 +268,19 @@ class CallManager @Inject constructor(
         return true
     }
 
-    suspend fun accept() = mutex.withLock {
+    suspend fun accept(allowDirect: Boolean = false) = mutex.withLock {
         val s = session ?: return@withLock
+        // Prima di qualunque segnale: rispondere apre la connessione, e da lì il
+        // nostro indirizzo arriva a chi chiama. Lo squillo continua sotto il
+        // dialogo, e Annulla ci riporta lì.
+        if (!allowDirect && relayMancante()) {
+            if (session !== s) return@withLock
+            Log.i(TAG, "sempre relay acceso e relay assente: risposta fermata")
+            _state.value = _state.value.copy(relayBlocked = RelayBlocked.In)
+            return@withLock
+        }
+        if (session !== s) return@withLock
+        if (_state.value.relayBlocked != null) _state.value = _state.value.copy(relayBlocked = null)
         // Rispondere azzera il budget di quel chiamante (F-20): una chiamata
         // accettata dice che quella persona e' la benvenuta, e il conto non deve
         // seguirla nella conversazione successiva.
@@ -294,6 +338,21 @@ class CallManager @Inject constructor(
 
     fun dismissError() {
         _state.value = _state.value.copy(error = null)
+    }
+
+    /** "Chiama/Rispondi lo stesso": procede senza relay, l'indirizzo sarà visibile. */
+    suspend fun proceedWithoutRelay() {
+        val blocked = _state.value.relayBlocked ?: return
+        _state.value = _state.value.copy(relayBlocked = null)
+        when (blocked) {
+            is RelayBlocked.Out -> startCall(blocked.peerPubkey, blocked.callType, allowDirect = true)
+            RelayBlocked.In -> accept(allowDirect = true)
+        }
+    }
+
+    /** "Annulla": in uscita non parte niente; in entrata si torna allo squillo. */
+    fun dismissRelayBlocked() {
+        _state.value = _state.value.copy(relayBlocked = null)
     }
 
     /**

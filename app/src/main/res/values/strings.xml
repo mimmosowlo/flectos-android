@@ -459,7 +459,7 @@
     <string name="settings_calls_relay_contacts">With saved contacts the connection stays direct and faster.</string>
     <string name="settings_calls_all_direct">All calls are direct.</string>
     <string name="settings_calls_hide_always">Always hide it</string>
-    <string name="settings_calls_force_relay">Even with saved contacts. Connection a little slower.</string>
+    <string name="settings_calls_force_relay">Even with saved contacts. Connection a little slower. If the server doesn\'t respond, the call stops and asks you what to do.</string>
     <string name="settings_calls_force_relay_off">With saved contacts the connection stays direct.</string>
     <string name="settings_calls_turn_required">Requires the Calls plan, or your own TURN server.</string>
     <string name="settings_privacy">Privacy</string>
@@ -778,6 +778,15 @@
     </plurals>
     <string name="call_answer">Answer</string>
     <string name="call_hangup">Hang up</string>
+    <string name="call_relay_blocked_title_out">The call did not start</string>
+    <string name="call_relay_blocked_title_in">You haven\'t answered yet</string>
+    <string name="call_relay_blocked_body_out">The server that hides your IP address isn\'t responding. You chose never to show it, so the call was stopped.</string>
+    <string name="call_relay_blocked_body_in">The server that hides your IP address isn\'t responding. You chose never to show it, so answering was stopped. The call is still ringing.</string>
+    <string name="call_relay_blocked_cancel">Cancel</string>
+    <string name="call_relay_blocked_proceed_out">Call anyway</string>
+    <string name="call_relay_blocked_proceed_in">Answer anyway</string>
+    <string name="call_relay_blocked_note_out">If you call anyway, the other person will be able to see your IP address, which shows roughly where you are.</string>
+    <string name="call_relay_blocked_note_in">If you answer anyway, the other person will be able to see your IP address, which shows roughly where you are.</string>
     <string name="call_error_title">Call failed</string>
     <string name="call_error_dismiss">Got it</string>
     <string name="call_state_dialing">Calling…</string>

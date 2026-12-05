@@ -35,6 +35,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -88,6 +89,49 @@ fun CallOverlay(vm: CallViewModel = hiltViewModel()) {
         CallSession.State.INCOMING -> IncomingCall(vm, peerName, state.callType == NipAC.CallType.VIDEO)
         else -> ActiveCall(vm, state, peerName)
     }
+    // Sopra lo squillo (in entrata) o da solo (in uscita): vedi RelayBlocked.
+    state.relayBlocked?.let { RelayBlockedDialog(it, vm::proceedWithoutRelay, vm::dismissRelayBlocked) }
+}
+
+/**
+ * "Nascondi sempre il mio indirizzo" acceso, relay che non risponde: la chiamata
+ * è stata fermata prima di aprire qualunque connessione. Gemello di
+ * `RelayBlockedModal.tsx` sul web, stessi testi (decisione D1, versione "A").
+ *
+ * Il pulsante evidenziato è Annulla: la scelta sicura deve essere la più facile
+ * da toccare. Procedere resta possibile, con la conseguenza scritta sotto.
+ */
+@Composable
+private fun RelayBlockedDialog(
+    blocked: CallManager.RelayBlocked,
+    onProceed: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val inEntrata = blocked is CallManager.RelayBlocked.In
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = {
+            Text(stringResource(if (inEntrata) R.string.call_relay_blocked_title_in else R.string.call_relay_blocked_title_out))
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(if (inEntrata) R.string.call_relay_blocked_body_in else R.string.call_relay_blocked_body_out))
+                Text(
+                    stringResource(if (inEntrata) R.string.call_relay_blocked_note_in else R.string.call_relay_blocked_note_out),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = onCancel) { Text(stringResource(R.string.call_relay_blocked_cancel)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onProceed) {
+                Text(stringResource(if (inEntrata) R.string.call_relay_blocked_proceed_in else R.string.call_relay_blocked_proceed_out))
+            }
+        },
+    )
 }
 
 @Composable

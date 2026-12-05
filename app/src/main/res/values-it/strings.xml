@@ -411,7 +411,7 @@
     <string name="settings_calls_relay_contacts">Con i contatti salvati resta la connessione diretta, più veloce.</string>
     <string name="settings_calls_all_direct">Tutte le chiamate sono dirette.</string>
     <string name="settings_calls_hide_always">Nascondilo sempre</string>
-    <string name="settings_calls_force_relay">Anche con i contatti salvati. Connessione un po’ più lenta.</string>
+    <string name="settings_calls_force_relay">Anche con i contatti salvati. Connessione un po’ più lenta. Se il server non risponde, la chiamata si ferma e ti chiede cosa fare.</string>
     <string name="settings_calls_force_relay_off">Con i contatti salvati la connessione resta diretta.</string>
     <string name="settings_calls_turn_required">Richiede il piano Chiamate, oppure un tuo server TURN.</string>
     <string name="settings_privacy">Privacy</string>
@@ -722,6 +722,15 @@
     </plurals>
     <string name="call_answer">Rispondi</string>
     <string name="call_hangup">Chiudi</string>
+    <string name="call_relay_blocked_title_out">La chiamata non è partita</string>
+    <string name="call_relay_blocked_title_in">Non hai ancora risposto</string>
+    <string name="call_relay_blocked_body_out">Il server che nasconde il tuo indirizzo IP non risponde. Hai scelto di non mostrarlo mai, quindi la chiamata è stata fermata.</string>
+    <string name="call_relay_blocked_body_in">Il server che nasconde il tuo indirizzo IP non risponde. Hai scelto di non mostrarlo mai, quindi la risposta è stata fermata. La chiamata sta ancora squillando.</string>
+    <string name="call_relay_blocked_cancel">Annulla</string>
+    <string name="call_relay_blocked_proceed_out">Chiama lo stesso</string>
+    <string name="call_relay_blocked_proceed_in">Rispondi lo stesso</string>
+    <string name="call_relay_blocked_note_out">Se chiami lo stesso, l’altra persona potrà vedere il tuo indirizzo IP, che indica più o meno dove ti trovi.</string>
+    <string name="call_relay_blocked_note_in">Se rispondi lo stesso, l’altra persona potrà vedere il tuo indirizzo IP, che indica più o meno dove ti trovi.</string>
     <string name="call_error_title">Chiamata non riuscita</string>
     <string name="call_error_dismiss">Ho capito</string>
     <string name="call_state_dialing">Sto chiamando…</string>
