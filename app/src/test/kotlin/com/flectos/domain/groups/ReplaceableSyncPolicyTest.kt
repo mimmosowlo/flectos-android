@@ -107,4 +107,19 @@ class ReplaceableSyncPolicyTest {
         val npubKey = npubReplaceableKey(pubkey, 39101)
         assertFalse(groupKey == npubKey)
     }
+
+    // Audit 2026-12-05, A-SEC-11: un evento datato nel futuro non diventa la
+    // baseline, o bloccherebbe ogni aggiornamento vero fino a quella data.
+    @org.junit.Test
+    fun `un evento datato nel futuro non si applica`() {
+        val adesso = 1_800_000_000L
+        org.junit.Assert.assertFalse(shouldApplyReplaceable(null, adesso + 86_400, nowSec = adesso))
+        org.junit.Assert.assertFalse(shouldApplyReplaceable(adesso - 10, adesso + 3_600, nowSec = adesso))
+    }
+
+    @org.junit.Test
+    fun `qualche minuto di orologio avanti resta accettato`() {
+        val adesso = 1_800_000_000L
+        org.junit.Assert.assertTrue(shouldApplyReplaceable(null, adesso + 300, nowSec = adesso))
+    }
 }

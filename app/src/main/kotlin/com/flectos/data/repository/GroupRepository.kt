@@ -1374,6 +1374,12 @@ class GroupRepository @Inject constructor(
         payloadDeclaresVersion: Boolean = false,
     ) {
         val now = System.currentTimeMillis() / 1000
+        // L'id del gruppo è un UUID: qualunque altra cosa viene da un client rotto o
+        // da qualcuno che prova a occupare id a caso (audit 2026-12-05, A-SEC-7).
+        if (!UUID_RE.matches(groupId.lowercase())) {
+            Log.d(TAG, "group_invite ignorato: id non valido")
+            return
+        }
         // Senza identita' attiva non c'e' niente da decidere: ne' il self-invite ne'
         // la provvisorieta' hanno un termine di paragone. Non e' un caso che si
         // presenta con un DM che siamo riusciti a decifrare.
@@ -1447,7 +1453,9 @@ class GroupRepository @Inject constructor(
             // gruppo, la stessa chiave del kind:39101. Senza, il primo aggiornamento
             // non avrebbe un termine di confronto e il replay dell'invito originale
             // potrebbe essere riapplicato.
-            replaceableSync.markApplied(replaceableSync.groupKey(groupId, 39101), createdAt)
+            // Mai una data nel futuro come punto di partenza: bloccherebbe ogni
+            // aggiornamento vero del roster fino a quella data (A-SEC-7).
+            replaceableSync.markApplied(replaceableSync.groupKey(groupId, 39101), minOf(createdAt, now))
             Log.d(TAG, "group_invite: gruppo $groupId creato (${members.size} membri, unconfirmed=${!plan.confirmed})")
         } else if (existing.removed) {
             // Siamo stati rimossi da questo gruppo: gli inviti VECCHI restano sui

@@ -20,8 +20,19 @@ package com.flectos.domain.groups
  */
 
 /** Decidi se applicare un evento replaceable data l'ultimo [createdAt] adottato. */
-fun shouldApplyReplaceable(lastApplied: Long?, createdAt: Long): Boolean =
-    lastApplied == null || createdAt > lastApplied
+fun shouldApplyReplaceable(
+    lastApplied: Long?,
+    createdAt: Long,
+    nowSec: Long = System.currentTimeMillis() / 1000,
+): Boolean =
+    // Un evento datato nel futuro non si applica (audit 2026-12-05, A-SEC-11):
+    // diventerebbe la baseline, e ogni aggiornamento vero — datato "adesso" —
+    // risulterebbe più vecchio e verrebbe scartato finché quella data non passa.
+    createdAt <= nowSec + MAX_FUTURE_SKEW_SEC &&
+        (lastApplied == null || createdAt > lastApplied)
+
+/** Tolleranza sugli orologi avanti: dieci minuti. */
+const val MAX_FUTURE_SKEW_SEC = 600L
 
 /**
  * Chiave di sync per i replaceable DI GRUPPO (kind:39100/39101): timeline UNICA
