@@ -64,11 +64,8 @@ class KeyManager @Inject constructor(
         private const val KEY_NIP46_RELAY_URL      = "nip46_relay_url"
         private const val KEY_NIP46_BUNKER_SECRET  = "nip46_bunker_secret"
         private val HEX_64_REGEX                   = Regex("^[0-9a-fA-F]{64}$")
-        /** Allowlist di signer NIP-55 considerati fidati. */
-        private val TRUSTED_SIGNER_PACKAGES = setOf(
-            "com.greenart7c3.nostrsigner",
-            "com.greenart7c3.nostrsigner.debug"
-        )
+        /** Allowlist di signer NIP-55 considerati fidati: la stessa di AmberSignerUtil. */
+        private val TRUSTED_SIGNER_PACKAGES: Set<String> get() = AmberSignerUtil.TRUSTED_PACKAGES.toSet()
     }
 
     /**

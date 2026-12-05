@@ -28,14 +28,19 @@ object AmberSignerUtil {
     const val PACKAGE_NAME = "com.greenart7c3.nostrsigner"
 
     /**
-     * Signer NIP-55 fidati, nell'ordine in cui provarli. Deve restare allineata
-     * a KeyManager.TRUSTED_SIGNER_PACKAGES: è quella a decidere se un login
-     * viene accettato, questa a decidere a chi parliamo.
+     * Signer NIP-55 fidati, nell'ordine in cui provarli. UNA sola lista, usata
+     * anche da KeyManager per decidere se un login viene accettato: prima erano
+     * due copie da tenere allineate a mano.
+     *
+     * La build `.debug` di Amber solo nelle NOSTRE build di debug (audit
+     * 2026-12-05, A-SEC-5): in release un'app qualsiasi installata a mano col
+     * nome `com.greenart7c3.nostrsigner.debug` veniva trattata come Amber e
+     * riceveva in chiaro tutto ciò che le chiediamo di firmare e cifrare.
      */
-    private val TRUSTED_PACKAGES = listOf(
-        "com.greenart7c3.nostrsigner",
-        "com.greenart7c3.nostrsigner.debug",
-    )
+    val TRUSTED_PACKAGES: List<String> = buildList {
+        add("com.greenart7c3.nostrsigner")
+        if (com.flectos.BuildConfig.DEBUG) add("com.greenart7c3.nostrsigner.debug")
+    }
 
     fun isAmberInstalled(context: Context): Boolean {
         val intent = Intent().apply {
