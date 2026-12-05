@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Niente esce dal telefono con backup o trasferimento di sistema (audit
+  2026-12-05, A-SEC-3).
+
+  `allowBackup="false"` nel manifest ferma il backup su cloud, ma da Android 12
+  in su NON ferma il trasferimento diretto fra telefoni (cavo o Wi-Fi durante la
+  configurazione di un telefono nuovo): senza queste regole copiava database,
+  preferenze e file dell'app. Le chiavi Keystore non viaggiano, quindi sul
+  telefono nuovo arrivavano dati cifrati inutilizzabili, ma comunque arrivavano.
+
+  Il trasferimento delle chat ha la sua strada, scelta dall'utente: il backup
+  cifrato di Flectos.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
+        <exclude domain="device_root" path="." />
+        <exclude domain="device_file" path="." />
+        <exclude domain="device_database" path="." />
+        <exclude domain="device_sharedpref" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
+        <exclude domain="device_root" path="." />
+        <exclude domain="device_file" path="." />
+        <exclude domain="device_database" path="." />
+        <exclude domain="device_sharedpref" path="." />
+    </device-transfer>
+</data-extraction-rules>
