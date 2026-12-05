@@ -34,6 +34,7 @@ class CallViewModel @Inject constructor(
     settingsRepository: CallSettingsRepository,
     private val profileDao: dagger.Lazy<ProfileDao>,
     private val contactDao: dagger.Lazy<ContactDao>,
+    private val pushSettings: com.flectos.data.push.PushSettings,
 ) : ViewModel() {
 
     val state = calls.state
@@ -50,6 +51,15 @@ class CallViewModel @Inject constructor(
 
     private val _peerName = MutableStateFlow("")
     val peerName: StateFlow<String> = _peerName.asStateFlow()
+
+    /**
+     * Notifiche impostate su "non mostrare niente": sopra il blocco del telefono la
+     * schermata di chiamata È una notifica, e deve tacere il nome come fa quella
+     * (CallNotifier.nomeVisibile). Chi ha il telefono in mano senza saperlo
+     * sbloccare vede che c'è una chiamata, non chi chiama.
+     */
+    fun nascondiNomeSopraBlocco(): Boolean =
+        pushSettings.content.value == com.flectos.data.push.NotificationContent.NOTHING
 
     /** Serve alla UI per decidere se mostrare i pulsanti di chiamata: con le
      *  chiamate spente non devono comparire affatto. */

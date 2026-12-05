@@ -145,9 +145,25 @@ class MainActivity : AppCompatActivity() {
         _telefonoBloccato.value = getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true
     }
 
-    /** Sblocco del telefono durante una chiamata: il velo non serve più. */
+    /** C'è una chiamata sullo schermo: il prompt biometrico aspetta che finisca. */
+    private val _chiamataVisibile = MutableStateFlow(false)
+    val chiamataVisibile: StateFlow<Boolean> = _chiamataVisibile
+
+    /**
+     * Sblocco del telefono durante una chiamata: il velo non serve più, e da qui
+     * l'utente è davvero tornato nell'app, quindi il cronometro del blocco si
+     * chiude adesso (vedi [onStart]). Lo spegnimento dello schermo aggiorna solo
+     * lo stato del keyguard.
+     */
     private val sbloccoTelefono = object : android.content.BroadcastReceiver() {
-        override fun onReceive(context: android.content.Context, intent: Intent) = aggiornaTelefonoBloccato()
+        override fun onReceive(context: android.content.Context, intent: Intent) {
+            aggiornaTelefonoBloccato()
+            if (intent.action == Intent.ACTION_USER_PRESENT &&
+                lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+            ) {
+                chiudiCronometroBlocco()
+            }
+        }
     }
 
     /**
@@ -369,10 +385,14 @@ class MainActivity : AppCompatActivity() {
         callManager.state
             .map { it.status }
             .distinctUntilChanged()
-            .onEach { applicaChiamataSopraBlocco(it) }
+            .onEach {
+                _chiamataVisibile.value = BloccoAppPolicy.mostraChiamataSopraBlocco(it)
+                applicaChiamataSopraBlocco(it)
+            }
             .launchIn(lifecycleScope)
         ContextCompat.registerReceiver(
-            this, sbloccoTelefono, android.content.IntentFilter(Intent.ACTION_USER_PRESENT),
+            this, sbloccoTelefono,
+            android.content.IntentFilter(Intent.ACTION_USER_PRESENT).apply { addAction(Intent.ACTION_SCREEN_OFF) },
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
 
@@ -482,6 +502,7 @@ class MainActivity : AppCompatActivity() {
                     onLoggedIn  = { onLoggedIn() },
                     isLocked    = isLocked,
                     telefonoBloccato = telefonoBloccato,
+                    chiamataVisibile = chiamataVisibile,
                     dbUnreadable = dbUnreadable,
                     onUnlocked  = { passphrase -> onBiometricUnlocked(passphrase) },
                     onLockLogout = { onLockLogout() }
@@ -549,14 +570,11 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        // Il lock biometrico protegge anche da qui. `onStart` ri-blocca solo la
-        // UI e lascia vivo il socket di segnalazione, quindi una chiamata può
-        // squillare a schermata di blocco alzata: rispondere da lì scavalcherebbe
-        // il secondo fattore usando il microfono come uscita.
-        if (_isLocked.value) {
-            Log.w(TAG, "accept_call con app bloccata: ignorato")
-            return
-        }
+        // Niente controllo sul blocco dell'app: dalla decisione D2 rispondere si
+        // può anche col blocco alzato, dalla schermata di chiamata che sta sopra
+        // (FlectosNavHost). Rifiutare qui il "Rispondi" della notifica costringeva
+        // a toccarlo due volte e non proteggeva niente in più. Resta il token
+        // monouso qui sopra: è quello che tiene fuori le altre app.
 
         // I permessi si chiedono anche QUI, non solo nella schermata di
         // chiamata. Accettando dalla notifica si saltava del tutto quel
@@ -605,8 +623,23 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
-        val adesso = android.os.SystemClock.elapsedRealtime()
-        val elapsed = if (backgroundedAt > 0) adesso - backgroundedAt else 0L
+        aggiornaTelefonoBloccato()
+        if (_telefonoBloccato.value) {
+            // Siamo visibili SOPRA il blocco del telefono: è una chiamata (D2), non
+            // l'utente che torna nell'app. Si blocca se il tempo è scaduto, ma il
+            // cronometro resta aperto: azzerarlo qui permetteva a uno squillo ogni
+            // 4 minuti di tenere l'app sbloccata per sempre, senza che nessuno
+            // sbloccasse il telefono. Si chiude allo sblocco (USER_PRESENT).
+            valutaBlocco()
+        } else {
+            chiudiCronometroBlocco()
+        }
+        riprendiRelay()
+    }
+
+    /** Blocca se il tempo passato dall'ultima uscita supera la soglia. */
+    private fun valutaBlocco() {
+        val elapsed = if (backgroundedAt > 0) android.os.SystemClock.elapsedRealtime() - backgroundedAt else 0L
         // La regola sta in `BloccoAppPolicy`, che è pura e verificata: qui resta
         // solo l'effetto. Una chiamata NON rimanda più il blocco (A-SEC-1): la
         // sua schermata compare sopra quella di blocco, vedi FlectosNavHost.
@@ -617,8 +650,12 @@ class MainActivity : AppCompatActivity() {
             }
             if (shouldLock) bloccaEAzzeraCache()
         }
+    }
+
+    /** L'utente è davvero di nuovo nell'app: si valuta il blocco e si azzera. */
+    private fun chiudiCronometroBlocco() {
+        valutaBlocco()
         backgroundedAt = 0L
-        riprendiRelay()
     }
 
     /**
@@ -642,7 +679,9 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         appState.isForeground = false
-        backgroundedAt = android.os.SystemClock.elapsedRealtime()
+        // Un cronometro già aperto non si riscrive: se eravamo sopra il blocco del
+        // telefono per una chiamata, il tempo conta da quando l'utente era uscito.
+        if (backgroundedAt == 0L) backgroundedAt = android.os.SystemClock.elapsedRealtime()
         relaySession.onBackground()
     }
 

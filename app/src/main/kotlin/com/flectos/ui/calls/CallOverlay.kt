@@ -77,9 +77,16 @@ import com.flectos.util.ErroreUi
  * navigazione — non ha senso poterci tornare col tasto indietro.
  */
 @Composable
-fun CallOverlay(vm: CallViewModel = hiltViewModel()) {
+fun CallOverlay(
+    /** La chiamata è mostrata sopra il blocco del telefono (D2). */
+    sopraTelefonoBloccato: Boolean = false,
+    vm: CallViewModel = hiltViewModel(),
+) {
     val state by vm.state.collectAsState()
-    val peerName by vm.peerName.collectAsState()
+    val nomeVero by vm.peerName.collectAsState()
+    val peerName = if (sopraTelefonoBloccato && vm.nascondiNomeSopraBlocco()) {
+        stringResource(R.string.app_name)
+    } else nomeVero
 
     when (state.status) {
         // A chiamata finita l'errore è l'unica cosa che resta da dire, e senza

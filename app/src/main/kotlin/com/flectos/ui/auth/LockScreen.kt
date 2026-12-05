@@ -47,6 +47,8 @@ fun LockScreen(
      * qui e la decisione la prende l'utente, con scritto cosa comporta.
      */
     dbUnreadable: Boolean = false,
+    /** Una chiamata è sullo schermo, sopra questa schermata: niente prompt finché dura. */
+    rimandaPrompt: Boolean = false,
     onUnlocked: (passphrase: ByteArray) -> Unit,
     onLogout: () -> Unit,
 ) {
@@ -96,7 +98,7 @@ fun LockScreen(
 
     // Nessun prompt biometrico quando il problema è a valle dello sblocco: il
     // sensore direbbe di sì e non cambierebbe niente.
-    LaunchedEffect(dbUnreadable) { if (!dbUnreadable) launchBiometric() }
+    LaunchedEffect(dbUnreadable, rimandaPrompt) { if (!dbUnreadable && !rimandaPrompt) launchBiometric() }
 
     Box(
         modifier = Modifier

@@ -42,6 +42,8 @@ fun FlectosNavHost(
     onUnlocked: (passphrase: ByteArray) -> Unit = {},
     onLockLogout: () -> Unit = {},
     telefonoBloccato: StateFlow<Boolean> = MutableStateFlow(false),
+    /** C'è una chiamata da mostrare (squillo, in uscita, in corso). */
+    chiamataVisibile: StateFlow<Boolean> = MutableStateFlow(false),
 ) {
     val navController = rememberNavController()
     val isLoggedIn by loginViewModel.isLoggedIn.collectAsState()
@@ -49,11 +51,14 @@ fun FlectosNavHost(
     val isAppLocked by isLocked.collectAsState()
     val dbNonApribile by dbUnreadable.collectAsState()
     val sopraTelefonoBloccato by telefonoBloccato.collectAsState()
+    val inChiamata by chiamataVisibile.collectAsState()
 
     // Deep-link da notifica: naviga alla chat/gruppo solo quando sbloccato.
-    LaunchedEffect(chatToOpen, isLoggedIn, isAppLocked) {
+    // Con il NavHost non composto (blocco app o telefono) navigate() lancia.
+    val navigabile = !isAppLocked && !sopraTelefonoBloccato
+    LaunchedEffect(chatToOpen, isLoggedIn, navigabile) {
         val target = chatToOpen
-        if (target != null && isLoggedIn && !isAppLocked) {
+        if (target != null && isLoggedIn && navigabile) {
             val isGroupId = target.matches(Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"))
             if (isGroupId) {
                 navController.navigate("group/$target")
@@ -67,8 +72,8 @@ fun FlectosNavHost(
     // Contatto da link `nostr:` o da Condividi: torna alla home, dove la lista
     // conversazioni apre "Nuova chat" gia' compilato. Aspetta accesso e sblocco.
     val incomingContact by IncomingContact.pending.collectAsState()
-    LaunchedEffect(incomingContact, isLoggedIn, isAppLocked) {
-        if (incomingContact != null && isLoggedIn && !isAppLocked) {
+    LaunchedEffect(incomingContact, isLoggedIn, navigabile) {
+        if (incomingContact != null && isLoggedIn && navigabile) {
             navController.navigate("home") {
                 popUpTo("home") { inclusive = false }
                 launchSingleTop = true
@@ -79,7 +84,14 @@ fun FlectosNavHost(
     Box(modifier = Modifier.fillMaxSize()) {
         // Il NavHost non viene composto durante il blocco biometrico: nessun ViewModel
         // che dipende dal DB viene creato prima che DatabaseHolder sia inizializzato.
-        if (!isAppLocked) {
+        //
+        // Né sopra il blocco del telefono (D2): ogni AlertDialog/ModalBottomSheet
+        // aperto da una schermata è una FINESTRA a sé, sopra la nostra, e passerebbe
+        // sopra qualunque velo disegnato qui. Un dialogo lasciato aperto (chiave,
+        // backup, link Drive) comparirebbe sopra il blocco del telefono appena
+        // qualcuno chiama. Se il NavHost non c'è, non c'è nemmeno il dialogo.
+        // Il back stack vive nel NavController e torna com'era allo sblocco.
+        if (!isAppLocked && !sopraTelefonoBloccato) {
             NavHost(
                 navController = navController,
                 startDestination = if (isLoggedIn) "home" else "login"
@@ -200,6 +212,9 @@ fun FlectosNavHost(
         if (isAppLocked) {
             LockScreen(
                 dbUnreadable = dbNonApribile,
+                // Il prompt biometrico è una finestra di sistema: aperto durante una
+                // chiamata coprirebbe Rispondi e Riaggancia. Parte a chiamata finita.
+                rimandaPrompt = inChiamata,
                 onUnlocked = onUnlocked,
                 // Niente navigate: a freddo il NavHost non è composto e lanciava
                 // (A-UX-1). onLockLogout riavvia il processo, che riparte dal login.
@@ -214,7 +229,7 @@ fun FlectosNavHost(
         // schermata di chiamata non porta da nessuna parte — chat, contatti e
         // impostazioni restano dietro il blocco, e a chiamata finita resta lui.
         if (isLoggedIn) {
-            CallOverlay()
+            CallOverlay(sopraTelefonoBloccato = sopraTelefonoBloccato)
         }
     }
 }
