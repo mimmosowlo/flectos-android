@@ -719,6 +719,25 @@ fun SettingsScreen(
                 val lastBackup by viewModel.lastBackup.collectAsState()
                 val backupBusy by viewModel.backupBusy.collectAsState()
                 val backupError by viewModel.backupError.collectAsState()
+                val backupRestored by viewModel.backupRestored.collectAsState()
+                var confermaRipristino by remember { mutableStateOf(false) }
+                val contesto = LocalContext.current
+                if (confermaRipristino) {
+                    // Il ripristino partiva con un tocco solo (audit 2026-12-05, A-UX-7).
+                    AlertDialog(
+                        onDismissRequest = { confermaRipristino = false },
+                        title = { Text(stringResource(R.string.settings_backup_restore_confirm_title)) },
+                        text = { Text(stringResource(R.string.settings_backup_restore_confirm_body)) },
+                        confirmButton = {
+                            TextButton(onClick = { confermaRipristino = false; viewModel.doRestore() }) {
+                                Text(stringResource(R.string.settings_backup_restore))
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { confermaRipristino = false }) { Text(stringResource(R.string.common_cancel)) }
+                        },
+                    )
+                }
                 val autoBackupOn by viewModel.autoBackupOn.collectAsState()
                 // Refresh al primo render.
                 LaunchedEffect(Unit) { viewModel.refreshLastBackup() }
@@ -760,6 +779,19 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.error
                         )
                     }
+                    if (backupRestored) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                stringResource(R.string.settings_backup_restore_done),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = { com.flectos.AppRestart.restart(contesto) }) {
+                                Text(stringResource(R.string.settings_backup_restart_now))
+                            }
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             enabled = !backupBusy,
@@ -772,8 +804,8 @@ fun SettingsScreen(
                         }
                         OutlinedButton(
                             enabled = !backupBusy && lastBackup != null,
-                            onClick = { viewModel.doRestore() }
-                        ) { Text(stringResource(R.string.settings_reset)) }
+                            onClick = { confermaRipristino = true }
+                        ) { Text(stringResource(R.string.settings_backup_restore)) }
                     }
                     Text(
                         stringResource(R.string.settings_backup_hint),

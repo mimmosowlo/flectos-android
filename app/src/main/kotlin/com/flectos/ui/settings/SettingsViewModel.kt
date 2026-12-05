@@ -480,6 +480,10 @@ class SettingsViewModel @Inject constructor(
     private val _backupError = MutableStateFlow<ErroreUi?>(null)
     val backupError: StateFlow<ErroreUi?> = _backupError.asStateFlow()
 
+    /** Ripristino riuscito: un avviso, non un errore (prima finiva in rosso). */
+    private val _backupRestored = MutableStateFlow(false)
+    val backupRestored: StateFlow<Boolean> = _backupRestored.asStateFlow()
+
     private val _autoBackupOn: StateFlow<Boolean> = relayRepository.autoBackupOn
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
     // Esposto pubblicamente per il binding `by collectAsState()` in Compose.
@@ -521,9 +525,10 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             _backupBusy.value = true
             _backupError.value = null
+            _backupRestored.value = false
             try {
                 backupRepository.doRestore()
-                _backupError.value = ErroreUi(R.string.settings_backup_restore_done)
+                _backupRestored.value = true
             } catch (e: Exception) {
                 _backupError.value = ErroreUi(R.string.settings_backup_restore_error, e.message)
             } finally {

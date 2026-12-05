@@ -99,6 +99,8 @@ object CodiciApi {
         "REQUEST_NAME_AND_PUBKEY_REQUIRED" to R.string.api_request_name_and_pubkey_required,
         "REQUEST_NAME_REQUIRED" to R.string.api_request_name_required,
         "TURN_CREDENTIALS_RATE_LIMITED" to R.string.api_turn_credentials_rate_limited,
+        "PUSH_REGISTER_RATE_LIMITED" to R.string.api_push_register_rate_limited,
+        "ACCOUNT_DELETE_RATE_LIMITED" to R.string.api_account_delete_rate_limited,
     )
 
     /** La risorsa di un codice, o `null` se il codice non e' fra quelli noti. */

@@ -509,6 +509,10 @@
     <string name="settings_backup_read_error">Reading the last backup: %1$s</string>
     <string name="settings_backup_run_error">Backup: %1$s</string>
     <string name="settings_backup_restore_error">Restore: %1$s</string>
+    <string name="settings_backup_restore">Restore backup</string>
+    <string name="settings_backup_restart_now">Restart now</string>
+    <string name="settings_backup_restore_confirm_title">Restore the backup?</string>
+    <string name="settings_backup_restore_confirm_body">Chats, contacts and groups from the last backup will be brought back on this phone. Then the app needs a restart.</string>
     <string name="settings_backup_restore_done">Restore complete. Restart the app to reload the data.</string>
     <!-- ── Impostazioni: modali, banner della postura, pulizia ───────────── -->
     <string name="settings_posture_clean">No setting exposes you.</string>
@@ -915,6 +919,8 @@
     <string name="api_request_endpoint_required">Required field: \"endpoint\".</string>
     <string name="api_request_name_and_pubkey_required">Required fields: \"name\" and \"pubkey_hex\".</string>
     <string name="api_request_name_required">Required field: \"name\".</string>
+    <string name="api_account_delete_rate_limited">Too many deletion requests. Try again in an hour.</string>
+    <string name="api_push_register_rate_limited">Notifications were turned on and off too many times. Try again in an hour.</string>
     <string name="api_turn_credentials_rate_limited">Too many credential requests, try again later.</string>
 
     <!-- ══ Spazio, sezione delle Impostazioni ══════════════════════════════ -->

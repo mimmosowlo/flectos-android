@@ -463,7 +463,11 @@
     <string name="settings_backup_read_error">Lettura ultimo backup: %1$s</string>
     <string name="settings_backup_run_error">Backup: %1$s</string>
     <string name="settings_backup_restore_error">Ripristino: %1$s</string>
-    <string name="settings_backup_restore_done">Restore completato. Riavvia l’app per ricaricare i dati.</string>
+    <string name="settings_backup_restore">Ripristina backup</string>
+    <string name="settings_backup_restart_now">Riavvia ora</string>
+    <string name="settings_backup_restore_confirm_title">Ripristinare il backup?</string>
+    <string name="settings_backup_restore_confirm_body">Chat, contatti e gruppi dell’ultimo backup verranno riportati su questo telefono. Poi l’app andrà riavviata.</string>
+    <string name="settings_backup_restore_done">Ripristino completato. Riavvia l’app per ricaricare i dati.</string>
     <!-- ── Impostazioni: modali, banner della postura, pulizia ───────────── -->
     <string name="settings_posture_clean">Nessuna impostazione ti espone.</string>
     <string name="settings_posture_dismiss">Nascondi l’avviso per questa volta</string>
@@ -847,6 +851,8 @@
     <string name="api_request_endpoint_required">Campo \"endpoint\" obbligatorio.</string>
     <string name="api_request_name_and_pubkey_required">Campi \"name\" e \"pubkey_hex\" obbligatori.</string>
     <string name="api_request_name_required">Campo \"name\" obbligatorio.</string>
+    <string name="api_account_delete_rate_limited">Troppe richieste di cancellazione. Riprova fra un’ora.</string>
+    <string name="api_push_register_rate_limited">Le notifiche sono state attivate e disattivate troppe volte. Riprova fra un’ora.</string>
     <string name="api_turn_credentials_rate_limited">Troppe richieste di credenziali, riprova più tardi.</string>
 
     <!-- ══ Spazio, sezione delle Impostazioni ══════════════════════════════ -->
