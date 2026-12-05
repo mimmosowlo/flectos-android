@@ -10,6 +10,8 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -90,10 +92,20 @@ fun FlectosTheme(
         darkTheme -> DarkColorScheme
         else -> LightColorScheme
     }
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = FlectosTypography,
-        shapes = FlectosShapes,
-        content = content,
-    )
+    // Il tema SCELTO nell'app, non quello del sistema: chi disegna fuori da
+    // MaterialTheme (gradiente del brand, barre della postura) lo legge da qui.
+    // Prima leggevano isSystemInDarkTheme(), e con un tema forzato diverso dal
+    // sistema il testo finiva su uno sfondo pensato per l'altro tema, fino a un
+    // contrasto di 1,4:1 (audit 2026-12-05, A-UX-3).
+    CompositionLocalProvider(LocalFlectosDark provides darkTheme) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = FlectosTypography,
+            shapes = FlectosShapes,
+            content = content,
+        )
+    }
 }
+
+/** Il tema scuro è quello in uso nell'app (scelto dall'utente o dal sistema). */
+val LocalFlectosDark = staticCompositionLocalOf { false }

@@ -12,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
@@ -248,7 +249,7 @@ fun GroupInfoScreen(
                             ) {
                                 Text(
                                     pubkey.take(1).uppercase(),
-                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    color = Color.White, // sfondo della palette avatar: vedi ProfileAvatar (A-UX-5)
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 14.sp
                                 )
@@ -303,7 +304,7 @@ fun GroupInfoScreen(
                         ) {
                             Text(
                                 member.pubkey.take(1).uppercase(),
-                                color = MaterialTheme.colorScheme.onPrimary,
+                                color = Color.White, // sfondo della palette avatar: vedi ProfileAvatar (A-UX-5)
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp
                             )

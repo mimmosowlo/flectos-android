@@ -1,6 +1,5 @@
 package com.flectos.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Brush
@@ -29,13 +28,13 @@ object FlectosBrand {
     /** Colore del testo/icona da usare SOPRA il gradiente (per contrasto). */
     @Composable
     @ReadOnlyComposable
-    fun onGradient(dark: Boolean = isSystemInDarkTheme()): Color =
+    fun onGradient(dark: Boolean = LocalFlectosDark.current): Color =
         if (dark) Color(0xFF1A0B2E) else Color(0xFFFFFFFF)
 
     /** Gradiente diagonale del brand, adattato al tema corrente. */
     @Composable
     @ReadOnlyComposable
-    fun gradient(dark: Boolean = isSystemInDarkTheme()): Brush =
+    fun gradient(dark: Boolean = LocalFlectosDark.current): Brush =
         Brush.linearGradient(
             colors = if (dark) listOf(DarkStart, DarkEnd) else listOf(LightStart, LightEnd),
         )

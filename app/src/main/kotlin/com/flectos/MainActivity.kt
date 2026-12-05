@@ -16,10 +16,12 @@ import android.util.Log
 import android.view.WindowManager
 import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
@@ -173,6 +175,9 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val TAG = "MainActivity"
         private const val LOCK_AFTER_BG_MS = 5 * 60 * 1000L
+        // Gli stessi veli di enableEdgeToEdge() per la navigazione a tre tasti.
+        private val SCRIM_NAV_CHIARO = android.graphics.Color.argb(0xe6, 0xFF, 0xFF, 0xFF)
+        private val SCRIM_NAV_SCURO = android.graphics.Color.argb(0x80, 0x1b, 0x1b, 0x1b)
     }
 
     /**
@@ -459,6 +464,16 @@ class MainActivity : AppCompatActivity() {
                 ThemePreference.SYSTEM -> isSystemInDarkTheme()
                 ThemePreference.LIGHT  -> false
                 ThemePreference.DARK   -> true
+            }
+            // Icone di status bar e barra di navigazione secondo il tema SCELTO:
+            // con un tema forzato diverso dal sistema restavano quelle del sistema,
+            // scure su nero o chiare su chiaro, cioè invisibili (A-UX-3).
+            DisposableEffect(darkTheme) {
+                enableEdgeToEdge(
+                    statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { darkTheme },
+                    navigationBarStyle = SystemBarStyle.auto(SCRIM_NAV_CHIARO, SCRIM_NAV_SCURO) { darkTheme },
+                )
+                onDispose { }
             }
             FlectosTheme(darkTheme = darkTheme) {
                 FlectosNavHost(

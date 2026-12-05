@@ -1,7 +1,7 @@
 package com.flectos.ui.settings
 
+import com.flectos.ui.theme.LocalFlectosDark
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,10 +40,10 @@ object PostureColors {
     private val DarkTint = Color(0x1FFBBF24)
 
     @Composable
-    fun bar(dark: Boolean = isSystemInDarkTheme()): Color = if (dark) DarkBar else LightBar
+    fun bar(dark: Boolean = LocalFlectosDark.current): Color = if (dark) DarkBar else LightBar
 
     @Composable
-    fun tint(dark: Boolean = isSystemInDarkTheme()): Color = if (dark) DarkTint else LightTint
+    fun tint(dark: Boolean = LocalFlectosDark.current): Color = if (dark) DarkTint else LightTint
 }
 
 /**

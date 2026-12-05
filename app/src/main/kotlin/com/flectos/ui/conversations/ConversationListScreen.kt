@@ -839,7 +839,10 @@ fun ProfileAvatar(
         } else {
             Text(
                 displayName.take(2).uppercase(),
-                color = MaterialTheme.colorScheme.onPrimary,
+                // Bianco fisso: lo sfondo è un colore saturo della palette degli
+                // avatar, uguale nei due temi. `onPrimary` in tema scuro è quasi
+                // nero e su quei colori scendeva a 1,6:1 (audit 2026-12-05, A-UX-5).
+                color = Color.White,
                 fontWeight = FontWeight.Bold,
                 fontSize = if (size >= 48.dp) 16.sp else 12.sp
             )

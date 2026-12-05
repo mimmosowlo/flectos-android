@@ -166,7 +166,11 @@ internal fun DecryptedMediaContent(
                             Text(
                                 if (message.mediaType == "video") stringResource(R.string.chat_open_video)
                                 else stringResource(R.string.chat_open_attachment),
-                                color = textColor,
+                                // Il testo sta sulla superficie `surfaceVariant` di
+                                // questo riquadro, non sulla bolla: col colore della
+                                // bolla (bianco sui messaggi propri) in tema chiaro
+                                // scendeva a 1,2:1 (audit 2026-12-05, A-UX-5).
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 style = MaterialTheme.typography.bodyMedium
                             )
                         }
