@@ -415,9 +415,11 @@ class CallSession private constructor(
             scope: CoroutineScope,
             peerPubkey: String,
             callType: NipAC.CallType,
+            /** Configurazione già controllata da CallManager. Vedi [openMedia]. */
+            iceVerificata: IceConfig? = null,
         ): CallSession {
             val s = CallSession(NipAC.newCallId(), peerPubkey, Direction.OUT, callType, deps, events, scope)
-            s.openMedia()
+            s.openMedia(iceVerificata)
             val pc = s.pc ?: error("PeerConnection not created")
             val offer = pc.createOfferAwait(MediaConstraints())
             pc.setLocalDescriptionAwait(offer)
@@ -478,7 +480,7 @@ class CallSession private constructor(
     // ── Comandi ──────────────────────────────────────────────────────────────
 
     /** Accetta: da qui in poi il nostro indirizzo diventa visibile al peer. */
-    suspend fun accept() {
+    suspend fun accept(iceVerificata: IceConfig? = null) {
         // `ended` va controllato oltre allo stato: il timeout di squillo e
         // l'hangup remoto chiudono la sessione da un altro thread, e il mutex di
         // CallManager non li tocca.
@@ -486,7 +488,7 @@ class CallSession private constructor(
         val offer = pendingOffer ?: return
         clearRingTimeout()
         try {
-            openMedia()
+            openMedia(iceVerificata)
             val pc = pc ?: error("PeerConnection not created")
             pc.setRemoteDescriptionAwait(SessionDescription(SessionDescription.Type.OFFER, offer))
             pendingOffer = null
@@ -787,8 +789,14 @@ class CallSession private constructor(
 
     // ── WebRTC ───────────────────────────────────────────────────────────────
 
-    private suspend fun openMedia() {
-        val risolta = deps.resolveIce()
+    /**
+     * [iceVerificata]: con "nascondi sempre il mio indirizzo" CallManager ha già
+     * controllato che QUESTA configurazione abbia un relay. Risolverla di nuovo
+     * poteva darne un'altra senza relay (cache scaduta nel frattempo), e la
+     * chiamata partiva in diretta senza chiedere niente.
+     */
+    private suspend fun openMedia(iceVerificata: IceConfig? = null) {
+        val risolta = iceVerificata ?: deps.resolveIce()
         // "Nascondi il mio indirizzo" si può applicare solo se un TURN esiste
         // davvero: con iceTransportsType RELAY e nessun server, ICE non genera
         // alcun candidate e la chiamata non parte. Meglio una chiamata diretta

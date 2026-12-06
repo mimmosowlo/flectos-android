@@ -93,7 +93,7 @@ fun CallOverlay(
         // questo ramo sparirebbe insieme all'overlay: chi preme "Chiama" e non
         // vede succedere niente non ha modo di sapere perché.
         CallSession.State.IDLE, CallSession.State.ENDED -> state.error?.let { CallError(it, vm::dismissError) }
-        CallSession.State.INCOMING -> IncomingCall(vm, peerName, state.callType == NipAC.CallType.VIDEO)
+        CallSession.State.INCOMING -> IncomingCall(vm, peerName, state.callType == NipAC.CallType.VIDEO, state.answering)
         else -> ActiveCall(vm, state, peerName)
     }
     // Sopra lo squillo (in entrata) o da solo (in uscita): vedi RelayBlocked.
@@ -156,7 +156,7 @@ private fun CallError(errore: ErroreUi, onDismiss: () -> Unit) {
 // ── Chiamata in arrivo ───────────────────────────────────────────────────────
 
 @Composable
-private fun IncomingCall(vm: CallViewModel, peerName: String, video: Boolean) {
+private fun IncomingCall(vm: CallViewModel, peerName: String, video: Boolean, answering: Boolean) {
     // I permessi si chiedono all'ACCETTAZIONE, non all'arrivo dello squillo: un
     // dialogo di sistema che compare da solo mentre il telefono suona è
     // incomprensibile, e soprattutto aprire il microfono prima che l'utente
@@ -210,6 +210,7 @@ private fun IncomingCall(vm: CallViewModel, peerName: String, video: Boolean) {
                     icon = Icons.Default.Call,
                     label = stringResource(R.string.call_answer),
                     background = Color(0xFF059669),
+                    enabled = !answering,
                     onClick = {
                         permessi.launch(
                             if (video) arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)

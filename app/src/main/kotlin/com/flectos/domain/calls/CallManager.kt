@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -92,6 +93,8 @@ class CallManager @Inject constructor(
          * 2026-12-05, gemella di `relayBlocked` in `src/store/callStore.ts`.
          */
         val relayBlocked: RelayBlocked? = null,
+        /** "Rispondi" è stato toccato e si sta preparando la risposta. */
+        val answering: Boolean = false,
     )
 
     sealed interface RelayBlocked {
@@ -100,16 +103,23 @@ class CallManager @Inject constructor(
     }
 
     /**
-     * Con "sempre relay" acceso, il relay c'è davvero? Solo la scelta ESPLICITA
-     * blocca: "relay verso sconosciuti" resta una protezione best-effort e non
-     * ferma mai una chiamata (decisione D1).
+     * Con "sempre relay" acceso, la configurazione ICE da controllare E da usare
+     * per la chiamata; null se non c'è niente da controllare. Solo la scelta
+     * ESPLICITA blocca: "relay verso sconosciuti" resta una protezione
+     * best-effort e non ferma mai una chiamata (decisione D1).
+     *
+     * Va chiamata FUORI dal mutex: può aspettare la rete fino a 8 secondi, e in
+     * quel tempo rifiutare, riagganciare e ricevere segnali deve funzionare.
      */
-    private suspend fun relayMancante(): Boolean {
+    private suspend fun iceDaVerificare(allowDirect: Boolean): CallSession.IceConfig? {
         // La rete si interroga solo se l'opzione è accesa: senza, la risposta
         // non cambierebbe niente e costerebbe una richiesta firmata.
-        if (!settingsRepository.current().forceRelay) return false
-        return RelayGatePolicy.ferma(forceRelay = true, hasRelay = iceServers.resolve().hasRelay, allowDirect = false)
+        if (allowDirect || !settingsRepository.current().forceRelay) return null
+        return iceServers.resolve().let { CallSession.IceConfig(it.iceServers, it.hasRelay) }
     }
+
+    private fun relayMancante(ice: CallSession.IceConfig?): Boolean =
+        ice != null && RelayGatePolicy.ferma(forceRelay = true, hasRelay = ice.hasRelay, allowDirect = false)
 
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -133,7 +143,10 @@ class CallManager @Inject constructor(
         data class Ended(val info: CallSession.EndInfo, val peerPubkey: String, val direction: CallSession.Direction) : Event
     }
 
-    private var session: CallSession? = null
+    @Volatile private var session: CallSession? = null
+
+    /** Sessione a cui si sta già rispondendo: un secondo tocco non fa niente. */
+    @Volatile private var inRisposta: CallSession? = null
 
     /**
      * Call-id per cui SIAMO NOI ad aver annunciato "risposto qui".
@@ -163,23 +176,37 @@ class CallManager @Inject constructor(
         peerPubkey: String,
         requestedType: NipAC.CallType,
         allowDirect: Boolean = false,
-    ) = mutex.withLock {
-        if (session != null) return@withLock
+    ) {
         // Senza identità non c'è pubkey con cui firmare né con cui risolvere il
         // glare: meglio non partire che partire a metà.
-        if (keyManager.getPublicKeyHex() == null) return@withLock
+        val self = keyManager.getPublicKeyHex() ?: return
+        if (!settingsRepository.current().callsEnabled) return
+        if (mutex.withLock { session != null }) return
+        val ice = iceDaVerificare(allowDirect)
+        mutex.withLock { avvia(self, peerPubkey, requestedType, ice) }
+    }
+
+    /** Dentro il mutex. Ricontrolla tutto: durante l'attesa può essere arrivata
+     *  una chiamata, o l'utente può aver cambiato identità. */
+    private suspend fun avvia(
+        self: String,
+        peerPubkey: String,
+        requestedType: NipAC.CallType,
+        ice: CallSession.IceConfig?,
+    ) {
+        if (session != null || keyManager.getPublicKeyHex() != self) return
         val settings = settingsRepository.current()
-        if (!settings.callsEnabled) return@withLock
+        if (!settings.callsEnabled) return
         // Il pulsante video non compare se le videochiamate sono spente, ma il
         // gate sta anche qui: è lo stato delle impostazioni a decidere se la
         // fotocamera può essere richiesta, non la UI.
         val callType =
             if (requestedType == NipAC.CallType.VIDEO && settings.videoCallsEnabled) NipAC.CallType.VIDEO
             else NipAC.CallType.VOICE
-        if (!allowDirect && relayMancante()) {
+        if (relayMancante(ice)) {
             Log.i(TAG, "sempre relay acceso e relay assente: chiamata fermata")
             _state.value = UiState(relayBlocked = RelayBlocked.Out(peerPubkey, callType))
-            return@withLock
+            return
         }
         // Scoperta dei relay del peer mentre l'altro squilla: la offer parte
         // comunque subito, ma answer, candidate e hangup troveranno la cache
@@ -188,7 +215,7 @@ class CallManager @Inject constructor(
         try {
             val s = CallSession.startOutgoing(
                 deps(peerPubkey), events(peerPubkey, CallSession.Direction.OUT, callType), scope,
-                peerPubkey, callType,
+                peerPubkey, callType, ice,
             )
             session = s
             _state.value = UiState(
@@ -248,18 +275,38 @@ class CallManager @Inject constructor(
         return true
     }
 
-    suspend fun accept(allowDirect: Boolean = false) = mutex.withLock {
-        val s = session ?: return@withLock
+    suspend fun accept(allowDirect: Boolean = false) {
+        val s = mutex.withLock {
+            session?.takeIf { it !== inRisposta && it.currentState() == CallSession.State.INCOMING }?.also {
+                inRisposta = it
+                _state.update { st -> st.copy(answering = true) }
+            }
+        } ?: return
+        try {
+            val ice = iceDaVerificare(allowDirect)
+            mutex.withLock { rispondi(s, ice) }
+        } finally {
+            // Solo se è ancora la nostra: nel frattempo può squillare un'altra
+            // chiamata, e il suo stato non si tocca.
+            if (inRisposta === s) {
+                inRisposta = null
+                _state.update { st -> st.copy(answering = false) }
+            }
+        }
+    }
+
+    /** Dentro il mutex. */
+    private suspend fun rispondi(s: CallSession, ice: CallSession.IceConfig?) {
+        // Rifiutata, chiusa o sostituita durante l'attesa.
+        if (session !== s) return
         // Prima di qualunque segnale: rispondere apre la connessione, e da lì il
         // nostro indirizzo arriva a chi chiama. Lo squillo continua sotto il
         // dialogo, e Annulla ci riporta lì.
-        if (!allowDirect && relayMancante()) {
-            if (session !== s) return@withLock
+        if (relayMancante(ice)) {
             Log.i(TAG, "sempre relay acceso e relay assente: risposta fermata")
             _state.value = _state.value.copy(relayBlocked = RelayBlocked.In)
-            return@withLock
+            return
         }
-        if (session !== s) return@withLock
         if (_state.value.relayBlocked != null) _state.value = _state.value.copy(relayBlocked = null)
         // Rispondere azzera il budget di quel chiamante (F-20): una chiamata
         // accettata dice che quella persona e' la benvenuta, e il conto non deve
@@ -269,7 +316,7 @@ class CallManager @Inject constructor(
         // contrario, il tempo del permesso sarebbe tutto tempo in cui il telefono
         // dell'altro dispositivo continua a suonare.
         announce(s.callId)
-        s.accept()
+        s.accept(ice)
     }
 
     suspend fun reject() = mutex.withLock {
