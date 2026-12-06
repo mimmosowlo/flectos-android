@@ -304,7 +304,19 @@ class GroupViewModel @Inject constructor(
     val createError: StateFlow<Boolean> = _createError
 
     /**
-     * Crea il gruppo e chiama [onCreated] SOLO a lavoro finito.
+     * Gruppo appena creato, finché la schermata non ci è entrata.
+     *
+     * Uno stato e non una callback: la lambda catturava il NavController, e dopo
+     * una rotazione (o col NavHost smontato dal blocco) il ViewModel sopravvive
+     * ma quel NavController no.
+     */
+    private val _createdGroupId = MutableStateFlow<String?>(null)
+    val createdGroupId: StateFlow<String?> = _createdGroupId
+
+    fun consumeCreatedGroup() { _createdGroupId.value = null }
+
+    /**
+     * Crea il gruppo e valorizza [createdGroupId] SOLO a lavoro finito.
      *
      * Prima la schermata si chiudeva subito dopo aver lanciato la creazione, e
      * chiudendosi distruggeva questo ViewModel: `viewModelScope` veniva
@@ -318,16 +330,15 @@ class GroupViewModel @Inject constructor(
         memberPubkeys: List<String>,
         groupType: String,
         access: String,
-        onCreated: (groupId: String) -> Unit = {},
     ) {
-        if (_creating.value) return
+        if (_creating.value || _createdGroupId.value != null) return
         _creating.value = true
         _createError.value = false
         viewModelScope.launch {
             try {
                 val group = groupRepository.createGroup(name, picture, memberPubkeys, groupType, access)
                 openGroup(group.groupId)
-                onCreated(group.groupId)
+                _createdGroupId.value = group.groupId
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {

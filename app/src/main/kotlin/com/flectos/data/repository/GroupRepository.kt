@@ -1219,6 +1219,10 @@ class GroupRepository @Inject constructor(
         senderPubkey: String,
         access: String? = null
     ) {
+        if (!UUID_RE.matches(groupId)) {
+            Log.d(TAG, "group_key ignorata: id non valido")
+            return
+        }
         val me = keyManager.getPublicKeyHex()
         // Se l'utente è uscito da questo gruppo, ignora il replay della chiave dai
         // relay (i gift wrap kind:1059 non scadono subito): senza questa guardia il
@@ -1392,7 +1396,9 @@ class GroupRepository @Inject constructor(
         val now = System.currentTimeMillis() / 1000
         // L'id del gruppo è un UUID: qualunque altra cosa viene da un client rotto o
         // da qualcuno che prova a occupare id a caso (audit 2026-12-05, A-SEC-7).
-        if (!UUID_RE.matches(groupId.lowercase())) {
+        // Solo minuscolo, come lo generano web e Android. Convertirlo non servirebbe:
+        // i messaggi del gruppo porterebbero comunque l'id originale.
+        if (!UUID_RE.matches(groupId)) {
             Log.d(TAG, "group_invite ignorato: id non valido")
             return
         }

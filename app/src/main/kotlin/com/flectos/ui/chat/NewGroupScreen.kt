@@ -1,5 +1,6 @@
 package com.flectos.ui.chat
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -37,6 +38,18 @@ fun NewGroupScreen(
     val uploadingPicture by groupViewModel.uploadingPicture.collectAsState()
     val creating by groupViewModel.creating.collectAsState()
     val createError by groupViewModel.createError.collectAsState()
+    val createdGroupId by groupViewModel.createdGroupId.collectAsState()
+    val showExternalAvatars by groupViewModel.showExternalAvatars.collectAsState()
+
+    LaunchedEffect(createdGroupId) {
+        createdGroupId?.let { id ->
+            groupViewModel.consumeCreatedGroup()
+            onCreated(id)
+        }
+    }
+    // Uscire adesso distruggerebbe il ViewModel e troncherebbe la creazione fra il
+    // database e gli inviti: è la stessa corsa di A-UX-2, dal tasto Indietro.
+    BackHandler(enabled = creating) {}
 
     val groupType = if (isLarge) "large" else "small"
     val access = if (isOpen) "open" else "closed"
@@ -47,7 +60,7 @@ fun NewGroupScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.group_create_title)) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = onBack, enabled = !creating) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.common_back))
                     }
                 },
@@ -71,6 +84,7 @@ fun NewGroupScreen(
                 picture = picture,
                 name = name,
                 uploading = uploadingPicture,
+                showExternalAvatars = showExternalAvatars,
                 onPick = { bytes, mime, fileName ->
                     groupViewModel.uploadGroupPicture(bytes, mime, fileName) { url -> if (url != null) picture = url }
                 },
@@ -243,7 +257,7 @@ fun NewGroupScreen(
                 // Si esce dalla schermata solo a gruppo creato: uscendo prima, il
                 // ViewModel veniva distrutto e la creazione troncata (A-UX-2).
                 onClick = {
-                    groupViewModel.createGroup(name, picture, memberPubkeys, groupType, access, onCreated)
+                    groupViewModel.createGroup(name, picture, memberPubkeys, groupType, access)
                 },
                 enabled = canCreate && !creating && !uploadingPicture,
                 modifier = Modifier
@@ -255,7 +269,8 @@ fun NewGroupScreen(
                     CircularProgressIndicator(
                         modifier = Modifier.size(18.dp),
                         strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary,
+                        // Il colore del testo accanto: il pulsante qui è disabilitato.
+                        color = LocalContentColor.current,
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.group_create_in_progress))

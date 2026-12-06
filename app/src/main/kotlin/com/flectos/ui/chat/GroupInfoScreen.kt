@@ -68,6 +68,7 @@ fun GroupInfoScreen(
     var editName by remember { mutableStateOf("") }
     var editPicture by remember { mutableStateOf<String?>(null) }
     val uploadingPicture by groupViewModel.uploadingPicture.collectAsState()
+    val showExternalAvatars by groupViewModel.showExternalAvatars.collectAsState()
 
     // Se openGroup non è già stato chiamato (navigazione diretta), lo chiama qui
     LaunchedEffect(groupId) {
@@ -109,6 +110,7 @@ fun GroupInfoScreen(
                             picture = editPicture,
                             name = editName,
                             uploading = uploadingPicture,
+                            showExternalAvatars = showExternalAvatars,
                             onPick = { b, m, f ->
                                 groupViewModel.uploadGroupPicture(b, m, f) { url -> if (url != null) editPicture = url }
                             },
@@ -141,7 +143,7 @@ fun GroupInfoScreen(
                                 .background(MaterialTheme.colorScheme.primary),
                             contentAlignment = Alignment.Center
                         ) {
-                            if (group.picture != null) {
+                            if (group.picture != null && showExternalAvatars) {
                                 AsyncImage(
                                     model = group.picture,
                                     contentDescription = stringResource(R.string.group_picture),

@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import com.flectos.util.ErroreUi
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,19 +39,33 @@ import kotlinx.coroutines.withContext
  * Selettore foto gruppo: cerchio cliccabile che apre il picker immagini,
  * legge i byte e li passa a `onPick` (l'upload NIP-96 avviene nel ViewModel).
  * Mostra la foto corrente (Coil), lo spinner durante l'upload, o l'iniziale.
+ *
+ * Con [showExternalAvatars] spento la foto remota non si scarica. Quella appena
+ * scelta si vede comunque, dai byte locali: nessun server da contattare.
  */
 @Composable
 fun GroupPicturePicker(
     picture: String?,
     name: String,
     uploading: Boolean,
+    showExternalAvatars: Boolean,
     onPick: (bytes: ByteArray, mimeType: String, fileName: String) -> Unit,
     onRemove: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var readError by remember { mutableStateOf<ErroreUi?>(null) }
+    // Byte scelti e foto che c'era in quel momento: l'anteprima vale solo quando
+    // `picture` è cambiata, cioè a caricamento riuscito.
+    var scelta by remember { mutableStateOf<Pair<ByteArray, String?>?>(null) }
+    val fotoCorrente by rememberUpdatedState(picture)
+    val modello: Any? = when {
+        picture == null -> null
+        scelta != null && scelta?.second != picture -> scelta?.first
+        showExternalAvatars -> picture
+        else -> null
+    }
     val picker = rememberAttachmentPicker(
-        { bytes, mime, name -> readError = null; onPick(bytes, mime, name) },
+        { bytes, mime, name -> readError = null; scelta = bytes to fotoCorrente; onPick(bytes, mime, name) },
         { readError = it }, arrayOf("image/*"),
     )
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = modifier) {
@@ -64,8 +79,8 @@ fun GroupPicturePicker(
         ) {
             when {
                 uploading || picker.reading -> CircularProgressIndicator(modifier = Modifier.size(24.dp), color = Color.White)
-                picture != null -> AsyncImage(
-                    model = picture,
+                modello != null -> AsyncImage(
+                    model = modello,
                     contentDescription = stringResource(R.string.group_picture),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -79,7 +94,7 @@ fun GroupPicturePicker(
         }
         readError?.let { Text(stringResource(it.messaggio), color = MaterialTheme.colorScheme.error) }
         if (picture != null && !uploading) {
-            TextButton(onClick = onRemove) {
+            TextButton(onClick = { scelta = null; onRemove() }) {
                 Text(stringResource(R.string.group_remove_picture), style = MaterialTheme.typography.labelSmall)
             }
         }

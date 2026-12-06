@@ -159,9 +159,15 @@ fun GroupChatScreen(
     // per sempre accanto al messaggio vero (audit 2026-12-05, A-UX-4).
     LaunchedEffect(messages.size, messages.lastOrNull()?.id) { optimisticText = null }
 
-    // Autore di ogni messaggio caricato, per rumorId: serve a dire CHI è citato.
-    val autorePerRumor = remember(messages) {
-        messages.mapNotNull { m -> m.rumorId?.let { it to m.senderPubkey } }.toMap()
+    // Autore di ogni messaggio caricato: serve a dire CHI è citato. Per id E per
+    // rumorId, perché il Tipo A cita il rumorId e il Tipo B (che non ne ha) l'id.
+    val autorePerId = remember(messages) {
+        buildMap {
+            messages.forEach { m ->
+                put(m.id, m.senderPubkey)
+                m.rumorId?.let { put(it, m.senderPubkey) }
+            }
+        }
     }
 
     // Purge periodico dei messaggi effimeri scaduti (NIP-40).
@@ -343,7 +349,7 @@ fun GroupChatScreen(
                         // non si mette un nome piuttosto che metterne uno falso.
                         val replyToSender = when (msg.replyToIsOwn) {
                             true -> stringResource(R.string.chat_you)
-                            false -> msg.replyToId?.let { autorePerRumor[it] }
+                            false -> msg.replyToId?.let { autorePerId[it] }
                                 ?.let { autore -> memberNames[autore] ?: NpubUtils.npubShort(autore) }
                             null -> null
                         }
