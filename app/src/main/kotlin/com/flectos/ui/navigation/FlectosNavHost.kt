@@ -214,7 +214,10 @@ fun FlectosNavHost(
                 dbUnreadable = dbNonApribile,
                 // Il prompt biometrico è una finestra di sistema: aperto durante una
                 // chiamata coprirebbe Rispondi e Riaggancia. Parte a chiamata finita.
-                rimandaPrompt = inChiamata,
+                // Anche a telefono ancora bloccato: a chiamata finita passa un istante
+                // prima che il sistema ci rimetta dietro il blocco, e il prompt si
+                // aprirebbe lì sopra.
+                rimandaPrompt = inChiamata || sopraTelefonoBloccato,
                 onUnlocked = onUnlocked,
                 // Niente navigate: a freddo il NavHost non è composto e lanciava
                 // (A-UX-1). onLockLogout riavvia il processo, che riparte dal login.
