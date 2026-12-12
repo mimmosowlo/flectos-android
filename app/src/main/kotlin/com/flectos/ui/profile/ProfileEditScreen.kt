@@ -38,6 +38,9 @@ fun ProfileEditScreen(onBack: () -> Unit, viewModel: ProfileEditViewModel = hilt
     val uploading by viewModel.uploading.collectAsState()
     val error by viewModel.error.collectAsState()
     val saved by viewModel.saved.collectAsState()
+    val showExternalAvatars by viewModel.showExternalAvatars.collectAsState()
+    val localPicture by viewModel.localPicture.collectAsState()
+    val localBanner by viewModel.localBanner.collectAsState()
 
     // Al salvataggio riuscito torna indietro.
     LaunchedEffect(saved) { if (saved) onBack() }
@@ -81,23 +84,27 @@ fun ProfileEditScreen(onBack: () -> Unit, viewModel: ProfileEditViewModel = hilt
             Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Banner (cliccabile per caricare) + avatar sovrapposto.
-            Box {
+            // Banner (cliccabile per caricare) + avatar sovrapposto senza .offset()
+            // così tutta l'area 64×64dp dell'avatar resta dentro i bounds cliccabili.
+            Box(Modifier.fillMaxWidth().height(142.dp)) {
                 Box(
                     Modifier
+                        .align(Alignment.TopStart)
                         .fillMaxWidth()
                         .height(110.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .clickable { bannerPicker.open() }
                 ) {
                     val banner = fields["banner"]
-                    if (!banner.isNullOrBlank()) {
+                    val bannerModel: Any? = localBanner ?: banner?.takeIf { it.isNotBlank() && showExternalAvatars }
+                    if (bannerModel != null) {
                         AsyncImage(
-                            model = banner,
+                            model = bannerModel,
                             contentDescription = stringResource(R.string.profile_banner),
                             modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     } else {
@@ -114,8 +121,8 @@ fun ProfileEditScreen(onBack: () -> Unit, viewModel: ProfileEditViewModel = hilt
                 }
                 Surface(
                     Modifier
+                        .align(Alignment.BottomStart)
                         .padding(start = 16.dp)
-                        .offset(y = 78.dp)
                         .size(64.dp)
                         .clip(CircleShape)
                         .clickable { picturePicker.open() },
@@ -123,9 +130,10 @@ fun ProfileEditScreen(onBack: () -> Unit, viewModel: ProfileEditViewModel = hilt
                     border = androidx.compose.foundation.BorderStroke(3.dp, MaterialTheme.colorScheme.surface)
                 ) {
                     val pic = fields["picture"]
-                    if (!pic.isNullOrBlank()) {
+                    val picModel: Any? = localPicture ?: pic?.takeIf { it.isNotBlank() && showExternalAvatars }
+                    if (picModel != null) {
                         AsyncImage(
-                            model = pic,
+                            model = picModel,
                             contentDescription = stringResource(R.string.profile_avatar),
                             modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     } else {
@@ -135,7 +143,6 @@ fun ProfileEditScreen(onBack: () -> Unit, viewModel: ProfileEditViewModel = hilt
                     }
                 }
             }
-            Spacer(Modifier.height(24.dp))
 
             error?.let { errore ->
                 Text(

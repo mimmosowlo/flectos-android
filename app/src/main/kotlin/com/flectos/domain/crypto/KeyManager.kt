@@ -262,7 +262,7 @@ class KeyManager @Inject constructor(
      * così non è accessibile senza verifica biometrica hardware.
      */
     fun removeDbPassphrase() {
-        prefs.edit().remove(KEY_DB_PASSPHRASE).apply()
+        prefs.edit().remove(KEY_DB_PASSPHRASE).commit()
     }
 
     /**

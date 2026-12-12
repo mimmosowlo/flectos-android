@@ -57,17 +57,19 @@ class Nip44 @Inject constructor() {
         val (cipherKey, nonce12, hmacKey) = deriveMessageKeys(convKey, nonce)
         return withZeroing(convKey, cipherKey, nonce12, hmacKey) {
             val padded = pad(plaintext)
-            val ciphertext = chaCha20(padded, cipherKey, nonce12)
-            val mac = hmacSha256(hmacKey, nonce + ciphertext)
+            withZeroing(padded) {
+                val ciphertext = chaCha20(padded, cipherKey, nonce12)
+                val mac = hmacSha256(hmacKey, nonce + ciphertext)
 
-            val payload = ByteBuffer.allocate(1 + 32 + ciphertext.size + 32)
-                .put(VERSION)
-                .put(nonce)
-                .put(ciphertext)
-                .put(mac)
-                .array()
+                val payload = ByteBuffer.allocate(1 + 32 + ciphertext.size + 32)
+                    .put(VERSION)
+                    .put(nonce)
+                    .put(ciphertext)
+                    .put(mac)
+                    .array()
 
-            Base64.encodeToString(payload, Base64.NO_WRAP)
+                Base64.encodeToString(payload, Base64.NO_WRAP)
+            }
         }
     }
 
@@ -96,7 +98,7 @@ class Nip44 @Inject constructor() {
             if (!MessageDigest.isEqual(expectedMac, mac)) throw IllegalArgumentException("decryption failed")
 
             val padded = chaCha20(ciphertext, cipherKey, nonce12)
-            unpadOrThrow(padded)
+            withZeroing(padded) { unpadOrThrow(padded) }
         }
     }
 
@@ -109,15 +111,17 @@ class Nip44 @Inject constructor() {
         // convKey è del CHIAMANTE (group key in cache): non si azzera qui.
         return withZeroing(cipherKey, nonce12, hmacKey) {
             val padded = pad(plaintext)
-            val ciphertext = chaCha20(padded, cipherKey, nonce12)
-            val mac = hmacSha256(hmacKey, nonce + ciphertext)
-            val payload = ByteBuffer.allocate(1 + 32 + ciphertext.size + 32)
-                .put(VERSION)
-                .put(nonce)
-                .put(ciphertext)
-                .put(mac)
-                .array()
-            Base64.encodeToString(payload, Base64.NO_WRAP)
+            withZeroing(padded) {
+                val ciphertext = chaCha20(padded, cipherKey, nonce12)
+                val mac = hmacSha256(hmacKey, nonce + ciphertext)
+                val payload = ByteBuffer.allocate(1 + 32 + ciphertext.size + 32)
+                    .put(VERSION)
+                    .put(nonce)
+                    .put(ciphertext)
+                    .put(mac)
+                    .array()
+                Base64.encodeToString(payload, Base64.NO_WRAP)
+            }
         }
     }
 
@@ -134,7 +138,7 @@ class Nip44 @Inject constructor() {
             val expectedMac = hmacSha256(hmacKey, nonce + ciphertext)
             if (!MessageDigest.isEqual(expectedMac, mac)) throw IllegalArgumentException("decryption failed")
             val padded = chaCha20(ciphertext, cipherKey, nonce12)
-            unpadOrThrow(padded)
+            withZeroing(padded) { unpadOrThrow(padded) }
         }
     }
 
@@ -162,18 +166,22 @@ class Nip44 @Inject constructor() {
             else           -> raw.copyOf(32)
         }
 
-        return hkdfExtract(sharedSecret, SALT.toByteArray(Charsets.UTF_8))
+        return withZeroing(raw, sharedSecret) {
+            hkdfExtract(sharedSecret, SALT.toByteArray(Charsets.UTF_8))
+        }
     }
 
     private data class MessageKeys(val cipherKey: ByteArray, val nonce12: ByteArray, val hmacKey: ByteArray)
 
     private fun deriveMessageKeys(convKey: ByteArray, nonce: ByteArray): MessageKeys {
         val expanded = hkdfExpand(convKey, nonce, 76)
-        return MessageKeys(
-            cipherKey = expanded.slice(0..31).toByteArray(),
-            nonce12   = expanded.slice(32..43).toByteArray(),
-            hmacKey   = expanded.slice(44..75).toByteArray()
-        )
+        return withZeroing(expanded) {
+            MessageKeys(
+                cipherKey = expanded.slice(0..31).toByteArray(),
+                nonce12   = expanded.slice(32..43).toByteArray(),
+                hmacKey   = expanded.slice(44..75).toByteArray()
+            )
+        }
     }
 
     /**

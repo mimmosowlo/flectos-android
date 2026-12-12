@@ -25,6 +25,7 @@ class Nip96Uploader @Inject constructor(
 
     companion object {
         const val SERVER = "https://nostr.build/api/v2/upload/files"
+        private const val MAX_RESPONSE_BYTES = 1_048_576L // 1 MiB cap anti-OOM
     }
 
     suspend fun upload(
@@ -50,35 +51,43 @@ class Nip96Uploader @Inject constructor(
                 .post(multipart)
                 .build()
 
-            val response = okHttpClient.newCall(request).execute()
-            if (!response.isSuccessful) {
-                val body = response.body?.string()?.take(200) ?: ""
-                throw Exception("Upload failed: ${response.code} — $body")
-            }
-            val bodyStr = response.body?.string()
-                ?: throw Exception("Empty server response after HTTP ${response.code}")
-            val json = JSONObject(bodyStr)
+            okHttpClient.newCall(request).execute().use { response ->
+                val rawBody = response.body?.source()?.let { src ->
+                    src.request(MAX_RESPONSE_BYTES + 1)
+                    if (src.buffer.size > MAX_RESPONSE_BYTES) {
+                        throw Exception("Server response too large (>1 MiB)")
+                    }
+                    src.readUtf8()
+                }
+                if (!response.isSuccessful) {
+                    val body = rawBody?.take(200) ?: ""
+                    throw Exception("Upload failed: ${response.code} — $body")
+                }
+                val bodyStr = rawBody
+                    ?: throw Exception("Empty server response after HTTP ${response.code}")
+                val json = JSONObject(bodyStr)
 
-            // nostr.build v2: { data: [{ url: '...' }] }
-            val fromData = json.optJSONArray("data")
-                ?.takeIf { it.length() > 0 }
-                ?.getJSONObject(0)
-                ?.optString("url")
-            if (!fromData.isNullOrBlank() && isValidUrl(fromData)) return@withContext fromData
+                // nostr.build v2: { data: [{ url: '...' }] }
+                val fromData = json.optJSONArray("data")
+                    ?.takeIf { it.length() > 0 }
+                    ?.getJSONObject(0)
+                    ?.optString("url")
+                if (!fromData.isNullOrBlank() && isValidUrl(fromData)) return@withContext fromData
 
-            // fallback: { tags: [["url","..."]] } o { nip94_event: { tags: [...] } }
-            val tags = json.optJSONArray("tags")
-                ?: json.optJSONObject("nip94_event")?.optJSONArray("tags")
-            if (tags != null) {
-                for (i in 0 until tags.length()) {
-                    val tag = tags.getJSONArray(i)
-                    if (tag.optString(0) == "url") {
-                        val url = tag.optString(1)
-                        if (isValidUrl(url)) return@withContext url
+                // fallback: { tags: [["url","..."]] } o { nip94_event: { tags: [...] } }
+                val tags = json.optJSONArray("tags")
+                    ?: json.optJSONObject("nip94_event")?.optJSONArray("tags")
+                if (tags != null) {
+                    for (i in 0 until tags.length()) {
+                        val tag = tags.getJSONArray(i)
+                        if (tag.optString(0) == "url") {
+                            val url = tag.optString(1)
+                            if (isValidUrl(url)) return@withContext url
+                        }
                     }
                 }
+                throw Exception("Server response without a valid URL: ${json.toString().take(200)}")
             }
-            throw Exception("Server response without a valid URL: ${json.toString().take(200)}")
         }
 
     private fun isValidUrl(url: String?): Boolean {

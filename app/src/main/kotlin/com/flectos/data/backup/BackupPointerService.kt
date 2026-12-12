@@ -42,6 +42,7 @@ class BackupPointerService @Inject constructor(
     private val wsClient: NostrWebSocketClient,
     private val nip17: Nip17,
     private val keyManager: KeyManager,
+    private val okHttpClient: okhttp3.OkHttpClient,
     private val gson: Gson
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -139,18 +140,20 @@ class BackupPointerService @Inject constructor(
 
     /** Cancella un blob di backup precedente (BUD-02). Best-effort. */
     suspend fun deleteBlob(server: String, sha256: String) {
-        val auth = nip17.createBlossomVerbAuthAny("delete", sha256, server)
+        val cleanServer = server.trim().trimEnd('/')
+        if (!cleanServer.startsWith("https://") || !HEX64.matches(sha256)) return
+        val auth = nip17.createBlossomVerbAuthAny("delete", sha256, cleanServer)
         val authB64 = android.util.Base64.encodeToString(
             gson.toJson(auth).toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP
         )
-        val url = "${server.trimEnd('/')}/$sha256"
+        val url = "$cleanServer/${sha256.lowercase()}"
         val req = okhttp3.Request.Builder()
             .url(url)
             .header("Authorization", "Nostr $authB64")
             .delete()
             .build()
         runCatching {
-            okhttp3.OkHttpClient().newCall(req).execute().use { /* drain */ }
+            okHttpClient.newCall(req).execute().use { /* drain */ }
         }
     }
 

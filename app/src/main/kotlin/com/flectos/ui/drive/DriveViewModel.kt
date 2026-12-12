@@ -87,10 +87,15 @@ class DriveViewModel @Inject constructor(
                 val dir = java.io.File(cacheDir, "drive_preview").apply { mkdirs() }
                 val safe = entry.name.filter { it.isLetterOrDigit() || it == '.' || it == '_' || it == '-' }
                     .takeLast(64).ifEmpty { "file" }
-                val f = java.io.File(dir, safe)
+                val f = java.io.File(dir, "${System.nanoTime()}_$safe")
                 java.io.FileOutputStream(f).use { out -> driveRepository.downloadFile(entry, out) { _, _ -> } }
                 PreviewData(f, categoryOf(entry.mime, entry.name), entry.name, entry.mime.ifBlank { "application/octet-stream" })
-            }.onSuccess { _busy.value = null; _preview.value = it }
+            }.onSuccess { next ->
+                val prev = _preview.value?.file
+                _busy.value = null
+                _preview.value = next
+                if (prev != null && prev != next.file) runCatching { prev.delete() }
+            }
                 .onFailure {
                     _busy.value = null
                     _state.value = DriveUiState.Error(ErroreUi(R.string.drive_preview_failed, it.message))
@@ -98,7 +103,17 @@ class DriveViewModel @Inject constructor(
         }
     }
 
-    fun closePreview() { _preview.value = null }
+    fun closePreview() {
+        val file = _preview.value?.file
+        _preview.value = null
+        if (file != null) runCatching { file.delete() }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        _preview.value?.file?.let { runCatching { it.delete() } }
+        runCatching { java.io.File(context.cacheDir, "drive_preview").deleteRecursively() }
+    }
 
     private fun categoryOf(mime: String, name: String): String {
         val m = mime.lowercase()

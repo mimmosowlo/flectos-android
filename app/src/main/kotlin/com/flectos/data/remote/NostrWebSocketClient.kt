@@ -702,9 +702,9 @@ class NostrRelayConnection(
     }
 }
 
-/** Relay da interrogare con un socket temporaneo: solo wss://, esclusi quelli gia' dell'utente. */
+/** Relay da interrogare con un socket temporaneo: solo wss:// pubblici, esclusi quelli gia' dell'utente. */
 internal fun ephemeralTargets(urls: Collection<String>, mine: Set<String>): List<String> =
-    urls.filter { it.startsWith("wss://") && it !in mine }.distinct()
+    urls.filter { PublicRelayUrl.isSafePublicRelayUrl(it) && it !in mine }.distinct()
 
 @Singleton
 class NostrWebSocketClient @Inject constructor(
@@ -922,7 +922,7 @@ class NostrWebSocketClient @Inject constructor(
         val msg = gson.toJson(listOf("EVENT", event))
         val covered = relayDestinatari(ambitoDelKind(event.kind), userRelays, extraRelays, DISCOVERY_RELAYS)
         val targets = relayUrls
-            .filter { it.startsWith("wss://") }
+            .filter { PublicRelayUrl.isSafePublicRelayUrl(it) }
             // Un discovery nel pool non ha ricevuto publish() dei gift wrap.
             .filterNot { skipAlreadyInPool && it in covered && connections.containsKey(it) }
             .toSet()
@@ -935,7 +935,13 @@ class NostrWebSocketClient @Inject constructor(
                     // connessione esistente, nessuna connessione doppia.
                     existing.send(msg)
                 } else {
-                    launch { publishEphemeral(url, event.id, msg) }
+                    launch {
+                        if (!withContext(Dispatchers.IO) { PublicRelayUrl.resolvesToPublicIp(url) }) {
+                            Log.w(TAG, "[$url] publishTo effimero bloccato: IP non pubblico (A-SEC-10)")
+                            return@launch
+                        }
+                        publishEphemeral(url, event.id, msg)
+                    }
                 }
             }
         }
@@ -1117,11 +1123,15 @@ class NostrWebSocketClient @Inject constructor(
         )
         val subId = "nip65-prof-${target.take(8)}-${System.currentTimeMillis()}"
         val msg = gson.toJson(listOf("REQ", subId, filter))
-        val cleaned = urls.filter { it.startsWith("wss://") }.distinct()
+        val cleaned = urls.filter { PublicRelayUrl.isSafePublicRelayUrl(it) }.distinct()
         if (cleaned.isEmpty()) return
         coroutineScope {
             cleaned.forEach { url ->
                 launch {
+                    if (!withContext(Dispatchers.IO) { PublicRelayUrl.resolvesToPublicIp(url) }) {
+                        Log.w(TAG, "[$url] fetchProfileEphemeral bloccato: IP non pubblico (A-SEC-10)")
+                        return@launch
+                    }
                     fetchEphemeralOne(url, subId, msg) { event ->
                         // Solo il kind:0 di chi abbiamo chiesto: il relay è scelto da
                         // terzi (NIP-65) e qualunque altro evento firmato finiva nel
@@ -1147,7 +1157,15 @@ class NostrWebSocketClient @Inject constructor(
         val msg = gson.toJson(listOf("REQ", subId, filter))
         val found = java.util.concurrent.ConcurrentLinkedQueue<NostrEvent>()
         coroutineScope {
-            targets.forEach { url -> launch { fetchEphemeralOne(url, subId, msg) { found.add(it) } } }
+            targets.forEach { url ->
+                launch {
+                    if (!withContext(Dispatchers.IO) { PublicRelayUrl.resolvesToPublicIp(url) }) {
+                        Log.w(TAG, "[$url] fetchEphemeral bloccato: IP non pubblico (A-SEC-10)")
+                        return@launch
+                    }
+                    fetchEphemeralOne(url, subId, msg) { found.add(it) }
+                }
+            }
         }
         return found.toList()
     }

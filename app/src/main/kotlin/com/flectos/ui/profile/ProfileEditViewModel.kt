@@ -7,8 +7,10 @@ import com.flectos.data.remote.Nip96Uploader
 import com.flectos.data.repository.ProfileRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -47,6 +49,18 @@ class ProfileEditViewModel @Inject constructor(
     private val _saved = MutableStateFlow(false)
     val saved: StateFlow<Boolean> = _saved
 
+    // Rispetta il gate privacy "Mostra avatar esterni": se spento, non scarica
+    // foto/banner remoti dal server che li ospita; mostra solo le immagini appena
+    // scelte dal telefono (in memoria locale).
+    val showExternalAvatars: StateFlow<Boolean> = relayRepository.showExternalAvatars
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    private val _localPicture = MutableStateFlow<ByteArray?>(null)
+    val localPicture: StateFlow<ByteArray?> = _localPicture
+
+    private val _localBanner = MutableStateFlow<ByteArray?>(null)
+    val localBanner: StateFlow<ByteArray?> = _localBanner
+
     init {
         viewModelScope.launch {
             _fields.value = profileRepository.getSelfProfileMeta()
@@ -67,6 +81,8 @@ class ProfileEditViewModel @Inject constructor(
             try {
                 val url = nip96.upload(bytes, mimeType, fileName, relayRepository.uploadServer.first())
                 setField(field, url)
+                if (field == "picture") _localPicture.value = bytes
+                else if (field == "banner") _localBanner.value = bytes
             } catch (e: Exception) {
                 _error.value = ErroreUi(R.string.profile_error_upload)
             } finally {
