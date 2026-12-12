@@ -3,6 +3,7 @@ package com.flectos.ui.calls
 import android.Manifest
 import android.content.pm.PackageManager
 import android.media.AudioDeviceInfo
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -53,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
@@ -157,6 +159,8 @@ private fun CallError(errore: ErroreUi, onDismiss: () -> Unit) {
 
 @Composable
 private fun IncomingCall(vm: CallViewModel, peerName: String, video: Boolean, answering: Boolean) {
+    // Impedisce al tasto Indietro di navigare sotto lo squillo in arrivo.
+    BackHandler(enabled = true) {}
     // I permessi si chiedono all'ACCETTAZIONE, non all'arrivo dello squillo: un
     // dialogo di sistema che compare da solo mentre il telefono suona è
     // incomprensibile, e soprattutto aprire il microfono prima che l'utente
@@ -227,6 +231,21 @@ private fun IncomingCall(vm: CallViewModel, peerName: String, video: Boolean, an
 
 @Composable
 private fun ActiveCall(vm: CallViewModel, state: CallManager.UiState, peerName: String) {
+    // Impedisce al tasto Indietro di navigare via durante una chiamata attiva.
+    BackHandler(enabled = true) {}
+
+    var elapsedSeconds by remember { mutableStateOf(0L) }
+    LaunchedEffect(state.status) {
+        if (state.status == CallSession.State.CONNECTED) {
+            val start = android.os.SystemClock.elapsedRealtime()
+            while (true) {
+                elapsedSeconds = ((android.os.SystemClock.elapsedRealtime() - start) / 1_000L).coerceAtLeast(0L)
+                kotlinx.coroutines.delay(1_000L)
+            }
+        } else {
+            elapsedSeconds = 0L
+        }
+    }
     val impostazioni by vm.settings.collectAsState()
     val localVideo by vm.localVideo.collectAsState()
     val remoteTrack by vm.remoteTrack.collectAsState()
@@ -288,6 +307,18 @@ private fun ActiveCall(vm: CallViewModel, state: CallManager.UiState, peerName: 
                     mirror = false,
                     modifier = Modifier.fillMaxSize(),
                 )
+                // Scrim superiore per mantenere leggibili nome, durata e indicatore relay su video chiaro.
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(200.dp)
+                        .align(Alignment.TopCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Black.copy(alpha = 0.65f), Color.Transparent)
+                            )
+                        )
+                )
             }
 
             Column(
@@ -308,10 +339,11 @@ private fun ActiveCall(vm: CallViewModel, state: CallManager.UiState, peerName: 
                     when (state.status) {
                         CallSession.State.OFFERING -> stringResource(R.string.call_state_dialing)
                         CallSession.State.CONNECTING -> stringResource(R.string.call_state_connecting)
+                        CallSession.State.CONNECTED -> formatCallElapsed(elapsedSeconds)
                         else -> stringResource(R.string.call_state_connected)
                     },
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.7f),
+                    color = Color.White.copy(alpha = 0.85f),
                 )
                 if (avvisoVideo) {
                     Spacer(Modifier.height(8.dp))
@@ -485,7 +517,12 @@ private fun RoundAction(
                 .size(64.dp)
                 .clip(CircleShape)
                 .background(background.copy(alpha = if (enabled) background.alpha else background.alpha / 2))
-                .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = onLongClick),
+                .combinedClickable(
+                enabled = enabled,
+                role = androidx.compose.ui.semantics.Role.Button,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(28.dp))
@@ -493,4 +530,11 @@ private fun RoundAction(
         Spacer(Modifier.height(8.dp))
         Text(label, style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.8f))
     }
+}
+
+private fun formatCallElapsed(seconds: Long): String {
+    val h = seconds / 3600
+    val m = (seconds % 3600) / 60
+    val s = seconds % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%02d:%02d".format(m, s)
 }

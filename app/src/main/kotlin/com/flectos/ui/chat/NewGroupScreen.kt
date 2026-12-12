@@ -74,6 +74,7 @@ fun NewGroupScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .imePadding()
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -228,7 +229,7 @@ fun NewGroupScreen(
                                 )
                                 IconButton(
                                     onClick = { memberPubkeys = memberPubkeys - pubkey },
-                                    modifier = Modifier.size(32.dp)
+                                    modifier = Modifier.size(48.dp)
                                 ) {
                                     Icon(
                                         Icons.Default.Close,
@@ -262,7 +263,6 @@ fun NewGroupScreen(
                 enabled = canCreate && !creating && !uploadingPicture,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
                     .padding(bottom = 16.dp)
             ) {
                 if (creating) {

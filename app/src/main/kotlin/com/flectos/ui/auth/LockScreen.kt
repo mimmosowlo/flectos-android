@@ -6,6 +6,8 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -88,8 +90,12 @@ fun LockScreen(
                 context = context,
                 cipher = cipher,
                 onSuccess = { authenticatedCipher ->
-                    val passphrase = viewModel.decryptPassphrase(ciphertext, authenticatedCipher)
-                    onUnlocked(passphrase)
+                    runCatching { viewModel.decryptPassphrase(ciphertext, authenticatedCipher) }
+                        .onSuccess { passphrase -> onUnlocked(passphrase) }
+                        .onFailure {
+                            authError = stringResources.getString(R.string.lock_biometric_failed)
+                            keyInvalidated = true
+                        }
                 },
                 onError = { error -> authError = error }
             )
@@ -103,13 +109,16 @@ fun LockScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(MaterialTheme.colorScheme.background)
+            .systemBarsPadding(),
         contentAlignment = Alignment.Center
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(20.dp),
-            modifier = Modifier.padding(horizontal = 32.dp)
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 32.dp, vertical = 24.dp)
         ) {
             Text("⚡", fontSize = 64.sp)
             Text(

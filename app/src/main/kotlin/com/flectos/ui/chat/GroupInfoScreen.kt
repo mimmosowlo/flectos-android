@@ -36,6 +36,7 @@ import android.widget.Toast
 fun GroupInfoScreen(
     groupId: String,
     onBack: () -> Unit,
+    onLeftGroup: () -> Unit = onBack,
     groupViewModel: GroupViewModel = hiltViewModel()
 ) {
     val groupActionError by groupViewModel.groupActionError.collectAsState()
@@ -64,6 +65,7 @@ fun GroupInfoScreen(
     val isAdmin = myRole == "admin"
 
     var showLeaveConfirm by remember { mutableStateOf(false) }
+    var memberToRemove by remember { mutableStateOf<Pair<String, String>?>(null) }
     var editingMeta by remember { mutableStateOf(false) }
     var editName by remember { mutableStateOf("") }
     var editPicture by remember { mutableStateOf<String?>(null) }
@@ -345,9 +347,10 @@ fun GroupInfoScreen(
                         }
                         // Gli admin possono rimuovere i non-admin (esclusi se stessi)
                         if (isAdmin && member.role != "admin" && member.pubkey != myPubkey) {
+                            val memberLabel = memberNames[member.pubkey] ?: NpubUtils.npubShort(member.pubkey)
                             IconButton(
-                                onClick = { groupViewModel.removeMember(member.pubkey) },
-                                modifier = Modifier.size(36.dp)
+                                onClick = { memberToRemove = member.pubkey to memberLabel },
+                                modifier = Modifier.size(48.dp)
                             ) {
                                 Icon(
                                     Icons.Default.Delete,
@@ -366,7 +369,7 @@ fun GroupInfoScreen(
                 }
             }
 
-            // Bottone "Esci dal gruppo"
+            // Bottone "Esci dal gruppo" (Scaffold gestisce già il padding inferiore)
             Button(
                 onClick = { showLeaveConfirm = true },
                 colors = ButtonDefaults.buttonColors(
@@ -375,12 +378,32 @@ fun GroupInfoScreen(
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 16.dp)
             ) {
                 Text(stringResource(R.string.conv_leave_group_title))
             }
         }
+    }
+
+    memberToRemove?.let { (pubkey, memberLabel) ->
+        AlertDialog(
+            onDismissRequest = { memberToRemove = null },
+            title = { Text(stringResource(R.string.group_remove_member)) },
+            text = { Text(memberLabel) },
+            confirmButton = {
+                TextButton(onClick = {
+                    memberToRemove = null
+                    groupViewModel.removeMember(pubkey)
+                }) {
+                    Text(stringResource(R.string.common_remove), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { memberToRemove = null }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            }
+        )
     }
 
     if (showLeaveConfirm) {
@@ -391,7 +414,7 @@ fun GroupInfoScreen(
             confirmButton = {
                 TextButton(onClick = {
                     showLeaveConfirm = false
-                    groupViewModel.leaveGroup(onBack)
+                    groupViewModel.leaveGroup(onLeftGroup)
                 }) {
                     Text(stringResource(R.string.conv_leave), color = MaterialTheme.colorScheme.error)
                 }

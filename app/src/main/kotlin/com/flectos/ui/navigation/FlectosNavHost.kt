@@ -61,9 +61,9 @@ fun FlectosNavHost(
         if (target != null && isLoggedIn && navigabile) {
             val isGroupId = target.matches(Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"))
             if (isGroupId) {
-                navController.navigate("group/$target")
+                navController.navigate("group/$target") { launchSingleTop = true }
             } else {
-                navController.navigate("chat/$target")
+                navController.navigate("chat/$target") { launchSingleTop = true }
             }
             onChatOpened()
         }
@@ -182,7 +182,8 @@ fun FlectosNavHost(
                     val groupId = backStackEntry.arguments?.getString("groupId") ?: return@composable
                     GroupInfoScreen(
                         groupId = groupId,
-                        onBack = { navController.popBackStack() }
+                        onBack = { navController.popBackStack() },
+                        onLeftGroup = { navController.popBackStack("home", inclusive = false) }
                     )
                 }
 

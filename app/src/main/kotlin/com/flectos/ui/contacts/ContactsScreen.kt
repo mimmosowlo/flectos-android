@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -22,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -99,6 +101,7 @@ fun ContactsScreen(
                     )
                 }
             } else {
+                var contactToRemove by remember { mutableStateOf<Pair<String, String>?>(null) }
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
                     items(contacts, key = { it.pubkey }) { c ->
                         Row(
@@ -123,7 +126,7 @@ fun ContactsScreen(
                                 overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.bodyLarge
                             )
-                            IconButton(onClick = { viewModel.removeContact(c.pubkey) }) {
+                            IconButton(onClick = { contactToRemove = c.pubkey to c.displayName }) {
                                 Icon(
                                     Icons.Default.Delete, stringResource(R.string.common_remove),
                                     tint = MaterialTheme.colorScheme.error
@@ -131,6 +134,26 @@ fun ContactsScreen(
                             }
                         }
                     }
+                }
+                contactToRemove?.let { (pubkey, label) ->
+                    AlertDialog(
+                        onDismissRequest = { contactToRemove = null },
+                        title = { Text(stringResource(R.string.common_remove)) },
+                        text = { Text(label) },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                contactToRemove = null
+                                viewModel.removeContact(pubkey)
+                            }) {
+                                Text(stringResource(R.string.common_remove), color = MaterialTheme.colorScheme.error)
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { contactToRemove = null }) {
+                                Text(stringResource(R.string.common_cancel))
+                            }
+                        }
+                    )
                 }
             }
         }

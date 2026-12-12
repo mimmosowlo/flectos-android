@@ -22,10 +22,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import coil3.compose.AsyncImage
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
 import com.flectos.R
 import com.flectos.data.local.entities.MessageEntity
 import com.flectos.util.ErroreUi
 import com.flectos.util.SafeMime
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Rendering dei media E2EE (kind:15). Scarica il ciphertext, verifica l'hash e
@@ -45,14 +49,21 @@ internal fun DecryptedMediaContent(
     val stringResources = LocalResources.current
     var consented by remember(message.id) { mutableStateOf(isOwn) }
     var bytes by remember(message.id) { mutableStateOf<ByteArray?>(null) }
+    var cachedPath by remember(message.id) { mutableStateOf<String?>(null) }
     var errore by remember(message.id) { mutableStateOf<ErroreUi?>(null) }
     var loading by remember(message.id) { mutableStateOf(false) }
+    var retryTick by remember(message.id) { mutableIntStateOf(0) }
 
-    LaunchedEffect(message.id, consented) {
-        if (!consented || bytes != null) return@LaunchedEffect
+    LaunchedEffect(message.id, consented, retryTick) {
+        if (!consented || cachedPath != null) return@LaunchedEffect
         loading = true; errore = null
         try {
-            bytes = onDecryptMedia(message)
+            val decrypted = bytes ?: onDecryptMedia(message).also { bytes = it }
+            val ext = when (message.mediaType) { "image" -> "img"; "audio" -> "m4a"; "video" -> "mp4"; else -> "bin" }
+            // Scrittura su file di cache fuori dal Main thread (A-UX-8).
+            cachedPath = withContext(Dispatchers.IO) {
+                writeEncryptedMediaCache(context, message.id, decrypted, ext)
+            }
         } catch (e: Throwable) {
             // `Throwable` e non `Exception`: un media enorme fa OutOfMemoryError,
             // che è un Error e non veniva catturato — l'app spariva al tap su un
@@ -73,12 +84,19 @@ internal fun DecryptedMediaContent(
 
     val erroreCorrente = errore
     when {
-        erroreCorrente != null -> Text(
-            "⚠️ " + (erroreCorrente.dettaglio ?: stringResource(erroreCorrente.messaggio)),
-            color = MaterialTheme.colorScheme.error,
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(bottom = 4.dp)
-        )
+        erroreCorrente != null -> Column(modifier = Modifier.padding(bottom = 4.dp)) {
+            Text(
+                "⚠️ " + (erroreCorrente.dettaglio ?: stringResource(erroreCorrente.messaggio)),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            TextButton(
+                onClick = { retryTick++ },
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+            ) {
+                Text(stringResource(R.string.common_retry), style = MaterialTheme.typography.labelMedium)
+            }
+        }
         !consented -> {
             val label = when (message.mediaType) {
                 "image" -> stringResource(R.string.chat_load_image)
@@ -93,19 +111,14 @@ internal fun DecryptedMediaContent(
                 )
             }
         }
-        loading || bytes == null -> Text(
+        loading -> Text(
             "🔐 " + stringResource(R.string.chat_decrypting),
             color = textColor.copy(alpha = 0.7f),
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(bottom = 4.dp)
         )
         else -> {
-            val data = bytes!!
-            // Scriviamo il blob decifrato in un file di cache e passiamo il File ai
-            // renderer: Coil supporta il model File, MediaPlayer un path locale.
-            // Evita di dipendere dal supporto (incerto) di Coil per il ByteArray grezzo.
-            val ext = when (message.mediaType) { "image" -> "img"; "audio" -> "m4a"; "video" -> "mp4"; else -> "bin" }
-            val path = remember(message.id) { writeEncryptedMediaCache(context, message.id, data, ext) }
+            val path = cachedPath
             when {
                 path == null -> Text(
                     "⚠️ " + stringResource(R.string.chat_media_unavailable),
@@ -113,7 +126,11 @@ internal fun DecryptedMediaContent(
                     style = MaterialTheme.typography.bodySmall
                 )
                 message.mediaType == "image" -> AsyncImage(
-                    model = java.io.File(path),
+                    model = ImageRequest.Builder(context)
+                        .data(java.io.File(path))
+                        // Non duplicare su disk cache Coil un'immagine E2EE già decifrata.
+                        .diskCachePolicy(CachePolicy.DISABLED)
+                        .build(),
                     contentDescription = stringResource(R.string.chat_image),
                     modifier = Modifier
                         .fillMaxWidth()

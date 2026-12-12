@@ -14,6 +14,7 @@ import com.flectos.domain.crypto.KeyPair
 import com.flectos.domain.crypto.Nip46SignerManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -160,7 +161,11 @@ class LoginViewModel @Inject constructor(
         }
     }
 
+    private var nostrConnectJob: Job? = null
+
     fun clearError() {
+        nostrConnectJob?.cancel()
+        nostrConnectJob = null
         _uiState.value = LoginUiState.Idle
     }
 
@@ -189,25 +194,24 @@ class LoginViewModel @Inject constructor(
     // ── NIP-46 nostrconnect:// ────────────────────────────────────────────────
 
     fun startNostrConnect() {
-        viewModelScope.launch {
+        nostrConnectJob?.cancel()
+        nostrConnectJob = viewModelScope.launch {
             _uiState.value = LoginUiState.Loading
             runCatching { nip46Signer.startNostrConnect() }
                 .onSuccess { (uri, pubkeyDeferred) ->
                     _uiState.value = LoginUiState.NostrConnectUri(uri)
-                    // Aspetta il signer in background
-                    launch {
-                        runCatching { pubkeyDeferred.await() }
-                            .onSuccess { pubkey ->
-                                onLoginSuccess(KeyPair(publicKeyHex = pubkey, privateKeyHex = null))
+                    // Aspetta il signer: legato a nostrConnectJob, quindi clearError() lo annulla.
+                    runCatching { pubkeyDeferred.await() }
+                        .onSuccess { pubkey ->
+                            onLoginSuccess(KeyPair(publicKeyHex = pubkey, privateKeyHex = null))
+                        }
+                        .onFailure { e ->
+                            if (_uiState.value is LoginUiState.NostrConnectUri) {
+                                Log.w(TAG, "nostrconnect fallita", e)
+                                _uiState.value =
+                                    LoginUiState.Error(R.string.auth_error_nostrconnect)
                             }
-                            .onFailure { e ->
-                                if (_uiState.value is LoginUiState.NostrConnectUri) {
-                                    Log.w(TAG, "nostrconnect fallita", e)
-                                    _uiState.value =
-                                        LoginUiState.Error(R.string.auth_error_nostrconnect)
-                                }
-                            }
-                    }
+                        }
                 }
                 .onFailure { e ->
                     Log.w(TAG, "avvio nostrconnect fallito", e)

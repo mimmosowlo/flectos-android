@@ -707,7 +707,7 @@ private fun MessageBubble(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(8.dp))
-                                    .clickable { uriHandler.openUri(url) }
+                                    .clickable { runCatching { uriHandler.openUri(url) } }
                                     .padding(bottom = 4.dp)
                             )
                         } else {
@@ -719,7 +719,7 @@ private fun MessageBubble(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(8.dp))
-                                        .clickable { uriHandler.openUri(url) }
+                                        .clickable { runCatching { uriHandler.openUri(url) } }
                                         .padding(bottom = 4.dp)
                                 )
                             } else {
@@ -762,7 +762,7 @@ private fun MessageBubble(
                                     else MaterialTheme.colorScheme.surfaceVariant,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { uriHandler.openUri(url) }
+                                .clickable { runCatching { uriHandler.openUri(url) } }
                                 .padding(bottom = 4.dp)
                         ) {
                             Row(

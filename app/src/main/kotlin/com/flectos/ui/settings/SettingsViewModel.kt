@@ -286,12 +286,16 @@ class SettingsViewModel @Inject constructor(
      */
     fun completeBiometricEnable(authenticatedCipher: Cipher) {
         viewModelScope.launch {
-            val passphrase = keyManager.getOrCreateDbPassphrase()
-            val ciphertext = authenticatedCipher.doFinal(passphrase)
-            val iv         = authenticatedCipher.iv
-            biometricRepository.setEncryptedPassphrase(ciphertext, iv)
-            biometricRepository.setEnabled(true)
-            keyManager.removeDbPassphrase()
+            runCatching {
+                val passphrase = keyManager.getOrCreateDbPassphrase()
+                val ciphertext = authenticatedCipher.doFinal(passphrase)
+                val iv         = authenticatedCipher.iv
+                biometricRepository.setEncryptedPassphrase(ciphertext, iv)
+                biometricRepository.setEnabled(true)
+                keyManager.removeDbPassphrase()
+            }.onFailure { e ->
+                android.util.Log.w("SettingsVM", "completeBiometricEnable fallito", e)
+            }
         }
     }
 
@@ -317,12 +321,16 @@ class SettingsViewModel @Inject constructor(
      */
     fun completeDisableBiometric(authenticatedCipher: Cipher) {
         viewModelScope.launch {
-            val (ciphertext, _) = biometricRepository.getEncryptedPassphrase() ?: return@launch
-            val passphrase = authenticatedCipher.doFinal(ciphertext)
-            keyManager.restoreDbPassphrase(passphrase)
-            biometricRepository.clearEncryptedPassphrase()
-            biometricRepository.setEnabled(false)
-            biometricKeyManager.deleteKey()
+            runCatching {
+                val (ciphertext, _) = biometricRepository.getEncryptedPassphrase() ?: return@launch
+                val passphrase = authenticatedCipher.doFinal(ciphertext)
+                keyManager.restoreDbPassphrase(passphrase)
+                biometricRepository.clearEncryptedPassphrase()
+                biometricRepository.setEnabled(false)
+                biometricKeyManager.deleteKey()
+            }.onFailure { e ->
+                android.util.Log.w("SettingsVM", "completeDisableBiometric fallito", e)
+            }
         }
     }
 
