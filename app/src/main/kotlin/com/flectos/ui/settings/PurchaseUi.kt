@@ -28,6 +28,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -104,10 +108,13 @@ fun InvoicePane(bolt11: String, amountSat: Long?, context: Context, onDismiss: (
     )
     Spacer(Modifier.height(14.dp))
 
-    val qr = remember(bolt11) { generateInvoiceQr("lightning:$bolt11", 512) }
-    if (qr != null) {
+    val qr by produceState<Bitmap?>(initialValue = null, key1 = bolt11) {
+        value = withContext(Dispatchers.Default) { generateInvoiceQr("lightning:$bolt11", 512) }
+    }
+    val qrBmp = qr
+    if (qrBmp != null) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-            Image(bitmap = qr.asImageBitmap(), contentDescription = stringResource(R.string.settings_qr_invoice), modifier = Modifier.size(220.dp))
+            Image(bitmap = qrBmp.asImageBitmap(), contentDescription = stringResource(R.string.settings_qr_invoice), modifier = Modifier.size(220.dp))
         }
         Spacer(Modifier.height(14.dp))
     }
@@ -165,8 +172,12 @@ fun InvoicePane(bolt11: String, amountSat: Long?, context: Context, onDismiss: (
 
 private fun generateInvoiceQr(content: String, size: Int): Bitmap? = runCatching {
     val bits = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, size, size)
+    val pixels = IntArray(size * size) { idx ->
+        val x = idx % size
+        val y = idx / size
+        if (bits[x, y]) Color.BLACK else Color.WHITE
+    }
     Bitmap.createBitmap(size, size, Bitmap.Config.RGB_565).also { bmp ->
-        for (x in 0 until size) for (y in 0 until size)
-            bmp.setPixel(x, y, if (bits[x, y]) Color.BLACK else Color.WHITE)
+        bmp.setPixels(pixels, 0, size, 0, 0, size, size)
     }
 }.getOrNull()

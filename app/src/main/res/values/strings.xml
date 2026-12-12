@@ -997,6 +997,12 @@
     <string name="settings_notif_autostart_stopped">The last time Flectos was closed, Android stopped it completely: until you reopen it, notifications cannot arrive.</string>
     <string name="settings_notif_autostart_desc">On this phone, swiping Flectos away from recent apps can stop it completely, and then notifications no longer arrive. Allow auto-start (or background activity) for Flectos. If the setting is not on the next screen, look under “Battery usage”.</string>
     <string name="settings_notif_autostart_open">Open settings</string>
+    <string name="call_audio_earpiece">Earpiece</string>
+    <string name="call_audio_speaker">Speaker</string>
+    <string name="call_audio_headset">Headphones</string>
+    <string name="call_audio_usb_headset">USB headphones</string>
+    <string name="call_audio_hearing_aid">Hearing aid</string>
+    <string name="location_default_label">Location</string>
 </resources>
 
 

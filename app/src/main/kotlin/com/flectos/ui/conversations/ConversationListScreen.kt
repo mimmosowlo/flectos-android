@@ -833,6 +833,7 @@ fun ProfileAvatar(
             AsyncImage(
                 model = pictureUrl,
                 contentDescription = stringResource(R.string.conv_avatar_of, displayName),
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                 modifier = Modifier.size(size).clip(CircleShape),
                 onError = { imgError = true }
             )

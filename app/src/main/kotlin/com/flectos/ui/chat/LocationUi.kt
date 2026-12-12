@@ -174,6 +174,7 @@ fun LocationCard(content: String, isOwn: Boolean, textColor: Color) {
     val fill = ring.copy(alpha = 0.15f)
     val grid = textColor.copy(alpha = 0.12f)
     val radiusLabel = geo.uncertainty?.let { formatRadius(it) }
+    val defaultLocationLabel = stringResource(R.string.location_default_label)
 
     Surface(
         shape = MaterialTheme.shapes.medium,
@@ -185,7 +186,7 @@ fun LocationCard(content: String, isOwn: Boolean, textColor: Color) {
             .clickable {
                 val lat = String.format(Locale.US, "%.6f", geo.lat)
                 val lon = String.format(Locale.US, "%.6f", geo.lon)
-                val q = Uri.encode(label ?: "Posizione")
+                val q = Uri.encode(label ?: defaultLocationLabel)
                 val uri = Uri.parse("geo:$lat,$lon?q=$lat,$lon($q)")
                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
             }

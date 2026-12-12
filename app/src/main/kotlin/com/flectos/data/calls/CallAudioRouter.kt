@@ -257,8 +257,8 @@ class CallAudioRouter @Inject constructor(
             @Suppress("DEPRECATION")
             val speakerAcceso = runCatching { am.isSpeakerphoneOn }.getOrDefault(false)
             val lista = listOf(
-                AudioOut(-1, AudioDeviceInfo.TYPE_BUILTIN_EARPIECE, "Auricolare"),
-                AudioOut(-2, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, "Vivavoce"),
+                AudioOut(-1, AudioDeviceInfo.TYPE_BUILTIN_EARPIECE, context.getString(R.string.call_audio_earpiece)),
+                AudioOut(-2, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER, context.getString(R.string.call_audio_speaker)),
             )
             _devices.value = lista
             _selected.value = if (speakerAcceso) lista[1] else lista[0]
@@ -276,12 +276,12 @@ class CallAudioRouter @Inject constructor(
     }
 
     private fun etichetta(type: Int, nome: String?): String = when (type) {
-        AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "Auricolare"
-        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Vivavoce"
+        AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> context.getString(R.string.call_audio_earpiece)
+        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> context.getString(R.string.call_audio_speaker)
         AudioDeviceInfo.TYPE_WIRED_HEADSET,
-        AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "Cuffie"
-        AudioDeviceInfo.TYPE_USB_HEADSET -> "Cuffie USB"
-        AudioDeviceInfo.TYPE_HEARING_AID -> "Apparecchio acustico"
+        AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> context.getString(R.string.call_audio_headset)
+        AudioDeviceInfo.TYPE_USB_HEADSET -> context.getString(R.string.call_audio_usb_headset)
+        AudioDeviceInfo.TYPE_HEARING_AID -> context.getString(R.string.call_audio_hearing_aid)
         // Il nome del prodotto è quello che l'utente riconosce ("WF-1000XM5"),
         // molto più utile della parola "Bluetooth".
         AudioDeviceInfo.TYPE_BLUETOOTH_SCO,

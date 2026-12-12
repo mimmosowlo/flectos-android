@@ -389,11 +389,16 @@ private fun NostrConnectTab(
                 enabled = uiState !is LoginUiState.Loading
             ) { Text(stringResource(R.string.auth_nostrconnect_generate)) }
         } else {
-            // QR code
-            val qrBitmap = remember(ncUri) { generateQrBitmap(ncUri, 512) }
-            if (qrBitmap != null) {
+            // QR code generato fuori dal Main thread (A-UX-8)
+            val qrBitmap by produceState<android.graphics.Bitmap?>(initialValue = null, key1 = ncUri) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    generateQrBitmap(ncUri, 512)
+                }
+            }
+            val bmp = qrBitmap
+            if (bmp != null) {
                 Image(
-                    bitmap = qrBitmap.asImageBitmap(),
+                    bitmap = bmp.asImageBitmap(),
                     contentDescription = stringResource(R.string.auth_nostrconnect_qr),
                     modifier = Modifier
                         .size(200.dp)
@@ -459,10 +464,13 @@ private fun NewIdentityBackupScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .padding(24.dp),
+            .systemBarsPadding(),
         contentAlignment = Alignment.Center
     ) {
         Column(
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
@@ -639,7 +647,7 @@ private fun BrandButton(
                 if (enabled) FlectosBrand.gradient()
                 else androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.surfaceVariant)
             )
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
             .heightIn(min = 52.dp)
             .padding(horizontal = 20.dp),
         contentAlignment = Alignment.Center,

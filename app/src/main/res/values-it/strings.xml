@@ -923,6 +923,12 @@
     <string name="settings_notif_autostart_stopped">L’ultima volta che Flectos è stata chiusa, Android l’ha fermata del tutto: finché non la riapri, le notifiche non possono arrivare.</string>
     <string name="settings_notif_autostart_desc">Su questo telefono, togliere Flectos dalle app recenti può fermarla del tutto, e allora le notifiche non arrivano più. Consenti a Flectos l’avvio automatico (o l’attività in background). Se l’opzione non è nella schermata successiva, cercala sotto “Utilizzo batteria”.</string>
     <string name="settings_notif_autostart_open">Apri impostazioni</string>
+    <string name="call_audio_earpiece">Auricolare</string>
+    <string name="call_audio_speaker">Vivavoce</string>
+    <string name="call_audio_headset">Cuffie</string>
+    <string name="call_audio_usb_headset">Cuffie USB</string>
+    <string name="call_audio_hearing_aid">Apparecchio acustico</string>
+    <string name="location_default_label">Posizione</string>
 </resources>
 
 
