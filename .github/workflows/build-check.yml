@@ -118,6 +118,36 @@ jobs:
       - name: Build release (non firmata, per far girare R8)
         run: ./gradlew assembleRelease --no-daemon --build-cache
 
+      # Guardrail Play Store / F-Droid: REQUEST_INSTALL_PACKAGES deve comparire
+      # SOLO nei manifest delle varianti directPlay e directFoss, MAI in play o foss.
+      - name: Verify store manifests have no REQUEST_INSTALL_PACKAGES
+        run: |
+          set -euo pipefail
+          for v in playRelease fossRelease; do
+            m="app/build/intermediates/merged_manifest/$v/process${v^}MainManifest/AndroidManifest.xml"
+            test -f "$m" || { echo "::error::Manifest mancante: $m"; exit 1; }
+            if grep -q "REQUEST_INSTALL_PACKAGES" "$m"; then
+              echo "::error::REQUEST_INSTALL_PACKAGES presente nel manifest store $v!"
+              exit 1
+            fi
+          done
+          for v in directPlayRelease directFossRelease; do
+            m="app/build/intermediates/merged_manifest/$v/process${v^}MainManifest/AndroidManifest.xml"
+            test -f "$m" || { echo "::error::Manifest mancante: $m"; exit 1; }
+            if ! grep -q "REQUEST_INSTALL_PACKAGES" "$m"; then
+              echo "::error::REQUEST_INSTALL_PACKAGES mancante nel manifest direct $v!"
+              exit 1
+            fi
+          done
+          for v in fossRelease directFossRelease; do
+            m="app/build/intermediates/merged_manifest/$v/process${v^}MainManifest/AndroidManifest.xml"
+            if grep -q "FlectosFirebaseService" "$m"; then
+              echo "::error::FlectosFirebaseService presente nel manifest foss $v!"
+              exit 1
+            fi
+          done
+          echo "Manifest isolation verificato: store puliti, direct abilitati, foss senza Firebase."
+
       - name: Upload debug APK
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         # SOLO su richiesta manuale, non a ogni push.
@@ -141,4 +171,6 @@ jobs:
           path: |
             app/build/outputs/apk/play/debug/app-play-debug.apk
             app/build/outputs/apk/foss/debug/app-foss-debug.apk
+            app/build/outputs/apk/directPlay/debug/app-directPlay-debug.apk
+            app/build/outputs/apk/directFoss/debug/app-directFoss-debug.apk
           retention-days: 3

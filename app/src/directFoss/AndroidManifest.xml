@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Permesso riservato SOLO alle varianti directPlay / directFoss (mai play o foss,
+         per rispetto delle policy di Google Play e F-Droid). Zero codice Google/FCM. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+</manifest>

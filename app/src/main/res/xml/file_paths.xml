@@ -11,4 +11,8 @@
          no-op silenzioso. La root resta STRETTA a `drive_preview/`: un
          `path="."` esporrebbe l'intera cache dell'app, che non serve a nessuno. -->
     <cache-path name="drive_preview" path="drive_preview/" />
+
+    <!-- APK scaricato e verificato (SHA-256) dal self-updater delle sole varianti
+         directPlay / directFoss: resta in cache privata, mai in Downloads pubblici. -->
+    <cache-path name="updates" path="updates/" />
 </paths>

@@ -146,24 +146,64 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          # Due versioni (vedi productFlavors in app/build.gradle.kts). La play
-          # tiene il nome di sempre, cosi' Obtainium continua a trovarla; la
-          # foss (senza codice Google) ha il suffisso -foss.
+          # Quattro varianti (vedi productFlavors in app/build.gradle.kts):
+          #  - play / foss: varianti store pulite (zero REQUEST_INSTALL_PACKAGES).
+          #    play tiene il nome di sempre così Obtainium continua a trovarla.
+          #  - directPlay / directFoss: varianti beta con self-updater verificato.
           mkdir -p app/build/outputs/apk/release
           mv app/build/outputs/apk/play/release/app-play-release.apk \
              "app/build/outputs/apk/release/flectos-$REF_NAME.apk"
           mv app/build/outputs/apk/foss/release/app-foss-release.apk \
              "app/build/outputs/apk/release/flectos-$REF_NAME-foss.apk"
+          mv app/build/outputs/apk/directPlay/release/app-directPlay-release.apk \
+             "app/build/outputs/apk/release/flectos-$REF_NAME-direct-play.apk"
+          mv app/build/outputs/apk/directFoss/release/app-directFoss-release.apk \
+             "app/build/outputs/apk/release/flectos-$REF_NAME-direct-foss.apk"
 
-      # Checksum pubblicati insieme all'APK: chi installa da Obtainium o a mano
-      # può verificare di avere il file che è uscito da questa build.
-      - name: Checksum
+      # Checksum pubblicati insieme agli APK: chi installa da Obtainium, da /beta
+      # o a mano può verificare di avere il file uscito da questa build.
+      - name: Checksum e manifest latest.json
         env:
           REF_NAME: ${{ github.ref_name }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
         run: |
           set -euo pipefail
           cd app/build/outputs/apk/release
-          sha256sum "flectos-$REF_NAME.apk" "flectos-$REF_NAME-foss.apk" > SHA256SUMS
+          sha256sum \
+            "flectos-$REF_NAME.apk" \
+            "flectos-$REF_NAME-foss.apk" \
+            "flectos-$REF_NAME-direct-play.apk" \
+            "flectos-$REF_NAME-direct-foss.apk" > SHA256SUMS
+
+          python3 - <<'PY'
+          import datetime, hashlib, json, os, pathlib
+
+          ref = os.environ["REF_NAME"]
+          vcode = int(os.environ["VERSION_CODE"])
+          vname = os.environ["VERSION_NAME"]
+
+          def info(fname):
+              p = pathlib.Path(fname)
+              h = hashlib.sha256(p.read_bytes()).hexdigest()
+              return {"filename": fname, "sha256": h, "size": p.stat().st_size}
+
+          manifest = {
+              "versionCode": vcode,
+              "versionName": vname,
+              "minVersionCode": 0,
+              "publishedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "notes": {
+                  "it": f"Release beta {ref}",
+                  "en": f"Beta release {ref}",
+              },
+              "apks": {
+                  "directPlay": info(f"flectos-{ref}-direct-play.apk"),
+                  "directFoss": info(f"flectos-{ref}-direct-foss.apk"),
+              },
+          }
+          pathlib.Path("latest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+          PY
 
       # FL-82 (audit 2026-09-21): il checksum dice che il file non è corrotto,
       # non dice CHI l'ha prodotto. Chiunque può mettere un APK e il suo
@@ -223,14 +263,13 @@ jobs:
           files: |
             app/build/outputs/apk/release/flectos-${{ github.ref_name }}.apk
             app/build/outputs/apk/release/flectos-${{ github.ref_name }}-foss.apk
+            app/build/outputs/apk/release/flectos-${{ github.ref_name }}-direct-play.apk
+            app/build/outputs/apk/release/flectos-${{ github.ref_name }}-direct-foss.apk
             app/build/outputs/apk/release/SHA256SUMS
             app/build/outputs/apk/release/SHA256SUMS.sigstore.json
+            app/build/outputs/apk/release/latest.json
 
-      # FL-82: la release può restare pubblicata e INCOMPLETA — è successo il
-      # 2026-09-17, vedi il commento qui sopra. Prima mancava "un file in più";
-      # ora mancherebbe il file che rende verificabile l'APK, cioè l'intera
-      # promessa. Il controllo è DOPO la release perché è lì che si può guardare,
-      # e trasforma un guasto silenzioso in un job rosso con il nome del file.
+      # FL-82: verifica che tutti gli asset della release siano presenti.
       - name: Verifica che gli asset siano tutti presenti
         env:
           GH_TOKEN: ${{ github.token }}
@@ -238,10 +277,52 @@ jobs:
         run: |
           set -euo pipefail
           presenti=$(gh release view "$REF_NAME" --json assets --jq '.assets[].name')
-          for f in "flectos-$REF_NAME.apk" "flectos-$REF_NAME-foss.apk" SHA256SUMS SHA256SUMS.sigstore.json; do
+          for f in \
+            "flectos-$REF_NAME.apk" \
+            "flectos-$REF_NAME-foss.apk" \
+            "flectos-$REF_NAME-direct-play.apk" \
+            "flectos-$REF_NAME-direct-foss.apk" \
+            SHA256SUMS \
+            SHA256SUMS.sigstore.json \
+            latest.json; do
             printf '%s\n' "$presenti" | grep -qx -- "$f" || { echo "ASSET MANCANTE nella release: $f" >&2; exit 1; }
           done
           echo "asset presenti: $(printf '%s' "$presenti" | tr '\n' ' ')"
+
+      # Pubblicazione su Cloudflare R2 per /beta e self-updater (directPlay/directFoss).
+      # Carica PRIMA entrambi gli APK e SOLO ALLA FINE `android/latest.json`
+      # (cutover atomico: nessun utente vede un manifest che punta a un APK 404).
+      # Se i secret R2 non sono ancora configurati nell'environment `release`,
+      # salta senza fallire la GitHub Release.
+      - name: Pubblica APK direct e latest.json su Cloudflare R2
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+        run: |
+          set -euo pipefail
+          if [ -z "$R2_ACCOUNT_ID" ] || [ -z "$R2_BUCKET_NAME" ] || [ -z "$AWS_ACCESS_KEY_ID" ] || [ -z "$AWS_SECRET_ACCESS_KEY" ]; then
+            echo "Secret R2 non configurati nell'environment release: upload R2 saltato."
+            exit 0
+          fi
+          ENDPOINT="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          DIR="app/build/outputs/apk/release"
+          aws s3 cp "$DIR/flectos-$REF_NAME-direct-play.apk" \
+            "s3://${R2_BUCKET_NAME}/android/flectos-$REF_NAME-direct-play.apk" \
+            --endpoint-url "$ENDPOINT" \
+            --content-type "application/vnd.android.package-archive"
+          aws s3 cp "$DIR/flectos-$REF_NAME-direct-foss.apk" \
+            "s3://${R2_BUCKET_NAME}/android/flectos-$REF_NAME-direct-foss.apk" \
+            --endpoint-url "$ENDPOINT" \
+            --content-type "application/vnd.android.package-archive"
+          aws s3 cp "$DIR/latest.json" \
+            "s3://${R2_BUCKET_NAME}/android/latest.json" \
+            --endpoint-url "$ENDPOINT" \
+            --content-type "application/json; charset=utf-8" \
+            --cache-control "no-cache"
 
       # FL-13: il materiale di firma non deve restare sul runner. Il runner di
       # GitHub e' effimero, ma "effimero" e' una promessa del fornitore, non una

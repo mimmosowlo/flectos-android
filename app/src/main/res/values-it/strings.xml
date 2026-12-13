@@ -929,6 +929,29 @@
     <string name="call_audio_usb_headset">Cuffie USB</string>
     <string name="call_audio_hearing_aid">Apparecchio acustico</string>
     <string name="location_default_label">Posizione</string>
+    <!-- Aggiornamenti in-app (solo varianti directPlay / directFoss) -->
+    <string name="update_section_title">Aggiornamenti (Beta)</string>
+    <string name="update_current_version">Installata: %1$s (%2$s)</string>
+    <string name="update_auto_check_title">Controlla aggiornamenti automaticamente</string>
+    <string name="update_auto_check_desc">Controllo anonimo su flectos.com ogni 12 ore; nessun dato dell’account viene inviato.</string>
+    <string name="update_checking">Controllo aggiornamenti in corso…</string>
+    <string name="update_up_to_date">Flectos è aggiornato all’ultima versione.</string>
+    <string name="update_banner_title">Aggiornamento %1$s disponibile</string>
+    <string name="update_banner_required_title">Aggiornamento importante %1$s disponibile</string>
+    <string name="update_action_check_now">Controlla ora</string>
+    <string name="update_action_download">Scarica aggiornamento (%1$s)</string>
+    <string name="update_downloading_pct">Download %1$s… %2$d%%</string>
+    <string name="update_verifying">Verifica integrità SHA-256…</string>
+    <string name="update_ready_title">Flectos %1$s verificato e pronto</string>
+    <string name="update_action_install">Installa aggiornamento</string>
+    <string name="update_permission_hint">Per installare gli aggiornamenti beta, consenti una sola volta “Installa app sconosciute” per Flectos, poi tocca Installa.</string>
+    <string name="update_action_open_permission">Consenti installazione</string>
+    <string name="update_error_network">Impossibile contattare flectos.com. Controlla la connessione e riprova.</string>
+    <string name="update_error_server">Il server aggiornamenti ha risposto con un errore</string>
+    <string name="update_error_invalid_manifest">Manifest di aggiornamento non valido.</string>
+    <string name="update_error_checksum">Verifica SHA-256 fallita. Il file scaricato è stato scartato.</string>
+    <string name="update_error_storage">Impossibile preparare il file di aggiornamento scaricato.</string>
+    <string name="update_error_install_launch">Impossibile aprire l’installer di Android.</string>
 </resources>
 
 

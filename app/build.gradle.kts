@@ -108,20 +108,58 @@ android {
         }
     }
 
-    // Due versioni dell'app, identiche tranne che per le notifiche:
-    //  - play: puo' farsi svegliare da Google (FCM). Contiene la libreria Firebase.
-    //  - foss: nessuna riga di codice Google, per F-Droid e per chi non lo vuole.
-    // Entrambe hanno UnifiedPush e la connessione diretta. Stesso applicationId:
-    // sono la stessa app, installarne una sostituisce l'altra (stessa firma).
+    // Quattro varianti con lo stesso applicationId e la stessa firma:
+    //  - play:        Play Store (FCM attivo, NESSUN self-updater, NESSUN REQUEST_INSTALL_PACKAGES).
+    //  - foss:        F-Droid (zero codice Google, NESSUN self-updater, NESSUN REQUEST_INSTALL_PACKAGES).
+    //  - directPlay:  distribuzione diretta beta con FCM + self-updater verificato via flectos.com/R2.
+    //  - directFoss:  distribuzione diretta beta senza Google + self-updater verificato via flectos.com/R2.
     flavorDimensions += "distribution"
     productFlavors {
         create("play") {
             dimension = "distribution"
             buildConfigField("boolean", "HAS_FCM", "true")
+            buildConfigField("boolean", "HAS_SELF_UPDATE", "false")
+            buildConfigField("String", "UPDATE_VARIANT", "\"\"")
         }
         create("foss") {
             dimension = "distribution"
             buildConfigField("boolean", "HAS_FCM", "false")
+            buildConfigField("boolean", "HAS_SELF_UPDATE", "false")
+            buildConfigField("String", "UPDATE_VARIANT", "\"\"")
+        }
+        create("directPlay") {
+            dimension = "distribution"
+            buildConfigField("boolean", "HAS_FCM", "true")
+            buildConfigField("boolean", "HAS_SELF_UPDATE", "true")
+            buildConfigField("String", "UPDATE_VARIANT", "\"directPlay\"")
+        }
+        create("directFoss") {
+            dimension = "distribution"
+            buildConfigField("boolean", "HAS_FCM", "false")
+            buildConfigField("boolean", "HAS_SELF_UPDATE", "true")
+            buildConfigField("String", "UPDATE_VARIANT", "\"directFoss\"")
+        }
+    }
+
+    // Condivisione pulita dei moduli per canale/notifiche senza duplicare sorgenti:
+    // - `src/store/kotlin` -> NoOpAppUpdater (play, foss)
+    // - `src/direct/kotlin` -> DirectAppUpdater (directPlay, directFoss)
+    // - `src/play/kotlin` -> FCM (play, directPlay)
+    // - `src/foss/kotlin` -> FcmModule no-op (foss, directFoss)
+    sourceSets {
+        getByName("play") {
+            kotlin.directories.add("src/store/kotlin")
+        }
+        getByName("foss") {
+            kotlin.directories.add("src/store/kotlin")
+        }
+        getByName("directPlay") {
+            kotlin.directories.add("src/play/kotlin")
+            kotlin.directories.add("src/direct/kotlin")
+        }
+        getByName("directFoss") {
+            kotlin.directories.add("src/foss/kotlin")
+            kotlin.directories.add("src/direct/kotlin")
         }
     }
 
@@ -247,9 +285,10 @@ dependencies {
     implementation(libs.camerax.lifecycle)
     implementation(libs.camerax.view)
 
-    // Sveglia push. UnifiedPush in entrambe; Firebase SOLO nella versione play.
+    // Sveglia push. UnifiedPush in tutte; Firebase SOLO nelle varianti play e directPlay.
     implementation(libs.unifiedpush.connector)
     "playImplementation"(libs.firebase.messaging)
+    "directPlayImplementation"(libs.firebase.messaging)
 
     implementation(libs.biometric)
     implementation(libs.appcompat)
@@ -303,9 +342,18 @@ dependencies {
 // Il vincolo e' d'ordine, non di dipendenza: non forza a eseguire l'altra task,
 // dice solo che se ci sono entrambe non devono sovrapporsi.
 //
-// Con le due versioni (play/foss) le task KSP diventano quattro, e la regola
-// vale fra tutte: ognuna aspetta quelle che la precedono in questa lista.
-val kspInOrdine = listOf("kspPlayDebugKotlin", "kspFossDebugKotlin", "kspPlayReleaseKotlin", "kspFossReleaseKotlin")
+// Con le quattro varianti (play/foss/directPlay/directFoss) le task KSP diventano otto,
+// e la regola vale fra tutte: ognuna aspetta quelle che la precedono in questa lista.
+val kspInOrdine = listOf(
+    "kspPlayDebugKotlin",
+    "kspFossDebugKotlin",
+    "kspDirectPlayDebugKotlin",
+    "kspDirectFossDebugKotlin",
+    "kspPlayReleaseKotlin",
+    "kspFossReleaseKotlin",
+    "kspDirectPlayReleaseKotlin",
+    "kspDirectFossReleaseKotlin",
+)
 kspInOrdine.forEachIndexed { i, nome ->
     tasks.matching { it.name == nome }.configureEach { mustRunAfter(kspInOrdine.take(i)) }
 }

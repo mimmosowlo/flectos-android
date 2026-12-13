@@ -5,6 +5,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -31,6 +32,7 @@ import com.flectos.R
 import com.flectos.ui.contacts.ContactsScreen
 import com.flectos.ui.conversations.ConversationListScreen
 import com.flectos.ui.settings.SettingsScreen
+import com.flectos.ui.update.UpdateBanner
 
 // Shell "home" con bottom NavBar Material 3 persistente (Chat · Rubrica ·
 // Impostazioni), come da mockup di restyle. Le tre schermate sono tab dentro un
@@ -101,23 +103,26 @@ fun HomeShell(
     ) { pad ->
         // I singoli screen mantengono il proprio Scaffold (top bar per-tab) con
         // contentWindowInsets a 0: qui riserviamo status bar + nav bar via `pad`.
-        Box(Modifier.fillMaxSize().padding(pad)) {
-            when (tab) {
-                HomeTab.CHAT -> ConversationListScreen(
-                    onOpenChat = onOpenChat,
-                    onOpenGroup = onOpenGroup,
-                    onNewGroup = onNewGroup,
-                )
-                HomeTab.CONTACTS -> ContactsScreen(
-                    onOpenChat = { pubkey -> onOpenChat(pubkey, null) },
-                )
-                HomeTab.SETTINGS -> SettingsScreen(
-                    onLogout = onLogout,
-                    onOpenNip05 = onOpenNip05,
-                    onOpenProfileEdit = onOpenProfileEdit,
-                    onOpenDrive = onOpenDrive,
-                    onAddAccount = onAddAccount,
-                )
+        Column(Modifier.fillMaxSize().padding(pad)) {
+            UpdateBanner()
+            Box(Modifier.weight(1f).fillMaxSize()) {
+                when (tab) {
+                    HomeTab.CHAT -> ConversationListScreen(
+                        onOpenChat = onOpenChat,
+                        onOpenGroup = onOpenGroup,
+                        onNewGroup = onNewGroup,
+                    )
+                    HomeTab.CONTACTS -> ContactsScreen(
+                        onOpenChat = { pubkey -> onOpenChat(pubkey, null) },
+                    )
+                    HomeTab.SETTINGS -> SettingsScreen(
+                        onLogout = onLogout,
+                        onOpenNip05 = onOpenNip05,
+                        onOpenProfileEdit = onOpenProfileEdit,
+                        onOpenDrive = onOpenDrive,
+                        onAddAccount = onAddAccount,
+                    )
+                }
             }
         }
     }

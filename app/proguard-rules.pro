@@ -53,6 +53,8 @@
 # zero — cioe' il limite anti-molestia smette di essere persistente proprio nelle
 # build che gli utenti installano, e in silenzio.
 -keep class com.flectos.domain.calls.StatoSquilli { *; }
+# Manifest degli aggiornamenti in-app (varianti directPlay / directFoss).
+-keep class com.flectos.domain.update.** { *; }
 
 # Preserva i campi annotati con @SerializedName anche se la classe viene obfuscata.
 -keepclassmembers,allowobfuscation class * {

@@ -79,6 +79,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.flectos.domain.settings.PrivacyPosture
+import com.flectos.ui.update.UpdateSettingsSection
 
 private fun showSettingsBiometricPrompt(
     context: Context,
@@ -1461,6 +1462,9 @@ fun SettingsScreen(
             // altrove ed e' un'altra cosa. L'informativa promette che si fanno
             // da qui, e fino a ieri era vero solo sul web.
             item { DatiAccountSezione(datiAccount, viewModel) { mostraConfermaEliminazione = true } }
+
+            // ── Aggiornamenti in-app (solo varianti directPlay / directFoss) ─
+            item { UpdateSettingsSection() }
 
             // ── Note legali ────────────────────────────────────────────────
             item { NoteLegaliSezione() }

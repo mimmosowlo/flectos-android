@@ -1003,6 +1003,29 @@
     <string name="call_audio_usb_headset">USB headphones</string>
     <string name="call_audio_hearing_aid">Hearing aid</string>
     <string name="location_default_label">Location</string>
+    <!-- In-app self-updater (directPlay / directFoss only) -->
+    <string name="update_section_title">Updates (Beta)</string>
+    <string name="update_current_version">Installed: %1$s (%2$s)</string>
+    <string name="update_auto_check_title">Check for updates automatically</string>
+    <string name="update_auto_check_desc">Anonymous check on flectos.com every 12 hours; no account data is sent.</string>
+    <string name="update_checking">Checking for updates…</string>
+    <string name="update_up_to_date">Flectos is up to date.</string>
+    <string name="update_banner_title">Update %1$s available</string>
+    <string name="update_banner_required_title">Important update %1$s available</string>
+    <string name="update_action_check_now">Check for updates</string>
+    <string name="update_action_download">Download update (%1$s)</string>
+    <string name="update_downloading_pct">Downloading %1$s… %2$d%%</string>
+    <string name="update_verifying">Verifying SHA-256 signature…</string>
+    <string name="update_ready_title">Flectos %1$s verified and ready</string>
+    <string name="update_action_install">Install update</string>
+    <string name="update_permission_hint">To install beta updates directly, allow “Install unknown apps” for Flectos once, then tap Install.</string>
+    <string name="update_action_open_permission">Allow install</string>
+    <string name="update_error_network">Could not reach flectos.com. Check your connection and retry.</string>
+    <string name="update_error_server">Update server returned an error</string>
+    <string name="update_error_invalid_manifest">Invalid update manifest received.</string>
+    <string name="update_error_checksum">SHA-256 verification failed. The downloaded file was discarded.</string>
+    <string name="update_error_storage">Could not prepare the downloaded update file.</string>
+    <string name="update_error_install_launch">Could not open the Android installer.</string>
 </resources>
 
 
