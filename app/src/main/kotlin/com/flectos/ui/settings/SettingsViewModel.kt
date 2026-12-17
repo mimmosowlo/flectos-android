@@ -227,6 +227,13 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { relayRepository.setAttachmentRetentionDays(days) }
     }
 
+    val compressPhotos: StateFlow<Boolean> = relayRepository.compressPhotos
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    fun setCompressPhotos(enabled: Boolean) {
+        viewModelScope.launch { relayRepository.setCompressPhotos(enabled) }
+    }
+
     // ── Fase 4 — Inbox relay personale ──────────────────────────────────────────
     // Per-identità: la chiave in DataStore include la pubkey, perché il DataStore è
     // condiviso da tutti gli account mentre l'inbox è di uno solo.

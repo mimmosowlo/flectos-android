@@ -262,7 +262,15 @@ class GroupViewModel @Inject constructor(
         viewModelScope.launch {
             _uploading.value = true; _uploadError.value = null
             try {
-                val enc = withContext(Dispatchers.Default) { mediaCrypto.encrypt(bytes, mimeType) }
+                val compressEnabled = relayRepository.compressPhotos.first()
+                val enc = withContext(Dispatchers.Default) {
+                    val prepared = if (com.flectos.util.ImageCompressor.shouldCompressImage(mimeType, compressEnabled)) {
+                        com.flectos.util.ImageCompressor.compressIfSmaller(bytes, mimeType)
+                    } else {
+                        com.flectos.util.ImageCompressor.CompressedImage(bytes, mimeType, compressed = false)
+                    }
+                    mediaCrypto.encrypt(prepared.bytes, prepared.mimeType)
+                }
                 val blossomUrl = relayRepository.blossomServer.first()
                 val url = blossom.upload(enc.ciphertext, blossomUrl)
                 groupRepository.sendGroupMediaMessage(groupId, url, enc.meta, groupExpiration(groupId))

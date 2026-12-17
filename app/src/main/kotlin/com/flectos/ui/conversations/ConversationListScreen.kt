@@ -95,6 +95,9 @@ fun ConversationListScreen(
     GroupActionErrorToast(groupActionError, groupViewModel::clearGroupActionError)
     val showExternalAvatars by viewModel.showExternalAvatars.collectAsState()
     val showConversationPreview by viewModel.showConversationPreview.collectAsState()
+    val availableBackup by viewModel.availableBackup.collectAsState()
+    val restoringBackup by viewModel.restoringBackup.collectAsState()
+    val backupRestoreFailed by viewModel.backupRestoreFailed.collectAsState()
     val myPubkey = viewModel.myPubkey
     val savedMessagesTitle = stringResource(R.string.saved_messages_title)
     var showNewChatDialog by remember { mutableStateOf(false) }
@@ -274,11 +277,36 @@ fun ConversationListScreen(
                                 Text(savedMessagesTitle)
                             }
                         }
+                        availableBackup?.let { ptr ->
+                            Spacer(Modifier.height(20.dp))
+                            GuidedBackupRestoreCard(
+                                createdAtSec = ptr.createdAt,
+                                restoring = restoringBackup,
+                                failed = backupRestoreFailed,
+                                onRestore = { viewModel.restoreAvailableBackup() },
+                                onDismiss = { viewModel.dismissBackupBanner() },
+                            )
+                        }
                     }
                 }
             }
         } else {
             LazyColumn(Modifier.fillMaxSize().padding(padding)) {
+                if (!searchActive) {
+                    availableBackup?.let { ptr ->
+                        item(key = "guided_backup_restore") {
+                            Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                                GuidedBackupRestoreCard(
+                                    createdAtSec = ptr.createdAt,
+                                    restoring = restoringBackup,
+                                    failed = backupRestoreFailed,
+                                    onRestore = { viewModel.restoreAvailableBackup() },
+                                    onDismiss = { viewModel.dismissBackupBanner() },
+                                )
+                            }
+                        }
+                    }
+                }
                 // Inviti di gruppo in attesa di consenso (Accept/Decline). Sezione
                 // sempre in cima quando non si cerca, parità web. Nascosta durante
                 // la ricerca per non confondere con i risultati.
@@ -1526,4 +1554,80 @@ private fun PendingInviteItem(
     // avatars è già presente ma il layout attuale è name-based.
     @Suppress("UNUSED_EXPRESSION") inviterPicture
     @Suppress("UNUSED_EXPRESSION") showExternalAvatars
+}
+
+@Composable
+private fun GuidedBackupRestoreCard(
+    createdAtSec: Long,
+    restoring: Boolean,
+    failed: Boolean,
+    onRestore: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val dateStr = remember(createdAtSec) {
+        java.text.DateFormat.getDateTimeInstance(
+            java.text.DateFormat.MEDIUM,
+            java.text.DateFormat.SHORT,
+            Locale.getDefault(),
+        ).format(Date(createdAtSec * 1000L))
+    }
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(
+                    Icons.Default.CloudUpload,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp),
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        stringResource(R.string.conv_backup_banner_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                    Text(
+                        stringResource(R.string.conv_backup_banner_body, dateStr),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
+                    )
+                }
+            }
+            if (failed) {
+                Text(
+                    stringResource(R.string.conv_backup_banner_failed),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = onDismiss, enabled = !restoring) {
+                    Text(stringResource(R.string.conv_backup_banner_dismiss))
+                }
+                Spacer(Modifier.width(8.dp))
+                Button(onClick = onRestore, enabled = !restoring) {
+                    if (restoring) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.conv_backup_banner_restoring))
+                    } else {
+                        Text(stringResource(R.string.conv_backup_banner_restore))
+                    }
+                }
+            }
+        }
+    }
 }

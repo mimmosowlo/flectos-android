@@ -174,6 +174,7 @@ class BackupRepository @Inject constructor(
             catch (e: Exception) { Log.d(TAG, "cleanup blob vecchio: ${e.message}") }
         }
         Log.i(TAG, "Backup canonico v2 OK: sha=${sha256.take(12)}… size=$size")
+        runCatching { relayRepository.setBackupPromptHandledSha(pub, sha256) }
 
         BackupResult(sha256, size, BackupSnapshot.CANONICAL_FORMAT_VERSION)
     }
@@ -259,6 +260,7 @@ class BackupRepository @Inject constructor(
                 throw Exception("Backup v1 created by the web app: update the web app, create a new backup, then retry")
             else -> throw Exception("Unrecognised backup format")
         }
+        runCatching { relayRepository.setBackupPromptHandledSha(pub, ptr.sha256) }
         ptr
     }
 

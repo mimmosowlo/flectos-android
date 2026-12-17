@@ -29,7 +29,9 @@ class NotificationHelper @Inject constructor(
         const val SERVICE_NOTIFICATION_ID = 1001
         const val SUMMARY_NOTIFICATION_ID = 1000
         const val WAKE_NOTIFICATION_ID = 1002
+        const val TEST_NOTIFICATION_ID = 1003
         private const val WAKE_TAG = "push_wake"
+        private const val TEST_TAG = "push_test"
         const val EXTRA_OPEN_CHAT = "open_chat"
         // Usato come conversationId per le notifiche Amber-pending: non è una
         // pubkey hex valida quindi handleNotificationIntent lo scarta e l'app
@@ -186,6 +188,21 @@ class NotificationHelper @Inject constructor(
     /** Rimuove l'eventuale notifica generica di sveglia quando l'utente apre l'app. */
     fun cancelWakeNotification() {
         manager.cancel(WAKE_TAG, WAKE_NOTIFICATION_ID)
+    }
+
+    /** Notifica esplicita di conferma per il test push 1-tap dalle Impostazioni. */
+    fun showTestPushNotification() {
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
+        val notification = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
+            .setContentTitle(context.getString(R.string.app_name))
+            .setContentText(context.getString(R.string.notif_test_push_body))
+            .setSmallIcon(R.drawable.ic_notification)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setContentIntent(openAppIntent(null))
+            .build()
+        manager.notify(TEST_TAG, TEST_NOTIFICATION_ID, notification)
     }
 
     private fun updateMessageSummary() {

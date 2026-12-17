@@ -210,17 +210,26 @@ internal fun writeEncryptedMediaCache(context: android.content.Context, id: Stri
         f.absolutePath
     } catch (_: Exception) { null }
 
+private val AUDIO_SPEEDS = floatArrayOf(1.0f, 1.5f, 2.0f)
+
+private fun formatSpeed(speed: Float): String =
+    if (speed == 1.5f) "1.5×" else "${speed.toInt()}×"
+
 @Composable
 internal fun AudioPlayerBubble(url: String, textColor: Color) {
     var isPlaying by remember(url) { mutableStateOf(false) }
     var isLoading by remember(url) { mutableStateOf(false) }
     var isPrepared by remember(url) { mutableStateOf(false) }
+    var speedIdx by remember(url) { mutableIntStateOf(0) }
+    val speed = AUDIO_SPEEDS[speedIdx]
 
     val player = remember(url) { MediaPlayer() }
 
     DisposableEffect(url) {
         player.setOnPreparedListener {
-            isPrepared = true; isLoading = false; isPlaying = true; it.start()
+            isPrepared = true; isLoading = false; isPlaying = true
+            runCatching { it.playbackParams = it.playbackParams.setSpeed(AUDIO_SPEEDS[speedIdx]) }
+            it.start()
         }
         player.setOnCompletionListener { isPlaying = false }
         player.setOnErrorListener { _, _, _ ->
@@ -248,7 +257,10 @@ internal fun AudioPlayerBubble(url: String, textColor: Color) {
                 onClick = {
                     when {
                         isPlaying -> { player.pause(); isPlaying = false }
-                        isPrepared -> { player.start(); isPlaying = true }
+                        isPrepared -> {
+                            runCatching { player.playbackParams = player.playbackParams.setSpeed(speed) }
+                            player.start(); isPlaying = true
+                        }
                         else -> runCatching {
                             isLoading = true
                             player.setDataSource(url)
@@ -270,6 +282,30 @@ internal fun AudioPlayerBubble(url: String, textColor: Color) {
         Icon(Icons.Default.Mic, null, tint = textColor.copy(alpha = 0.7f), modifier = Modifier.size(14.dp))
         Text(stringResource(R.string.chat_voice_message), color = textColor.copy(alpha = 0.85f),
             style = MaterialTheme.typography.bodySmall)
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = textColor.copy(alpha = 0.14f),
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .clickable {
+                    val nextIdx = (speedIdx + 1) % AUDIO_SPEEDS.size
+                    speedIdx = nextIdx
+                    if (isPrepared) {
+                        val wasPlaying = isPlaying
+                        runCatching {
+                            player.playbackParams = player.playbackParams.setSpeed(AUDIO_SPEEDS[nextIdx])
+                            if (!wasPlaying && player.isPlaying) player.pause()
+                        }
+                    }
+                }
+        ) {
+            Text(
+                text = formatSpeed(speed),
+                color = textColor,
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+            )
+        }
     }
 }
 

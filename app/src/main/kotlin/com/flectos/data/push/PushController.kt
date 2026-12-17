@@ -90,4 +90,7 @@ class PushController @Inject constructor(
 
     /** Prima di lasciare l'identita' (logout, cambio account). */
     suspend fun leaveIdentity() = registrar.deregister()
+
+    /** Invia una notifica di test (di default con 5s di ritardo) al dispositivo corrente. */
+    suspend fun sendTestPush(delaySec: Int = 5): PushTestResult = registrar.sendTestPush(delaySec)
 }

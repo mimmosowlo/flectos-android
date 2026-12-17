@@ -43,6 +43,7 @@ import com.flectos.data.push.PushController
 import com.flectos.data.push.PushMode
 import com.flectos.data.push.PushSettings
 import com.flectos.data.push.PushSyncResult
+import com.flectos.data.push.PushTestResult
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -70,6 +71,23 @@ class NotificationSettingsViewModel @Inject constructor(
     /** Esito dell'ultimo cambio, da spiegare all'utente se qualcosa manca. */
     private val _result = MutableStateFlow<PushSyncResult?>(null)
     val result: StateFlow<PushSyncResult?> = _result.asStateFlow()
+
+    private val _testBusy = MutableStateFlow(false)
+    val testBusy: StateFlow<Boolean> = _testBusy.asStateFlow()
+
+    private val _testResult = MutableStateFlow<PushTestResult?>(null)
+    val testResult: StateFlow<PushTestResult?> = _testResult.asStateFlow()
+
+    fun sendTestPush() {
+        if (_testBusy.value || _busy.value) return
+        _testBusy.value = true
+        _testResult.value = null
+        viewModelScope.launch {
+            _testResult.value = runCatching { controller.sendTestPush(delaySec = 5) }
+                .getOrDefault(PushTestResult.FAILED)
+            _testBusy.value = false
+        }
+    }
 
     fun hasDistributor(): Boolean = controller.distributors().isNotEmpty()
 
@@ -103,6 +121,8 @@ fun NotificationSettingsCard(viewModel: NotificationSettingsViewModel = hiltView
     val biometricEnabled by viewModel.biometricEnabled.collectAsState()
     val busy by viewModel.busy.collectAsState()
     val result by viewModel.result.collectAsState()
+    val testBusy by viewModel.testBusy.collectAsState()
+    val testResult by viewModel.testResult.collectAsState()
     val activity = LocalContext.current.findActivity()
     val hasDistributor = viewModel.hasDistributor()
 
@@ -149,6 +169,33 @@ fun NotificationSettingsCard(viewModel: NotificationSettingsViewModel = hiltView
             }
             resultMessage(result)?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+            if (mode == PushMode.GOOGLE || mode == PushMode.UNIFIED_PUSH) {
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = { viewModel.sendTestPush() },
+                    enabled = !busy && !testBusy,
+                ) {
+                    Text(
+                        stringResource(
+                            if (testBusy) R.string.settings_notif_test_sending
+                            else R.string.settings_notif_test_action
+                        )
+                    )
+                }
+                when (testResult) {
+                    PushTestResult.SCHEDULED -> Text(
+                        stringResource(R.string.settings_notif_test_scheduled),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    PushTestResult.NOT_REGISTERED, PushTestResult.FAILED -> Text(
+                        stringResource(R.string.settings_notif_test_failed),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    null -> Unit
+                }
             }
             BackgroundStartGuide(mode)
 

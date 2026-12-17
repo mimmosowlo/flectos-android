@@ -58,6 +58,7 @@ class ConversationViewModel @Inject constructor(
     private val inboxRepository: com.flectos.data.repository.InboxRepository,
     private val entitlementRepository: com.flectos.data.repository.EntitlementRepository,
     private val pendingInvitesRepo: PendingGroupInviteRepository,
+    private val backupRepository: dagger.Lazy<com.flectos.data.backup.BackupRepository>,
 ) : ViewModel() {
 
     private val _conversations = MutableStateFlow<List<ConversationItem>>(emptyList())
@@ -150,10 +151,62 @@ class ConversationViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
+    private val _availableBackup = MutableStateFlow<com.flectos.data.backup.BackupPointerService.Pointer?>(null)
+    val availableBackup: StateFlow<com.flectos.data.backup.BackupPointerService.Pointer?> = _availableBackup.asStateFlow()
+
+    private val _restoringBackup = MutableStateFlow(false)
+    val restoringBackup: StateFlow<Boolean> = _restoringBackup.asStateFlow()
+
+    private val _backupRestoreFailed = MutableStateFlow(false)
+    val backupRestoreFailed: StateFlow<Boolean> = _backupRestoreFailed.asStateFlow()
+
+    fun restoreAvailableBackup() {
+        if (_restoringBackup.value) return
+        val ptr = _availableBackup.value ?: return
+        val pk = keyManager.getPublicKeyHex() ?: return
+        _restoringBackup.value = true
+        _backupRestoreFailed.value = false
+        viewModelScope.launch {
+            runCatching { backupRepository.get().doRestore() }
+                .onSuccess {
+                    runCatching { relayRepository.setBackupPromptHandledSha(pk, ptr.sha256) }
+                    _availableBackup.value = null
+                }
+                .onFailure {
+                    _backupRestoreFailed.value = true
+                }
+            _restoringBackup.value = false
+        }
+    }
+
+    fun dismissBackupBanner() {
+        val ptr = _availableBackup.value ?: return
+        val pk = keyManager.getPublicKeyHex() ?: return
+        _availableBackup.value = null
+        _backupRestoreFailed.value = false
+        viewModelScope.launch {
+            runCatching { relayRepository.setBackupPromptHandledSha(pk, ptr.sha256) }
+        }
+    }
+
     init {
         loadConversations()
         observeConversationsForProfileSub()
         connectAndSubscribe()
+        checkGuidedBackupRestore()
+    }
+
+    private fun checkGuidedBackupRestore() {
+        val pk = keyManager.getPublicKeyHex() ?: return
+        // Mai con signer esterno (Amber/NIP-46): evita prompt di decifratura non richiesti all'avvio.
+        if (keyManager.isExternalSignerLogin()) return
+        viewModelScope.launch {
+            kotlinx.coroutines.delay(1_500L)
+            val ptr = runCatching { backupRepository.get().lastBackupInfo() }.getOrNull() ?: return@launch
+            val handled = runCatching { relayRepository.backupPromptHandledSha(pk) }.getOrNull()
+            if (handled?.equals(ptr.sha256, ignoreCase = true) == true) return@launch
+            _availableBackup.value = ptr
+        }
     }
 
     private fun loadConversations() {

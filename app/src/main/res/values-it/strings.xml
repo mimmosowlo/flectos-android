@@ -397,6 +397,9 @@
     <string name="settings_retention_days">%1$d gg</string>
     <string name="settings_retention_never">Mai</string>
     <string name="settings_media">Media</string>
+    <string name="settings_media_compress_title">Comprimi foto prima dell’invio</string>
+    <string name="settings_media_compress_on">Ridimensiona le foto fino a 1920 px e rimuove i metadati EXIF prima della cifratura (GIF e documenti restano invariati).</string>
+    <string name="settings_media_compress_off">Spento: le foto vengono inviate alla risoluzione e dimensione originali.</string>
     <string name="settings_media_nip96" tools:ignore="TypographyEllipsis">Server upload NIP-96 (https://...)</string>
     <string name="settings_media_blossom" tools:ignore="TypographyEllipsis">Server Blossom (https://...)</string>
     <string name="settings_media_url_invalid">L’URL deve iniziare con https://</string>
@@ -924,6 +927,11 @@
     <string name="settings_notif_autostart_stopped">L’ultima volta che Flectos è stata chiusa, Android l’ha fermata del tutto: finché non la riapri, le notifiche non possono arrivare.</string>
     <string name="settings_notif_autostart_desc">Su questo telefono, togliere Flectos dalle app recenti può fermarla del tutto, e allora le notifiche non arrivano più. Consenti a Flectos l’avvio automatico (o l’attività in background). Se l’opzione non è nella schermata successiva, cercala sotto “Utilizzo batteria”.</string>
     <string name="settings_notif_autostart_open">Apri impostazioni</string>
+    <string name="settings_notif_test_action">Invia notifica di test (tra 5s)</string>
+    <string name="settings_notif_test_sending">Invio test…</string>
+    <string name="settings_notif_test_scheduled">Test programmato tra 5s: ora puoi chiudere l’app o bloccare lo schermo.</string>
+    <string name="settings_notif_test_failed">Impossibile inviare il test. Controlla la connessione o riseleziona questa modalità.</string>
+    <string name="notif_test_push_body">Le notifiche push funzionano!</string>
     <string name="call_audio_earpiece">Auricolare</string>
     <string name="call_audio_speaker">Vivavoce</string>
     <string name="call_audio_headset">Cuffie</string>
@@ -958,6 +966,12 @@
     <string name="saved_messages_title">Messaggi salvati</string>
     <string name="saved_messages_subtitle">Note private · sincronizzate tra i tuoi dispositivi</string>
     <string name="saved_messages_empty">Scrivi appunti, salva link o invia file a te stesso: tutto è cifrato end-to-end e sincronizzato tra i tuoi dispositivi.</string>
+    <string name="conv_backup_banner_title">Backup cifrato trovato</string>
+    <string name="conv_backup_banner_body">Salvato il %1$s. Ripristina tutte le tue chat e i gruppi su questo dispositivo.</string>
+    <string name="conv_backup_banner_restore">Ripristina</string>
+    <string name="conv_backup_banner_restoring">Ripristino…</string>
+    <string name="conv_backup_banner_dismiss">Non ora</string>
+    <string name="conv_backup_banner_failed">Ripristino non riuscito. Puoi riprovare da Impostazioni → Backup.</string>
 
     <!-- ── Share Target (condivisione da altre app) ─────────────────────── -->
     <string name="share_target_title">Condividi su Flectos</string>

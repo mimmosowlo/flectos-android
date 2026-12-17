@@ -197,6 +197,7 @@ fun SettingsScreen(
     val syncContacts by viewModel.syncContacts.collectAsState()
     val syncNicknames by viewModel.syncNicknames.collectAsState()
     val attachmentRetentionDays by viewModel.attachmentRetentionDays.collectAsState()
+    val compressPhotos by viewModel.compressPhotos.collectAsState()
     val inboxEnabled by viewModel.inboxEnabled.collectAsState()
     val inboxUrl by viewModel.inboxUrl.collectAsState()
     val inboxStatus by viewModel.inboxStatus.collectAsState()
@@ -911,6 +912,17 @@ fun SettingsScreen(
             item {
                 Spacer(Modifier.height(8.dp))
                 SettingsSectionHeader(stringResource(R.string.settings_media), Icons.Default.PermMedia)
+            }
+            item {
+                SettingToggleRow(
+                    title = stringResource(R.string.settings_media_compress_title),
+                    description = if (compressPhotos)
+                        stringResource(R.string.settings_media_compress_on)
+                    else
+                        stringResource(R.string.settings_media_compress_off),
+                    checked = compressPhotos,
+                    onCheckedChange = { viewModel.setCompressPhotos(it) },
+                )
             }
             item {
                 val uploadServer by viewModel.uploadServer.collectAsState()

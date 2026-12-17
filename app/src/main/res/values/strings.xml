@@ -445,6 +445,9 @@
     <string name="settings_retention_days">%1$d days</string>
     <string name="settings_retention_never">Never</string>
     <string name="settings_media">Media</string>
+    <string name="settings_media_compress_title">Compress photos before sending</string>
+    <string name="settings_media_compress_on">Resizes photos up to 1920 px and removes EXIF metadata before encryption (GIFs and files stay untouched).</string>
+    <string name="settings_media_compress_off">Off: photos are sent at original resolution and size.</string>
     <string name="settings_media_nip96" tools:ignore="TypographyEllipsis">NIP-96 upload server (https://...)</string>
     <string name="settings_media_blossom" tools:ignore="TypographyEllipsis">Blossom server (https://...)</string>
     <string name="settings_media_url_invalid">The URL must start with https://</string>
@@ -998,6 +1001,11 @@
     <string name="settings_notif_autostart_stopped">The last time Flectos was closed, Android stopped it completely: until you reopen it, notifications cannot arrive.</string>
     <string name="settings_notif_autostart_desc">On this phone, swiping Flectos away from recent apps can stop it completely, and then notifications no longer arrive. Allow auto-start (or background activity) for Flectos. If the setting is not on the next screen, look under “Battery usage”.</string>
     <string name="settings_notif_autostart_open">Open settings</string>
+    <string name="settings_notif_test_action">Send test notification (in 5s)</string>
+    <string name="settings_notif_test_sending">Scheduling test…</string>
+    <string name="settings_notif_test_scheduled">Test scheduled in 5s: you can close the app or lock the screen now.</string>
+    <string name="settings_notif_test_failed">Could not send test notification. Check connection or re-select this mode.</string>
+    <string name="notif_test_push_body">Push notifications are working!</string>
     <string name="call_audio_earpiece">Earpiece</string>
     <string name="call_audio_speaker">Speaker</string>
     <string name="call_audio_headset">Headphones</string>
@@ -1032,6 +1040,12 @@
     <string name="saved_messages_title">Saved Messages</string>
     <string name="saved_messages_subtitle">Private notes · synced across your devices</string>
     <string name="saved_messages_empty">Write notes, save links, or send files to yourself: everything is end-to-end encrypted and synced across your devices.</string>
+    <string name="conv_backup_banner_title">Encrypted backup found</string>
+    <string name="conv_backup_banner_body">Saved on %1$s. Restore your full chat and group history on this device.</string>
+    <string name="conv_backup_banner_restore">Restore</string>
+    <string name="conv_backup_banner_restoring">Restoring…</string>
+    <string name="conv_backup_banner_dismiss">Not now</string>
+    <string name="conv_backup_banner_failed">Restore failed. You can retry from Settings → Backup.</string>
 
     <!-- ── Share Target (receive content from other apps) ───────────────── -->
     <string name="share_target_title">Share to Flectos</string>

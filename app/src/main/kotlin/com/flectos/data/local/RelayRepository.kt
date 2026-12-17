@@ -134,6 +134,7 @@ class RelayRepository @Inject constructor(
         private val SYNC_CONTACTS_KEY = booleanPreferencesKey("sync_contacts")
         private val SYNC_NICKNAMES_KEY = booleanPreferencesKey("sync_nicknames")
         private val ATTACHMENT_RETENTION_KEY = intPreferencesKey("attachment_retention_days")
+        private val COMPRESS_PHOTOS_KEY = booleanPreferencesKey("compress_photos")
         private val INBOX_HOST_KEY = stringPreferencesKey("inbox_host")
         // Chiave storica GLOBALE dell'attivazione inbox. Non più letta: sostituita da
         // una chiave per-pubkey (vedi inboxEnabledKey). Resta qui solo per poterla
@@ -228,6 +229,9 @@ class RelayRepository @Inject constructor(
 
         private fun knownDmRelaysKeyLegacy(pubkeyHex: String) =
             stringSetPreferencesKey("dm_relays_seen_${pubkeyHex.lowercase()}")
+
+        private fun backupPromptShaKey(pubkeyHex: String) =
+            stringPreferencesKey("backup_prompt_sha_${etichettaIdentita(pubkeyHex)}")
     }
 
     // Fix SEC-12: filtra URL invalidi al restore da DataStore — un'app malevola
@@ -354,6 +358,14 @@ class RelayRepository @Inject constructor(
         context.dataStore.edit { prefs -> prefs[ATTACHMENT_RETENTION_KEY] = days.coerceAtLeast(0) }
     }
 
+    // Optional photo compression before E2EE upload (default OFF: originals untouched unless enabled).
+    val compressPhotos: Flow<Boolean> = context.dataStore.data
+        .map { prefs -> prefs[COMPRESS_PHOTOS_KEY] ?: false }
+
+    suspend fun setCompressPhotos(enabled: Boolean) {
+        context.dataStore.edit { prefs -> prefs[COMPRESS_PHOTOS_KEY] = enabled }
+    }
+
     // Fase 4 — attivazione dell'inbox relay personale, PER IDENTITÀ (default OFF).
     // Fallback sulla chiave legacy (pubkey in chiaro nel nome): senza, aggiornare
     // l'app spegneva l'inbox a chi l'aveva attiva, in silenzio.
@@ -426,5 +438,15 @@ class RelayRepository @Inject constructor(
      */
     suspend fun pruneLegacyInboxFlag() {
         context.dataStore.edit { prefs -> prefs.remove(LEGACY_INBOX_ENABLED_KEY) }
+    }
+
+    /** Ultimo sha256 di backup già ripristinato, creato o ignorato su questo telefono. */
+    suspend fun backupPromptHandledSha(pubkeyHex: String): String? =
+        context.dataStore.data.map { it[backupPromptShaKey(pubkeyHex)] }.first()
+
+    suspend fun setBackupPromptHandledSha(pubkeyHex: String, sha256Hex: String) {
+        context.dataStore.edit { prefs ->
+            prefs[backupPromptShaKey(pubkeyHex)] = sha256Hex.lowercase()
+        }
     }
 }

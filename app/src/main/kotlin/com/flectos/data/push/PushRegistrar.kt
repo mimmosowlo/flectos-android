@@ -25,6 +25,8 @@ enum class PushSyncResult {
     FAILED,
 }
 
+enum class PushTestResult { SCHEDULED, NOT_REGISTERED, FAILED }
+
 /**
  * Tiene allineato cio' che il server sa di questo dispositivo con la modalita'
  * scelta e l'identita' attiva.
@@ -102,6 +104,27 @@ class PushRegistrar @Inject constructor(
     /** Il token Google non serve piu' a nessuno: lo si butta. */
     suspend fun dropFcmToken() {
         if (fcm.available) runCatching { fcm.delete() }
+    }
+
+    /**
+     * Richiede al gateway una sveglia push di prova verso questo dispositivo,
+     * dopo aver verificato che la registrazione locale sia allineata.
+     */
+    suspend fun sendTestPush(delaySec: Int = 5): PushTestResult {
+        if (sync() != PushSyncResult.OK) return PushTestResult.FAILED
+        val reg = settings.registration ?: return PushTestResult.NOT_REGISTERED
+        if (reg.pubkey != keyManager.getPublicKeyHex()) return PushTestResult.NOT_REGISTERED
+        val body = mapOf("endpoint" to reg.endpoint, "delaySec" to delaySec.coerceIn(0, 10))
+        return try {
+            http.post("$BASE/api/push/test", body, JsonObject::class.java) { m, c -> PushHttpException(m, c) }
+            PushTestResult.SCHEDULED
+        } catch (e: PushHttpException) {
+            Log.w(TAG, "test push rifiutato: ${e.code}")
+            if (e.code == 404) PushTestResult.NOT_REGISTERED else PushTestResult.FAILED
+        } catch (e: Exception) {
+            Log.w(TAG, "test push fallito: ${e.message}")
+            PushTestResult.FAILED
+        }
     }
 
     private suspend fun deleteOnServer(reg: PushRegistration) {
