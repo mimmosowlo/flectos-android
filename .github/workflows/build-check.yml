@@ -16,6 +16,10 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: build-check-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   windows-wrapper:
     name: Windows wrapper smoke test
@@ -95,28 +99,26 @@ jobs:
       - name: Install Android platform 37.1
         run: (yes || true) | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" > /dev/null
 
-      # I test JVM esistevano da tempo e NON li eseguiva nessuno: coprono la
-      # roba che conta (padding NIP-44, fiducia nelle chiavi di gruppo, policy
-      # anti-rollback dei replaceable, puntatore Drive, verifica degli eventi
-      # contro i vettori d'oro di nostr-tools). Scritti e mai lanciati valevano
-      # quanto non averli.
-      - name: Test
-        run: ./gradlew test --no-daemon --build-cache
-
-      - name: Lint
-        run: ./gradlew lint --no-daemon --build-cache
-
-      - name: Build debug APK
-        run: ./gradlew assembleDebug --no-daemon --build-cache
-
-      # Build release NON FIRMATA. Serve perché R8 gira solo qui: una classe
-      # rimossa o rinominata dalla minificazione non si vede in debug, e in
-      # questo progetto quel guasto si è già presentato due volte (modelli Gson
-      # senza -keep, SIGABRT da org.jni_zero). Un build-check che guarda solo il
-      # debug è strutturalmente cieco proprio alla categoria di difetto che ha
-      # già colpito. Nessun secret: la firma non serve per accorgersene.
-      - name: Build release (non firmata, per far girare R8)
-        run: ./gradlew assembleRelease --no-daemon --build-cache
+      # Unica invocazione Gradle per evitare 4 avvii JVM a freddo (`--no-daemon`)
+      # e riutilizzare compilazione/KSP in memoria.
+      # Copertura completa di tutti i sourceSet (main, play, foss, direct, store)
+      # e di entrambi i buildType (debug + release) senza rieseguire 8x gli stessi
+      # test JVM o costruire 4 APK debug inutilizzati su push/PR:
+      #  - testDirectPlayReleaseUnitTest: main + play + direct (BuildConfig release)
+      #  - testFossReleaseUnitTest:       main + foss + store  (BuildConfig release)
+      #  - testFossDebugUnitTest:         debugImplementation + BuildConfig.DEBUG
+      #  - lintDirectPlayRelease + lintFossDebug: lint su tutti i sourceSet
+      #  - assembleRelease: R8 + lintVital + manifest su TUTTE e 4 le varianti
+      - name: Test, Lint & Build release (R8 su tutte e 4 le varianti)
+        run: |
+          ./gradlew \
+            testDirectPlayReleaseUnitTest \
+            testFossReleaseUnitTest \
+            testFossDebugUnitTest \
+            lintDirectPlayRelease \
+            lintFossDebug \
+            assembleRelease \
+            --no-daemon --build-cache
 
       # Guardrail Play Store / F-Droid: REQUEST_INSTALL_PACKAGES deve comparire
       # SOLO nei manifest delle varianti directPlay e directFoss, MAI in play o foss.
@@ -147,6 +149,10 @@ jobs:
             fi
           done
           echo "Manifest isolation verificato: store puliti, direct abilitati, foss senza Firebase."
+
+      - name: Build debug APK (solo su workflow_dispatch)
+        if: github.event_name == 'workflow_dispatch'
+        run: ./gradlew assembleDebug --no-daemon --build-cache
 
       - name: Upload debug APK
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
