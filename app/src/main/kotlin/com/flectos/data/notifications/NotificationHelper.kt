@@ -13,16 +13,31 @@ import androidx.core.app.NotificationManagerCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.flectos.data.local.RelayRepository
 import com.flectos.data.push.NotificationContent
 import com.flectos.data.push.PushSettings
+import com.flectos.domain.crypto.KeyManager
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.absoluteValue
 
 @Singleton
-class NotificationHelper @Inject constructor(
-    @ApplicationContext private val context: Context,
+class NotificationHelper internal constructor(
+    private val context: Context,
     private val pushSettings: PushSettings,
 ) {
+    private var relayRepository: RelayRepository? = null
+    private var keyManager: KeyManager? = null
+
+    @Inject
+    constructor(
+        @ApplicationContext context: Context,
+        pushSettings: PushSettings,
+        relayRepository: RelayRepository,
+        keyManager: KeyManager,
+    ) : this(context, pushSettings) {
+        this.relayRepository = relayRepository
+        this.keyManager = keyManager
+    }
     companion object {
         const val CHANNEL_MESSAGES = "messages"
         const val CHANNEL_SERVICE  = "service"
@@ -135,6 +150,10 @@ class NotificationHelper @Inject constructor(
         attachment: Boolean = false,
     ) {
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
+        val activePubkey = keyManager?.getPublicKeyHex()
+        if (activePubkey != null && relayRepository?.isMutedBlocking(activePubkey, conversationId) == true) {
+            return
+        }
 
         // Un gruppo senza nome (invito arrivato senza `&name=`) arriva qui con la
         // stringa vuota: un titolo vuoto in una notifica e' peggio di un titolo

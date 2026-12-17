@@ -31,6 +31,9 @@ import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
@@ -99,6 +102,8 @@ fun ConversationListScreen(
     GroupActionErrorToast(groupActionError, groupViewModel::clearGroupActionError)
     val showExternalAvatars by viewModel.showExternalAvatars.collectAsState()
     val showConversationPreview by viewModel.showConversationPreview.collectAsState()
+    val pinnedIds by viewModel.pinnedConversations.collectAsState()
+    val mutedIds by viewModel.mutedConversations.collectAsState()
     val availableBackup by viewModel.availableBackup.collectAsState()
     val restoringBackup by viewModel.restoringBackup.collectAsState()
     val backupRestoreFailed by viewModel.backupRestoreFailed.collectAsState()
@@ -119,14 +124,16 @@ fun ConversationListScreen(
     val incomingShare by IncomingShare.pendingPick.collectAsState()
     var showNicknameDialogFor by remember { mutableStateOf<String?>(null) }
     var showLeaveGroupConfirmFor by remember { mutableStateOf<GroupEntity?>(null) }
+    var actionMenuChatPubkey by remember { mutableStateOf<String?>(null) }
+    var actionMenuGroup by remember { mutableStateOf<GroupEntity?>(null) }
 
     var searchActive by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     val searchFocusRequester = remember { FocusRequester() }
 
-    val filteredConversations by remember(savedMessagesTitle, myPubkey) {
+    val filteredConversations by remember(savedMessagesTitle, myPubkey, pinnedIds) {
         derivedStateOf {
-            if (searchQuery.isBlank()) conversations
+            val base = if (searchQuery.isBlank()) conversations
             else conversations.filter { conv ->
                 val isSelf = myPubkey != null && conv.contactPubkey == myPubkey
                 val name = if (isSelf) savedMessagesTitle
@@ -134,7 +141,11 @@ fun ConversationListScreen(
                 name.contains(searchQuery, ignoreCase = true) ||
                 conv.lastMessage.contains(searchQuery, ignoreCase = true)
             }
+            com.flectos.data.local.RelayRepository.sortPinnedFirst(base, pinnedIds) { it.contactPubkey }
         }
+    }
+    val sortedGroups = remember(groups, pinnedIds) {
+        com.flectos.data.local.RelayRepository.sortPinnedFirst(groups, pinnedIds) { it.groupId }
     }
 
     // Ricerca nei messaggi con debounce di 300ms
@@ -470,12 +481,12 @@ fun ConversationListScreen(
                             isSelfChat = isSelf,
                             showExternalAvatars = showExternalAvatars,
                             showConversationPreview = showConversationPreview,
+                            isPinned = conv.contactPubkey in pinnedIds,
+                            isMuted = conv.contactPubkey in mutedIds,
                             onClick = { onOpenChat(conv.contactPubkey, null) },
                             onLongClick = {
-                                if (!isSelf) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    showNicknameDialogFor = conv.contactPubkey
-                                }
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                actionMenuChatPubkey = conv.contactPubkey
                             }
                         )
                     }
@@ -522,14 +533,16 @@ fun ConversationListScreen(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                         )
                     }
-                    items(groups, key = { "group_${it.groupId}" }) { group ->
+                    items(sortedGroups, key = { "group_${it.groupId}" }) { group ->
                         val haptic = LocalHapticFeedback.current
                         GroupConversationItem(
                             group = group,
+                            isPinned = group.groupId in pinnedIds,
+                            isMuted = group.groupId in mutedIds,
                             onClick = { onOpenGroup(group.groupId, null) },
                             onLongClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                showLeaveGroupConfirmFor = group
+                                actionMenuGroup = group
                             }
                         )
                         HorizontalDivider(
@@ -543,6 +556,133 @@ fun ConversationListScreen(
         }
         }
         }
+    }
+
+    actionMenuChatPubkey?.let { pubkey ->
+        val isSelf = myPubkey != null && pubkey == myPubkey
+        val isPinned = pubkey in pinnedIds
+        val isMuted = pubkey in mutedIds
+        val title = if (isSelf) savedMessagesTitle
+        else DisplayNameResolver.resolve(nicknames[pubkey], profiles[pubkey], pubkey)
+        AlertDialog(
+            onDismissRequest = { actionMenuChatPubkey = null },
+            title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            viewModel.togglePinConversation(pubkey)
+                            actionMenuChatPubkey = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.PushPin, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Text(stringResource(if (isPinned) R.string.conv_unpin else R.string.conv_pin))
+                        }
+                    }
+                    TextButton(
+                        onClick = {
+                            viewModel.toggleMuteConversation(pubkey)
+                            actionMenuChatPubkey = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                if (isMuted) Icons.Default.Notifications else Icons.Default.NotificationsOff,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(stringResource(if (isMuted) R.string.conv_unmute else R.string.conv_mute))
+                        }
+                    }
+                    if (!isSelf) {
+                        TextButton(
+                            onClick = {
+                                actionMenuChatPubkey = null
+                                showNicknameDialogFor = pubkey
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(stringResource(R.string.conv_set_nickname))
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { actionMenuChatPubkey = null }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
+        )
+    }
+
+    actionMenuGroup?.let { group ->
+        val isPinned = group.groupId in pinnedIds
+        val isMuted = group.groupId in mutedIds
+        val title = group.name.ifBlank { stringResource(R.string.conv_group_fallback) }
+        AlertDialog(
+            onDismissRequest = { actionMenuGroup = null },
+            title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            viewModel.togglePinConversation(group.groupId)
+                            actionMenuGroup = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.PushPin, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Text(stringResource(if (isPinned) R.string.conv_unpin else R.string.conv_pin))
+                        }
+                    }
+                    TextButton(
+                        onClick = {
+                            viewModel.toggleMuteConversation(group.groupId)
+                            actionMenuGroup = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                if (isMuted) Icons.Default.Notifications else Icons.Default.NotificationsOff,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(stringResource(if (isMuted) R.string.conv_unmute else R.string.conv_mute))
+                        }
+                    }
+                    TextButton(
+                        onClick = {
+                            actionMenuGroup = null
+                            showLeaveGroupConfirmFor = group
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                stringResource(R.string.conv_leave),
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { actionMenuGroup = null }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
+        )
     }
 
     showLeaveGroupConfirmFor?.let { group ->
@@ -883,6 +1023,8 @@ private fun ShareTargetDialog(
 @Composable
 private fun GroupConversationItem(
     group: GroupEntity,
+    isPinned: Boolean = false,
+    isMuted: Boolean = false,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -916,7 +1058,7 @@ private fun GroupConversationItem(
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 Text(
                     nome,
                     style = MaterialTheme.typography.bodyLarge,
@@ -925,12 +1067,30 @@ private fun GroupConversationItem(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                if (group.lastMessageAt > 0) {
-                    Text(
-                        formatTimestamp(group.lastMessageAt),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.outline
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (isPinned) {
+                        Icon(
+                            Icons.Default.PushPin,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                    if (isMuted) {
+                        Icon(
+                            Icons.Default.NotificationsOff,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.outline,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                    if (group.lastMessageAt > 0) {
+                        Text(
+                            formatTimestamp(group.lastMessageAt),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.outline
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(2.dp))
@@ -1088,6 +1248,8 @@ private fun ConversationItem(
     isSelfChat: Boolean = false,
     showExternalAvatars: Boolean,
     showConversationPreview: Boolean,
+    isPinned: Boolean = false,
+    isMuted: Boolean = false,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -1112,12 +1274,30 @@ private fun ConversationItem(
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                 Text(displayName, style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.SemiBold, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                Text(formatTimestamp(item.lastTimestamp), style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.outline)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (isPinned) {
+                        Icon(
+                            Icons.Default.PushPin,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                    if (isMuted) {
+                        Icon(
+                            Icons.Default.NotificationsOff,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.outline,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                    Text(formatTimestamp(item.lastTimestamp), style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.outline)
+                }
             }
             Spacer(Modifier.height(2.dp))
             Row(

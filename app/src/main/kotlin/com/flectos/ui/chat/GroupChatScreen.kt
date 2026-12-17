@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -90,6 +91,8 @@ fun GroupChatScreen(
 
     val listState = rememberLazyListState()
     var inputText by remember { mutableStateOf("") }
+    var pendingAttachment by remember { mutableStateOf<SelectedAttachment?>(null) }
+    var showMediaGallery by remember { mutableStateOf(false) }
     val shareContext = LocalContext.current
     val pendingGroupShare by IncomingShare.pendingForGroup.collectAsState()
     LaunchedEffect(pendingGroupShare, groupId) {
@@ -106,7 +109,7 @@ fun GroupChatScreen(
                         fallbackMime = payload.mimeType,
                         fallbackName = payload.displayName,
                     )
-                    groupViewModel.sendMedia(selected.bytes, selected.mime, selected.name)
+                    pendingAttachment = selected
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (_: AttachmentTooLargeException) {
@@ -126,6 +129,7 @@ fun GroupChatScreen(
     val memberProfiles by groupViewModel.memberProfiles.collectAsState()
     val memberNicknames by groupViewModel.memberNicknames.collectAsState()
     val showExternalAvatars by groupViewModel.showExternalAvatars.collectAsState()
+    val compressPhotos by groupViewModel.compressPhotos.collectAsState()
     val blockedPubkeys by groupViewModel.blockedPubkeys.collectAsState()
     val savedContactPubkeys by groupViewModel.savedContactPubkeys.collectAsState()
     val reactions by groupViewModel.reactions.collectAsState()
@@ -279,6 +283,9 @@ fun GroupChatScreen(
                         }
                     },
                     actions = {
+                        IconButton(onClick = { showMediaGallery = true }) {
+                            Icon(Icons.Default.PhotoLibrary, stringResource(R.string.chat_gallery_title))
+                        }
                         // Timer messaggi effimeri (NIP-40): locale per-gruppo.
                         Box {
                             IconButton(onClick = { showTimerMenu = true }) {
@@ -333,7 +340,7 @@ fun GroupChatScreen(
                             replyTo = null
                         },
                         enabled = selectedMessage == null && !unconfirmed,
-                        onSendMedia = { bytes, mime, name -> groupViewModel.sendMedia(bytes, mime, name) },
+                        onSendMedia = { bytes, mime, name -> pendingAttachment = SelectedAttachment(bytes, mime, name) },
                         onAttachmentError = groupViewModel::reportAttachmentError,
                         replyTo = replyTo,
                         replyToSenderLabel = when {
@@ -496,6 +503,27 @@ fun GroupChatScreen(
     // "esci dal gruppo" esistente (GroupRepository.leaveGroup marca il tombstone
     // leftGroups PRIMA di cancellare in locale): senza il tombstone il replay
     // dell'invito dai relay ricrea il gruppo e l'avviso torna al reload.
+    if (showMediaGallery) {
+        ChatMediaGallerySheet(
+            loadMedia = { groupViewModel.loadConversationMedia() },
+            decryptMedia = { msg -> groupViewModel.decryptMediaBytes(msg) },
+            onDismiss = { showMediaGallery = false },
+            onJumpToMessage = { msgId -> groupViewModel.jumpToMessage(msgId) },
+        )
+    }
+
+    pendingAttachment?.let { att ->
+        AttachmentPreviewDialog(
+            attachment = att,
+            defaultCompress = compressPhotos,
+            onDismiss = { pendingAttachment = null },
+            onSend = { compress ->
+                pendingAttachment = null
+                groupViewModel.sendMedia(att.bytes, att.mime, att.name, compressOverride = compress)
+            },
+        )
+    }
+
     if (showLeaveConfirm) {
         AlertDialog(
             onDismissRequest = { showLeaveConfirm = false },

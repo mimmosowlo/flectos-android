@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Pause
@@ -111,6 +112,9 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     val nickname by viewModel.contactNickname.collectAsState()
     val contactProfile by viewModel.contactProfile.collectAsState()
     val showExternalAvatars by viewModel.showExternalAvatars.collectAsState()
+    val compressPhotos by viewModel.compressPhotos.collectAsState()
+    var pendingAttachment by remember { mutableStateOf<SelectedAttachment?>(null) }
+    var showMediaGallery by remember { mutableStateOf(false) }
     val isContactBlocked by viewModel.isContactBlocked.collectAsState()
     val isContactSaved by viewModel.isContactSaved.collectAsState()
     val reactions by viewModel.reactions.collectAsState()
@@ -169,7 +173,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                         fallbackMime = payload.mimeType,
                         fallbackName = payload.displayName,
                     )
-                    viewModel.sendMedia(selected.bytes, selected.mime, selected.name)
+                    pendingAttachment = selected
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (_: AttachmentTooLargeException) {
@@ -348,6 +352,9 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                         }
                     },
                     actions = {
+                        IconButton(onClick = { showMediaGallery = true }) {
+                            Icon(Icons.Default.PhotoLibrary, stringResource(R.string.chat_gallery_title))
+                        }
                         // Timer messaggi effimeri (NIP-40)
                         Box {
                             IconButton(onClick = { showTimerMenu = true }) {
@@ -431,6 +438,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                     onSendMedia = { bytes, mimeType, fileName ->
                         viewModel.sendMedia(bytes, mimeType, fileName)
                     },
+                    onPickAttachment = { selected -> pendingAttachment = selected },
                     onAttachmentError = viewModel::reportAttachmentError,
                     onSendLocation = { content ->
                         // La posizione è un normale messaggio DM (content = geo: URI):
@@ -612,6 +620,27 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                 viewModel.setNickname(nick)
                 showNicknameDialog = false
             }
+        )
+    }
+
+    if (showMediaGallery) {
+        ChatMediaGallerySheet(
+            loadMedia = { viewModel.loadConversationMedia() },
+            decryptMedia = { msg -> viewModel.decryptMediaBytes(msg) },
+            onDismiss = { showMediaGallery = false },
+            onJumpToMessage = { msgId -> viewModel.jumpToMessage(msgId) },
+        )
+    }
+
+    pendingAttachment?.let { att ->
+        AttachmentPreviewDialog(
+            attachment = att,
+            defaultCompress = compressPhotos,
+            onDismiss = { pendingAttachment = null },
+            onSend = { compress ->
+                pendingAttachment = null
+                viewModel.sendMedia(att.bytes, att.mime, att.name, compressOverride = compress)
+            },
         )
     }
 
@@ -999,6 +1028,7 @@ private fun MessageInputBar(
     text: String, onTextChange: (String) -> Unit,
     onSend: () -> Unit,
     onSendMedia: (bytes: ByteArray, mimeType: String, fileName: String) -> Unit,
+    onPickAttachment: (SelectedAttachment) -> Unit = { onSendMedia(it.bytes, it.mime, it.name) },
     onAttachmentError: (ErroreUi) -> Unit,
     onSendLocation: (String) -> Unit = {},
     sending: Boolean,
@@ -1022,7 +1052,10 @@ private fun MessageInputBar(
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
 
-    val attachmentPicker = rememberAttachmentPicker(onSendMedia, onAttachmentError)
+    val attachmentPicker = rememberAttachmentPicker(
+        { bytes, mime, name -> onPickAttachment(SelectedAttachment(bytes, mime, name)) },
+        onAttachmentError,
+    )
 
     var showLocationSheet by remember { mutableStateOf(false) }
     val locationPermLauncher = rememberLauncherForActivityResult(

@@ -232,7 +232,22 @@ class RelayRepository @Inject constructor(
 
         private fun backupPromptShaKey(pubkeyHex: String) =
             stringPreferencesKey("backup_prompt_sha_${etichettaIdentita(pubkeyHex)}")
+
+        private fun pinnedConversationsKey(pubkeyHex: String) =
+            stringSetPreferencesKey("pinned_chats_${etichettaIdentita(pubkeyHex)}")
+
+        private fun mutedConversationsKey(pubkeyHex: String) =
+            stringSetPreferencesKey("muted_chats_${etichettaIdentita(pubkeyHex)}")
+
+        /** Stable sort: pinned items stay first while preserving existing relative order. */
+        fun <T> sortPinnedFirst(items: List<T>, pinnedIds: Set<String>, idOf: (T) -> String): List<T> {
+            if (pinnedIds.isEmpty() || items.size <= 1) return items
+            val (top, rest) = items.partition { idOf(it) in pinnedIds }
+            return top + rest
+        }
     }
+
+    private val mutedCache = java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
 
     // Fix SEC-12: filtra URL invalidi al restore da DataStore — un'app malevola
     // o un backup corrotto potrebbero aver scritto URL non-wss nel datastore.
@@ -448,5 +463,48 @@ class RelayRepository @Inject constructor(
         context.dataStore.edit { prefs ->
             prefs[backupPromptShaKey(pubkeyHex)] = sha256Hex.lowercase()
         }
+    }
+
+    fun pinnedConversations(pubkeyHex: String): Flow<Set<String>> =
+        context.dataStore.data.map { it[pinnedConversationsKey(pubkeyHex)] ?: emptySet() }
+
+    fun mutedConversations(pubkeyHex: String): Flow<Set<String>> =
+        context.dataStore.data.map { prefs ->
+            val set = prefs[mutedConversationsKey(pubkeyHex)] ?: emptySet()
+            mutedCache[pubkeyHex.lowercase()] = set
+            set
+        }
+
+    suspend fun togglePinnedConversation(pubkeyHex: String, conversationId: String) {
+        if (conversationId.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val key = pinnedConversationsKey(pubkeyHex)
+            val current = prefs[key] ?: emptySet()
+            prefs[key] = if (conversationId in current) current - conversationId else current + conversationId
+        }
+    }
+
+    suspend fun toggleMutedConversation(pubkeyHex: String, conversationId: String) {
+        if (conversationId.isBlank()) return
+        var updated: Set<String> = emptySet()
+        context.dataStore.edit { prefs ->
+            val key = mutedConversationsKey(pubkeyHex)
+            val current = prefs[key] ?: emptySet()
+            updated = if (conversationId in current) current - conversationId else current + conversationId
+            prefs[key] = updated
+        }
+        mutedCache[pubkeyHex.lowercase()] = updated
+    }
+
+    /** Fast mute check safe from background notification threads (cold-start reads DataStore once). */
+    fun isMutedBlocking(pubkeyHex: String, conversationId: String): Boolean {
+        val norm = pubkeyHex.lowercase()
+        val cached = mutedCache[norm]
+        if (cached != null) return conversationId in cached
+        val loaded = runCatching {
+            kotlinx.coroutines.runBlocking { mutedConversations(norm).first() }
+        }.getOrDefault(emptySet())
+        mutedCache[norm] = loaded
+        return conversationId in loaded
     }
 }

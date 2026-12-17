@@ -110,6 +110,9 @@ class ChatViewModel @Inject constructor(
     fun pauseHistoryFollowing() = historyController.pauseFollowing()
     fun jumpToMessage(wireId: String) = historyController.jump(wireId)
 
+    suspend fun loadConversationMedia(): List<MessageEntity> =
+        messageDao.getMediaForConversation(contactPubkey)
+
     init {
         appState.activeChat = contactPubkey
         viewModelScope.launch {
@@ -141,6 +144,9 @@ class ChatViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val showExternalAvatars: StateFlow<Boolean> = relayRepository.showExternalAvatars
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val compressPhotos: StateFlow<Boolean> = relayRepository.compressPhotos
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     /** True se il contatto della chat è bloccato (per il toggle nel ProfileDialog). */
@@ -317,7 +323,12 @@ class ChatViewModel @Inject constructor(
     private val _uploadError = MutableStateFlow<ErroreUi?>(null)
     val uploadError: StateFlow<ErroreUi?> = _uploadError
 
-    fun sendMedia(bytes: ByteArray, mimeType: String, fileName: String) {
+    fun sendMedia(
+        bytes: ByteArray,
+        mimeType: String,
+        fileName: String,
+        compressOverride: Boolean? = null,
+    ) {
         if (_uploading.value) return
         if (bytes.size.toLong() > MAX_ATTACHMENT_BYTES) {
             reportAttachmentError(ErroreUi(R.string.chat_attachment_too_large))
@@ -336,7 +347,7 @@ class ChatViewModel @Inject constructor(
                 // Media E2EE: cifra il file, carica SOLO il ciphertext su Blossom
                 // (i server NIP-96 rifiutano l'octet-stream); chiave/nonce/hash
                 // viaggiano nei tag del rumor kind:15 (cifrato).
-                val compressEnabled = relayRepository.compressPhotos.first()
+                val compressEnabled = compressOverride ?: relayRepository.compressPhotos.first()
                 val enc = withContext(Dispatchers.Default) {
                     val prepared = if (com.flectos.util.ImageCompressor.shouldCompressImage(mimeType, compressEnabled)) {
                         com.flectos.util.ImageCompressor.compressIfSmaller(bytes, mimeType)

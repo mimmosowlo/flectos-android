@@ -1,0 +1,381 @@
+package com.flectos.ui.chat
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.BrokenImage
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import coil3.compose.AsyncImage
+import com.flectos.R
+import com.flectos.data.local.entities.MessageEntity
+import java.text.DateFormat
+import java.util.Date
+
+internal data class ClassifiedMedia(
+    val photos: List<MessageEntity>,
+    val audioVideo: List<MessageEntity>,
+    val files: List<MessageEntity>,
+)
+
+internal fun classifySharedMedia(messages: List<MessageEntity>): ClassifiedMedia {
+    val deduped = linkedMapOf<String, MessageEntity>()
+    for (msg in messages) {
+        if (msg.mediaUrl.isNullOrBlank()) continue
+        deduped[msg.id] = msg
+    }
+    val sorted = deduped.values.sortedByDescending { it.createdAt }
+    val photos = mutableListOf<MessageEntity>()
+    val audioVideo = mutableListOf<MessageEntity>()
+    val files = mutableListOf<MessageEntity>()
+    for (m in sorted) {
+        when (m.mediaType) {
+            "image" -> photos.add(m)
+            "audio", "video" -> audioVideo.add(m)
+            else -> files.add(m)
+        }
+    }
+    return ClassifiedMedia(photos, audioVideo, files)
+}
+
+private fun formatMediaTimestamp(sec: Long): String =
+    DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(sec * 1000L))
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ChatMediaGallerySheet(
+    loadMedia: suspend () -> List<MessageEntity>,
+    decryptMedia: suspend (MessageEntity) -> ByteArray,
+    onDismiss: () -> Unit,
+    onJumpToMessage: (messageId: String) -> Unit,
+) {
+    var items by remember { mutableStateOf<List<MessageEntity>?>(null) }
+    var selectedTab by remember { mutableIntStateOf(0) }
+    val decryptedCache = remember { mutableStateMapOf<String, ByteArray>() }
+    var previewPhoto by remember { mutableStateOf<Pair<MessageEntity, ByteArray>?>(null) }
+
+    LaunchedEffect(Unit) {
+        items = runCatching { loadMedia() }.getOrDefault(emptyList())
+    }
+
+    val classified = remember(items) { classifySharedMedia(items.orEmpty()) }
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 320.dp, max = 560.dp)
+                .padding(bottom = 16.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    stringResource(R.string.chat_gallery_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.common_close))
+                }
+            }
+
+            PrimaryTabRow(selectedTabIndex = selectedTab) {
+                Tab(
+                    selected = selectedTab == 0,
+                    onClick = { selectedTab = 0 },
+                    text = {
+                        val label = stringResource(R.string.chat_gallery_photos)
+                        Text(if (classified.photos.isNotEmpty()) "$label (${classified.photos.size})" else label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    },
+                )
+                Tab(
+                    selected = selectedTab == 1,
+                    onClick = { selectedTab = 1 },
+                    text = {
+                        val label = stringResource(R.string.chat_gallery_audio_video)
+                        Text(if (classified.audioVideo.isNotEmpty()) "$label (${classified.audioVideo.size})" else label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    },
+                )
+                Tab(
+                    selected = selectedTab == 2,
+                    onClick = { selectedTab = 2 },
+                    text = {
+                        val label = stringResource(R.string.chat_gallery_files)
+                        Text(if (classified.files.isNotEmpty()) "$label (${classified.files.size})" else label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    },
+                )
+            }
+
+            if (items == null) {
+                Box(Modifier.fillMaxWidth().weight(1f), Alignment.Center) {
+                    CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                }
+            } else {
+                when (selectedTab) {
+                    0 -> {
+                        if (classified.photos.isEmpty()) {
+                            GalleryEmptyState(stringResource(R.string.chat_gallery_empty_photos), Modifier.weight(1f))
+                        } else {
+                            LazyVerticalGrid(
+                                columns = GridCells.Fixed(3),
+                                contentPadding = PaddingValues(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.fillMaxWidth().weight(1f),
+                            ) {
+                                items(classified.photos, key = { it.id }) { msg ->
+                                    PhotoGalleryTile(
+                                        message = msg,
+                                        cachedBytes = decryptedCache[msg.id],
+                                        onDecoded = { bytes -> decryptedCache[msg.id] = bytes },
+                                        decryptMedia = decryptMedia,
+                                        onClick = { bytes ->
+                                            if (bytes != null) previewPhoto = msg to bytes
+                                            else {
+                                                onDismiss()
+                                                onJumpToMessage(msg.id)
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    1 -> {
+                        if (classified.audioVideo.isEmpty()) {
+                            GalleryEmptyState(stringResource(R.string.chat_gallery_empty_audio_video), Modifier.weight(1f))
+                        } else {
+                            LazyColumn(
+                                contentPadding = PaddingValues(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth().weight(1f),
+                            ) {
+                                items(classified.audioVideo, key = { it.id }) { msg ->
+                                    GalleryListRow(
+                                        icon = if (msg.mediaType == "audio") Icons.Default.Mic else Icons.Default.Videocam,
+                                        title = stringResource(
+                                            if (msg.mediaType == "audio") R.string.chat_gallery_audio_item
+                                            else R.string.chat_gallery_video_item
+                                        ),
+                                        subtitle = formatMediaTimestamp(msg.createdAt),
+                                        onClick = {
+                                            onDismiss()
+                                            onJumpToMessage(msg.id)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    else -> {
+                        if (classified.files.isEmpty()) {
+                            GalleryEmptyState(stringResource(R.string.chat_gallery_empty_files), Modifier.weight(1f))
+                        } else {
+                            LazyColumn(
+                                contentPadding = PaddingValues(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth().weight(1f),
+                            ) {
+                                items(classified.files, key = { it.id }) { msg ->
+                                    GalleryListRow(
+                                        icon = Icons.Default.AttachFile,
+                                        title = msg.content.trim().ifBlank {
+                                            msg.mediaMime?.takeIf { it.isNotBlank() }
+                                                ?: stringResource(R.string.chat_gallery_file_item)
+                                        },
+                                        subtitle = formatMediaTimestamp(msg.createdAt),
+                                        onClick = {
+                                            onDismiss()
+                                            onJumpToMessage(msg.id)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    previewPhoto?.let { (msg, bytes) ->
+        Dialog(
+            onDismissRequest = { previewPhoto = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.92f))
+                    .clickable { previewPhoto = null },
+            ) {
+                AsyncImage(
+                    model = bytes,
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(vertical = 72.dp, horizontal = 12.dp),
+                )
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 28.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Button(
+                        onClick = {
+                            previewPhoto = null
+                            onDismiss()
+                            onJumpToMessage(msg.id)
+                        },
+                    ) {
+                        Text(stringResource(R.string.chat_gallery_jump))
+                    }
+                    OutlinedButton(
+                        onClick = { previewPhoto = null },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                    ) {
+                        Text(stringResource(R.string.common_close))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GalleryEmptyState(message: String, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().padding(32.dp), Alignment.Center) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun PhotoGalleryTile(
+    message: MessageEntity,
+    cachedBytes: ByteArray?,
+    onDecoded: (ByteArray) -> Unit,
+    decryptMedia: suspend (MessageEntity) -> ByteArray,
+    onClick: (ByteArray?) -> Unit,
+) {
+    var failed by remember(message.id) { mutableStateOf(false) }
+    val isEncrypted = message.mediaKey != null && message.mediaNonce != null
+
+    LaunchedEffect(message.id, cachedBytes) {
+        if (cachedBytes != null || !isEncrypted) return@LaunchedEffect
+        val bytes = runCatching { decryptMedia(message) }.getOrNull()
+        if (bytes != null) onDecoded(bytes) else failed = true
+    }
+
+    Box(
+        modifier = Modifier
+            .aspectRatio(1f)
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .clickable { onClick(cachedBytes) },
+        contentAlignment = Alignment.Center,
+    ) {
+        when {
+            cachedBytes != null -> {
+                AsyncImage(
+                    model = cachedBytes,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            !isEncrypted && !message.mediaUrl.isNullOrBlank() -> {
+                AsyncImage(
+                    model = message.mediaUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            failed -> {
+                Icon(
+                    Icons.Default.BrokenImage,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            else -> {
+                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun GalleryListRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(
+                text = stringResource(R.string.chat_gallery_jump),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+    }
+}

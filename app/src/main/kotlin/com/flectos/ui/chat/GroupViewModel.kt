@@ -94,6 +94,9 @@ class GroupViewModel @Inject constructor(
     fun pauseHistoryFollowing() = historyController.pauseFollowing()
     fun jumpToMessage(wireId: String) = historyController.jump(wireId)
 
+    suspend fun loadConversationMedia(): List<MessageEntity> =
+        _activeGroupId.value?.let { messageDao.getMediaForConversation(it) } ?: emptyList()
+
     private val _members = MutableStateFlow<List<GroupMemberEntity>>(emptyList())
     val members: StateFlow<List<GroupMemberEntity>> = _members
 
@@ -122,6 +125,9 @@ class GroupViewModel @Inject constructor(
         contactRepository.getAllNicknames()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
     val showExternalAvatars: StateFlow<Boolean> = relayRepository.showExternalAvatars
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val compressPhotos: StateFlow<Boolean> = relayRepository.compressPhotos
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     // Block/mute: set delle pubkey bloccate + toggle (per il ProfileDialog di un membro).
@@ -251,7 +257,12 @@ class GroupViewModel @Inject constructor(
     fun reportAttachmentError(error: ErroreUi) { _uploadError.value = error }
 
     /** Invio media E2E in un gruppo: cifra → Blossom → kind:15 (A) o envelope 1060 (B). */
-    fun sendMedia(bytes: ByteArray, mimeType: String, fileName: String) {
+    fun sendMedia(
+        bytes: ByteArray,
+        mimeType: String,
+        fileName: String,
+        compressOverride: Boolean? = null,
+    ) {
         val groupId = _activeGroupId.value ?: return
         if (_uploading.value) return
         if (bytes.size.toLong() > MAX_ATTACHMENT_BYTES) {
@@ -262,7 +273,7 @@ class GroupViewModel @Inject constructor(
         viewModelScope.launch {
             _uploading.value = true; _uploadError.value = null
             try {
-                val compressEnabled = relayRepository.compressPhotos.first()
+                val compressEnabled = compressOverride ?: relayRepository.compressPhotos.first()
                 val enc = withContext(Dispatchers.Default) {
                     val prepared = if (com.flectos.util.ImageCompressor.shouldCompressImage(mimeType, compressEnabled)) {
                         com.flectos.util.ImageCompressor.compressIfSmaller(bytes, mimeType)

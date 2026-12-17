@@ -131,6 +131,24 @@ class ConversationViewModel @Inject constructor(
     val showConversationPreview: StateFlow<Boolean> = relayRepository.showConversationPreview
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
+    val pinnedConversations: StateFlow<Set<String>> =
+        (keyManager.getPublicKeyHex()?.let { relayRepository.pinnedConversations(it) } ?: flowOf(emptySet()))
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+
+    val mutedConversations: StateFlow<Set<String>> =
+        (keyManager.getPublicKeyHex()?.let { relayRepository.mutedConversations(it) } ?: flowOf(emptySet()))
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+
+    fun togglePinConversation(conversationId: String) {
+        val pk = keyManager.getPublicKeyHex() ?: return
+        viewModelScope.launch { relayRepository.togglePinnedConversation(pk, conversationId) }
+    }
+
+    fun toggleMuteConversation(conversationId: String) {
+        val pk = keyManager.getPublicKeyHex() ?: return
+        viewModelScope.launch { relayRepository.toggleMutedConversation(pk, conversationId) }
+    }
+
     val nicknames: StateFlow<Map<String, String>> = contactRepository.getAllNicknames()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 

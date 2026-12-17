@@ -72,6 +72,10 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE mediaUrl IS NOT NULL ORDER BY createdAt ASC")
     suspend fun getMediaMessages(): List<MessageEntity>
 
+    /** Media condivisi di una singola conversazione/gruppo, dal più recente al più vecchio. */
+    @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND mediaUrl IS NOT NULL ORDER BY createdAt DESC")
+    suspend fun getMediaForConversation(conversationId: String): List<MessageEntity>
+
     @RawQuery
     suspend fun getConversationUnreadCounts(query: SupportSQLiteQuery): List<ConversationUnreadCount>
 
