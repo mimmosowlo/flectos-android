@@ -15,6 +15,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import com.flectos.data.push.NotificationContent
 import com.flectos.data.push.PushSettings
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.absoluteValue
 
 @Singleton
@@ -38,6 +39,12 @@ class NotificationHelper @Inject constructor(
     }
 
     private val manager = context.getSystemService(NotificationManager::class.java)
+
+    // Contatore monotonico di notifiche reali mostrate da questa sessione di processo.
+    // Usato da PushWakeHandler per sapere se una sveglia FCM/UnifiedPush ha gia'
+    // prodotto una notifica vera senza dover mostrare il fallback generico.
+    private val _messageNotificationCount = AtomicLong(0L)
+    val messageNotificationCount: Long get() = _messageNotificationCount.get()
 
     /** Crea i due channel. Idempotente: può essere chiamata più volte. */
     fun ensureChannels() {
@@ -152,6 +159,7 @@ class NotificationHelper @Inject constructor(
 
         // Tag = conversationId → una notifica per conversazione (le nuove sostituiscono).
         manager.notify(conversationId, conversationId.hashCode().absoluteValue, notification)
+        _messageNotificationCount.incrementAndGet()
         updateMessageSummary()
     }
 
@@ -173,6 +181,11 @@ class NotificationHelper @Inject constructor(
             .setContentIntent(openAppIntent(null))
             .build()
         manager.notify(WAKE_TAG, WAKE_NOTIFICATION_ID, notification)
+    }
+
+    /** Rimuove l'eventuale notifica generica di sveglia quando l'utente apre l'app. */
+    fun cancelWakeNotification() {
+        manager.cancel(WAKE_TAG, WAKE_NOTIFICATION_ID)
     }
 
     private fun updateMessageSummary() {

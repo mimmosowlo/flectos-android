@@ -75,6 +75,7 @@ class MainActivity : AppCompatActivity() {
     @Inject lateinit var biometricRepository: BiometricRepository
     @Inject lateinit var biometricKeyManager: BiometricKeyManager
     @Inject lateinit var pushController: com.flectos.data.push.PushController
+    @Inject lateinit var notificationHelper: NotificationHelper
     @Inject lateinit var databaseHolder: DatabaseHolder
     @Inject lateinit var relaySession: com.flectos.data.remote.RelaySession
     @Inject lateinit var callManager: com.flectos.domain.calls.CallManager
@@ -241,7 +242,7 @@ class MainActivity : AppCompatActivity() {
      */
     private fun startRelays() {
         relaySession.start()
-        NostrWebSocketService.start(this)
+        NostrWebSocketService.syncWithMode(this)
     }
 
     /**
@@ -719,8 +720,11 @@ class MainActivity : AppCompatActivity() {
      */
     private fun riprendiRelay() {
         relaySession.onForeground()
-        // Al primo avvio il DB non e' ancora aperto: il servizio lo avvia startRelays.
-        if (keyManager.hasKeys() && databaseHolder.isReady()) NostrWebSocketService.start(this)
+        notificationHelper.cancelWakeNotification()
+        // Al primo avvio il DB non e' ancora aperto: il servizio lo allinea startRelays.
+        // In modalita' Google / UnifiedPush / Spente ferma subito eventuali servizi
+        // residui o finestre di sveglia rimaste aperte.
+        if (keyManager.hasKeys() && databaseHolder.isReady()) NostrWebSocketService.syncWithMode(this)
     }
 
     override fun onStop() {

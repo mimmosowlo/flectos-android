@@ -37,6 +37,7 @@ class RelaySession @Inject constructor(
     private val wsClient: NostrWebSocketClient,
     /** Lazy: i DAO lanciano finche' il database non e' aperto. */
     private val messageRepository: dagger.Lazy<MessageRepository>,
+    private val groupRepository: dagger.Lazy<com.flectos.data.repository.GroupRepository>,
     private val databaseHolder: DatabaseHolder,
     private val relayRepository: RelayRepository,
     private val inboxRepository: InboxRepository,
@@ -72,6 +73,9 @@ class RelaySession @Inject constructor(
             // Registra la sub PRIMA di connettere i relay (FIX S55), cosi' e' gia'
             // presente quando arriva l'OK dell'AUTH.
             messageRepository.get().subscribeToMessages(pk)
+            // Anche i gruppi grandi (kind:1060/39100/39101), cosi' una sveglia push
+            // a processo freddo riceve e notifica anche i messaggi di gruppo.
+            runCatching { groupRepository.get().subscribeToGroupMessages() }
             // Coda di uscita: i messaggi rimasti senza OK ripartono da soli appena
             // un relay si connette (vedi OutboxRepository).
             outbox.start()
@@ -140,6 +144,18 @@ class RelaySession @Inject constructor(
     fun onBackground() {
         backgroundedAt = SystemClock.elapsedRealtime()
         wsClient.onBackground()
+    }
+
+    /**
+     * Sveglia push in background (FCM / UnifiedPush): avvia la sessione se il
+     * processo era spento, oppure ricicla subito eventuali socket congelati dal
+     * sistema se il processo era ancora in memoria.
+     */
+    fun wakeForPush(): Boolean {
+        val alreadyActive = job?.isActive == true && pubkey == keyManager.getPublicKeyHex()
+        if (!start()) return false
+        if (alreadyActive) wsClient.wakeForPush()
+        return true
     }
 
     /** Al logout: niente deve riaprire connessioni per un'identita' uscita. */

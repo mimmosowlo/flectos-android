@@ -51,6 +51,10 @@ class PushController @Inject constructor(
     suspend fun changeMode(mode: PushMode, activity: Activity?): PushSyncResult {
         val old = settings.mode.value
         settings.setMode(mode)
+        // Se si esce dalla connessione diretta, ferma subito il servizio in primo
+        // piano cosi' la notifica "Flectos attivo" sparisce immediatamente senza
+        // aspettare la rete (se Google fallisce e torna indietro, viene riavviato sotto).
+        if (!mode.keepsServiceRunning) NostrWebSocketService.stop(context)
         if (mode == PushMode.UNIFIED_PUSH && activity != null) {
             val ok = suspendCancellableCoroutine { cont ->
                 UnifiedPush.tryUseCurrentOrDefaultDistributor(activity) { cont.resume(it) }

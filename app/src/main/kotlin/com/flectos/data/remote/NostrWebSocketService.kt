@@ -54,6 +54,15 @@ class NostrWebSocketService : Service() {
         }
 
         /**
+         * Allinea il servizio alla modalita' attuale: lo avvia SOLO in connessione
+         * diretta, e lo ferma subito in Google / UnifiedPush / Spente (rimuovendo
+         * eventuali servizi residui o sveglie ancora aperte).
+         */
+        fun syncWithMode(context: Context) {
+            if (PushSettings.modeOf(context).keepsServiceRunning) start(context) else stop(context)
+        }
+
+        /**
          * Sveglia push: il servizio parte, scarica, notifica e si ferma da solo.
          * Ritorna false se il sistema non l'ha lasciato partire (chi chiama
          * mostra allora una notifica generica).
@@ -111,10 +120,23 @@ class NostrWebSocketService : Service() {
             return START_NOT_STICKY
         }
 
+        val isWake = intent?.getBooleanExtra(EXTRA_WAKE, false) == true
+        val keepsRunning = PushSettings.modeOf(this).keepsServiceRunning
+        // In modalita' push (Google / UnifiedPush) o Spente il servizio NON deve
+        // mai restare acceso in modo permanente: se il sistema lo ha resuscitato
+        // da un vecchio START_STICKY (intent == null) o da un avvio non-wake, si
+        // ferma subito e rimuove la notifica "Flectos attivo".
+        if (!keepsRunning && !isWake) {
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
         // Se non loggato, non c'è nulla da ascoltare: fermati.
         val pubkey = keyManager.getPublicKeyHex()
         if (pubkey == null) {
             Log.w(TAG, "Nessuna identità: arresto del service")
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
             stopSelf()
             return START_NOT_STICKY
         }
@@ -128,6 +150,7 @@ class NostrWebSocketService : Service() {
         // Ci fermiamo e basta: MainActivity riavvia il service dopo lo sblocco.
         if (!databaseHolder.isReady()) {
             Log.w(TAG, "Database non ancora aperto: il service si ferma e riparte dopo lo sblocco")
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
             stopSelf()
             return START_NOT_STICKY
         }
@@ -135,18 +158,17 @@ class NostrWebSocketService : Service() {
         // Relay utente, inbox, DM e chiamate: li tiene RelaySession, che vive col
         // processo. Il servizio la avvia (connessione diretta, sveglia push) e la
         // tiene viva in background; ad app aperta la avvia anche MainActivity.
-        relaySession.start()
+        relaySession.wakeForPush()
 
-        // Sveglia push: si resta accesi il tempo di scaricare e poi ci si ferma.
-        // In modalita' diretta la sveglia non cambia niente: il servizio resta.
-        if (intent?.getBooleanExtra(EXTRA_WAKE, false) == true &&
-            !PushSettings.modeOf(this).keepsServiceRunning
-        ) {
-            val window = if (intent.getBooleanExtra(EXTRA_WAKE_CALL, false)) WAKE_WINDOW_CALL_MS else WAKE_WINDOW_MS
+        // Sveglia push (es. chiamata in arrivo): resta acceso solo per la finestra
+        // necessaria e poi si ferma da solo, senza mai tornare START_STICKY.
+        if (isWake && !keepsRunning) {
+            val window = if (intent?.getBooleanExtra(EXTRA_WAKE_CALL, false) == true) WAKE_WINDOW_CALL_MS else WAKE_WINDOW_MS
             wakeStop?.cancel()
             wakeStop = scope.launch {
                 delay(window)
                 Log.d(TAG, "finestra della sveglia push finita: il service si ferma")
+                runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
                 stopSelf()
             }
             // Non STICKY: il sistema non deve resuscitarlo, la prossima sveglia
@@ -154,7 +176,7 @@ class NostrWebSocketService : Service() {
             return START_NOT_STICKY
         }
 
-        // START_STICKY: se il SO uccide il service per memoria, lo ricrea appena può.
+        // START_STICKY: solo in modalita' connessione diretta.
         return START_STICKY
     }
 
@@ -182,6 +204,8 @@ class NostrWebSocketService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        // Rimuove esplicitamente la notifica persistente allo stop del servizio.
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         // NON chiudiamo le connessioni: il NostrWebSocketClient è @Singleton e può
         // essere ancora usato dalla UI. La disconnessione avviene solo al logout.
         scope.cancel()

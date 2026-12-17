@@ -1,24 +1,71 @@
 package com.flectos.data.push
 
 import android.content.Context
+import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import com.flectos.data.local.BackgroundDbOpener
 import com.flectos.data.notifications.AppStateTracker
 import com.flectos.data.notifications.NotificationHelper
+import com.flectos.data.remote.NostrWebSocketClient
 import com.flectos.data.remote.NostrWebSocketService
+import com.flectos.data.remote.RelaySession
 import com.flectos.domain.crypto.KeyManager
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** Decisione pura di terminazione della finestra di sync di una sveglia push. */
+internal enum class WakeSyncAction { CONTINUE, FINISH_SILENT, SHOW_FALLBACK }
+
+internal object PushWakePolicy {
+    const val MAX_SYNC_MS = 12_000L
+    const val EOSE_GRACE_MS = 4_000L
+    const val POST_NOTIFY_BURST_MS = 1_500L
+
+    fun evaluate(
+        elapsedMs: Long,
+        notified: Boolean,
+        notifiedElapsedMs: Long?,
+        eoseSeen: Boolean,
+    ): WakeSyncAction {
+        if (notified) {
+            val sinceNotify = notifiedElapsedMs?.let { elapsedMs - it } ?: 0L
+            return if (sinceNotify >= POST_NOTIFY_BURST_MS || elapsedMs >= MAX_SYNC_MS) {
+                WakeSyncAction.FINISH_SILENT
+            } else {
+                WakeSyncAction.CONTINUE
+            }
+        }
+        if (eoseSeen && elapsedMs >= EOSE_GRACE_MS) {
+            return WakeSyncAction.FINISH_SILENT
+        }
+        if (elapsedMs >= MAX_SYNC_MS) {
+            return WakeSyncAction.SHOW_FALLBACK
+        }
+        return WakeSyncAction.CONTINUE
+    }
+}
+
 /**
  * Cosa fare quando arriva una sveglia push (Google o UnifiedPush). La sveglia
- * non dice niente: ne' chi scrive ne' cosa. L'app accende per poco il servizio,
- * scarica dai relay, decifra in locale e notifica come farebbe da aperta.
+ * non dice niente: ne' chi scrive ne' cosa.
  *
- * Se non puo' farlo, mostra una notifica generica invece di tacere: con il
- * blocco biometrico acceso il database resta chiuso finche' l'utente non lo
- * sblocca, e anche il sistema puo' negare l'avvio del servizio.
+ * - Per un MESSAGGIO normale (`isCall == false`): scarica e decifra direttamente
+ *   dentro la finestra concessa dal servizio push (FCM / UnifiedPush), con un
+ *   breve `PARTIAL_WAKE_LOCK` — SENZA avviare `NostrWebSocketService` in primo
+ *   piano, quindi senza mai mostrare la notifica persistente "Flectos attivo" e
+ *   senza urtare le restrizioni Android 14–16 sui foreground service `dataSync`.
+ * - Per una CHIAMATA (`isCall == true`): avvia la finestra breve del servizio
+ *   per tenere vivo WebRTC fino a 60s mentre squilla.
+ * - Se il DB e' bloccato dalla biometrica (o i relay non rispondono entro il
+ *   timeout), mostra la notifica generica "Hai nuovi messaggi".
  */
 @Singleton
 class PushWakeHandler @Inject constructor(
@@ -28,7 +75,11 @@ class PushWakeHandler @Inject constructor(
     private val appState: AppStateTracker,
     private val dbOpener: BackgroundDbOpener,
     private val notificationHelper: NotificationHelper,
+    private val relaySession: RelaySession,
+    private val wsClient: NostrWebSocketClient,
 ) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     suspend fun onWake(isCall: Boolean) {
         if (!keyManager.hasKeys()) return
         // Sveglia arrivata dopo che l'utente ha cambiato idea: la registrazione
@@ -42,8 +93,71 @@ class PushWakeHandler @Inject constructor(
             notificationHelper.showWakeNotification()
             return
         }
-        if (!NostrWebSocketService.wake(context, isCall)) notificationHelper.showWakeNotification()
+
+        if (isCall) {
+            relaySession.wakeForPush()
+            if (!NostrWebSocketService.wake(context, isCall = true)) {
+                notificationHelper.showWakeNotification()
+            }
+            return
+        }
+
+        syncMessageInPlace()
     }
 
-    private companion object { const val TAG = "PushWake" }
+    private suspend fun syncMessageInPlace() {
+        val wakeLock = runCatching {
+            context.getSystemService(PowerManager::class.java)
+                ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "flectos:push_wake")
+                ?.apply { acquire(PushWakePolicy.MAX_SYNC_MS + 3_000L) }
+        }.getOrNull()
+
+        val eoseSeen = AtomicBoolean(false)
+        val eoseJob = scope.launch {
+            wsClient.subEvents.collect { ev ->
+                if (ev is NostrWebSocketClient.SubEvent.Eose && ev.subId.startsWith("dm-inbox-")) {
+                    eoseSeen.set(true)
+                }
+            }
+        }
+
+        try {
+            val notifiedBefore = notificationHelper.messageNotificationCount
+            if (!relaySession.wakeForPush()) {
+                notificationHelper.showWakeNotification()
+                return
+            }
+
+            val startMs = SystemClock.elapsedRealtime()
+            var firstNotifiedElapsed: Long? = null
+            while (true) {
+                if (appState.isForeground) return
+                val elapsed = SystemClock.elapsedRealtime() - startMs
+                val notified = notificationHelper.messageNotificationCount > notifiedBefore
+                if (notified && firstNotifiedElapsed == null) {
+                    firstNotifiedElapsed = elapsed
+                }
+                when (PushWakePolicy.evaluate(elapsed, notified, firstNotifiedElapsed, eoseSeen.get())) {
+                    WakeSyncAction.CONTINUE -> delay(POLL_STEP_MS)
+                    WakeSyncAction.FINISH_SILENT -> {
+                        Log.d(TAG, "sveglia push completata in ${elapsed}ms (notified=$notified, eose=${eoseSeen.get()})")
+                        return
+                    }
+                    WakeSyncAction.SHOW_FALLBACK -> {
+                        Log.d(TAG, "sveglia push senza EOSE entro ${elapsed}ms: notifica generica di fallback")
+                        notificationHelper.showWakeNotification()
+                        return
+                    }
+                }
+            }
+        } finally {
+            eoseJob.cancel()
+            runCatching { if (wakeLock?.isHeld == true) wakeLock.release() }
+        }
+    }
+
+    private companion object {
+        const val TAG = "PushWake"
+        const val POLL_STEP_MS = 250L
+    }
 }

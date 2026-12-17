@@ -903,6 +903,14 @@ class NostrWebSocketClient @Inject constructor(
         inForeground = false
     }
 
+    /**
+     * Sveglia push in background (FCM / UnifiedPush): forza il riciclo di eventuali
+     * socket congelati dal sistema in Doze senza cambiare lo stato `inForeground`.
+     */
+    fun wakeForPush() {
+        connections.values.forEach { it.wake(RECYCLE_AFTER_BACKGROUND_MS + 1L) }
+    }
+
     fun disconnectAll() {
         connections.values.forEach { it.disconnect() }
         connections.clear()
