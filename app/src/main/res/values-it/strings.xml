@@ -81,6 +81,7 @@
     <string name="conv_no_results">Nessun risultato</string>
     <string name="conv_no_results_query">Nessuna conversazione o messaggio corrisponde a «%1$s»</string>
     <string name="conv_empty_title">Nessuna conversazione</string>
+    <string name="conv_syncing_relays">Connessione ai relay…</string>
     <string name="conv_empty_body">Condividi il tuo QR o scrivi la npub di un contatto</string>
     <string name="conv_invites_header">Inviti ai gruppi</string>
     <string name="conv_messages_header">Messaggi</string>

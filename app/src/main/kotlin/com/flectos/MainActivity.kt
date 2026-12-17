@@ -242,6 +242,9 @@ class MainActivity : AppCompatActivity() {
             }
         } else {
             _isLocked.value = false
+            // Risveglia subito i relay dopo uno sblocco biometrico a processo già caldo,
+            // così eventuali messaggi arrivati durante il blocco compaiono senza attese.
+            relaySession.wakeForPush()
         }
     }
 

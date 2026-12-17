@@ -111,6 +111,7 @@
     <string name="conv_no_results">No results</string>
     <string name="conv_no_results_query">No conversation or message matches “%1$s”</string>
     <string name="conv_empty_title">No conversations</string>
+    <string name="conv_syncing_relays">Connecting to relays…</string>
     <string name="conv_empty_body">Share your QR or type a contact’s npub</string>
     <string name="conv_invites_header">Group invitations</string>
     <string name="conv_messages_header">Messages</string>

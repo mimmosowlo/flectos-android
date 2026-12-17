@@ -5,6 +5,7 @@ import com.flectos.ui.navigation.IncomingShare
 import com.flectos.ui.contacts.QrScanDialog
 import com.flectos.domain.contact.ContactInput
 import com.flectos.domain.contact.ContactInputParser
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -16,6 +17,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -31,6 +34,7 @@ import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -98,6 +102,8 @@ fun ConversationListScreen(
     val availableBackup by viewModel.availableBackup.collectAsState()
     val restoringBackup by viewModel.restoringBackup.collectAsState()
     val backupRestoreFailed by viewModel.backupRestoreFailed.collectAsState()
+    val isConnectingRelays by viewModel.isConnectingRelays.collectAsState()
+    val isRefreshing by viewModel.isRefreshing.collectAsState()
     val myPubkey = viewModel.myPubkey
     val savedMessagesTitle = stringResource(R.string.saved_messages_title)
     var showNewChatDialog by remember { mutableStateOf(false) }
@@ -233,8 +239,39 @@ fun ConversationListScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0)
     ) { padding ->
         val hasResults = filteredConversations.isNotEmpty() || messageSearchResults.isNotEmpty() || (groups.isNotEmpty() && !searchActive) || (pendingInvites.isNotEmpty() && !searchActive)
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = { viewModel.refreshRelays() },
+            modifier = Modifier.fillMaxSize().padding(padding),
+        ) {
+        Column(Modifier.fillMaxSize()) {
+            AnimatedVisibility(visible = isConnectingRelays && !searchActive) {
+                Column(Modifier.fillMaxWidth()) {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().height(2.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                    )
+                    Text(
+                        text = stringResource(R.string.conv_syncing_relays),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+                            .padding(vertical = 4.dp),
+                    )
+                }
+            }
         if (!hasResults) {
-            Box(Modifier.fillMaxSize().padding(padding), Alignment.Center) {
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                Alignment.Center,
+            ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.padding(horizontal = 32.dp)
@@ -291,7 +328,7 @@ fun ConversationListScreen(
                 }
             }
         } else {
-            LazyColumn(Modifier.fillMaxSize().padding(padding)) {
+            LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                 if (!searchActive) {
                     availableBackup?.let { ptr ->
                         item(key = "guided_backup_restore") {
@@ -503,6 +540,8 @@ fun ConversationListScreen(
                     }
                 }
             }
+        }
+        }
         }
     }
 

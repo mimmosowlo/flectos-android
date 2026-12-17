@@ -59,6 +59,7 @@ class ConversationViewModel @Inject constructor(
     private val entitlementRepository: com.flectos.data.repository.EntitlementRepository,
     private val pendingInvitesRepo: PendingGroupInviteRepository,
     private val backupRepository: dagger.Lazy<com.flectos.data.backup.BackupRepository>,
+    private val relaySession: com.flectos.data.remote.RelaySession,
 ) : ViewModel() {
 
     private val _conversations = MutableStateFlow<List<ConversationItem>>(emptyList())
@@ -92,6 +93,35 @@ class ConversationViewModel @Inject constructor(
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    val isConnectingRelays: StateFlow<Boolean> = relayStatuses
+        .map { statuses ->
+            statuses.isEmpty() ||
+                (statuses.values.none { it == RelayStatus.CONNECTED } &&
+                    statuses.values.any { it == RelayStatus.CONNECTING })
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
+    private val _isRefreshing = MutableStateFlow(false)
+    val isRefreshing: StateFlow<Boolean> = _isRefreshing
+
+    fun refreshRelays() {
+        if (_isRefreshing.value) return
+        viewModelScope.launch {
+            _isRefreshing.value = true
+            try {
+                relaySession.wakeForPush()
+                kotlinx.coroutines.withTimeoutOrNull(2200L) {
+                    relayStatuses.first { statuses ->
+                        statuses.values.any { it == RelayStatus.CONNECTED }
+                    }
+                    kotlinx.coroutines.delay(500L)
+                }
+            } finally {
+                _isRefreshing.value = false
+            }
+        }
+    }
 
     val showExternalAvatars: StateFlow<Boolean> = relayRepository.showExternalAvatars
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)

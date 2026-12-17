@@ -177,11 +177,52 @@ jobs:
             "flectos-$REF_NAME-direct-foss.apk" > SHA256SUMS
 
           python3 - <<'PY'
-          import datetime, hashlib, json, os, pathlib
+          import datetime, hashlib, json, os, pathlib, subprocess
 
           ref = os.environ["REF_NAME"]
           vcode = int(os.environ["VERSION_CODE"])
           vname = os.environ["VERSION_NAME"]
+          ws = os.environ.get("GITHUB_WORKSPACE", "")
+
+          raw_tag_msg = ""
+          if ws:
+              res = subprocess.run(
+                  ["git", "-C", ws, "tag", "-l", "--format=%(contents)", ref],
+                  capture_output=True,
+                  text=True,
+                  check=False,
+              )
+              raw_tag_msg = (res.stdout or "").strip()
+
+          def parse_notes(msg, fallback_it, fallback_en):
+              if not msg:
+                  return {"it": fallback_it, "en": fallback_en}
+              lines = msg.splitlines()
+              it_lines, en_lines = [], []
+              mode = None
+              for line in lines:
+                  stripped = line.strip()
+                  if stripped.upper().startswith("IT:"):
+                      mode = "it"
+                      rest = stripped[3:].strip()
+                      if rest:
+                          it_lines.append(rest)
+                  elif stripped.upper().startswith("EN:"):
+                      mode = "en"
+                      rest = stripped[3:].strip()
+                      if rest:
+                          en_lines.append(rest)
+                  elif mode == "it":
+                      it_lines.append(line.rstrip())
+                  elif mode == "en":
+                      en_lines.append(line.rstrip())
+              it_text = "\n".join(it_lines).strip()
+              en_text = "\n".join(en_lines).strip()
+              if it_text or en_text:
+                  return {"it": it_text or en_text, "en": en_text or it_text}
+              return {"it": msg, "en": msg}
+
+          notes = parse_notes(raw_tag_msg, f"Release beta {ref}", f"Beta release {ref}")
 
           def info(fname):
               p = pathlib.Path(fname)
@@ -193,10 +234,7 @@ jobs:
               "versionName": vname,
               "minVersionCode": 0,
               "publishedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-              "notes": {
-                  "it": f"Release beta {ref}",
-                  "en": f"Beta release {ref}",
-              },
+              "notes": notes,
               "apks": {
                   "directPlay": info(f"flectos-{ref}-direct-play.apk"),
                   "directFoss": info(f"flectos-{ref}-direct-foss.apk"),
