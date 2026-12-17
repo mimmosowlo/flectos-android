@@ -36,7 +36,6 @@
          la notifica degrada da sola a heads-up: si vede comunque. -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Condivisione posizione (una lettura on-demand, nessun tracking continuo).
          COARSE basta per Approssimata/Città; FINE per l'Esatta. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />

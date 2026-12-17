@@ -1,6 +1,7 @@
 package com.flectos.ui.settings
 
 import com.flectos.util.svuotaCacheDecifrata
+import android.app.Activity
 import android.app.NotificationManager
 import android.content.Context
 import androidx.biometric.BiometricManager
@@ -28,6 +29,8 @@ import com.flectos.domain.crypto.Bech32
 import com.flectos.domain.crypto.BiometricKeyManager
 import com.flectos.domain.crypto.KeyManager
 import com.flectos.domain.crypto.Nip46SignerManager
+import com.flectos.domain.crypto.PasskeyEnrollResult
+import com.flectos.domain.crypto.PasskeyManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -82,7 +85,37 @@ class SettingsViewModel @Inject constructor(
     private val pushController: com.flectos.data.push.PushController,
     private val relaySession: com.flectos.data.remote.RelaySession,
     private val accountDataRepository: com.flectos.data.repository.AccountDataRepository,
+    private val passkeyManager: PasskeyManager,
 ) : ViewModel() {
+
+    val canEnrollPasskey: Boolean
+        get() = passkeyManager.isSupported && keyManager.getPrivateKeyHex() != null
+
+    private val _passkeyBusy = MutableStateFlow(false)
+    val passkeyBusy: StateFlow<Boolean> = _passkeyBusy.asStateFlow()
+
+    private val _passkeyStatusRes = MutableStateFlow<Int?>(null)
+    val passkeyStatusRes: StateFlow<Int?> = _passkeyStatusRes.asStateFlow()
+
+    private val _passkeyErrorRes = MutableStateFlow<Int?>(null)
+    val passkeyErrorRes: StateFlow<Int?> = _passkeyErrorRes.asStateFlow()
+
+    fun enrollPasskey(activity: Activity) {
+        if (_passkeyBusy.value) return
+        viewModelScope.launch {
+            _passkeyBusy.value = true
+            _passkeyStatusRes.value = null
+            _passkeyErrorRes.value = null
+            when (passkeyManager.enrollPasskey(activity)) {
+                PasskeyEnrollResult.Success -> _passkeyStatusRes.value = R.string.settings_passkey_saved
+                PasskeyEnrollResult.Cancelled -> Unit
+                PasskeyEnrollResult.PrfUnsupported -> _passkeyErrorRes.value = R.string.settings_passkey_error_prf
+                PasskeyEnrollResult.RelayPublishFailed -> _passkeyErrorRes.value = R.string.settings_passkey_error_relay
+                PasskeyEnrollResult.Error -> _passkeyErrorRes.value = R.string.settings_passkey_error_generic
+            }
+            _passkeyBusy.value = false
+        }
+    }
 
     // ── Multi-account ──────────────────────────────────────────────────────────
     val accounts: StateFlow<List<com.flectos.data.repository.AccountsRepository.Account>> =

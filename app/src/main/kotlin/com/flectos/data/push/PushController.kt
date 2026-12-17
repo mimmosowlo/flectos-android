@@ -25,6 +25,9 @@ class PushController @Inject constructor(
     /** La versione play su un telefono con Google Play Services. */
     val googleAvailable: Boolean get() = fcm.available
 
+    /** True solo quando la modalita' attiva tiene il servizio WebSocket sempre aperto (DIRECT). */
+    val keepsServiceRunning: Boolean get() = settings.mode.value.keepsServiceRunning
+
     /** App di distribuzione UnifiedPush installate (ntfy, Sunup...). */
     fun distributors(): List<String> = UnifiedPush.getDistributors(context)
 

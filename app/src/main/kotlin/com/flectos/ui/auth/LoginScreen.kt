@@ -2,6 +2,7 @@ package com.flectos.ui.auth
 
 import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -20,6 +21,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
@@ -151,6 +153,20 @@ fun LoginScreen(
                 enabled = uiState !is LoginUiState.Loading
             ) {
                 Text(stringResource(R.string.auth_generate_new))
+            }
+
+            if (viewModel.isPasskeySupported) {
+                FilledTonalButton(
+                    onClick = {
+                        context.findLoginActivity()?.let { viewModel.loginWithPasskey(it) }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = uiState !is LoginUiState.Loading
+                ) {
+                    Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.auth_passkey_login))
+                }
             }
 
             OutlinedButton(
@@ -662,4 +678,10 @@ private fun BrandButton(
             }
         }
     }
+}
+
+private tailrec fun Context.findLoginActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findLoginActivity()
+    else -> null
 }

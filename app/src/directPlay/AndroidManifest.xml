@@ -3,6 +3,7 @@
     <!-- Permesso riservato SOLO alle varianti directPlay / directFoss (mai play o foss,
          per rispetto delle policy di Google Play e F-Droid). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <application>
         <!-- Niente token Google finche' l'utente non sceglie "Google" nelle

@@ -1,5 +1,6 @@
 package com.flectos.ui.auth
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.util.Log
@@ -12,6 +13,8 @@ import com.flectos.data.repository.AccountsRepository
 import com.flectos.domain.crypto.KeyManager
 import com.flectos.domain.crypto.KeyPair
 import com.flectos.domain.crypto.Nip46SignerManager
+import com.flectos.domain.crypto.PasskeyLoginResult
+import com.flectos.domain.crypto.PasskeyManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
@@ -55,7 +58,10 @@ class LoginViewModel @Inject constructor(
     private val keyManager: KeyManager,
     private val nip46Signer: Nip46SignerManager,
     private val accountsRepository: AccountsRepository,
+    private val passkeyManager: PasskeyManager,
 ) : ViewModel() {
+
+    val isPasskeySupported: Boolean get() = passkeyManager.isSupported
 
     private companion object {
         /**
@@ -121,6 +127,28 @@ class LoginViewModel @Inject constructor(
                     Log.w(TAG, "import chiave fallito", it)
                     _uiState.value = LoginUiState.Error(R.string.auth_error_invalid_key)
                 }
+        }
+    }
+
+    fun loginWithPasskey(activity: Activity) {
+        viewModelScope.launch {
+            _uiState.value = LoginUiState.Loading
+            when (val res = passkeyManager.loginWithPasskey(activity)) {
+                is PasskeyLoginResult.Success -> {
+                    runCatching { keyManager.importPrivateKey(res.privkeyHex) }
+                        .onSuccess { onLoginSuccess(it) }
+                        .onFailure {
+                            Log.w(TAG, "import chiave da passkey fallito", it)
+                            _uiState.value = LoginUiState.Error(R.string.auth_passkey_error_decrypt)
+                        }
+                }
+                PasskeyLoginResult.Cancelled -> _uiState.value = LoginUiState.Idle
+                PasskeyLoginResult.NoCredential -> _uiState.value = LoginUiState.Error(R.string.auth_passkey_error_no_credential)
+                PasskeyLoginResult.PrfUnsupported -> _uiState.value = LoginUiState.Error(R.string.auth_passkey_error_prf)
+                PasskeyLoginResult.BackupMissing -> _uiState.value = LoginUiState.Error(R.string.auth_passkey_error_backup_missing)
+                PasskeyLoginResult.DecryptFailed -> _uiState.value = LoginUiState.Error(R.string.auth_passkey_error_decrypt)
+                PasskeyLoginResult.Error -> _uiState.value = LoginUiState.Error(R.string.auth_passkey_error_generic)
+            }
         }
     }
 

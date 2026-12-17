@@ -55,6 +55,8 @@
 -keep class com.flectos.domain.calls.StatoSquilli { *; }
 # Manifest degli aggiornamenti in-app (varianti directPlay / directFoss).
 -keep class com.flectos.domain.update.** { *; }
+# Blob backup passkey NIP-78 (kind:30078, interoperabile col sito web).
+-keep class com.flectos.domain.crypto.PasskeyBlob { *; }
 
 # Preserva i campi annotati con @SerializedName anche se la classe viene obfuscata.
 -keepclassmembers,allowobfuscation class * {

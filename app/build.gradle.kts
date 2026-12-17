@@ -290,6 +290,12 @@ dependencies {
     "playImplementation"(libs.firebase.messaging)
     "directPlayImplementation"(libs.firebase.messaging)
 
+    // Passkey (Credential Manager + WebAuthn PRF). Core AndroidX in tutte le varianti;
+    // il bridge Play Services SOLO in play / directPlay (zero codice Google in foss).
+    implementation(libs.androidx.credentials)
+    "playImplementation"(libs.androidx.credentials.play.services.auth)
+    "directPlayImplementation"(libs.androidx.credentials.play.services.auth)
+
     implementation(libs.biometric)
     implementation(libs.appcompat)
 
@@ -360,10 +366,11 @@ kspInOrdine.forEachIndexed { i, nome ->
 
 // Stesso genere di guasto, comparso con AGP 9: le analisi di lint di una variante
 // leggono anche `build/kspCaches/<altra variante>/backups`, una cartella che esiste
-// solo MENTRE quella KSP gira. In parallelo, un lint di fossDebug falliva con
-//     FileNotFoundException: .../kspCaches/fossRelease/backups/.../AppDatabase_Impl.kt
-// Anche qui solo ordine: se ci sono entrambe, lint aspetta che KSP abbia finito.
-tasks.matching { it.name.startsWith("lintAnalyze") || it.name.startsWith("lintVitalAnalyze") }.configureEach { mustRunAfter(kspInOrdine) }
+// solo MENTRE quella KSP gira (inclusi i task `ksp*UnitTestKotlin`). In parallelo,
+// un lint falliva con FileNotFoundException o errore Kotlin FIR.
+// Anche qui solo ordine: se ci sono entrambe, lint aspetta che ogni KSP abbia finito.
+val kspTutte = tasks.matching { it.name.startsWith("ksp") && it.name.endsWith("Kotlin") }
+tasks.matching { it.name.startsWith("lintAnalyze") || it.name.startsWith("lintVitalAnalyze") }.configureEach { mustRunAfter(kspTutte) }
 
 // La versione foss non ha il google-services.json, ed e' voluto: il plugin non
 // deve fallire per questo. Nella play il file c'e' (app/src/play/).

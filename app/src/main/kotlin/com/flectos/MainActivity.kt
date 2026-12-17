@@ -462,12 +462,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         requestNotificationPermissionIfNeeded()
-        requestIgnoreBatteryOptimizations()
 
         // Il Service viene avviato solo se il DB è già pronto (no biometrica).
         // Con biometrica attiva, il Service parte in onBiometricUnlocked().
         if (keyManager.hasKeys() && databaseHolder.isReady()) {
             startRelays()
+            requestIgnoreBatteryOptimizationsIfNeeded()
         }
         // Notifiche push: riallinea il server alla modalita' scelta e
         // all'identita' attiva. Non serve il database, solo la chiave.
@@ -759,7 +759,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun requestIgnoreBatteryOptimizations() {
+    /**
+     * Chiede l'esenzione dall'ottimizzazione batteria SOLO dopo il login e SOLO
+     * quando serve davvero: modalita' DIRECT attiva su dispositivi/varianti senza
+     * sveglie Google FCM (e mai nel flavor `play`, dove il permesso non e' dichiarato
+     * per rispetto delle policy Play Store).
+     */
+    private fun requestIgnoreBatteryOptimizationsIfNeeded() {
+        if (BuildConfig.FLAVOR == "play") return
+        if (!pushController.keepsServiceRunning) return
+        if (pushController.googleAvailable) return
         val pm = getSystemService(PowerManager::class.java)
         if (pm.isIgnoringBatteryOptimizations(packageName)) return
         val prefs = getSharedPreferences("flectos_ui", MODE_PRIVATE)

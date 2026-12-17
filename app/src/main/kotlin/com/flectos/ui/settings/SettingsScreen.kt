@@ -1391,6 +1391,61 @@ fun SettingsScreen(
                                 )
                             }
                         }
+                        if (viewModel.canEnrollPasskey) {
+                            val passkeyBusy by viewModel.passkeyBusy.collectAsState()
+                            val passkeyStatusRes by viewModel.passkeyStatusRes.collectAsState()
+                            val passkeyErrorRes by viewModel.passkeyErrorRes.collectAsState()
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                                    Text(
+                                        stringResource(R.string.settings_passkey_title),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    Text(
+                                        stringResource(R.string.settings_passkey_hint),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                OutlinedButton(
+                                    enabled = !passkeyBusy,
+                                    onClick = {
+                                        var c: Context = context
+                                        while (c is android.content.ContextWrapper && c !is android.app.Activity) {
+                                            c = c.baseContext
+                                        }
+                                        (c as? android.app.Activity)?.let { viewModel.enrollPasskey(it) }
+                                    }
+                                ) {
+                                    Text(
+                                        stringResource(
+                                            if (passkeyBusy) R.string.settings_passkey_saving
+                                            else R.string.settings_passkey_save
+                                        )
+                                    )
+                                }
+                            }
+                            passkeyStatusRes?.let { res ->
+                                Text(
+                                    stringResource(res),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            passkeyErrorRes?.let { res ->
+                                Text(
+                                    stringResource(res),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
                     }
                 }
             }

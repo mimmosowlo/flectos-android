@@ -965,6 +965,22 @@
     <string name="share_target_groups_section">Gruppi</string>
     <string name="share_target_chats_section">Chat</string>
     <string name="share_target_unsupported_uri">Il file condiviso non può essere aperto per motivi di sicurezza.</string>
+
+    <!-- ── Passkey (Credential Manager + WebAuthn PRF) ──────────────────── -->
+    <string name="auth_passkey_login">Accedi con Passkey</string>
+    <string name="auth_passkey_error_no_credential">Nessuna passkey Flectos trovata su questo dispositivo o password manager.</string>
+    <string name="auth_passkey_error_prf">Questo gestore passkey non ha restituito la chiave di cifratura (PRF). Prova con Proton Pass / Google Password Manager oppure accedi con la tua nsec.</string>
+    <string name="auth_passkey_error_backup_missing">Passkey riconosciuta, ma nessun backup cifrato trovato sui relay. Accedi con nsec oppure salva la passkey da un altro dispositivo.</string>
+    <string name="auth_passkey_error_decrypt">Impossibile decifrare il backup con questa passkey.</string>
+    <string name="auth_passkey_error_generic">Accesso con passkey non riuscito. Riprova o usa la tua nsec.</string>
+    <string name="settings_passkey_title">Passkey (Web e Android)</string>
+    <string name="settings_passkey_hint">Salva una passkey su flectos.com con backup cifrato NIP-78 per accedere con un tocco su Android, Web e iOS.</string>
+    <string name="settings_passkey_save">Salva passkey</string>
+    <string name="settings_passkey_saving">Salvataggio…</string>
+    <string name="settings_passkey_saved">Passkey salvata e sincronizzata sui relay.</string>
+    <string name="settings_passkey_error_prf">Questo gestore di password non supporta ancora la cifratura PRF per le passkey.</string>
+    <string name="settings_passkey_error_relay">Passkey creata, ma impossibile pubblicare il backup cifrato sui relay. Controlla la connessione e riprova.</string>
+    <string name="settings_passkey_error_generic">Impossibile salvare la passkey. Riprova.</string>
 </resources>
 
 

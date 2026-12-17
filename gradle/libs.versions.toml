@@ -91,6 +91,10 @@ google-services = "4.5.0"
 # UnifiedPush (entrambe le versioni): sveglia tramite un distributore scelto
 # dall'utente (ntfy, Sunup...), senza Google.
 unifiedpush = "3.3.5"
+# Credential Manager (Passkey WebAuthn + PRF, interoperabili col sito flectos.com).
+# `credentials` e' AndroidX puro (tutte le varianti, nativo da Android 14+);
+# `credentials-play-services-auth` va SOLO in play / directPlay.
+credentials = "1.6.0"
 
 [libraries]
 compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "compose-bom" }
@@ -130,6 +134,8 @@ camerax-lifecycle = { group = "androidx.camera", name = "camera-lifecycle", vers
 camerax-view = { group = "androidx.camera", name = "camera-view", version.ref = "camerax" }
 firebase-messaging = { group = "com.google.firebase", name = "firebase-messaging", version.ref = "firebase-messaging" }
 unifiedpush-connector = { group = "org.unifiedpush.android", name = "connector", version.ref = "unifiedpush" }
+androidx-credentials = { group = "androidx.credentials", name = "credentials", version.ref = "credentials" }
+androidx-credentials-play-services-auth = { group = "androidx.credentials", name = "credentials-play-services-auth", version.ref = "credentials" }
 coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
 lifecycle-viewmodel-compose = { group = "androidx.lifecycle", name = "lifecycle-viewmodel-compose", version.ref = "lifecycle" }
 lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycle" }

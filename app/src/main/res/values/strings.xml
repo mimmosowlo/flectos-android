@@ -1039,6 +1039,22 @@
     <string name="share_target_groups_section">Groups</string>
     <string name="share_target_chats_section">Chats</string>
     <string name="share_target_unsupported_uri">Shared file cannot be opened for security reasons.</string>
+
+    <!-- ── Passkeys (Credential Manager + WebAuthn PRF) ─────────────────── -->
+    <string name="auth_passkey_login">Sign in with Passkey</string>
+    <string name="auth_passkey_error_no_credential">No Flectos passkey found on this device or password manager.</string>
+    <string name="auth_passkey_error_prf">This passkey provider did not return the encryption key (PRF). Try Google Password Manager / Proton Pass or sign in with your nsec.</string>
+    <string name="auth_passkey_error_backup_missing">Passkey recognized, but no encrypted backup was found on relays yet. Sign in with nsec or save the passkey from another device.</string>
+    <string name="auth_passkey_error_decrypt">Could not decrypt the backup with this passkey.</string>
+    <string name="auth_passkey_error_generic">Passkey sign-in failed. Try again or use your nsec.</string>
+    <string name="settings_passkey_title">Passkey (Web &amp; Android)</string>
+    <string name="settings_passkey_hint">Save a passkey on flectos.com with an encrypted NIP-78 backup so you can sign in with one tap on Android, Web, and iOS.</string>
+    <string name="settings_passkey_save">Save passkey</string>
+    <string name="settings_passkey_saving">Saving…</string>
+    <string name="settings_passkey_saved">Passkey saved and synced to relays.</string>
+    <string name="settings_passkey_error_prf">This password manager does not support PRF encryption for passkeys yet.</string>
+    <string name="settings_passkey_error_relay">Passkey created, but the encrypted backup could not be published to relays. Check your connection and retry.</string>
+    <string name="settings_passkey_error_generic">Could not save passkey. Try again.</string>
 </resources>
 
 

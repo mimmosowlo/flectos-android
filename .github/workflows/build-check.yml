@@ -133,6 +133,10 @@ jobs:
               exit 1
             fi
           done
+          if grep -q "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" "app/build/intermediates/merged_manifest/playRelease/processPlayReleaseMainManifest/AndroidManifest.xml"; then
+            echo "::error::REQUEST_IGNORE_BATTERY_OPTIMIZATIONS presente nel manifest playRelease!"
+            exit 1
+          fi
           for v in directPlayRelease directFossRelease; do
             m="app/build/intermediates/merged_manifest/$v/process${v^}MainManifest/AndroidManifest.xml"
             test -f "$m" || { echo "::error::Manifest mancante: $m"; exit 1; }
