@@ -238,13 +238,10 @@ class KeyManager @Inject constructor(
                 "Possibile tentativo di impersonazione di Amber."
             )
         }
-        // Verifica che il package sia davvero installato (chiunque potrebbe asserire
-        // il package corretto, ma se non c'è installato, il ContentResolver
-        // restituirebbe null per sempre).
-        try {
-            context.packageManager.getPackageInfo(trustedPackage, 0)
-        } catch (_: Exception) {
-            throw SecurityException("Signer '$trustedPackage' non installato.")
+        // Verifica che il package sia installato E firmato col certificato
+        // ufficiale pinnato di Amber (audit 2026-12-05, A-SEC-5).
+        if (!AmberSignerUtil.isTrustedSignerInstalled(context, trustedPackage)) {
+            throw SecurityException("Untrusted or missing Amber signer package: $trustedPackage")
         }
         prefs.edit()
             .putString(KEY_PUBLIC, pubkeyHex)

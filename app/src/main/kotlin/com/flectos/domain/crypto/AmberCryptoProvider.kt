@@ -49,6 +49,10 @@ class AmberCryptoProvider @Inject constructor(
      */
     private fun signerAuthority(method: String): Uri {
         val pkg = keyManager.getSignerPackage()
+        if (!AmberSignerUtil.isTrustedSignerInstalled(context, pkg)) {
+            Log.e(TAG, "[$method] signer '$pkg' non verificato (certificato non corrispondente al pin A-SEC-5)")
+            throw AmberUnavailableException(method)
+        }
         val authority = "$pkg.$method"
         val info = context.packageManager.resolveContentProvider(authority, 0)
             ?: throw AmberUnavailableException(method)

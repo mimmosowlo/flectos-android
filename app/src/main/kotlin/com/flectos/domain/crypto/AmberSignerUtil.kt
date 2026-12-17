@@ -2,9 +2,12 @@ package com.flectos.domain.crypto
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.MessageDigest
 import java.util.UUID
 
 /**
@@ -42,12 +45,76 @@ object AmberSignerUtil {
         if (com.flectos.BuildConfig.DEBUG) add("com.greenart7c3.nostrsigner.debug")
     }
 
-    fun isAmberInstalled(context: Context): Boolean {
-        val intent = Intent().apply {
-            action = Intent.ACTION_VIEW
-            data = Uri.parse("nostrsigner:")
+    /**
+     * Impronta SHA-256 (lowercase, senza ':') del certificato di firma ufficiale
+     * di Amber (`com.greenart7c3.nostrsigner`, GitHub / F-Droid reproducible / Zapstore).
+     * Audit 2026-12-05, A-SEC-5: impedisce a un APK sideloaded con lo stesso package
+     * name di spacciarsi per Amber e ricevere in chiaro eventi e plaintext NIP-44.
+     */
+    internal val OFFICIAL_CERT_SHA256_PINS: Set<String> = setOf(
+        "e8ab8c69333b68636dd46ce242408c79553a7fd9055d054d61daababada53bbf",
+    )
+
+    internal fun normalizeCertDigest(digest: String): String =
+        digest.replace(":", "").trim().lowercase()
+
+    /** Decisione pura (per test): almeno un certificato dell'APK coincide col pin. */
+    internal fun matchesPinnedCert(
+        certDigestsHex: Collection<String>,
+        expectedPins: Set<String> = OFFICIAL_CERT_SHA256_PINS,
+    ): Boolean {
+        if (certDigestsHex.isEmpty()) return false
+        val normalizedPins = expectedPins.mapTo(HashSet()) { normalizeCertDigest(it) }
+        return certDigestsHex.any { normalizeCertDigest(it) in normalizedPins }
+    }
+
+    /** Estrae gli SHA-256 hex dei certificati di firma di [packageName], o vuoto se assente. */
+    @Suppress("DEPRECATION")
+    private fun signingCertDigests(context: Context, packageName: String): List<String> {
+        val pm = context.packageManager
+        val certs = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val info = pm.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+                val si = info.signingInfo ?: return emptyList()
+                (if (si.hasMultipleSigners()) si.apkContentsSigners else si.signingCertificateHistory)
+                    ?.map { it.toByteArray() }
+                    .orEmpty()
+            } else {
+                val info = pm.getPackageInfo(packageName, PackageManager.GET_SIGNATURES)
+                info.signatures?.map { it.toByteArray() }.orEmpty()
+            }
+        }.getOrElse { return emptyList() }
+
+        val md = MessageDigest.getInstance("SHA-256")
+        return certs.map { bytes ->
+            md.digest(bytes).joinToString("") { "%02x".format(it) }
         }
-        return context.packageManager.queryIntentActivities(intent, 0).isNotEmpty()
+    }
+
+    /**
+     * Verifica che [packageName] sia nell'allowlist, realmente installato e — per la
+     * build di release (`com.greenart7c3.nostrsigner`) — firmato col certificato
+     * ufficiale di Amber (A-SEC-5). La build `.debug` e' ammessa solo in Flectos DEBUG.
+     */
+    fun isTrustedSignerInstalled(context: Context, packageName: String): Boolean {
+        if (packageName !in TRUSTED_PACKAGES) return false
+        val digests = signingCertDigests(context, packageName)
+        if (digests.isEmpty()) return false
+        if (com.flectos.BuildConfig.DEBUG && packageName == "com.greenart7c3.nostrsigner.debug") {
+            return true
+        }
+        return matchesPinnedCert(digests)
+    }
+
+    fun isAmberInstalled(context: Context): Boolean {
+        val pm = context.packageManager
+        return TRUSTED_PACKAGES.any { pkg ->
+            isTrustedSignerInstalled(context, pkg) &&
+                pm.queryIntentActivities(
+                    Intent(Intent.ACTION_VIEW, Uri.parse("nostrsigner:")).apply { `package` = pkg },
+                    0,
+                ).isNotEmpty()
+        }
     }
 
     /**
@@ -97,10 +164,11 @@ object AmberSignerUtil {
     fun buildGetPublicKeyIntentFor(context: Context): Intent? {
         val pm = context.packageManager
         val pkg = TRUSTED_PACKAGES.firstOrNull { p ->
-            pm.queryIntentActivities(
-                Intent(Intent.ACTION_VIEW, Uri.parse("nostrsigner:")).apply { `package` = p },
-                0,
-            ).isNotEmpty()
+            isTrustedSignerInstalled(context, p) &&
+                pm.queryIntentActivities(
+                    Intent(Intent.ACTION_VIEW, Uri.parse("nostrsigner:")).apply { `package` = p },
+                    0,
+                ).isNotEmpty()
         } ?: return null
         return buildGetPublicKeyIntent().apply { `package` = pkg }
     }
