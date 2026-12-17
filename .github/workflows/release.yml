@@ -299,30 +299,43 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           AWS_DEFAULT_REGION: auto
+          # AWS CLI >= 2.23 invia di default checksum S3 non supportati da R2 su tutti i path.
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
         run: |
           set -euo pipefail
           if [ -z "$R2_ACCOUNT_ID" ] || [ -z "$R2_BUCKET_NAME" ] || [ -z "$AWS_ACCESS_KEY_ID" ] || [ -z "$AWS_SECRET_ACCESS_KEY" ]; then
             echo "Secret R2 non configurati nell'environment release: upload R2 saltato."
             exit 0
           fi
-          ENDPOINT="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          # Il bucket R2 e' in giurisdizione EU (`*.eu.r2.cloudflarestorage.com`);
+          # R2_ENDPOINT (opzionale) permette di sovrascrivere l'endpoint senza toccare il workflow.
+          ENDPOINT="${R2_ENDPOINT:-https://${R2_ACCOUNT_ID}.eu.r2.cloudflarestorage.com}"
           DIR="app/build/outputs/apk/release"
-          aws s3 cp "$DIR/flectos-$REF_NAME-direct-play.apk" \
-            "s3://${R2_BUCKET_NAME}/android/flectos-$REF_NAME-direct-play.apk" \
-            --endpoint-url "$ENDPOINT" \
-            --content-type "application/vnd.android.package-archive"
-          aws s3 cp "$DIR/flectos-$REF_NAME-direct-foss.apk" \
-            "s3://${R2_BUCKET_NAME}/android/flectos-$REF_NAME-direct-foss.apk" \
-            --endpoint-url "$ENDPOINT" \
-            --content-type "application/vnd.android.package-archive"
-          aws s3 cp "$DIR/latest.json" \
-            "s3://${R2_BUCKET_NAME}/android/latest.json" \
-            --endpoint-url "$ENDPOINT" \
+          # `put-object` (singola PUT, R2 supporta fino a 5 GB) evita CreateMultipartUpload.
+          aws s3api put-object \
+            --bucket "$R2_BUCKET_NAME" \
+            --key "android/flectos-$REF_NAME-direct-play.apk" \
+            --body "$DIR/flectos-$REF_NAME-direct-play.apk" \
+            --content-type "application/vnd.android.package-archive" \
+            --endpoint-url "$ENDPOINT"
+          aws s3api put-object \
+            --bucket "$R2_BUCKET_NAME" \
+            --key "android/flectos-$REF_NAME-direct-foss.apk" \
+            --body "$DIR/flectos-$REF_NAME-direct-foss.apk" \
+            --content-type "application/vnd.android.package-archive" \
+            --endpoint-url "$ENDPOINT"
+          aws s3api put-object \
+            --bucket "$R2_BUCKET_NAME" \
+            --key "android/latest.json" \
+            --body "$DIR/latest.json" \
             --content-type "application/json; charset=utf-8" \
-            --cache-control "no-cache"
+            --cache-control "no-cache" \
+            --endpoint-url "$ENDPOINT"
 
       # FL-13: il materiale di firma non deve restare sul runner. Il runner di
       # GitHub e' effimero, ma "effimero" e' una promessa del fornitore, non una
