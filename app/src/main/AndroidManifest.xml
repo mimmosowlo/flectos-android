@@ -70,6 +70,11 @@
         android:usesCleartextTraffic="false"
         android:networkSecurityConfig="@xml/network_security_config">
 
+        <!-- Digital Asset Links per Credential Manager (Passkey su flectos.com). -->
+        <meta-data
+            android:name="asset_statements"
+            android:resource="@string/asset_statements" />
+
         <!--
           Il contenitore di metadati di appcompat per la lingua per-app.
 

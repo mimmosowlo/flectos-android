@@ -7,6 +7,7 @@ import com.flectos.domain.model.NostrEvent
 import com.google.gson.Gson
 import com.google.gson.JsonParser
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -93,25 +94,38 @@ private const val RELAY_LOG_CAP = 300
  */
 data class RelayLogEntry(val ts: Long, val url: String, val msg: String)
 
+/**
+ * Capacita' della coda in ingresso prima di `_events.emit()` (parita' web
+ * `NostrClient._eventQueue`). Abbastanza ampia da assorbire senza alcuno scarto
+ * il backfill storico (`since: 0` su piu' relay, centinaia o migliaia di
+ * kind:1059 in un unico burst), ma comunque limitata per difendere la memoria
+ * da un relay ostile in flood infinito.
+ */
+internal const val INCOMING_QUEUE_CAPACITY = 16_384
+
 // Fix SEC-13 (rev): dedup in-memory degli event.id già visti in questa sessione.
-// Sostituisce il vecchio rate limit hard a 20 eventi/s per relay che dropava
-// silenziosamente il burst storico di kind:1059 (con subscription senza `since`
-// + relay multipli il primo secondo supera abbondantemente 20/s → conversazioni
-// e messaggi mancanti). Il dedup elimina i duplicati cross-relay (cheap) senza
-// perdere eventi unici. La protezione anti-flood resta a livello applicativo:
-// `messageDao.existsById` salta DB-hit prima del decrypt e la verifica Schnorr
-// scarta i Seal forgiati.
+// Il dedup elimina i duplicati cross-relay (cheap) senza perdere eventi unici.
+// La protezione anti-flood resta a livello applicativo: `NostrEventVerifier`
+// scarta gli eventi forgiati, `INCOMING_QUEUE_CAPACITY` limita la memoria e
+// `messageDao.findById` salta DB-hit prima del decrypt.
 private class SeenIdSet(private val capacity: Int = 50_000) {
     private val set = LinkedHashSet<String>()
     @Synchronized
-    fun isDuplicate(id: String): Boolean {
-        if (!set.add(id)) return true
+    fun contains(id: String): Boolean = set.contains(id)
+    @Synchronized
+    fun mark(id: String) {
+        if (!set.add(id)) return
         if (set.size > capacity) {
             val it = set.iterator()
             val toDrop = capacity / 2
             var i = 0
             while (i < toDrop && it.hasNext()) { it.next(); it.remove(); i++ }
         }
+    }
+    @Synchronized
+    fun isDuplicate(id: String): Boolean {
+        if (contains(id)) return true
+        mark(id)
         return false
     }
     @Synchronized
@@ -119,23 +133,52 @@ private class SeenIdSet(private val capacity: Int = 50_000) {
 }
 
 /**
- * Token bucket per-relay: max 50 eventi unici/s prima del decrypt (ECDH + ChaCha20 + HMAC).
- * Un relay malevolo che invia N gift wrap validi con ID unici non può saturare la CPU.
- * Il bucket si ricarica continuamente a `ratePerSecond` token/s; burst max = capacity.
+ * Coda di consegna con dedup atomico e backpressure sospendente verso `_events`.
+ *
+ * Sostituisce il vecchio TokenBucket (50 eventi/s) + `MutableSharedFlow.tryEmit`
+ * (buffer 128) che sul backfill storico (`since: 0` al primo login) scartava
+ * tutte le conversazioni oltre i primi ~50 eventi per relay e avvelenava
+ * `seenIds`, impedendo il recupero anche dagli altri relay e ai riavvii.
+ *
+ * Qui:
+ * - gli eventi unici entrano nel [Channel] (capacita' [capacity]) e un singolo
+ *   drainer li consegna con [deliver] sospendente (`_events.emit`): zero scarti
+ *   sul backfill anche quando la decifratura NIP-44 e' piu' lenta della rete;
+ * - se un relay ostile satura davvero [capacity], [submit] ritorna `false`
+ *   SENZA segnare l'id in `seen`, cosi' un relay sano puo' comunque consegnarlo.
  */
-private class TokenBucket(
-    private val ratePerSecond: Double = 50.0,
-    private val capacity: Double = 50.0
+internal class IncomingEventDispatcher(
+    scope: CoroutineScope,
+    capacity: Int = INCOMING_QUEUE_CAPACITY,
+    seenCapacity: Int = 50_000,
+    private val deliver: suspend (NostrEvent) -> Unit,
 ) {
-    private var tokens = capacity
-    private var lastRefillMs = System.currentTimeMillis()
+    private val seen = SeenIdSet(seenCapacity)
+    private val queue = Channel<NostrEvent>(capacity = capacity)
+
+    init {
+        scope.launch {
+            for (event in queue) {
+                deliver(event)
+            }
+        }
+    }
 
     @Synchronized
-    fun tryConsume(): Boolean {
-        val now = System.currentTimeMillis()
-        tokens = minOf(capacity, tokens + (now - lastRefillMs) / 1000.0 * ratePerSecond)
-        lastRefillMs = now
-        return if (tokens >= 1.0) { tokens -= 1.0; true } else false
+    fun submit(event: NostrEvent): Boolean {
+        if (seen.contains(event.id)) return true
+        if (!queue.trySend(event).isSuccess) return false
+        seen.mark(event.id)
+        return true
+    }
+
+    fun submitWithoutDedup(event: NostrEvent): Boolean =
+        queue.trySend(event).isSuccess
+
+    @Synchronized
+    fun reset() {
+        while (queue.tryReceive().isSuccess) { /* scarta eventi residui della sessione chiusa */ }
+        seen.reset()
     }
 }
 
@@ -228,7 +271,6 @@ class NostrRelayConnection(
     /** Subscription già inviate su QUESTA connessione (evita il doppio invio). */
     @Volatile private var subsEmitted = false
     @Volatile private var intentionallyClosed = false
-    private val rateLimiter = TokenBucket()
     // ConcurrentLinkedDeque è thread-safe: send() e onOpen() accedono da thread diversi.
     private val pendingMessages = ConcurrentLinkedDeque<String>()
     @Volatile private var isConnected = false
@@ -454,10 +496,6 @@ class NostrRelayConnection(
                     if (isDuplicate(event.id)) {
                         // Stesso evento già consegnato in questa sessione (da un
                         // altro relay) → niente di nuovo, ma non è una perdita.
-                        return
-                    }
-                    if (!rateLimiter.tryConsume()) {
-                        Log.w(TAG, "[$url] Rate limit: evento droppato (>50 unici/s)")
                         return
                     }
                     onEvent(event)
@@ -713,8 +751,16 @@ class NostrWebSocketClient @Inject constructor(
     private val deliveryTrace: DeliveryTraceStore
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val _events = MutableSharedFlow<NostrEvent>(extraBufferCapacity = 128)
+    private val _events = MutableSharedFlow<NostrEvent>(extraBufferCapacity = 256)
     val events: SharedFlow<NostrEvent> = _events
+
+    /**
+     * Coda di consegna condivisa cross-relay: deduplica per `event.id` e consegna
+     * su `_events` con `emit()` sospendente (zero scarti sul backfill storico).
+     */
+    private val incomingDispatcher = IncomingEventDispatcher(scope = scope) { event ->
+        _events.emit(event)
+    }
 
     /**
      * Stream GREZZO: tutti gli eventi in arrivo PRIMA del dedup di sessione
@@ -756,13 +802,6 @@ class NostrWebSocketClient @Inject constructor(
     // filtro, e usato sia all'invio sia a ogni ri-emissione su onOpen. Senza,
     // un relay di scoperta che si riconnette riceverebbe di nuovo TUTTE le sub.
     private val activeSubscriptions = ConcurrentHashMap<String, Sottoscrizione>()
-
-    /**
-     * Fix SEC-13 (rev): dedup cross-relay degli event.id. Lo stesso evento
-     * arriva tipicamente da più relay; lo lasciamo passare la prima volta e
-     * ignoriamo le repliche. Reset solo su disconnectAll (logout/cambio chiave).
-     */
-    private val seenIds = SeenIdSet()
 
     /** Stato di ogni relay: url → CONNECTING / CONNECTED / ERROR */
     private val _relayStatuses = MutableStateFlow<Map<String, RelayStatus>>(emptyMap())
@@ -868,7 +907,7 @@ class NostrWebSocketClient @Inject constructor(
         connections.values.forEach { it.disconnect() }
         connections.clear()
         activeSubscriptions.clear()
-        seenIds.reset()
+        incomingDispatcher.reset()
         _relayStatuses.value = emptyMap()
     }
 
@@ -1067,8 +1106,8 @@ class NostrWebSocketClient @Inject constructor(
             scope = scope,
             gson = gson,
             onEvent = { event ->
-                if (!_events.tryEmit(event)) {
-                    Log.w(TAG, "[$url] SharedFlow overflow: evento droppato (kind=${event.kind} id=${event.id.take(8)})")
+                if (!incomingDispatcher.submit(event)) {
+                    Log.w(TAG, "[$url] Coda eventi piena ($INCOMING_QUEUE_CAPACITY): evento scartato (kind=${event.kind} id=${event.id.take(8)})")
                 }
             },
             // Pre-dedup: alimenta rawEvents per le fetch one-shot dei replaceable.
@@ -1083,7 +1122,8 @@ class NostrWebSocketClient @Inject constructor(
             onStatusChange = { relayUrl, status ->
                 _relayStatuses.update { it + (relayUrl to status) }
             },
-            isDuplicate = { id -> seenIds.isDuplicate(id) },
+            // Il dedup e' atomico con l'accodamento dentro incomingDispatcher.submit().
+            isDuplicate = { false },
             // L'inbox non è nella lista utente ma i suoi fallimenti interessano
             // eccome: vanno loggati a warn come quelli dei relay configurati, non
             // declassati a rumore di discovery.
@@ -1137,7 +1177,7 @@ class NostrWebSocketClient @Inject constructor(
                         // terzi (NIP-65) e qualunque altro evento firmato finiva nel
                         // flusso principale come se venisse dai relay dell'utente (A-SEC-10).
                         if (event.kind != 0 || !event.pubkey.equals(target, ignoreCase = true)) return@fetchEphemeralOne
-                        if (!_events.tryEmit(event)) Log.w(TAG, "[$url] ephemeral fetch overflow")
+                        if (!incomingDispatcher.submitWithoutDedup(event)) Log.w(TAG, "[$url] ephemeral fetch overflow")
                     }
                 }
             }
