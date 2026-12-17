@@ -160,6 +160,16 @@ class AccountsRepository @Inject constructor(
         persist(updated, active = active)
     }
 
+    /**
+     * Libera la proprieta' del DB storico (`flectos.db`) dopo che il file e' stato
+     * fisicamente cancellato al logout del suo proprietario (A-SEC-2).
+     */
+    fun clearLegacyOwnerIf(pubkeyHex: String) {
+        if (legacyDbOwner() == pubkeyHex) {
+            prefs.edit().remove(KEY_LEGACY_DB_OWNER).commit()
+        }
+    }
+
     fun setActive(pubkeyHex: String) {
         if (list().any { it.pubkeyHex == pubkeyHex }) {
             prefs.edit().putString(KEY_ACTIVE, pubkeyHex).commit()

@@ -312,6 +312,25 @@ class KeyManager @Inject constructor(
         prefs.edit().clear().commit()
     }
 
+    /**
+     * Cancella SOLO le credenziali dell'identita' attiva, preservando la passphrase
+     * condivisa del DB SQLCipher (`KEY_DB_PASSPHRASE`). Usato al logout di un account
+     * quando sul dispositivo restano altri account nel registro multi-account (A-SEC-2):
+     * senza questo, cancellare la passphrase rendeva illeggibili i DB degli altri account.
+     */
+    fun clearIdentityOnly() {
+        prefs.edit()
+            .remove(KEY_PRIVATE)
+            .remove(KEY_PUBLIC)
+            .remove(KEY_METHOD)
+            .remove(KEY_SIGNER_PACKAGE)
+            .remove(KEY_NIP46_CLIENT_SECRET)
+            .remove(KEY_NIP46_BUNKER_PUBKEY)
+            .remove(KEY_NIP46_RELAY_URL)
+            .remove(KEY_NIP46_BUNKER_SECRET)
+            .commit()
+    }
+
     private fun generatePrivateKey(): ByteArray {
         val domain = NostrCurveParams.DOMAIN
         val gen    = ECKeyPairGenerator()

@@ -27,4 +27,15 @@ class DatabaseHolder @Inject constructor() {
         db ?: error("Database non ancora inizializzato — attendere sblocco biometrico")
 
     fun isReady(): Boolean = db != null
+
+    /**
+     * Chiude il database attivo e svuota il riferimento (logout / A-SEC-2).
+     * Dopo questa chiamata il file su disco puo' essere cancellato in sicurezza
+     * e il processo va riavviato per ricostruire i repository @Singleton.
+     */
+    @Synchronized
+    fun closeAndReset() {
+        runCatching { db?.close() }
+        db = null
+    }
 }

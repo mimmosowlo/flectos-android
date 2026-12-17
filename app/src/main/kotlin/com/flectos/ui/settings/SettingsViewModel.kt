@@ -8,9 +8,6 @@ import androidx.biometric.BiometricManager
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.flectos.data.local.BiometricRepository
-import com.flectos.data.local.ContactDao
-import com.flectos.data.local.GroupDao
-import com.flectos.data.local.MessageDao
 import com.flectos.data.local.RelayRepository
 import com.flectos.data.backup.BackupPointerService
 import com.flectos.data.backup.BackupRepository
@@ -59,11 +56,6 @@ class SettingsViewModel @Inject constructor(
     private val relayRepository: RelayRepository,
     private val wsClient: NostrWebSocketClient,
     private val keyManager: KeyManager,
-    private val messageDao: MessageDao,
-    private val outboxDao: com.flectos.data.local.OutboxDao,
-    private val hiddenMessageDao: com.flectos.data.local.HiddenMessageDao,
-    private val groupDao: GroupDao,
-    private val contactDao: ContactDao,
     private val profileRepository: ProfileRepository,
     private val themeRepository: ThemeRepository,
     private val biometricRepository: BiometricRepository,
@@ -86,6 +78,7 @@ class SettingsViewModel @Inject constructor(
     private val relaySession: com.flectos.data.remote.RelaySession,
     private val accountDataRepository: com.flectos.data.repository.AccountDataRepository,
     private val passkeyManager: PasskeyManager,
+    private val databaseHolder: com.flectos.data.local.DatabaseHolder,
 ) : ViewModel() {
 
     val canEnrollPasskey: Boolean
@@ -605,65 +598,68 @@ class SettingsViewModel @Inject constructor(
             runCatching { pushController.leaveIdentity() }
             relaySession.stop()
             wsClient.disconnectAll()
+
+            // Letti PRIMA di cancellare chiavi o registro (A-SEC-2).
+            val pubkeyUscente = keyManager.getPublicKeyHex()
+            val dbNameUscente = accountsRepository.activeDbName()
+
             withContext(Dispatchers.IO) {
-                // Wipe completo e ATTESO di tutti i dati dell'identità. Il DB SQLCipher
-                // non viene cancellato al logout, quindi vanno azzerate esplicitamente
-                // TUTTE le tabelle: prima si pulivano solo messaggi+profili e
-                // groups/membri/chiavi/contatti sopravvivevano nella sidebar della
-                // nuova identità. Si ricostruiscono dai relay al re-login (kind:1059/1060).
-                messageDao.clearAll()
-                profileRepository.clearAll()
-                groupDao.clearAll()
-                contactDao.clearAll()
-                // Tombstone della cancellazione locale: contengono id di eventi legati
-                // alla vecchia identita'. Il wipe dichiara di azzerare TUTTE le
-                // tabelle, e un'eccezione silenziosa a una garanzia di sicurezza e'
-                // peggio dell'effetto collaterale (al re-login qualche messaggio
-                // eliminato in locale puo' ricomparire dai relay).
-                hiddenMessageDao.clearAll()
-                // Coda di uscita: eventi gia' firmati dell'identita' che esce, con
-                // destinatari e gruppi. Lasciata qui, la ripubblicava la prossima.
-                outboxDao.clearAll()
-                // Media E2E decifrati in cache: sono plaintext su disco (il DB è
-                // cifrato da SQLCipher, questi file no) → non devono sopravvivere al
-                // logout. Parità col revokeAllDecryptedMedia del web.
-                // `drive_preview` insieme a `enc_media`: sono entrambe copie in
-                // CHIARO su disco di roba che il database tiene cifrata. La
-                // prima non veniva svuotata da nessuna parte — solo creata.
-                // FL-39: la lista delle cartelle decifrate sta in `util/CacheDecifrata.kt`,
-                // una sola: qui c'erano due righe scritte a mano, e `drive_preview` era
-                // stata dimenticata finché non se n'è accorto FL-83.
+                // Audit 2026-12-05 (A-SEC-2): azzera TUTTE le tabelle Room (incluse
+                // pending_group_invites, blocked_users, deleted_messages,
+                // ephemeral_timers, saved_contacts che prima restavano piene),
+                // chiude SQLCipher e cancella FISICAMENTE il file DB dell'identità
+                // uscente. Senza la cancellazione del file, al re-login successivo
+                // `openDbNonBiometric` trovava il file orfano senza passphrase e
+                // bloccava l'app con "dati non più apribili".
+                if (databaseHolder.isReady()) {
+                    runCatching { databaseHolder.get().clearAllTables() }
+                    databaseHolder.closeAndReset()
+                }
+                runCatching { context.deleteDatabase(dbNameUscente) }
+                    .onFailure { android.util.Log.e("SettingsVM", "Cancellazione DB '$dbNameUscente' fallita: ${it.message}") }
+                // Media E2E decifrati in cache (plaintext su disco, FL-39).
                 svuotaCacheDecifrata(context)
-                // Timestamp di lettura per conversazione: sono il grafo sociale
-                // dell'identità che se ne va (con chi parla e quando ha letto), e
-                // sopravvivevano a tutto — anche al passaggio a un'altra identità.
+                // Metadati locali fuori dal DB (timestamp di lettura e registro squilli).
                 runCatching { readStatusRepository.clear() }
-                // Il budget di squilli contiene "chi ti ha chiamato e quando":
-                // stesso metadato dei timestamp di lettura, stessa sorte.
                 runCatching { ringBudgetRepository.azzeraTutto() }
             }
             // Chiudi la sessione NIP-46 prima di cancellare le chiavi.
             if (keyManager.isNip46Login()) nip46Signer.disconnect()
-            // Cancella anche i dati biometrici: al prossimo login l'utente
-            // riparte da zero senza blocco preimpostato.
-            biometricRepository.clearEncryptedPassphrase()
-            biometricRepository.setEnabled(false)
-            biometricKeyManager.deleteKey()
-            // La pubkey va letta PRIMA di keyManager.clear(), che la cancella.
-            val pubkeyUscente = keyManager.getPublicKeyHex()
-            keyManager.clear()
-            // Il registro multi-account NON veniva toccato dal logout, e conserva
-            // privateKeyHex, nip46ClientSecret e nip46BunkerSecret di OGNI account.
-            // Bastava uscire dall'identità A tenendo la B: lo switcher ripristinava
-            // la chiave di A con un tocco, senza nsec da inserire e senza prompt
-            // biometrico (il logout aveva appena azzerato lo stato biometrico).
-            // `AccountsRepository.remove` esisteva già e non la chiamava nessuno.
+            // Rimuovi l'identità uscente dal registro multi-account PRIMA di decidere
+            // se esistono altri account sul dispositivo.
             runCatching {
-                pubkeyUscente?.let { accountsRepository.remove(it) }
+                pubkeyUscente?.let {
+                    accountsRepository.remove(it)
+                    if (dbNameUscente == com.flectos.data.repository.AccountsRepository.LEGACY_DB_NAME) {
+                        accountsRepository.clearLegacyOwnerIf(it)
+                    }
+                }
             }.onFailure { android.util.Log.w("SettingsVM", "Rimozione account dal registro fallita: ${it.message}") }
+
+            val plan = LogoutPolicy.plan(accountsRepository.list().map { it.pubkeyHex })
+            if (plan.wipeSharedPassphrase) {
+                // Ultimo (o unico) account: azzera anche passphrase DB e blocco biometrico.
+                biometricRepository.clearEncryptedPassphrase()
+                biometricRepository.setEnabled(false)
+                biometricKeyManager.deleteKey()
+                keyManager.clear()
+            } else {
+                // Multi-account: altri account usano la stessa passphrase SQLCipher.
+                // Cancella SOLO l'identità uscente e passa al prossimo account rimasto,
+                // così il suo DB cifrato (e l'eventuale blocco biometrico) restano intatti.
+                keyManager.clearIdentityOnly()
+                plan.nextActivePubkey?.let { accountsRepository.activate(it) }
+            }
+
+            com.flectos.ui.navigation.IncomingShare.clearAll()
             NostrWebSocketService.stop(context)
             (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
                 .cancelAll()
+            // Riavvio pulito del processo (come switchAccount e onLockLogout): distrugge
+            // tutti i repository @Singleton e i vecchi DAO legati al DB appena chiuso,
+            // garantendo che il login successivo (Passkey / nsec / Amber / NIP-46) parta
+            // da uno stato pulito senza file orfani né schermata di errore DB.
+            com.flectos.AppRestart.restart(context)
             onDone()
         }
     }
