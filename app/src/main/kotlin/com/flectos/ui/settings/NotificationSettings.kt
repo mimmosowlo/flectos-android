@@ -36,6 +36,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.flectos.R
+import com.flectos.data.local.BiometricRepository
 import com.flectos.data.push.BackgroundStart
 import com.flectos.data.push.NotificationContent
 import com.flectos.data.push.PushController
@@ -44,8 +45,10 @@ import com.flectos.data.push.PushSettings
 import com.flectos.data.push.PushSyncResult
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -53,10 +56,13 @@ import javax.inject.Inject
 class NotificationSettingsViewModel @Inject constructor(
     private val settings: PushSettings,
     private val controller: PushController,
+    biometricRepository: BiometricRepository,
 ) : ViewModel() {
     val mode: StateFlow<PushMode> = settings.mode
     val content: StateFlow<NotificationContent> = settings.content
     val googleAvailable: Boolean = controller.googleAvailable
+    val biometricEnabled: StateFlow<Boolean> = biometricRepository.isEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
@@ -94,6 +100,7 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 fun NotificationSettingsCard(viewModel: NotificationSettingsViewModel = hiltViewModel()) {
     val mode by viewModel.mode.collectAsState()
     val content by viewModel.content.collectAsState()
+    val biometricEnabled by viewModel.biometricEnabled.collectAsState()
     val busy by viewModel.busy.collectAsState()
     val result by viewModel.result.collectAsState()
     val activity = LocalContext.current.findActivity()
@@ -176,6 +183,14 @@ fun NotificationSettingsCard(viewModel: NotificationSettingsViewModel = hiltView
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (biometricEnabled && content != NotificationContent.NOTHING) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    stringResource(R.string.settings_notif_biometric_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

@@ -919,6 +919,7 @@
     <string name="settings_notif_content_none">Nessun dettaglio</string>
     <string name="settings_notif_content_none_desc">Solo «Nuovo messaggio», senza nome né testo.</string>
     <string name="settings_notif_lockscreen">Sulla schermata di blocco le notifiche di Flectos restano sempre nascoste.</string>
+    <string name="settings_notif_biometric_note">Con il blocco biometrico attivo, ad app chiusa le notifiche mostrano solo «Hai nuovi messaggi» finché non sblocchi.</string>
     <string name="settings_notif_autostart_title">Consenti l’avvio automatico</string>
     <string name="settings_notif_autostart_stopped">L’ultima volta che Flectos è stata chiusa, Android l’ha fermata del tutto: finché non la riapri, le notifiche non possono arrivare.</string>
     <string name="settings_notif_autostart_desc">Su questo telefono, togliere Flectos dalle app recenti può fermarla del tutto, e allora le notifiche non arrivano più. Consenti a Flectos l’avvio automatico (o l’attività in background). Se l’opzione non è nella schermata successiva, cercala sotto “Utilizzo batteria”.</string>

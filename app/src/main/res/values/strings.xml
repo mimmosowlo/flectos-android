@@ -993,6 +993,7 @@
     <string name="settings_notif_content_none">No details</string>
     <string name="settings_notif_content_none_desc">Just \"New message\", with no name or text.</string>
     <string name="settings_notif_lockscreen">On the lock screen, Flectos notifications always stay hidden.</string>
+    <string name="settings_notif_biometric_note">With biometric lock enabled, notifications while the app is closed only show “You have new messages” until you unlock.</string>
     <string name="settings_notif_autostart_title">Allow auto-start</string>
     <string name="settings_notif_autostart_stopped">The last time Flectos was closed, Android stopped it completely: until you reopen it, notifications cannot arrive.</string>
     <string name="settings_notif_autostart_desc">On this phone, swiping Flectos away from recent apps can stop it completely, and then notifications no longer arrive. Allow auto-start (or background activity) for Flectos. If the setting is not on the next screen, look under “Battery usage”.</string>

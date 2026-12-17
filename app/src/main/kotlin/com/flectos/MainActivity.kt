@@ -161,10 +161,23 @@ class MainActivity : AppCompatActivity() {
     private val sbloccoTelefono = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: android.content.Context, intent: Intent) {
             aggiornaTelefonoBloccato()
-            if (intent.action == Intent.ACTION_USER_PRESENT &&
+            val unlocked = intent.action == Intent.ACTION_USER_PRESENT
+            if (unlocked && !_telefonoBloccato.value &&
                 lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
             ) {
                 chiudiCronometroBlocco()
+            }
+            // Su alcune ROM (es. Realme/ColorOS) `isKeyguardLocked` si aggiorna al
+            // frame successivo dopo USER_PRESENT / SCREEN_ON: ricontrolliamo subito.
+            if (unlocked || intent.action == Intent.ACTION_SCREEN_ON) {
+                window.decorView.post {
+                    aggiornaTelefonoBloccato()
+                    if (!_telefonoBloccato.value &&
+                        lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+                    ) {
+                        chiudiCronometroBlocco()
+                    }
+                }
             }
         }
     }
@@ -393,10 +406,18 @@ class MainActivity : AppCompatActivity() {
                 applicaChiamataSopraBlocco(it)
             }
             .launchIn(lifecycleScope)
+        // ACTION_USER_PRESENT / SCREEN_ON / SCREEN_OFF sono broadcast di sistema:
+        // su Android 14+ vanno registrati con RECEIVER_EXPORTED, altrimenti il
+        // sistema puo' scartare USER_PRESENT lasciando `_telefonoBloccato = true`
+        // (schermo nero fisso allo sblocco). Il receiver non si fida mai del
+        // broadcast: interroga sempre `KeyguardManager.isKeyguardLocked`.
         ContextCompat.registerReceiver(
             this, sbloccoTelefono,
-            android.content.IntentFilter(Intent.ACTION_USER_PRESENT).apply { addAction(Intent.ACTION_SCREEN_OFF) },
-            ContextCompat.RECEIVER_NOT_EXPORTED,
+            android.content.IntentFilter(Intent.ACTION_USER_PRESENT).apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+            },
+            ContextCompat.RECEIVER_EXPORTED,
         )
 
         // Inizializzazione sincrona del DB e dello stato di lock PRIMA di setContent.
@@ -653,10 +674,23 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Rete deterministica allo sblocco del telefono: quando il keyguard sparisce
+        // davvero la finestra riprende il focus e `isKeyguardLocked` e' false.
+        // Durante una chiamata sopra il blocco (D2), `isKeyguardLocked` resta true
+        // anche con `hasFocus == true`, quindi il velo nero sotto la chiamata resta.
+        aggiornaTelefonoBloccato()
+        if (hasFocus && !_telefonoBloccato.value) {
+            chiudiCronometroBlocco()
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         appState.isForeground = true
         aggiornaTelefonoBloccato()
+        window.decorView.post { aggiornaTelefonoBloccato() }
         // Auto-backup on app open (scelta utente, default ON): se l'ultimo backup
         // è più vecchio di 24h, ne lancia uno nuovo in background. Best-effort:
         // nessuna attesa per l'utente, l'errore è silente (vedi BackupAuto).
