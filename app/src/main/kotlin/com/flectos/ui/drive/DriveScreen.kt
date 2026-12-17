@@ -54,11 +54,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.flectos.ui.navigation.IncomingShare
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -101,6 +103,38 @@ fun DriveScreen(
     var sendTarget by remember { mutableStateOf<DriveEntry?>(null) }
     var bulkDeleteConfirm by remember { mutableStateOf(false) }
     var bulkMoveOpen by remember { mutableStateOf(false) }
+
+    val pendingDriveShare by IncomingShare.pendingForDrive.collectAsState()
+    LaunchedEffect(pendingDriveShare, state) {
+        if (pendingDriveShare != null && state is DriveUiState.Ready) {
+            val shared = IncomingShare.consumeForDrive() ?: return@LaunchedEffect
+            val uri = shared.uri
+            var name = shared.displayName
+            var size = 0L
+            runCatching {
+                resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) {
+                        if (!c.isNull(0)) name = IncomingShare.sanitizeFileName(c.getString(0), fallback = name)
+                        if (!c.isNull(1)) size = c.getLong(1)
+                    }
+                }
+            }
+            var lastModified = 0L
+            runCatching {
+                resolver.query(uri, arrayOf(android.provider.DocumentsContract.Document.COLUMN_LAST_MODIFIED), null, null, null)?.use { c ->
+                    if (c.moveToFirst() && !c.isNull(0)) lastModified = c.getLong(0)
+                }
+            }
+            val mime = resolver.getType(uri) ?: shared.mimeType
+            val input = runCatching { resolver.openInputStream(uri) }.getOrNull()
+            if (input != null) viewModel.upload(input, size, name, mime, lastModified)
+            else Toast.makeText(
+                context,
+                stringResources.getString(R.string.drive_file_unreadable),
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
 
     val pickLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {

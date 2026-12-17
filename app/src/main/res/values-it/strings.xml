@@ -952,6 +952,19 @@
     <string name="update_error_checksum">Verifica SHA-256 fallita. Il file scaricato è stato scartato.</string>
     <string name="update_error_storage">Impossibile preparare il file di aggiornamento scaricato.</string>
     <string name="update_error_install_launch">Impossibile aprire l’installer di Android.</string>
+
+    <!-- ── Messaggi salvati (note a sé stessi) ──────────────────────────── -->
+    <string name="saved_messages_title">Messaggi salvati</string>
+    <string name="saved_messages_subtitle">Note private · sincronizzate tra i tuoi dispositivi</string>
+    <string name="saved_messages_empty">Scrivi appunti, salva link o invia file a te stesso: tutto è cifrato end-to-end e sincronizzato tra i tuoi dispositivi.</string>
+
+    <!-- ── Share Target (condivisione da altre app) ─────────────────────── -->
+    <string name="share_target_title">Condividi su Flectos</string>
+    <string name="share_target_drive">Carica su Flectos Drive</string>
+    <string name="share_target_drive_subtitle">Cartella cifrata su Drive</string>
+    <string name="share_target_groups_section">Gruppi</string>
+    <string name="share_target_chats_section">Chat</string>
+    <string name="share_target_unsupported_uri">Il file condiviso non può essere aperto per motivi di sicurezza.</string>
 </resources>
 
 

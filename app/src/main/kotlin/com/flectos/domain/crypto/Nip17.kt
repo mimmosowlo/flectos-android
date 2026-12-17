@@ -149,6 +149,12 @@ class Nip17 @Inject constructor(
         return when {
             keyManager.isAmberLogin() -> {
                 val rumorJson = serializeRumor(rumor)
+                if (recipientPubkeyHex.equals(senderPubkeyHex, ignoreCase = true)) {
+                    val sealS = buildSignedSealExternal(rumorJson, senderPubkeyHex, senderPubkeyHex,
+                        { signer.signEvent(it) }, { pt, pub -> signer.nip44Encrypt(pt, pub) })
+                    val wrap = buildGiftWrap(sealS, senderPubkeyHex, wrapTags)
+                    return GiftWrapPair(wrap, wrap, rumor.id)
+                }
                 val sealR = buildSignedSealExternal(rumorJson, senderPubkeyHex, recipientPubkeyHex,
                     { signer.signEvent(it) }, { pt, pub -> signer.nip44Encrypt(pt, pub) })
                 val sealS = buildSignedSealExternal(rumorJson, senderPubkeyHex, senderPubkeyHex,
@@ -157,6 +163,12 @@ class Nip17 @Inject constructor(
             }
             keyManager.isNip46Login() -> {
                 val rumorJson = serializeRumor(rumor)
+                if (recipientPubkeyHex.equals(senderPubkeyHex, ignoreCase = true)) {
+                    val sealS = buildSignedSealExternal(rumorJson, senderPubkeyHex, senderPubkeyHex,
+                        { nip46Signer.signEvent(it) }, { pt, pub -> nip46Signer.nip44Encrypt(pt, pub) })
+                    val wrap = buildGiftWrap(sealS, senderPubkeyHex, wrapTags)
+                    return GiftWrapPair(wrap, wrap, rumor.id)
+                }
                 val sealR = buildSignedSealExternal(rumorJson, senderPubkeyHex, recipientPubkeyHex,
                     { nip46Signer.signEvent(it) }, { pt, pub -> nip46Signer.nip44Encrypt(pt, pub) })
                 val sealS = buildSignedSealExternal(rumorJson, senderPubkeyHex, senderPubkeyHex,
@@ -166,6 +178,11 @@ class Nip17 @Inject constructor(
             else -> {
                 val priv = keyManager.getPrivateKeyHex()
                     ?: error("Nessuna chiave privata e login non-Amber/NIP-46")
+                if (recipientPubkeyHex.equals(senderPubkeyHex, ignoreCase = true)) {
+                    val sealS = buildSeal(rumor, priv, senderPubkeyHex, senderPubkeyHex)
+                    val wrap = buildGiftWrap(sealS, senderPubkeyHex, wrapTags)
+                    return GiftWrapPair(wrap, wrap, rumor.id)
+                }
                 val sealR = buildSeal(rumor, priv, senderPubkeyHex, recipientPubkeyHex)
                 val sealS = buildSeal(rumor, priv, senderPubkeyHex, senderPubkeyHex)
                 GiftWrapPair(buildGiftWrap(sealR, recipientPubkeyHex, wrapTags), buildGiftWrap(sealS, senderPubkeyHex, wrapTags), rumor.id)
@@ -205,6 +222,12 @@ class Nip17 @Inject constructor(
         val timestamp = rumorCreatedAt ?: (System.currentTimeMillis() / 1000)
         val rumor = buildRumor(content, senderPubkeyHex, recipientPubkeyHex, timestamp, replyToId, file)
         val wrapTags = expirationWrapTags(expiration)
+        if (recipientPubkeyHex.equals(senderPubkeyHex, ignoreCase = true)) {
+            // Messaggi salvati (self-DM): un solo gift wrap verso sé stessi, niente doppione.
+            val sealForSelf = buildSeal(rumor, senderPrivkeyHex, senderPubkeyHex, senderPubkeyHex)
+            val toSelf = buildGiftWrap(sealForSelf, senderPubkeyHex, wrapTags)
+            return GiftWrapPair(toSelf, toSelf, rumor.id)
+        }
         // Seal per il destinatario: Rumor cifrato per recipientPubkeyHex.
         val sealForRecipient = buildSeal(rumor, senderPrivkeyHex, senderPubkeyHex, recipientPubkeyHex)
         // Seal per il mittente (self-copy): Rumor cifrato per senderPubkeyHex,
@@ -309,6 +332,11 @@ class Nip17 @Inject constructor(
         val rumor = buildRumor(content, senderPubkeyHex, recipientPubkeyHex, timestamp, replyToId, file)
         val rumorJson = serializeRumor(rumor)
         val wrapTags = expirationWrapTags(expiration)
+        if (recipientPubkeyHex.equals(senderPubkeyHex, ignoreCase = true)) {
+            val sealForSelf = buildSignedSealExternal(rumorJson, senderPubkeyHex, senderPubkeyHex, signFn, encryptFn)
+            val toSelf = buildGiftWrap(sealForSelf, senderPubkeyHex, wrapTags)
+            return GiftWrapPair(toSelf, toSelf, rumor.id)
+        }
         val sealForRecipient = buildSignedSealExternal(rumorJson, senderPubkeyHex, recipientPubkeyHex, signFn, encryptFn)
         val sealForSelf      = buildSignedSealExternal(rumorJson, senderPubkeyHex, senderPubkeyHex, signFn, encryptFn)
         // PRIVACY: niente tag "intended" sulla self-copy (vedi createGiftWraps).

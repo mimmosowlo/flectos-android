@@ -1026,6 +1026,19 @@
     <string name="update_error_checksum">SHA-256 verification failed. The downloaded file was discarded.</string>
     <string name="update_error_storage">Could not prepare the downloaded update file.</string>
     <string name="update_error_install_launch">Could not open the Android installer.</string>
+
+    <!-- ── Saved Messages (note to self) ────────────────────────────────── -->
+    <string name="saved_messages_title">Saved Messages</string>
+    <string name="saved_messages_subtitle">Private notes · synced across your devices</string>
+    <string name="saved_messages_empty">Write notes, save links, or send files to yourself: everything is end-to-end encrypted and synced across your devices.</string>
+
+    <!-- ── Share Target (receive content from other apps) ───────────────── -->
+    <string name="share_target_title">Share to Flectos</string>
+    <string name="share_target_drive">Upload to Flectos Drive</string>
+    <string name="share_target_drive_subtitle">Encrypted cloud folder</string>
+    <string name="share_target_groups_section">Groups</string>
+    <string name="share_target_chats_section">Chats</string>
+    <string name="share_target_unsupported_uri">Shared file cannot be opened for security reasons.</string>
 </resources>
 
 

@@ -1,5 +1,7 @@
 package com.flectos.ui.chat
 
+import android.content.ContentResolver
+import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,7 +23,31 @@ import kotlinx.coroutines.withContext
 import java.io.IOException
 
 internal data class AttachmentPickerState(val reading: Boolean, val open: () -> Unit)
-private data class SelectedAttachment(val bytes: ByteArray, val mime: String, val name: String)
+internal data class SelectedAttachment(val bytes: ByteArray, val mime: String, val name: String)
+
+/** Legge un allegato da [uri] con tetto rigido su byte letti (condiviso tra picker e Share Target). */
+internal suspend fun readAttachmentFromUri(
+    resolver: ContentResolver,
+    uri: Uri,
+    fallbackMime: String = "application/octet-stream",
+    fallbackName: String = "upload",
+): SelectedAttachment = withContext(Dispatchers.IO) {
+    var name = fallbackName
+    var size: Long? = null
+    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) {
+            val nameColumn = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (nameColumn >= 0) name = cursor.getString(nameColumn)?.takeIf { it.isNotBlank() } ?: name
+            val sizeColumn = cursor.getColumnIndex(OpenableColumns.SIZE)
+            if (sizeColumn >= 0 && !cursor.isNull(sizeColumn)) size = cursor.getLong(sizeColumn).takeIf { it >= 0 }
+        }
+    }
+    val context = currentCoroutineContext()
+    val bytes = (resolver.openInputStream(uri) ?: throw IOException("Attachment stream unavailable")).use {
+        readAttachmentBytes(it, size) { context.ensureActive() }
+    }
+    SelectedAttachment(bytes, resolver.getType(uri) ?: fallbackMime, name)
+}
 
 /** Shared DM/group picker: one bounded read at a time, with visible failures. */
 @Composable
@@ -38,23 +64,7 @@ internal fun rememberAttachmentPicker(
         reading.value = true
         scope.launch {
             try {
-                val selected = withContext(Dispatchers.IO) {
-                    var name = "upload"
-                    var size: Long? = null
-                    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
-                        if (cursor.moveToFirst()) {
-                            val nameColumn = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                            if (nameColumn >= 0) name = cursor.getString(nameColumn)?.takeIf { it.isNotBlank() } ?: name
-                            val sizeColumn = cursor.getColumnIndex(OpenableColumns.SIZE)
-                            if (sizeColumn >= 0 && !cursor.isNull(sizeColumn)) size = cursor.getLong(sizeColumn).takeIf { it >= 0 }
-                        }
-                    }
-                    val context = currentCoroutineContext()
-                    val bytes = (resolver.openInputStream(uri) ?: throw IOException("Attachment stream unavailable")).use {
-                        readAttachmentBytes(it, size) { context.ensureActive() }
-                    }
-                    SelectedAttachment(bytes, resolver.getType(uri) ?: "application/octet-stream", name)
-                }
+                val selected = readAttachmentFromUri(resolver, uri)
                 onSelected(selected.bytes, selected.mime, selected.name)
             } catch (e: CancellationException) {
                 throw e

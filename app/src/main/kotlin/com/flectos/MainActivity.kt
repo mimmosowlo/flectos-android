@@ -1,7 +1,9 @@
 package com.flectos
 
 import android.widget.Toast
+import android.provider.OpenableColumns
 import com.flectos.ui.navigation.IncomingContact
+import com.flectos.ui.navigation.IncomingShare
 import com.flectos.domain.contact.ContactInputParser
 import android.Manifest
 import android.app.Activity
@@ -519,24 +521,69 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Link `nostr:` (NIP-21) aperto da un'altra app, o testo condiviso verso
-     * Flectos. L'intent viene da qualunque app installata: il testo passa dal
-     * parser dei contatti e, se e' un contatto o un invito, finisce SOLO nel
-     * campo "Nuova chat". Niente si apre o si invia senza la conferma
-     * dell'utente.
+     * Link `nostr:` (NIP-21) aperto da un'altra app, oppure testo/file condiviso
+     * verso Flectos (`ACTION_SEND`).
+     *
+     * - `ACTION_VIEW` (`nostr:`): compila "Nuova chat" senza inviare nulla.
+     * - `ACTION_SEND` con `EXTRA_STREAM`: accetta SOLO URI `content://` (mai `file://`),
+     *   e apre il selettore di destinazione (Messaggi salvati, chat, gruppo o Drive).
+     * - `ACTION_SEND` con `text/plain`: se il testo contiene un contatto/invito noto
+     *   apre "Nuova chat"; altrimenti apre il selettore di destinazione per inviarlo
+     *   in una chat o nei Messaggi salvati.
      */
     private fun handleContactIntent(intent: Intent?) {
-        val text = when (intent?.action) {
-            Intent.ACTION_VIEW -> intent.data?.takeIf { it.scheme.equals("nostr", ignoreCase = true) }?.toString()
-            Intent.ACTION_SEND -> if (intent.type == "text/plain") intent.getStringExtra(Intent.EXTRA_TEXT) else null
-            else -> null
-        } ?: return
-        val found = ContactInputParser.findIn(text)
-        if (found == null) {
-            Toast.makeText(this, R.string.contact_intent_unrecognized, Toast.LENGTH_LONG).show()
-            return
+        when (intent?.action) {
+            Intent.ACTION_VIEW -> {
+                val text = intent.data
+                    ?.takeIf { it.scheme.equals("nostr", ignoreCase = true) }
+                    ?.toString()
+                    ?: return
+                val found = ContactInputParser.findIn(text)
+                if (found == null) {
+                    Toast.makeText(this, R.string.contact_intent_unrecognized, Toast.LENGTH_LONG).show()
+                    return
+                }
+                IncomingContact.offer(ContactInputParser.displayForm(found))
+            }
+            Intent.ACTION_SEND -> {
+                val streamUri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM)
+                }
+                if (streamUri != null) {
+                    if (!IncomingShare.isAllowedUriScheme(streamUri.scheme)) {
+                        Toast.makeText(this, R.string.share_target_unsupported_uri, Toast.LENGTH_LONG).show()
+                        return
+                    }
+                    val mime = contentResolver.getType(streamUri)
+                        ?: intent.type?.takeIf { it.isNotBlank() && it != "*/*" }
+                        ?: "application/octet-stream"
+                    var rawName: String? = null
+                    runCatching {
+                        contentResolver.query(
+                            streamUri,
+                            arrayOf(OpenableColumns.DISPLAY_NAME),
+                            null, null, null,
+                        )?.use { c ->
+                            if (c.moveToFirst() && !c.isNull(0)) rawName = c.getString(0)
+                        }
+                    }
+                    val safeName = IncomingShare.sanitizeFileName(rawName, fallback = "file")
+                    IncomingShare.offer(IncomingShare.SharedPayload.File(streamUri, mime, safeName))
+                    return
+                }
+                val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: return
+                val found = ContactInputParser.findIn(text)
+                if (found != null) {
+                    IncomingContact.offer(ContactInputParser.displayForm(found))
+                } else {
+                    IncomingShare.offer(IncomingShare.SharedPayload.Text(text))
+                }
+            }
         }
-        IncomingContact.offer(ContactInputParser.displayForm(found))
     }
 
     /**

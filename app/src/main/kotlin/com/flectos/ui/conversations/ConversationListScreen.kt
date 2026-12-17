@@ -1,6 +1,7 @@
 package com.flectos.ui.conversations
 
 import com.flectos.ui.navigation.IncomingContact
+import com.flectos.ui.navigation.IncomingShare
 import com.flectos.ui.contacts.QrScanDialog
 import com.flectos.domain.contact.ContactInput
 import com.flectos.domain.contact.ContactInputParser
@@ -21,8 +22,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
@@ -74,6 +78,7 @@ fun ConversationListScreen(
     onOpenChat: (pubkey: String, messageId: String?) -> Unit,
     onOpenGroup: (groupId: String, messageId: String?) -> Unit,
     onNewGroup: () -> Unit,
+    onOpenDrive: () -> Unit = {},
     viewModel: ConversationViewModel = hiltViewModel(),
     groupViewModel: GroupViewModel = hiltViewModel()
 ) {
@@ -90,6 +95,8 @@ fun ConversationListScreen(
     GroupActionErrorToast(groupActionError, groupViewModel::clearGroupActionError)
     val showExternalAvatars by viewModel.showExternalAvatars.collectAsState()
     val showConversationPreview by viewModel.showConversationPreview.collectAsState()
+    val myPubkey = viewModel.myPubkey
+    val savedMessagesTitle = stringResource(R.string.saved_messages_title)
     var showNewChatDialog by remember { mutableStateOf(false) }
     // Testo con cui aprire "Nuova chat" (link nostr:, Condividi, QR).
     var newChatInitial by remember { mutableStateOf("") }
@@ -100,6 +107,7 @@ fun ConversationListScreen(
             showNewChatDialog = true
         }
     }
+    val incomingShare by IncomingShare.pendingPick.collectAsState()
     var showNicknameDialogFor by remember { mutableStateOf<String?>(null) }
     var showLeaveGroupConfirmFor by remember { mutableStateOf<GroupEntity?>(null) }
 
@@ -107,11 +115,13 @@ fun ConversationListScreen(
     var searchQuery by remember { mutableStateOf("") }
     val searchFocusRequester = remember { FocusRequester() }
 
-    val filteredConversations by remember {
+    val filteredConversations by remember(savedMessagesTitle, myPubkey) {
         derivedStateOf {
             if (searchQuery.isBlank()) conversations
             else conversations.filter { conv ->
-                val name = DisplayNameResolver.resolve(nicknames[conv.contactPubkey], profiles[conv.contactPubkey], conv.contactPubkey)
+                val isSelf = myPubkey != null && conv.contactPubkey == myPubkey
+                val name = if (isSelf) savedMessagesTitle
+                else DisplayNameResolver.resolve(nicknames[conv.contactPubkey], profiles[conv.contactPubkey], conv.contactPubkey)
                 name.contains(searchQuery, ignoreCase = true) ||
                 conv.lastMessage.contains(searchQuery, ignoreCase = true)
             }
@@ -256,6 +266,14 @@ fun ConversationListScreen(
                             Spacer(Modifier.width(8.dp))
                             Text(stringResource(R.string.conv_start_chat))
                         }
+                        if (myPubkey != null) {
+                            Spacer(Modifier.height(10.dp))
+                            OutlinedButton(onClick = { onOpenChat(myPubkey, null) }) {
+                                Icon(Icons.Default.Bookmark, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(savedMessagesTitle)
+                            }
+                        }
                     }
                 }
             }
@@ -304,12 +322,15 @@ fun ConversationListScreen(
                         )
                     }
                     items(messageSearchResults, key = { "msg_${it.messageId}" }) { result ->
+                        val isSelfHit = result.groupId == null && myPubkey != null && result.conversationId == myPubkey
                         val contactName = groups.firstOrNull { it.groupId == result.groupId }?.name
-                            ?: DisplayNameResolver.resolve(nicknames[result.conversationId], profiles[result.conversationId], result.conversationId)
+                            ?: if (isSelfHit) savedMessagesTitle
+                            else DisplayNameResolver.resolve(nicknames[result.conversationId], profiles[result.conversationId], result.conversationId)
                         MessageSearchResultItem(
                             result = result,
                             contactName = contactName,
                             profile = profiles[result.conversationId],
+                            isSelfChat = isSelfHit,
                             showExternalAvatars = showExternalAvatars,
                             query = searchQuery,
                             onClick = {
@@ -336,11 +357,12 @@ fun ConversationListScreen(
                     }
                 }
                 items(filteredConversations, key = { it.contactPubkey }) { conv ->
+                    val isSelf = myPubkey != null && conv.contactPubkey == myPubkey
                     val profile = profiles[conv.contactPubkey]
                     // Precedenza: nickname locale → display_name → name → npub.
-                    // Stessa logica del ViewModel ma applicata reattivamente qui
-                    // perché Compose deve ri-renderizzare se `profiles` cambia.
-                    val displayName = DisplayNameResolver.resolve(nicknames[conv.contactPubkey], profile, conv.contactPubkey)
+                    // Per i Messaggi salvati (self-DM) usiamo sempre il titolo localizzato.
+                    val displayName = if (isSelf) savedMessagesTitle
+                    else DisplayNameResolver.resolve(nicknames[conv.contactPubkey], profile, conv.contactPubkey)
                     var showDeleteConfirm by remember { mutableStateOf(false) }
                     val dismissState = rememberSwipeToDismissBoxState()
                     val scope = rememberCoroutineScope()
@@ -380,12 +402,15 @@ fun ConversationListScreen(
                             item = conv,
                             displayName = displayName,
                             profile = profile,
+                            isSelfChat = isSelf,
                             showExternalAvatars = showExternalAvatars,
                             showConversationPreview = showConversationPreview,
                             onClick = { onOpenChat(conv.contactPubkey, null) },
                             onLongClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                showNicknameDialogFor = conv.contactPubkey
+                                if (!isSelf) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    showNicknameDialogFor = conv.contactPubkey
+                                }
                             }
                         )
                     }
@@ -490,6 +515,7 @@ fun ConversationListScreen(
             onDismiss = { showNewChatDialog = false; newChatInitial = "" },
             onConfirm = { pubkey -> showNewChatDialog = false; onOpenChat(pubkey, null) },
             onNewGroup = { showNewChatDialog = false; onNewGroup() },
+            onSavedMessages = myPubkey?.let { pk -> { showNewChatDialog = false; onOpenChat(pk, null) } },
             // Risoluzione npub/hex/NIP-05 (nome@dominio) via lo stesso resolver dei gruppi.
             onResolve = { input, cb -> groupViewModel.resolveMember(input, cb) },
             onJoinLink = { url ->
@@ -525,6 +551,263 @@ fun ConversationListScreen(
             }
         )
     }
+
+    incomingShare?.let { payload ->
+        ShareTargetDialog(
+            payload = payload,
+            myPubkey = myPubkey,
+            savedMessagesTitle = savedMessagesTitle,
+            conversations = conversations.filter { it.contactPubkey != myPubkey },
+            groups = groups.filter { !it.removed && !it.unconfirmed },
+            nicknames = nicknames,
+            profiles = profiles,
+            showExternalAvatars = showExternalAvatars,
+            onDismiss = { IncomingShare.dismissPick() },
+            onPickChat = { pubkey ->
+                IncomingShare.dispatchToChat(pubkey, payload)
+                onOpenChat(pubkey, null)
+            },
+            onPickGroup = { groupId ->
+                IncomingShare.dispatchToGroup(groupId, payload)
+                onOpenGroup(groupId, null)
+            },
+            onPickDrive = (payload as? IncomingShare.SharedPayload.File)?.let { filePayload ->
+                {
+                    IncomingShare.dispatchToDrive(filePayload)
+                    onOpenDrive()
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun ShareTargetDialog(
+    payload: IncomingShare.SharedPayload,
+    myPubkey: String?,
+    savedMessagesTitle: String,
+    conversations: List<ConversationItem>,
+    groups: List<GroupEntity>,
+    nicknames: Map<String, String>,
+    profiles: Map<String, ProfileEntity>,
+    showExternalAvatars: Boolean,
+    onDismiss: () -> Unit,
+    onPickChat: (String) -> Unit,
+    onPickGroup: (String) -> Unit,
+    onPickDrive: (() -> Unit)?,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.share_target_title)) },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (payload is IncomingShare.SharedPayload.File) {
+                            Icon(
+                                Icons.Default.Description,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Text(
+                            text = when (payload) {
+                                is IncomingShare.SharedPayload.Text -> payload.text
+                                is IncomingShare.SharedPayload.File -> payload.displayName
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp)
+                ) {
+                    if (myPubkey != null) {
+                        item(key = "share_saved") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onPickChat(myPubkey) }
+                                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                SavedMessagesAvatar(size = 36.dp)
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        savedMessagesTitle,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        stringResource(R.string.saved_messages_subtitle),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (onPickDrive != null) {
+                        item(key = "share_drive") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable(onClick = onPickDrive)
+                                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.secondaryContainer),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Default.CloudUpload,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        stringResource(R.string.share_target_drive),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        stringResource(R.string.share_target_drive_subtitle),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (groups.isNotEmpty()) {
+                        item(key = "share_groups_hdr") {
+                            Text(
+                                stringResource(R.string.share_target_groups_section),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(start = 8.dp, top = 10.dp, bottom = 4.dp)
+                            )
+                        }
+                        items(groups, key = { "share_grp_${it.groupId}" }) { group ->
+                            val groupTitle = group.name.ifBlank { stringResource(R.string.conv_group_fallback) }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onPickGroup(group.groupId) }
+                                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        groupTitle.take(1).uppercase(),
+                                        color = MaterialTheme.colorScheme.onPrimary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Text(
+                                    groupTitle,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                    if (conversations.isNotEmpty()) {
+                        item(key = "share_chats_hdr") {
+                            Text(
+                                stringResource(R.string.share_target_chats_section),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(start = 8.dp, top = 10.dp, bottom = 4.dp)
+                            )
+                        }
+                        items(conversations, key = { "share_dm_${it.contactPubkey}" }) { conv ->
+                            val profile = profiles[conv.contactPubkey]
+                            val name = DisplayNameResolver.resolve(
+                                nicknames[conv.contactPubkey],
+                                profile,
+                                conv.contactPubkey
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onPickChat(conv.contactPubkey) }
+                                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                ProfileAvatar(
+                                    pubkey = conv.contactPubkey,
+                                    pictureUrl = profile?.picture,
+                                    displayName = name,
+                                    size = 36.dp,
+                                    showExternalAvatars = showExternalAvatars
+                                )
+                                Text(
+                                    name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
+        }
+    )
 }
 
 // ─── GroupConversationItem ────────────────────────────────────────────────────
@@ -735,6 +1018,7 @@ private fun ConversationItem(
     item: ConversationItem,
     displayName: String,
     profile: ProfileEntity?,
+    isSelfChat: Boolean = false,
     showExternalAvatars: Boolean,
     showConversationPreview: Boolean,
     onClick: () -> Unit,
@@ -748,13 +1032,17 @@ private fun ConversationItem(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        ProfileAvatar(
-            pubkey = item.contactPubkey,
-            pictureUrl = profile?.picture,
-            displayName = displayName,
-            size = 48.dp,
-            showExternalAvatars = showExternalAvatars
-        )
+        if (isSelfChat) {
+            SavedMessagesAvatar(size = 48.dp)
+        } else {
+            ProfileAvatar(
+                pubkey = item.contactPubkey,
+                pictureUrl = profile?.picture,
+                displayName = displayName,
+                size = 48.dp,
+                showExternalAvatars = showExternalAvatars
+            )
+        }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
@@ -893,7 +1181,8 @@ private fun NewChatDialog(
     onConfirm: (String) -> Unit,
     onResolve: (String, (String?) -> Unit) -> Unit,
     onJoinLink: (String) -> Unit,
-    onNewGroup: () -> Unit
+    onNewGroup: () -> Unit,
+    onSavedMessages: (() -> Unit)? = null
 ) {
     var input by remember(initialInput) { mutableStateOf(initialInput) }
     // L'errore e' un ID di risorsa, non una frase gia' scritta: una frase
@@ -930,6 +1219,13 @@ private fun NewChatDialog(
                     Icon(Icons.Default.Group, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.conv_new_group))
+                }
+                if (onSavedMessages != null) {
+                    TextButton(onClick = onSavedMessages, modifier = Modifier.align(Alignment.Start)) {
+                        Icon(Icons.Default.Bookmark, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.saved_messages_title))
+                    }
                 }
             }
         },
@@ -971,6 +1267,7 @@ private fun MessageSearchResultItem(
     result: MessageSearchResult,
     contactName: String,
     profile: ProfileEntity?,
+    isSelfChat: Boolean = false,
     showExternalAvatars: Boolean,
     query: String,
     onClick: () -> Unit
@@ -983,13 +1280,17 @@ private fun MessageSearchResultItem(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        ProfileAvatar(
-            pubkey = result.conversationId,
-            pictureUrl = profile?.picture,
-            displayName = contactName,
-            size = 40.dp,
-            showExternalAvatars = showExternalAvatars
-        )
+        if (isSelfChat) {
+            SavedMessagesAvatar(size = 40.dp)
+        } else {
+            ProfileAvatar(
+                pubkey = result.conversationId,
+                pictureUrl = profile?.picture,
+                displayName = contactName,
+                size = 40.dp,
+                showExternalAvatars = showExternalAvatars
+            )
+        }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
@@ -1050,6 +1351,26 @@ private fun highlightedSnippet(
         pop()
         append(content.substring(matchIdx + query.length, end))
         append(suffix)
+    }
+}
+
+// ─── SavedMessagesAvatar ──────────────────────────────────────────────────────
+
+@Composable
+fun SavedMessagesAvatar(size: androidx.compose.ui.unit.Dp) {
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(FlectosBrand.gradient()),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = Icons.Default.Bookmark,
+            contentDescription = null,
+            tint = FlectosBrand.onGradient(),
+            modifier = Modifier.size(size * 0.52f)
+        )
     }
 }
 

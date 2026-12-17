@@ -29,6 +29,7 @@ import androidx.compose.material.icons.automirrored.filled.Forward
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Bookmark
 import com.flectos.data.location.LocationProvider
 import com.flectos.domain.geo.Geohash
 import androidx.compose.material.icons.filled.Close
@@ -81,6 +82,9 @@ import coil3.compose.AsyncImage
 import com.flectos.data.local.entities.MessageEntity
 import com.flectos.ui.conversations.NicknameDialog
 import com.flectos.ui.conversations.ProfileAvatar
+import com.flectos.ui.conversations.SavedMessagesAvatar
+import com.flectos.ui.navigation.IncomingShare
+import com.flectos.util.AttachmentTooLargeException
 import com.flectos.ui.profile.ProfileDialog
 import com.flectos.domain.crypto.NpubUtils
 import java.io.File
@@ -114,8 +118,11 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     val ephemeralSeconds by viewModel.ephemeralSeconds.collectAsState()
     val conversationsForForward by viewModel.conversationsForForward.collectAsState()
 
+    val isSelfChat = viewModel.myPublicKey != null && viewModel.contactPubkey == viewModel.myPublicKey
+    val savedMessagesTitle = stringResource(R.string.saved_messages_title)
     // Ordine nomi UNICO (nickname → display_name → name → nip05 → npub): DisplayNameResolver.
-    val title = com.flectos.domain.DisplayNameResolver.resolve(nickname, contactProfile, viewModel.contactPubkey)
+    val title = if (isSelfChat) savedMessagesTitle
+    else com.flectos.domain.DisplayNameResolver.resolve(nickname, contactProfile, viewModel.contactPubkey)
 
     val listState = rememberLazyListState()
     var inputText by remember { mutableStateOf(viewModel.initialDraft) }
@@ -143,6 +150,36 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
+
+    // Contenuto condiviso da un'altra app (Share Target): il testo compila il composer
+    // così l'utente lo rilegge prima di inviare; un file già confermato nel selettore
+    // viene letto con tetto rigido e cifrato/inviato subito.
+    val pendingShare by IncomingShare.pendingForChat.collectAsState()
+    LaunchedEffect(pendingShare, viewModel.contactPubkey) {
+        val payload = IncomingShare.consumeForChat(viewModel.contactPubkey) ?: return@LaunchedEffect
+        when (payload) {
+            is IncomingShare.SharedPayload.Text -> {
+                inputText = if (inputText.isBlank()) payload.text else "$inputText\n${payload.text}"
+            }
+            is IncomingShare.SharedPayload.File -> {
+                try {
+                    val selected = readAttachmentFromUri(
+                        resolver = context.contentResolver,
+                        uri = payload.uri,
+                        fallbackMime = payload.mimeType,
+                        fallbackName = payload.displayName,
+                    )
+                    viewModel.sendMedia(selected.bytes, selected.mime, selected.name)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: AttachmentTooLargeException) {
+                    viewModel.reportAttachmentError(ErroreUi(R.string.chat_attachment_too_large))
+                } catch (_: Exception) {
+                    viewModel.reportAttachmentError(ErroreUi(R.string.chat_attachment_read_failed))
+                }
+            }
+        }
+    }
 
     val firstUnreadTs by viewModel.firstUnreadTimestamp.collectAsState()
     // Confine del separatore "non letti": il più recente tra lo snapshot all'apertura
@@ -265,27 +302,42 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                 TopAppBar(
                     title = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            ProfileAvatar(
-                                pubkey = viewModel.contactPubkey,
-                                pictureUrl = contactProfile?.picture,
-                                displayName = title,
-                                size = 36.dp,
-                                showExternalAvatars = showExternalAvatars,
-                                onClick = { showProfile = true }
-                            )
+                            if (isSelfChat) {
+                                SavedMessagesAvatar(size = 36.dp)
+                            } else {
+                                ProfileAvatar(
+                                    pubkey = viewModel.contactPubkey,
+                                    pictureUrl = contactProfile?.picture,
+                                    displayName = title,
+                                    size = 36.dp,
+                                    showExternalAvatars = showExternalAvatars,
+                                    onClick = { showProfile = true }
+                                )
+                            }
                             Spacer(Modifier.width(10.dp))
                             Column {
                                 Text(
                                     title,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.titleMedium
                                 )
-                                contactProfile?.nip05?.takeIf { it.isNotBlank() }?.let { nip05 ->
-                                    Nip05Line(
-                                        nip05 = nip05,
-                                        verified = contactProfile?.nip05Verified
+                                if (isSelfChat) {
+                                    Text(
+                                        stringResource(R.string.saved_messages_subtitle),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
+                                } else {
+                                    contactProfile?.nip05?.takeIf { it.isNotBlank() }?.let { nip05 ->
+                                        Nip05Line(
+                                            nip05 = nip05,
+                                            verified = contactProfile?.nip05Verified
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -315,9 +367,11 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                                 }
                             }
                         }
-                        CallActions(peerPubkey = viewModel.contactPubkey)
-                        IconButton(onClick = { showNicknameDialog = true }) {
-                            Icon(Icons.Default.Edit, stringResource(R.string.chat_edit_nickname))
+                        if (!isSelfChat) {
+                            CallActions(peerPubkey = viewModel.contactPubkey)
+                            IconButton(onClick = { showNicknameDialog = true }) {
+                                Icon(Icons.Default.Edit, stringResource(R.string.chat_edit_nickname))
+                            }
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -402,6 +456,28 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
         }
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
+        if (isSelfChat && messages.isEmpty() && optimisticText == null) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = 32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                SavedMessagesAvatar(size = 56.dp)
+                Text(
+                    savedMessagesTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    stringResource(R.string.saved_messages_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -509,10 +585,15 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
         }
     }
 
-    // Dialog inoltro messaggio
+    // Dialog inoltro messaggio (include sempre "Messaggi salvati" in cima fuori da self-chat)
     forwardContent?.let { content ->
+        val myPk = viewModel.myPublicKey
+        val forwardTargets = remember(conversationsForForward, myPk, isSelfChat, savedMessagesTitle) {
+            val base = conversationsForForward.filter { it.first != myPk }
+            if (!isSelfChat && myPk != null) listOf(myPk to savedMessagesTitle) + base else base
+        }
         ForwardDialog(
-            conversations = conversationsForForward,
+            conversations = forwardTargets,
             onDismiss = { forwardContent = null },
             onConfirm = { targetPubkey ->
                 viewModel.forwardMessage(content, targetPubkey)

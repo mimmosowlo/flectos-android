@@ -63,6 +63,8 @@ class ConversationViewModel @Inject constructor(
     private val _conversations = MutableStateFlow<List<ConversationItem>>(emptyList())
     val conversations: StateFlow<List<ConversationItem>> = _conversations
 
+    val myPubkey: String? get() = keyManager.getPublicKeyHex()
+
     /**
      * Mostra solo i relay configurati dall'utente (non i DISCOVERY_RELAYS interni).
      * Reattivo: si aggiorna sia quando l'utente cambia i relay nelle impostazioni

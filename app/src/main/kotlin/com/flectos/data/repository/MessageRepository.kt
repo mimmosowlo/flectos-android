@@ -113,6 +113,19 @@ class MessageRepository @Inject constructor(
         }
     }
 
+    /**
+     * Pubblica una coppia di gift wrap. Nel self-DM ("Messaggi salvati") i due wrap
+     * coincidono: si pubblica una sola volta sui propri relay (inclusa la propria inbox).
+     */
+    private fun publishPair(pair: Nip17.GiftWrapPair, recipientPubkeyHex: String) {
+        if (pair.toRecipient.id == pair.toSelf.id) {
+            wsClient.publish(pair.toSelf)
+            return
+        }
+        routeToRecipient(pair.toRecipient, recipientPubkeyHex, pair.toSelf.id)
+        wsClient.publish(pair.toSelf)
+    }
+
     fun getConversations(): Flow<List<MessageEntity>> =
         messageDao.getLatestMessagePerConversation()
 
@@ -168,8 +181,7 @@ class MessageRepository @Inject constructor(
             recipientPubkeyHex = peerPubkeyHex
         )
         reactionRepository.setReaction(targetRumorId, pubHex, emoji, System.currentTimeMillis() / 1000)
-        routeToRecipient(pair.toRecipient, peerPubkeyHex, pair.toSelf.id)
-        wsClient.publish(pair.toSelf)
+        publishPair(pair, peerPubkeyHex)
     }
 
     /**
@@ -186,8 +198,7 @@ class MessageRepository @Inject constructor(
         )
         deletedMessageDao.upsert(DeletedMessageEntity(targetRumorId, pubHex))
         messageDao.deleteMessage(targetMessageId)
-        routeToRecipient(pair.toRecipient, peerPubkeyHex, pair.toSelf.id)
-        wsClient.publish(pair.toSelf)
+        publishPair(pair, peerPubkeyHex)
     }
 
     suspend fun sendMessage(
@@ -207,8 +218,7 @@ class MessageRepository @Inject constructor(
             expiration = expiresAt
         )
         enqueue(pair.toSelf, pair.toRecipient, recipientPubkeyHex)
-        routeToRecipient(pair.toRecipient, recipientPubkeyHex, pair.toSelf.id)
-        wsClient.publish(pair.toSelf)
+        publishPair(pair, recipientPubkeyHex)
         messageDao.insert(MessageEntity(
             id = pair.toSelf.id,
             conversationId = recipientPubkeyHex,
@@ -247,8 +257,13 @@ class MessageRepository @Inject constructor(
      */
     internal fun republish(row: com.flectos.data.local.entities.OutboxEntity) {
         val toRecipient = gson.fromJson(row.recipientEventJson, NostrEvent::class.java)
+        val toSelf = row.selfEventJson?.let { gson.fromJson(it, NostrEvent::class.java) }
+        if (toSelf != null && toRecipient.id == toSelf.id) {
+            wsClient.publish(toSelf)
+            return
+        }
         routeToRecipient(toRecipient, row.recipientPubkey, row.messageId)
-        row.selfEventJson?.let { wsClient.publish(gson.fromJson(it, NostrEvent::class.java)) }
+        toSelf?.let { wsClient.publish(it) }
     }
 
     /** Scadenza NIP-40 per un nuovo messaggio verso `peer` (null se il timer è off). */
@@ -267,8 +282,7 @@ class MessageRepository @Inject constructor(
         ephemeralTimerRepository.setTimer(peer, seconds, now)
         val json = """{"type":"ephemeral_timer","seconds":$seconds}"""
         val pair = nip17.createGiftWrapsAny(content = json, senderPubkeyHex = pubHex, recipientPubkeyHex = peer)
-        routeToRecipient(pair.toRecipient, peer, pair.toSelf.id)
-        wsClient.publish(pair.toSelf)
+        publishPair(pair, peer)
     }
 
     suspend fun sendMediaMessage(
@@ -293,8 +307,7 @@ class MessageRepository @Inject constructor(
             expiration = expiresAt
         )
         enqueue(pair.toSelf, pair.toRecipient, recipientPubkeyHex)
-        routeToRecipient(pair.toRecipient, recipientPubkeyHex, pair.toSelf.id)
-        wsClient.publish(pair.toSelf)
+        publishPair(pair, recipientPubkeyHex)
         messageDao.insert(MessageEntity(
             id = pair.toSelf.id,
             conversationId = recipientPubkeyHex,

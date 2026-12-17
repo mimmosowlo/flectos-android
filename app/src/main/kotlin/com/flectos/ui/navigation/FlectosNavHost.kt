@@ -69,11 +69,13 @@ fun FlectosNavHost(
         }
     }
 
-    // Contatto da link `nostr:` o da Condividi: torna alla home, dove la lista
-    // conversazioni apre "Nuova chat" gia' compilato. Aspetta accesso e sblocco.
+    // Contatto da link `nostr:` o contenuto condiviso da un'altra app (`ACTION_SEND`):
+    // torna alla home, dove la lista conversazioni apre il dialog di conferma.
+    // Aspetta accesso e sblocco.
     val incomingContact by IncomingContact.pending.collectAsState()
-    LaunchedEffect(incomingContact, isLoggedIn, navigabile) {
-        if (incomingContact != null && isLoggedIn && navigabile) {
+    val incomingShare by IncomingShare.pendingPick.collectAsState()
+    LaunchedEffect(incomingContact, incomingShare, isLoggedIn, navigabile) {
+        if ((incomingContact != null || incomingShare != null) && isLoggedIn && navigabile) {
             navController.navigate("home") {
                 popUpTo("home") { inclusive = false }
                 launchSingleTop = true
@@ -123,6 +125,7 @@ fun FlectosNavHost(
                         onOpenDrive = { navController.navigate("drive") },
                         onAddAccount = { navController.navigate("login") },
                         onLogout = {
+                            IncomingShare.clearAll()
                             navController.navigate("login") {
                                 popUpTo(0) { inclusive = true }
                             }

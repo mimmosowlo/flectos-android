@@ -31,9 +31,12 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.flectos.R
+import com.flectos.ui.navigation.IncomingShare
+import com.flectos.util.AttachmentTooLargeException
 import com.flectos.util.ErroreUi
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -87,6 +90,33 @@ fun GroupChatScreen(
 
     val listState = rememberLazyListState()
     var inputText by remember { mutableStateOf("") }
+    val shareContext = LocalContext.current
+    val pendingGroupShare by IncomingShare.pendingForGroup.collectAsState()
+    LaunchedEffect(pendingGroupShare, groupId) {
+        val payload = IncomingShare.consumeForGroup(groupId) ?: return@LaunchedEffect
+        when (payload) {
+            is IncomingShare.SharedPayload.Text -> {
+                inputText = if (inputText.isBlank()) payload.text else "$inputText\n${payload.text}"
+            }
+            is IncomingShare.SharedPayload.File -> {
+                try {
+                    val selected = readAttachmentFromUri(
+                        resolver = shareContext.contentResolver,
+                        uri = payload.uri,
+                        fallbackMime = payload.mimeType,
+                        fallbackName = payload.displayName,
+                    )
+                    groupViewModel.sendMedia(selected.bytes, selected.mime, selected.name)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: AttachmentTooLargeException) {
+                    groupViewModel.reportAttachmentError(ErroreUi(R.string.chat_attachment_too_large))
+                } catch (_: Exception) {
+                    groupViewModel.reportAttachmentError(ErroreUi(R.string.chat_attachment_read_failed))
+                }
+            }
+        }
+    }
     var optimisticText by remember { mutableStateOf<String?>(null) }
     var replyTo by remember { mutableStateOf<MessageEntity?>(null) }
     var selectedMessage by remember { mutableStateOf<MessageEntity?>(null) }

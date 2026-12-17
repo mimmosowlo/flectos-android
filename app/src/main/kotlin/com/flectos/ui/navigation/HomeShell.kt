@@ -75,9 +75,12 @@ fun HomeShell(
 ) {
     var tab by rememberSaveable { mutableStateOf(HomeTab.CHAT) }
 
-    // Un contatto in arrivo si apre nella tab Chat, dove sta "Nuova chat".
+    // Un contatto o file condiviso in arrivo si apre nella tab Chat.
     val incomingContact by IncomingContact.pending.collectAsState()
-    LaunchedEffect(incomingContact) { if (incomingContact != null) tab = HomeTab.CHAT }
+    val incomingShare by IncomingShare.pendingPick.collectAsState()
+    LaunchedEffect(incomingContact, incomingShare) {
+        if (incomingContact != null || incomingShare != null) tab = HomeTab.CHAT
+    }
 
     // Il back di sistema riporta alla tab Chat prima di uscire dall'app.
     BackHandler(enabled = tab != HomeTab.CHAT) { tab = HomeTab.CHAT }
@@ -111,6 +114,7 @@ fun HomeShell(
                         onOpenChat = onOpenChat,
                         onOpenGroup = onOpenGroup,
                         onNewGroup = onNewGroup,
+                        onOpenDrive = onOpenDrive,
                     )
                     HomeTab.CONTACTS -> ContactsScreen(
                         onOpenChat = { pubkey -> onOpenChat(pubkey, null) },
