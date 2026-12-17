@@ -360,6 +360,25 @@ fun SettingsScreen(
                                     else stringResource(R.string.settings_copy_npub)
                                 )
                             }
+                            Spacer(Modifier.height(6.dp))
+                            Button(
+                                onClick = {
+                                    val inviteUrl = "https://flectos.com/c/$npub"
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        putExtra(Intent.EXTRA_TEXT, inviteUrl)
+                                        type = "text/plain"
+                                    }
+                                    context.startActivity(
+                                        Intent.createChooser(
+                                            shareIntent,
+                                            stringResources.getString(R.string.settings_share_invite_link),
+                                        )
+                                    )
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(stringResource(R.string.settings_share_invite_link))
+                            }
                             LaunchedEffect(copiedFeedback) {
                                 if (copiedFeedback) {
                                     kotlinx.coroutines.delay(2000)

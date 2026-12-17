@@ -559,10 +559,15 @@ class MainActivity : AppCompatActivity() {
     private fun handleContactIntent(intent: Intent?) {
         when (intent?.action) {
             Intent.ACTION_VIEW -> {
-                val text = intent.data
-                    ?.takeIf { it.scheme.equals("nostr", ignoreCase = true) }
-                    ?.toString()
-                    ?: return
+                val uri = intent.data ?: return
+                val text = when {
+                    uri.scheme.equals("nostr", ignoreCase = true) -> uri.toString()
+                    uri.scheme.equals("https", ignoreCase = true) &&
+                        uri.host.equals("flectos.com", ignoreCase = true) &&
+                        uri.path?.startsWith("/c/") == true ->
+                        uri.path?.removePrefix("/c/")?.trim()?.takeIf { it.isNotEmpty() } ?: return
+                    else -> return
+                }
                 val found = ContactInputParser.findIn(text)
                 if (found == null) {
                     Toast.makeText(this, R.string.contact_intent_unrecognized, Toast.LENGTH_LONG).show()

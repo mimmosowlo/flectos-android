@@ -84,4 +84,13 @@ class SafetyNumberTest {
     fun `un solo bit di differenza da un numero scorrelato`() {
         assertNotEquals(SafetyNumber.of("a".repeat(63) + "b", B), SafetyNumber.of(A, B))
     }
+
+    @Test
+    fun `emoji di sicurezza identiche al client web`() {
+        assertEquals(64, SafetyNumber.EMOJI_TABLE.size)
+        assertEquals(64, SafetyNumber.EMOJI_TABLE.toSet().size)
+        assertEquals(listOf("🔥", "🍋", "🦄", "🎺", "🍎", "🌸"), SafetyNumber.emojisOf(A, B))
+        assertEquals(listOf("🔥", "🍋", "🦄", "🎺", "🍎", "🌸"), SafetyNumber.emojisOf(B, A))
+        assertNull(SafetyNumber.emojisOf("", B))
+    }
 }

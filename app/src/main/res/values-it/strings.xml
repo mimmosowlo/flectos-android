@@ -355,6 +355,7 @@
     <string name="settings_public_key">Chiave pubblica (npub)</string>
     <string name="settings_copied">✓ Copiata!</string>
     <string name="settings_copy_npub">Copia npub</string>
+    <string name="settings_share_invite_link">Condividi link invito</string>
     <string name="settings_edit_profile">Modifica profilo Nostr</string>
     <string name="settings_my_nip05">Il mio NIP-05: %1$s</string>
     <string name="settings_register_nip05">Registra il tuo indirizzo NIP-05</string>
@@ -684,6 +685,8 @@
     <!-- ── Profilo e posizione ───────────────────────────────────────────── -->
     <string name="profile_title">Profilo</string>
     <string name="profile_safety_number">Numero di sicurezza</string>
+    <string name="profile_mark_verified">Segna come verificato</string>
+    <string name="profile_contact_verified">Contatto verificato ✓</string>
     <string name="profile_safety_self">Ogni conversazione ha un numero diverso: confrontalo con chi ti scrive, non con te stesso.</string>
     <string name="profile_safety_other">Leggetelo a voce o confrontatelo di persona: se combacia state usando le chiavi giuste. Se no, uno dei due sta parlando con qualcun altro.</string>
     <string name="profile_copy_number">Copia il numero</string>
@@ -901,6 +904,7 @@
     <string name="chat_attach_preview_compress_on">Max 1920 px, JPEG, rimuove i metadati EXIF</string>
     <string name="chat_attach_preview_compress_off">Risoluzione e dimensione originali</string>
     <string name="chat_attach_preview_send">Invia</string>
+    <string name="chat_uploading_label">Caricamento allegato…</string>
     <string name="chat_gallery_title">Media e file</string>
     <string name="chat_gallery_photos">Foto</string>
     <string name="chat_gallery_audio_video">Audio e video</string>

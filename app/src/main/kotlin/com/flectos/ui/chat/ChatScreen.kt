@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Pause
@@ -108,6 +109,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     val sending by viewModel.sending.collectAsState()
     val sendError by viewModel.sendError.collectAsState()
     val uploading by viewModel.uploading.collectAsState()
+    val uploadProgress by viewModel.uploadProgress.collectAsState()
     val uploadError by viewModel.uploadError.collectAsState()
     val nickname by viewModel.contactNickname.collectAsState()
     val contactProfile by viewModel.contactProfile.collectAsState()
@@ -116,6 +118,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     var pendingAttachment by remember { mutableStateOf<SelectedAttachment?>(null) }
     var showMediaGallery by remember { mutableStateOf(false) }
     val isContactBlocked by viewModel.isContactBlocked.collectAsState()
+    val isContactVerified by viewModel.isContactVerified.collectAsState()
     val isContactSaved by viewModel.isContactSaved.collectAsState()
     val reactions by viewModel.reactions.collectAsState()
     val sendStates by viewModel.sendStates.collectAsState()
@@ -320,13 +323,24 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                             }
                             Spacer(Modifier.width(10.dp))
                             Column {
-                                Text(
-                                    title,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.titleMedium
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        title,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    if (!isSelfChat && isContactVerified) {
+                                        Icon(
+                                            Icons.Default.VerifiedUser,
+                                            contentDescription = stringResource(R.string.profile_contact_verified),
+                                            tint = Color(0xFF10B981),
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
                                 if (isSelfChat) {
                                     Text(
                                         stringResource(R.string.saved_messages_subtitle),
@@ -389,6 +403,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
         },
         bottomBar = {
             Column {
+                UploadProgressBar(uploading = uploading, progress = uploadProgress)
                 if (selectedMessage != null) {
                     Surface(color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)) {
                         Box(
@@ -667,6 +682,8 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
             onDismiss = { showProfile = false },
             isBlocked = isContactBlocked,
             onToggleBlock = { viewModel.toggleBlock() },
+            isVerified = isContactVerified,
+            onToggleVerified = if (!isSelfChat) { { viewModel.toggleVerified() } } else null,
             isContact = isContactSaved,
             onToggleContact = { viewModel.toggleSaveContact() }
         )

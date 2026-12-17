@@ -154,6 +154,17 @@ class ChatViewModel @Inject constructor(
         .map { contactPubkey in it }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
+    val isContactVerified: StateFlow<Boolean> =
+        (keyManager.getPublicKeyHex()?.let { pk ->
+            relayRepository.verifiedContacts(pk).map { contactPubkey.lowercase() in it }
+        } ?: flowOf(false))
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    fun toggleVerified() {
+        val pk = keyManager.getPublicKeyHex() ?: return
+        viewModelScope.launch { relayRepository.toggleVerifiedContact(pk, contactPubkey) }
+    }
+
     fun toggleBlock() {
         viewModelScope.launch {
             if (blockRepository.isBlocked(contactPubkey)) blockRepository.unblock(contactPubkey)
@@ -320,6 +331,9 @@ class ChatViewModel @Inject constructor(
     private val _uploading = MutableStateFlow(false)
     val uploading: StateFlow<Boolean> = _uploading
 
+    private val _uploadProgress = MutableStateFlow<Int?>(null)
+    val uploadProgress: StateFlow<Int?> = _uploadProgress
+
     private val _uploadError = MutableStateFlow<ErroreUi?>(null)
     val uploadError: StateFlow<ErroreUi?> = _uploadError
 
@@ -336,7 +350,7 @@ class ChatViewModel @Inject constructor(
         }
         historyController.latest()
         viewModelScope.launch {
-            _uploading.value = true; _uploadError.value = null
+            _uploading.value = true; _uploadProgress.value = 0; _uploadError.value = null
             try {
                 val mediaType = when {
                     mimeType.startsWith("image/") -> "image"
@@ -357,7 +371,7 @@ class ChatViewModel @Inject constructor(
                     mediaCrypto.encrypt(prepared.bytes, prepared.mimeType)
                 }
                 val blossomUrl = relayRepository.blossomServer.first()
-                val url = blossom.upload(enc.ciphertext, blossomUrl)
+                val url = blossom.upload(enc.ciphertext, blossomUrl) { pct -> _uploadProgress.value = pct }
                 repository.sendMediaMessage(url, mediaType, contactPubkey, file = enc.meta)
             } catch (e: CancellationException) {
                 throw e
@@ -380,6 +394,7 @@ class ChatViewModel @Inject constructor(
                 }
             } finally {
                 _uploading.value = false
+                _uploadProgress.value = null
             }
         }
     }

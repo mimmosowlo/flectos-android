@@ -117,6 +117,16 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="nostr" />
             </intent-filter>
+            <!-- Link personali di invito Flectos (https://flectos.com/c/<npub>) -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="flectos.com"
+                    android:pathPrefix="/c/" />
+            </intent-filter>
             <!-- Condividi verso Flectos: testo/link (inclusi npub/NIP-05/inviti)
                  oppure foto, video, audio e file verso chat, Messaggi salvati o Drive. -->
             <intent-filter>

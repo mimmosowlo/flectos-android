@@ -66,6 +66,8 @@ fun GroupChatScreen(
     initialMessageId: String? = null,
     groupViewModel: GroupViewModel = hiltViewModel()
 ) {
+    val uploading by groupViewModel.uploading.collectAsState()
+    val uploadProgress by groupViewModel.uploadProgress.collectAsState()
     val uploadError by groupViewModel.uploadError.collectAsState()
     val groupActionError by groupViewModel.groupActionError.collectAsState()
     GroupActionErrorToast(groupActionError, groupViewModel::clearGroupActionError)
@@ -131,6 +133,7 @@ fun GroupChatScreen(
     val showExternalAvatars by groupViewModel.showExternalAvatars.collectAsState()
     val compressPhotos by groupViewModel.compressPhotos.collectAsState()
     val blockedPubkeys by groupViewModel.blockedPubkeys.collectAsState()
+    val verifiedPubkeys by groupViewModel.verifiedPubkeys.collectAsState()
     val savedContactPubkeys by groupViewModel.savedContactPubkeys.collectAsState()
     val reactions by groupViewModel.reactions.collectAsState()
     var reactingTo by remember { mutableStateOf<MessageEntity?>(null) }
@@ -325,6 +328,7 @@ fun GroupChatScreen(
                         onLeave = { showLeaveConfirm = true }
                     )
                 }
+                UploadProgressBar(uploading = uploading, progress = uploadProgress)
                 ChatErrorBanner(uploadError, groupViewModel::clearUploadError)
                 if (removed) {
                     RemovedFromGroupBar()
@@ -494,6 +498,8 @@ fun GroupChatScreen(
             onDismiss = { profilePubkey = null },
             isBlocked = pk in blockedPubkeys,
             onToggleBlock = { groupViewModel.toggleBlock(pk) },
+            isVerified = pk.lowercase() in verifiedPubkeys,
+            onToggleVerified = { groupViewModel.toggleVerified(pk) },
             isContact = pk in savedContactPubkeys,
             onToggleContact = { groupViewModel.toggleSaveContact(pk) }
         )

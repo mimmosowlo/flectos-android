@@ -134,6 +134,15 @@ class GroupViewModel @Inject constructor(
     val blockedPubkeys: StateFlow<Set<String>> = blockRepository.blockedPubkeys()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
 
+    val verifiedPubkeys: StateFlow<Set<String>> =
+        (keyManager.getPublicKeyHex()?.let { relayRepository.verifiedContacts(it) } ?: flowOf(emptySet()))
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+
+    fun toggleVerified(peerPubkey: String) {
+        val pk = keyManager.getPublicKeyHex() ?: return
+        viewModelScope.launch { relayRepository.toggleVerifiedContact(pk, peerPubkey) }
+    }
+
     fun toggleBlock(pubkey: String) {
         viewModelScope.launch {
             if (blockRepository.isBlocked(pubkey)) blockRepository.unblock(pubkey)
@@ -250,6 +259,8 @@ class GroupViewModel @Inject constructor(
 
     private val _uploading = kotlinx.coroutines.flow.MutableStateFlow(false)
     val uploading: StateFlow<Boolean> = _uploading
+    private val _uploadProgress = kotlinx.coroutines.flow.MutableStateFlow<Int?>(null)
+    val uploadProgress: StateFlow<Int?> = _uploadProgress
     // Descrittore, non frase: vedi `ErroreUi` e `LoginUiState.Error`.
     private val _uploadError = kotlinx.coroutines.flow.MutableStateFlow<ErroreUi?>(null)
     val uploadError: StateFlow<ErroreUi?> = _uploadError
@@ -271,7 +282,7 @@ class GroupViewModel @Inject constructor(
         }
         historyController.latest()
         viewModelScope.launch {
-            _uploading.value = true; _uploadError.value = null
+            _uploading.value = true; _uploadProgress.value = 0; _uploadError.value = null
             try {
                 val compressEnabled = compressOverride ?: relayRepository.compressPhotos.first()
                 val enc = withContext(Dispatchers.Default) {
@@ -283,7 +294,7 @@ class GroupViewModel @Inject constructor(
                     mediaCrypto.encrypt(prepared.bytes, prepared.mimeType)
                 }
                 val blossomUrl = relayRepository.blossomServer.first()
-                val url = blossom.upload(enc.ciphertext, blossomUrl)
+                val url = blossom.upload(enc.ciphertext, blossomUrl) { pct -> _uploadProgress.value = pct }
                 groupRepository.sendGroupMediaMessage(groupId, url, enc.meta, groupExpiration(groupId))
             } catch (e: CancellationException) {
                 throw e
@@ -301,6 +312,7 @@ class GroupViewModel @Inject constructor(
                 }
             } finally {
                 _uploading.value = false
+                _uploadProgress.value = null
             }
         }
     }

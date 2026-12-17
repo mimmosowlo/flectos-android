@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -49,6 +50,8 @@ fun ProfileDialog(
     /** Pubkey dell'identità attiva: serve a calcolare il numero di sicurezza. */
     selfPubkey: String? = null,
     onCopySafetyNumber: ((String) -> Unit)? = null,
+    isVerified: Boolean = false,
+    onToggleVerified: (() -> Unit)? = null,
 ) {
     val name = DisplayNameResolver.resolve(nickname, profile, pubkey)
     val npub = NpubUtils.npub(pubkey)
@@ -57,6 +60,7 @@ fun ProfileDialog(
     // un'impronta calcolata su spazzatura, che l'utente confronterebbe in
     // buona fede.
     val impronta = SafetyNumber.of(selfPubkey, pubkey)
+    val emojis = SafetyNumber.emojisOf(selfPubkey, pubkey)
     val seStesso = selfPubkey != null && selfPubkey.equals(pubkey, ignoreCase = true)
     val about = profile?.about?.takeIf { it.isNotBlank() }
     val verified = profile?.nip05Verified
@@ -121,6 +125,14 @@ fun ProfileDialog(
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (emojis != null) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            emojis.joinToString("  "),
+                            style = MaterialTheme.typography.titleLarge,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
                     Spacer(Modifier.height(2.dp))
                     Text(
                         impronta,
@@ -142,6 +154,17 @@ fun ProfileDialog(
                             Text(
                                 stringResource(R.string.profile_copy_number),
                                 style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
+                    if (!seStesso && onToggleVerified != null) {
+                        FilledTonalButton(
+                            onClick = onToggleVerified,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                if (isVerified) stringResource(R.string.profile_contact_verified)
+                                else stringResource(R.string.profile_mark_verified)
                             )
                         }
                     }

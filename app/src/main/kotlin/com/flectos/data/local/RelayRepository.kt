@@ -239,6 +239,9 @@ class RelayRepository @Inject constructor(
         private fun mutedConversationsKey(pubkeyHex: String) =
             stringSetPreferencesKey("muted_chats_${etichettaIdentita(pubkeyHex)}")
 
+        private fun verifiedContactsKey(pubkeyHex: String) =
+            stringSetPreferencesKey("verified_contacts_${etichettaIdentita(pubkeyHex)}")
+
         /** Stable sort: pinned items stay first while preserving existing relative order. */
         fun <T> sortPinnedFirst(items: List<T>, pinnedIds: Set<String>, idOf: (T) -> String): List<T> {
             if (pinnedIds.isEmpty() || items.size <= 1) return items
@@ -506,5 +509,18 @@ class RelayRepository @Inject constructor(
         }.getOrDefault(emptySet())
         mutedCache[norm] = loaded
         return conversationId in loaded
+    }
+
+    fun verifiedContacts(pubkeyHex: String): Flow<Set<String>> =
+        context.dataStore.data.map { it[verifiedContactsKey(pubkeyHex)] ?: emptySet() }
+
+    suspend fun toggleVerifiedContact(pubkeyHex: String, peerPubkey: String) {
+        val norm = peerPubkey.trim().lowercase()
+        if (norm.isEmpty()) return
+        context.dataStore.edit { prefs ->
+            val key = verifiedContactsKey(pubkeyHex)
+            val current = prefs[key] ?: emptySet()
+            prefs[key] = if (norm in current) current - norm else current + norm
+        }
     }
 }

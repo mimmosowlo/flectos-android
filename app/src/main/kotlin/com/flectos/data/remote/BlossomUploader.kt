@@ -6,11 +6,14 @@ import com.flectos.domain.crypto.Nip17
 import com.google.gson.GsonBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okio.BufferedSink
 import org.json.JSONObject
 import java.io.IOException
 import java.net.URI
@@ -68,14 +71,23 @@ class BlossomUploader @Inject constructor(
     }
 
     /** Carica il ciphertext (PUT <server>/upload) e restituisce l'URL https del blob. */
-    suspend fun upload(cipherBytes: ByteArray, serverUrl: String = DEFAULT_SERVER): String =
+    suspend fun upload(
+        cipherBytes: ByteArray,
+        serverUrl: String = DEFAULT_SERVER,
+        onProgress: ((Int) -> Unit)? = null,
+    ): String =
         withContext(Dispatchers.IO) {
             val xHash = mediaCrypto.sha256Hex(cipherBytes)
             val authEvent = nip17.createBlossomAuthEventAny(xHash, serverUrl)
             val authB64 = Base64.encodeToString(gson.toJson(authEvent).toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
             val endpoint = serverUrl.trimEnd('/') + "/upload"
 
-            val reqBody = cipherBytes.toRequestBody("application/octet-stream".toMediaTypeOrNull())
+            val mediaType = "application/octet-stream".toMediaTypeOrNull()
+            val reqBody: RequestBody = if (onProgress != null) {
+                ProgressByteArrayRequestBody(cipherBytes, mediaType, onProgress)
+            } else {
+                cipherBytes.toRequestBody(mediaType)
+            }
             val request = Request.Builder()
                 .url(endpoint)
                 .header("Authorization", "Nostr $authB64")
@@ -207,5 +219,34 @@ class BlossomUploader @Inject constructor(
     private fun isValidUrl(url: String?): Boolean {
         if (url.isNullOrBlank()) return false
         return try { URI(url).scheme == "https" } catch (_: Exception) { false }
+    }
+}
+
+private class ProgressByteArrayRequestBody(
+    private val bytes: ByteArray,
+    private val mediaType: MediaType?,
+    private val onProgress: (Int) -> Unit,
+) : RequestBody() {
+    override fun contentType(): MediaType? = mediaType
+    override fun contentLength(): Long = bytes.size.toLong()
+    override fun writeTo(sink: BufferedSink) {
+        val total = bytes.size
+        if (total == 0) {
+            onProgress(100)
+            return
+        }
+        val chunkSize = 16 * 1024
+        var offset = 0
+        var lastPct = -1
+        while (offset < total) {
+            val count = minOf(chunkSize, total - offset)
+            sink.write(bytes, offset, count)
+            offset += count
+            val pct = ((offset.toLong() * 100L) / total.toLong()).toInt().coerceIn(0, 100)
+            if (pct != lastPct) {
+                lastPct = pct
+                onProgress(pct)
+            }
+        }
     }
 }

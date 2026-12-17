@@ -36,13 +36,21 @@ object SafetyNumber {
     private const val BYTE_IMPRONTA = 10
 
     /**
-     * Numero di sicurezza fra due pubkey, in gruppi di quattro cifre esadecimali.
-     *
-     * `null` se una delle due chiavi non è valida: mostrare un'impronta
-     * calcolata su spazzatura è peggio che non mostrarne nessuna, perché
-     * l'utente la confronterebbe in buona fede.
+     * 64 emoji distinte (singolo codepoint Unicode, senza variation selector),
+     * identiche al client web (`safetyNumber.ts`) per il confronto rapido a voce/visivo.
      */
-    fun of(pubkeyA: String?, pubkeyB: String?): String? {
+    val EMOJI_TABLE: List<String> = listOf(
+        "🐶", "🐱", "🦊", "🐻", "🐼", "🐨", "🦁", "🐸",
+        "🐵", "🦉", "🦋", "🐢", "🐙", "🐬", "🐳", "🦄",
+        "🌸", "🌻", "🌵", "🌴", "🍄", "🍀", "🍁", "🍎",
+        "🍋", "🍉", "🍓", "🍒", "🥑", "🍕", "🥨", "🍩",
+        "☕", "🍯", "🔥", "💧", "⚡", "🌙", "⭐", "🌈",
+        "🌞", "🪐", "🌊", "🌋", "🚀", "⛵", "🚲", "🚂",
+        "⚓", "🧭", "🔑", "🔒", "🔔", "💎", "👑", "🎸",
+        "🎺", "🎯", "🎲", "🧩", "💡", "📚", "🧲", "🔮",
+    )
+
+    private fun digestOf(pubkeyA: String?, pubkeyB: String?): ByteArray? {
         val a = pubkeyA?.lowercase() ?: return null
         val b = pubkeyB?.lowercase() ?: return null
         if (!HEX64.matches(a) || !HEX64.matches(b)) return null
@@ -50,13 +58,29 @@ object SafetyNumber {
         // Ordine lessicografico: i due lati devono ottenere lo stesso valore
         // senza doversi accordare su chi è "primo".
         val (primo, secondo) = if (a <= b) a to b else b to a
-        val digest = MessageDigest.getInstance("SHA-256")
+        return MessageDigest.getInstance("SHA-256")
             .digest(hexToBytes(primo) + hexToBytes(secondo))
+    }
 
+    /**
+     * Numero di sicurezza fra due pubkey, in gruppi di quattro cifre esadecimali.
+     *
+     * `null` se una delle due chiavi non è valida: mostrare un'impronta
+     * calcolata su spazzatura è peggio che non mostrarne nessuna, perché
+     * l'utente la confronterebbe in buona fede.
+     */
+    fun of(pubkeyA: String?, pubkeyB: String?): String? {
+        val digest = digestOf(pubkeyA, pubkeyB) ?: return null
         return digest.take(BYTE_IMPRONTA)
             .joinToString("") { "%02X".format(it) }
             .chunked(4)
             .joinToString(" ")
+    }
+
+    /** 6 emoji deterministiche derivate dallo stesso digest SHA-256 (parità web). */
+    fun emojisOf(pubkeyA: String?, pubkeyB: String?): List<String>? {
+        val digest = digestOf(pubkeyA, pubkeyB) ?: return null
+        return List(6) { i -> EMOJI_TABLE[digest[i].toInt() and 0x3F] }
     }
 
     private fun hexToBytes(hex: String): ByteArray =

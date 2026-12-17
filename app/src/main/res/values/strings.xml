@@ -402,6 +402,7 @@
     <string name="settings_public_key">Public key (npub)</string>
     <string name="settings_copied">✓ Copied!</string>
     <string name="settings_copy_npub">Copy npub</string>
+    <string name="settings_share_invite_link">Share invite link</string>
     <string name="settings_edit_profile">Edit Nostr profile</string>
     <string name="settings_my_nip05">My NIP-05: %1$s</string>
     <string name="settings_register_nip05">Register your NIP-05 address</string>
@@ -740,6 +741,8 @@
     <!-- ── Profilo e posizione ───────────────────────────────────────────── -->
     <string name="profile_title">Profile</string>
     <string name="profile_safety_number">Safety number</string>
+    <string name="profile_mark_verified">Mark contact as verified</string>
+    <string name="profile_contact_verified">Verified contact ✓</string>
     <string name="profile_safety_self">Every conversation has a different number: compare it with the person who writes to you, not with yourself.</string>
     <string name="profile_safety_other">Read it aloud or compare it in person: if it matches, you are using the right keys. If it does not, one of you is talking to someone else.</string>
     <string name="profile_copy_number">Copy the number</string>
@@ -975,6 +978,7 @@
     <string name="chat_attach_preview_compress_on">1920 px max, JPEG, removes EXIF metadata</string>
     <string name="chat_attach_preview_compress_off">Original resolution and size</string>
     <string name="chat_attach_preview_send">Send</string>
+    <string name="chat_uploading_label">Uploading attachment…</string>
     <string name="chat_gallery_title">Media &amp; files</string>
     <string name="chat_gallery_photos">Photos</string>
     <string name="chat_gallery_audio_video">Audio &amp; video</string>

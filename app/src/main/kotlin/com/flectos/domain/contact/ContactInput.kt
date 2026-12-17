@@ -53,6 +53,11 @@ object ContactInputParser {
 
         groupInvite(text)?.let { return ContactInput.GroupInvite(it) }
 
+        // Link personale di invito Flectos: https://flectos.com/c/<npub> (o /#/c/<npub>)
+        personalInviteNpub(text)?.let { npub ->
+            return bech32Pubkey(npub)?.let { ContactInput.Pubkey(it) }
+        }
+
         // NIP-21: `nostr:` davanti a un identificatore bech32.
         val value = if (text.startsWith("nostr:", ignoreCase = true)) text.substring(6) else text
         val lower = value.lowercase()
@@ -138,5 +143,16 @@ object ContactInputParser {
         // poi rifiuta il link: la chiave in un URL non viene mai usata.
         params["key"]?.lowercase()?.takeIf { HEX64.matches(it) }?.let { out.append("&key=").append(it) }
         return out.toString()
+    }
+
+    /** Link personale di invito https://flectos.com/c/<npub> o /#/c/<npub>. */
+    private fun personalInviteNpub(value: String): String? {
+        val uri = runCatching { URI(value) }.getOrNull() ?: return null
+        if (uri.scheme?.lowercase() != "https" || uri.host?.lowercase() != INVITE_HOST) return null
+        if (uri.port != -1 || uri.rawUserInfo != null) return null
+        val pathCandidate = uri.path?.takeIf { it.startsWith("/c/") }?.removePrefix("/c/")?.trimEnd('/')
+        val fragCandidate = uri.rawFragment?.takeIf { it.startsWith("/c/") }?.removePrefix("/c/")?.trimEnd('/')
+        val candidate = (pathCandidate ?: fragCandidate)?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return candidate.takeIf { it.lowercase().startsWith("npub1") }
     }
 }
