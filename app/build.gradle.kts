@@ -215,6 +215,19 @@ android {
         }
     }
 
+    // Guardrail Lint: promuove a errore bloccante le categorie di bug/performance/igiene
+    // gia' azzerate, cosi' non possono rientrare silenziosamente in nessun commit.
+    lint {
+        error += setOf(
+            "Wakelock",
+            "WakelockTimeout",
+            "AutoboxingStateCreation",
+            "ComposableNaming",
+            "ApplySharedPref",
+            "UnusedResources",
+        )
+    }
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -393,5 +406,8 @@ googleServices {
 kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        // Guardrail: qualsiasi warning Kotlin (API deprecate, `?.`/`?:`/`!!`
+        // ridondanti, variabili inutilizzate) fallisce subito la compilazione.
+        allWarningsAsErrors.set(true)
     }
 }

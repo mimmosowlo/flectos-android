@@ -111,6 +111,7 @@ jobs:
       #  - assembleRelease: R8 + lintVital + manifest su TUTTE e 4 le varianti
       - name: Test, Lint & Build release (R8 su tutte e 4 le varianti)
         run: |
+          set -euo pipefail
           ./gradlew \
             testDirectPlayReleaseUnitTest \
             testFossReleaseUnitTest \
@@ -118,7 +119,11 @@ jobs:
             lintDirectPlayRelease \
             lintFossDebug \
             assembleRelease \
-            --no-daemon --build-cache
+            --no-daemon --build-cache 2>&1 | tee /tmp/gradle-build.log
+          if grep -q "Unable to strip the following libraries" /tmp/gradle-build.log; then
+            echo "::error::Nuove librerie JNI non strippabili rilevate: aggiungile a packaging.jniLibs.keepDebugSymbols in app/build.gradle.kts."
+            exit 1
+          fi
 
       # Guardrail Play Store / F-Droid: REQUEST_INSTALL_PACKAGES deve comparire
       # SOLO nei manifest delle varianti directPlay e directFoss, MAI in play o foss.
