@@ -33,6 +33,8 @@ fun VideoRenderer(
     eglContext: EglBase.Context,
     mirror: Boolean,
     modifier: Modifier = Modifier,
+    /** Vero per l'anteprima locale in sovrimpressione sopra il video remoto. */
+    zOrderMediaOverlay: Boolean = false,
 ) {
     // Ricorda a quale traccia il renderer è attualmente agganciato. Serve perché
     // `update` gira a ogni ricomposizione, e ri-aggiungere lo stesso sink a ogni
@@ -49,6 +51,7 @@ fun VideoRenderer(
                 // su un video a 720p è la differenza fra una chiamata fluida e un
                 // telefono che scotta.
                 setEnableHardwareScaler(true)
+                if (zOrderMediaOverlay) setZOrderMediaOverlay(true)
             }
         },
         // L'aggancio si fa QUI e non in un DisposableEffect: la View nasce nella

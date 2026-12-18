@@ -190,6 +190,17 @@ class CallSignalingRepository @Inject constructor(
             // Consegna aggiuntiva, mai bloccante: se i relay del peer sono lenti
             // o irraggiungibili, il segnale è comunque già partito sui nostri.
             scope.launch { wsClient.publishTo(wrap, cached, skipAlreadyInPool = true) }
+        } else if (template.kind == NipAC.KIND_OFFER || template.kind == NipAC.KIND_ANSWER) {
+            // Cache fredda (es. prima chiamata dopo avvio app): scopre i DM-relay
+            // del peer (inclusa la sua inbox) in background e ripubblica lo STESSO
+            // wrap firmato (idempotente per event.id) senza ritardare l'invio.
+            scope.launch {
+                val discovered = runCatching { dmRelayRepository.fetchDmRelays(peerPubkeyHex) }.getOrDefault(emptyList())
+                if (discovered.isNotEmpty()) {
+                    Log.i(TAG, "follow-up ${template.kind} su ${discovered.size} DM-relay scoperti del peer")
+                    wsClient.publishTo(wrap, discovered, skipAlreadyInPool = true)
+                }
+            }
         }
     }
 

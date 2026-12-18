@@ -779,6 +779,10 @@ class CallSession private constructor(
             drainRemoteCandidates()
             val answer = pc.createAnswerAwait(MediaConstraints())
             pc.setLocalDescriptionAwait(answer)
+            // DOPO setLocalDescription: per chi risponde a una rinegoziazione
+            // (es. peer accende/spegne la camera a meta' chiamata), e' la propria
+            // answer a fissare currentDirection sul transceiver video remoto.
+            refreshRemoteVideo()
             // La spec è esplicita: alla rinegoziazione si risponde con un 25051,
             // stesso call-id. Non con un altro 25055.
             send(NipAC.buildAnswer(callId, peerPubkey, pc.localDescription?.description ?: answer.description))
@@ -1344,8 +1348,11 @@ class CallSession private constructor(
         if (ended || makingOffer) return
         try {
             makingOffer = true
+            val constraints = MediaConstraints().apply {
+                if (iceRestart) mandatory.add(MediaConstraints.KeyValuePair("IceRestart", "true"))
+            }
             if (iceRestart) connection.restartIce()
-            val offer = connection.createOfferAwait(MediaConstraints())
+            val offer = connection.createOfferAwait(constraints)
             // Fra createOffer e setLocalDescription lo stato può essere cambiato
             // (un rollback concorrente): senza questo controllo si lancerebbe.
             if (connection.signalingState() != PeerConnection.SignalingState.STABLE) return

@@ -105,6 +105,10 @@ class IceServersRepository @Inject constructor(
         return risolta
     }
 
+    /** Configurazione gia' in cache se ancora valida, senza toccare la rete. */
+    fun cachedOrNull(): IceConfig? =
+        cache?.takeIf { System.currentTimeMillis() < it.expiresAtMs }
+
     /** Da chiamare al logout, al cambio identità e quando cambia il TURN in Impostazioni. */
     fun clearCache() {
         cache = null

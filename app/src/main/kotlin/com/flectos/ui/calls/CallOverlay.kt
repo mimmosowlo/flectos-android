@@ -375,6 +375,7 @@ private fun ActiveCall(vm: CallViewModel, state: CallManager.UiState, peerName: 
                         // Specchiata: è come ci si aspetta di vedersi, tutte le
                         // app di videochiamata fanno così.
                         mirror = true,
+                        zOrderMediaOverlay = true,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }

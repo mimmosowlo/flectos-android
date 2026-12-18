@@ -115,7 +115,10 @@ class CallManager @Inject constructor(
         // La rete si interroga solo se l'opzione è accesa: senza, la risposta
         // non cambierebbe niente e costerebbe una richiesta firmata.
         if (allowDirect || !settingsRepository.current().forceRelay) return null
-        return iceServers.resolve().let { CallSession.IceConfig(it.iceServers, it.hasRelay) }
+        // Se in cache c'e' solo uno stun-only (es. rete appena tornata o piano
+        // appena attivato), forza una richiesta fresca prima di bloccare.
+        val force = iceServers.cachedOrNull()?.hasRelay == false
+        return iceServers.resolve(force = force).let { CallSession.IceConfig(it.iceServers, it.hasRelay) }
     }
 
     private fun relayMancante(ice: CallSession.IceConfig?): Boolean =
@@ -212,18 +215,30 @@ class CallManager @Inject constructor(
         // comunque subito, ma answer, candidate e hangup troveranno la cache
         // calda e passeranno anche dalla sua inbox.
         signaling.warmPeerRelays(peerPubkey)
+        // Stato iniziale PRIMA di startOutgoing: durante openMedia la sessione
+        // emette onRelayDecided e (se video) onVideoStateChange. Sovrascrivere
+        // _state con un nuovo UiState() DOPO startOutgoing azzerava relayActive
+        // e localVideo, mostrando "Connessione diretta" anche col TURN forzato.
+        _state.value = UiState(
+            peerPubkey = peerPubkey,
+            direction = CallSession.Direction.OUT,
+            callType = callType,
+        )
         try {
             val s = CallSession.startOutgoing(
                 deps(peerPubkey), events(peerPubkey, CallSession.Direction.OUT, callType), scope,
                 peerPubkey, callType, ice,
             )
             session = s
-            _state.value = UiState(
-                status = s.currentState(),
-                peerPubkey = peerPubkey,
-                direction = CallSession.Direction.OUT,
-                callType = callType,
-            )
+            _state.update {
+                it.copy(
+                    status = s.currentState(),
+                    peerPubkey = peerPubkey,
+                    direction = CallSession.Direction.OUT,
+                    callType = callType,
+                    relayBlocked = null,
+                )
+            }
         } catch (e: Exception) {
             // Il caso di gran lunga più frequente è il permesso microfono o
             // fotocamera negato: va detto, non ingoiato.
@@ -616,7 +631,11 @@ class CallManager @Inject constructor(
             }
 
             override fun onRemoteTrack(track: MediaStreamTrack) {
-                _remoteTrack.value = track
+                // Solo tracce video: l'audio remoto esce direttamente da
+                // AudioDeviceModule di libwebrtc. Salvare anche AudioTrack qui
+                // sovrascriveva la VideoTrack quando l'audio arrivava dopo,
+                // lasciando il video remoto nero in CallOverlay.
+                if (track is VideoTrack) _remoteTrack.value = track
             }
 
             // La decisione vera arriva dalla sessione, che sa anche se un TURN
