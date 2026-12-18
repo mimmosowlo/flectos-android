@@ -192,8 +192,11 @@ class IceServersRepository @Inject constructor(
             // proporre l'acquisto invece di dire "non disponibile" e basta.
             source = if (hasRelay) Source.FLECTOS else Source.STUN_ONLY,
             reason = if (hasRelay) null else (Reason.fromWire(o.get("reason")?.asStringOrNull()) ?: Reason.UPSTREAM_ERROR),
-            expiresAtMs = System.currentTimeMillis() +
-                if (hasRelay) maxOf(ttlSec * 1000 - RENEW_MARGIN_MS, 30_000L) else STUN_ONLY_RETRY_MS,
+            expiresAtMs = computeExpiresAtMs(
+                nowMs = System.currentTimeMillis(),
+                hasRelay = hasRelay,
+                ttlSec = ttlSec,
+            ),
         )
     }
 
@@ -288,13 +291,21 @@ class IceServersRepository @Inject constructor(
          */
         val STUN_LADDER = listOf(FALLBACK_STUN, FILTERED_NET_STUN)
 
-        // Le credenziali effimere si rinnovano un minuto prima della scadenza
-        // reale, così una chiamata che parte sul filo non nasce già scaduta.
-        private const val RENEW_MARGIN_MS = 60_000L
+        // Le credenziali effimere si rinnovano due minuti prima della scadenza
+        // reale (o a meta' per TTL molto corti), cosi' sia le chiamate nuove
+        // sia il rinnovo proattivo a chiamata in corso hanno margine per rinegoziare.
+        private const val RENEW_MARGIN_MS = 120_000L
         // Senza TURN si riprova presto: l'utente può aver appena attivato
         // l'entitlement o essere rientrato online.
         private const val STUN_ONLY_RETRY_MS = 5 * 60_000L
         private const val OVERRIDE_TTL_MS = 60 * 60_000L
+
+        internal fun computeExpiresAtMs(nowMs: Long, hasRelay: Boolean, ttlSec: Long): Long {
+            if (!hasRelay) return nowMs + STUN_ONLY_RETRY_MS
+            val ttlMs = ttlSec * 1000L
+            val marginMs = minOf(RENEW_MARGIN_MS, ttlMs / 2L)
+            return nowMs + maxOf(ttlMs - marginMs, 30_000L)
+        }
 
         private val JSON_MEDIA = "application/json".toMediaType()
 

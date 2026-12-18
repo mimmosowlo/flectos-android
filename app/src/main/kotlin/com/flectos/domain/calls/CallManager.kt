@@ -123,7 +123,7 @@ class CallManager @Inject constructor(
         // Se in cache c'e' solo uno stun-only (es. rete appena tornata o piano
         // appena attivato), forza una richiesta fresca prima di bloccare.
         val force = iceServers.cachedOrNull()?.hasRelay == false
-        return iceServers.resolve(force = force).let { CallSession.IceConfig(it.iceServers, it.hasRelay) }
+        return iceServers.resolve(force = force).toSessionIce()
     }
 
     private fun relayMancante(ice: CallSession.IceConfig?): Boolean =
@@ -611,14 +611,19 @@ class CallManager @Inject constructor(
 
     // ── Collegamenti alla sessione ───────────────────────────────────────────
 
+    private fun IceServersRepository.IceConfig.toSessionIce(): CallSession.IceConfig =
+        CallSession.IceConfig(
+            iceServers = iceServers,
+            hasRelay = hasRelay,
+            ephemeralTurn = source == IceServersRepository.Source.FLECTOS,
+            expiresAtMs = expiresAtMs,
+        )
+
     private fun deps(peerPubkey: String) = CallSession.Deps(
         selfPubkey = keyManager.getPublicKeyHex().orEmpty(),
         webrtc = webrtc,
         publishSignal = { template, peer -> signaling.publishSignal(template, peer) },
-        resolveIce = {
-            val c = iceServers.resolve()
-            CallSession.IceConfig(iceServers = c.iceServers, hasRelay = c.hasRelay)
-        },
+        resolveIce = { force -> iceServers.resolve(force = force).toSessionIce() },
         forceRelay = {
             val s = settingsRepository.current()
             // Verso chi non è in rubrica il relay si attiva da solo: è l'unico

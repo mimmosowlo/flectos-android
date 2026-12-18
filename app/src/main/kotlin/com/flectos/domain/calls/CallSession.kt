@@ -154,8 +154,8 @@ class CallSession private constructor(
         val webrtc: WebRtcFactory,
         /** Pubblica il wrap 21059 verso il peer. */
         val publishSignal: suspend (template: NipAC.Template, peerPubkey: String) -> Unit,
-        /** Configurazione ICE corrente (STUN e, se disponibile, TURN). */
-        val resolveIce: suspend () -> IceConfig,
+        /** Configurazione ICE corrente (STUN e, se disponibile, TURN). `force` salta la cache. */
+        val resolveIce: suspend (force: Boolean) -> IceConfig,
         /**
          * L'utente ha chiesto di nascondere il proprio indirizzo a questo peer.
          *
@@ -180,6 +180,10 @@ class CallSession private constructor(
     data class IceConfig(
         val iceServers: List<PeerConnection.IceServer>,
         val hasRelay: Boolean,
+        /** True per credenziali TURN effimere Flectos (soggette a scadenza/rinnovo). */
+        val ephemeralTurn: Boolean = false,
+        /** Epoch ms oltre il quale rinnovare le credenziali (include il margine). */
+        val expiresAtMs: Long = Long.MAX_VALUE,
     )
 
     // ── Stato ────────────────────────────────────────────────────────────────
@@ -222,7 +226,11 @@ class CallSession private constructor(
 
     private var ringJob: Job? = null
     private var disconnectJob: Job? = null
+    private var disconnectRecoveryJob: Job? = null
+    private var turnRenewJob: Job? = null
     private var connectJob: Job? = null
+    @Volatile private var lastRecoveryAtMs = 0L
+    @Volatile private var lastIceState = PeerConnection.IceConnectionState.NEW
     // Scritto dal thread di segnalazione WebRTC (onIceConnectionChange), letto
     // da end() su un altro thread. Senza @Volatile una chiamata connessa poteva
     // risultare "mai risposta", e finire notificata come persa.
@@ -286,8 +294,20 @@ class CallSession private constructor(
     companion object {
         /** La spec suggerisce 60s, su entrambi i lati. */
         const val RING_TIMEOUT_MS = 60_000L
-        /** Una disconnessione ICE spesso rientra da sola: cambio rete, Wi-Fi→dati. */
-        const val ICE_DISCONNECT_GRACE_MS = 10_000L
+        /** Quanto si aspetta su ICE DISCONNECTED prima di tentare un ICE restart. */
+        const val ICE_DISCONNECT_RECOVERY_MS = 3_000L
+        /** Quanto si aspetta in totale su ICE DISCONNECTED prima di dichiarare caduta la chiamata. */
+        const val ICE_DISCONNECT_GRACE_MS = 18_000L
+        /** Intervallo minimo fra due ICE restart automatici su chiamate lunghe (anti-loop). */
+        const val ICE_RECOVERY_COOLDOWN_MS = 15_000L
+        /** Attesa prima di ritentare un rinnovo proattivo TURN fallito in modo transitorio. */
+        private const val TURN_RENEW_RETRY_MS = 30_000L
+
+        internal fun canAttemptRecovery(lastRecoveryAtMs: Long, nowMs: Long): Boolean =
+            lastRecoveryAtMs == 0L || nowMs - lastRecoveryAtMs >= ICE_RECOVERY_COOLDOWN_MS
+
+        internal fun isTurnExpired(ice: IceConfig?, relayInConfig: Boolean, nowMs: Long): Boolean =
+            relayInConfig && ice != null && ice.ephemeralTurn && nowMs >= ice.expiresAtMs
 
         // Da CONNECTING, quanto si aspetta prima di concludere che il percorso
         // diretto non arriverà e di passare al relay. NON ci si può affidare al
@@ -826,7 +846,7 @@ class CallSession private constructor(
      * chiamata partiva in diretta senza chiedere niente.
      */
     private suspend fun openMedia(iceVerificata: IceConfig? = null) {
-        val risolta = iceVerificata ?: deps.resolveIce()
+        val risolta = iceVerificata ?: deps.resolveIce(false)
         // "Nascondi il mio indirizzo" si può applicare solo se un TURN esiste
         // davvero: con iceTransportsType RELAY e nessun server, ICE non genera
         // alcun candidate e la chiamata non parte. Meglio una chiamata diretta
@@ -1064,10 +1084,14 @@ class CallSession private constructor(
     }
 
     private fun onIceState(st: PeerConnection.IceConnectionState) {
+        lastIceState = st
         when (st) {
             PeerConnection.IceConnectionState.CONNECTED,
             PeerConnection.IceConnectionState.COMPLETED -> {
                 clearDisconnectTimer()
+                // La connessione è viva: riapre il recupero per futuri cambi rete
+                // (Wi-Fi ↔ 4G/5G) durante chiamate lunghe; il cooldown evita loop.
+                iceRestartTried = false
                 if (state != State.CONNECTED) {
                     connectedAtMs = deps.nowMs()
                     setState(State.CONNECTED)
@@ -1077,10 +1101,21 @@ class CallSession private constructor(
                 // il percorso può essere passato da diretto a relay o viceversa.
                 scope.launch { refreshRelayIndicator() }
                 startRelayWatch()
+                armTurnRenewal()
             }
             PeerConnection.IceConnectionState.DISCONNECTED -> {
-                // Spesso rientra da sola: si concede una finestra prima di
-                // dichiarare il guasto.
+                // Breve finestra per rientro spontaneo, poi tentativo attivo di
+                // ICE restart (con credenziali TURN fresche se scadute) invece di
+                // lasciar morire la chiamata senza provarci.
+                if (disconnectRecoveryJob == null && !iceRestartTried && canAttemptRecovery(lastRecoveryAtMs, deps.nowMs())) {
+                    disconnectRecoveryJob = scope.launch {
+                        delay(ICE_DISCONNECT_RECOVERY_MS)
+                        disconnectRecoveryJob = null
+                        if (!ended && lastIceState == PeerConnection.IceConnectionState.DISCONNECTED && !iceRestartTried) {
+                            attemptRecovery()
+                        }
+                    }
+                }
                 if (disconnectJob == null) {
                     disconnectJob = scope.launch {
                         delay(ICE_DISCONNECT_GRACE_MS)
@@ -1090,23 +1125,26 @@ class CallSession private constructor(
             }
             PeerConnection.IceConnectionState.FAILED -> {
                 clearDisconnectTimer()
-                if (!iceRestartTried) attemptRecovery() else fail(connectFailureMessage())
+                if (!iceRestartTried && canAttemptRecovery(lastRecoveryAtMs, deps.nowMs())) {
+                    attemptRecovery()
+                } else {
+                    fail(connectFailureMessage())
+                }
             }
             else -> Unit
         }
     }
 
     /**
-     * Un solo tentativo di recupero, da qualunque parte arrivi la constatazione
-     * che il percorso non c'è: lo stato FAILED di ICE, o la scadenza del watchdog
-     * quando quello stato non arriva mai.
+     * Tentativo di recupero quando ICE fallisce, resta disconnesso o scade il watchdog.
      *
-     * Se siamo partiti senza TURN — il caso normale di chi risponde — ritentare
-     * la stessa strada non serve: prima si aggiunge il relay.
+     * Se siamo partiti senza TURN — o se le credenziali TURN effimere sono ormai
+     * scadute — ricarica una configurazione ICE fresca prima di rinegoziare.
      */
     private fun attemptRecovery() {
         if (iceRestartTried) return
         iceRestartTried = true
+        lastRecoveryAtMs = deps.nowMs()
         // Il restart raccoglie da capo: la diagnosi va rifatta sui candidate
         // nuovi, che col TURN appena messo in configurazione possono essere
         // tutt'altri.
@@ -1114,7 +1152,11 @@ class CallSession private constructor(
         armStunEscalation()
         // Il restart richiede tempo suo: si riapre la finestra prima di arrendersi.
         if (state == State.CONNECTING) armConnectTimeout(CONNECT_GIVEUP_MS)
-        scope.launch { if (relayInConfig) renegotiate(iceRestart = true) else addRelayAndRestart() }
+        val turnExpired = isTurnExpired(iceBase, relayInConfig, deps.nowMs())
+        scope.launch {
+            if (relayInConfig && !turnExpired) renegotiate(iceRestart = true)
+            else addRelayAndRestart(forceRefresh = turnExpired)
+        }
     }
 
     // ── Indicatore di relay ──────────────────────────────────────────────────
@@ -1343,10 +1385,10 @@ class CallSession private constructor(
      * configurazione e rinegozia. È la rete di sicurezza che permette di NON
      * allocare un relay per default senza perdere chiamate.
      */
-    private suspend fun addRelayAndRestart() {
+    private suspend fun addRelayAndRestart(forceRefresh: Boolean = false) {
         val connection = pc ?: return
         try {
-            val ice = deps.resolveIce()
+            val ice = deps.resolveIce(forceRefresh)
             if (ice.hasRelay) {
                 // Il gradino STUN raggiunto finora si tiene: la configurazione
                 // nuova porta il TURN, non riporta indietro gli STUN scartati.
@@ -1355,11 +1397,16 @@ class CallSession private constructor(
                     PeerConnection.RTCConfiguration(
                         IceServersRepository.withStunRung(ice.iceServers, stunRung)
                     ).apply {
-                        iceTransportsType = PeerConnection.IceTransportsType.ALL
+                        iceTransportsType = if (relayForced) {
+                            PeerConnection.IceTransportsType.RELAY
+                        } else {
+                            PeerConnection.IceTransportsType.ALL
+                        }
                         sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
                     }
                 )
                 relayInConfig = true
+                armTurnRenewal()
             }
             // Anche senza TURN il restart si fa: la rete può essere cambiata
             // sotto i piedi (Wi-Fi→dati) e i candidate nuovi possono bastare.
@@ -1367,6 +1414,67 @@ class CallSession private constructor(
         } catch (e: Exception) {
             fail(ErroreUi(R.string.call_error_recovery, e.message))
         }
+    }
+
+    /**
+     * Rinnovo proattivo delle credenziali TURN effimere su chiamate molto lunghe.
+     * `expiresAtMs` include già il margine rispetto alla scadenza reale su Cloudflare.
+     */
+    private fun armTurnRenewal() {
+        clearTurnRenewal()
+        if (ended || state != State.CONNECTED) return
+        val ice = iceBase ?: return
+        if (!relayInConfig || !ice.ephemeralTurn) return
+        val delayMs = maxOf(1_000L, ice.expiresAtMs - deps.nowMs())
+        turnRenewJob = scope.launch {
+            delay(delayMs)
+            turnRenewJob = null
+            renewTurnCredentials()
+        }
+    }
+
+    private suspend fun renewTurnCredentials() {
+        val connection = pc ?: return
+        if (ended || state != State.CONNECTED) return
+        try {
+            val ice = deps.resolveIce(true)
+            if (ended || pc == null) return
+            if (ice.hasRelay) {
+                iceBase = ice
+                connection.setConfiguration(
+                    PeerConnection.RTCConfiguration(
+                        IceServersRepository.withStunRung(ice.iceServers, stunRung)
+                    ).apply {
+                        iceTransportsType = if (relayForced) {
+                            PeerConnection.IceTransportsType.RELAY
+                        } else {
+                            PeerConnection.IceTransportsType.ALL
+                        }
+                        sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+                    }
+                )
+                armTurnRenewal()
+                renegotiate(iceRestart = true)
+            } else {
+                scheduleTurnRenewRetry()
+            }
+        } catch (_: Exception) {
+            scheduleTurnRenewRetry()
+        }
+    }
+
+    private fun scheduleTurnRenewRetry() {
+        if (ended || state != State.CONNECTED || turnRenewJob?.isActive == true) return
+        turnRenewJob = scope.launch {
+            delay(TURN_RENEW_RETRY_MS)
+            turnRenewJob = null
+            renewTurnCredentials()
+        }
+    }
+
+    private fun clearTurnRenewal() {
+        turnRenewJob?.cancel()
+        turnRenewJob = null
     }
 
     private suspend fun renegotiate(iceRestart: Boolean = false) {
@@ -1482,6 +1590,8 @@ class CallSession private constructor(
     private fun clearDisconnectTimer() {
         disconnectJob?.cancel()
         disconnectJob = null
+        disconnectRecoveryJob?.cancel()
+        disconnectRecoveryJob = null
     }
 
     private fun fail(errore: ErroreUi) {
@@ -1502,6 +1612,7 @@ class CallSession private constructor(
         clearConnectTimeout()
         clearStunEscalation()
         clearRelayWatch()
+        clearTurnRenewal()
 
         val answered = connectedAtMs > 0L
         val durata = if (answered) (deps.nowMs() - connectedAtMs) / 1000 else 0L
