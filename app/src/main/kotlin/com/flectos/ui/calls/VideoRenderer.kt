@@ -35,6 +35,8 @@ fun VideoRenderer(
     modifier: Modifier = Modifier,
     /** Vero per l'anteprima locale in sovrimpressione sopra il video remoto. */
     zOrderMediaOverlay: Boolean = false,
+    /** Vero per mostrare l'intero frame senza tagliare/zoomare (es. PC 16:9 su telefono verticale). */
+    fit: Boolean = false,
 ) {
     // Ricorda a quale traccia il renderer è attualmente agganciato. Serve perché
     // `update` gira a ogni ricomposizione, e ri-aggiungere lo stesso sink a ogni
@@ -46,7 +48,10 @@ fun VideoRenderer(
         factory = { context ->
             SurfaceViewRenderer(context).apply {
                 init(eglContext, null)
-                setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FILL)
+                setScalingType(
+                    if (fit) RendererCommon.ScalingType.SCALE_ASPECT_FIT
+                    else RendererCommon.ScalingType.SCALE_ASPECT_FILL
+                )
                 // Lo scaler hardware evita di ridimensionare i frame in software:
                 // su un video a 720p è la differenza fra una chiamata fluida e un
                 // telefono che scotta.

@@ -576,6 +576,7 @@ class CallSession private constructor(
             suspendCancellableCoroutine { cont ->
                 capturer.switchCamera(object : CameraVideoCapturer.CameraSwitchHandler {
                     override fun onCameraSwitchDone(isFrontCamera: Boolean) {
+                        video?.setFrontCamera(isFrontCamera)
                         if (cont.isActive) cont.resume(isFrontCamera)
                     }
 

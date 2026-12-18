@@ -434,6 +434,7 @@ private fun ActiveCall(
                     track = remoteVideo,
                     eglContext = vm.eglBaseContext,
                     mirror = false,
+                    fit = true,
                     modifier = Modifier.fillMaxSize(),
                 )
                 // Scrim superiore per mantenere leggibili nome, durata e indicatore relay su video chiaro.
@@ -543,6 +544,7 @@ private fun ActiveCall(
                         // Specchiata solo con la camera frontale (mai con quella posteriore).
                         mirror = state.frontCamera,
                         zOrderMediaOverlay = true,
+                        fit = true,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }

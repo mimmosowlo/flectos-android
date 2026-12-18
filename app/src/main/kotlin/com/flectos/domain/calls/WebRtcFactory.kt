@@ -2,11 +2,16 @@ package com.flectos.domain.calls
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.hardware.display.DisplayManager
 import android.util.Log
+import android.view.Display
+import android.view.OrientationEventListener
+import android.view.Surface
 import dagger.hilt.android.qualifiers.ApplicationContext
 import org.webrtc.AudioSource
 import org.webrtc.AudioTrack
 import org.webrtc.Camera2Enumerator
+import org.webrtc.CapturerObserver
 import org.webrtc.DefaultVideoDecoderFactory
 import org.webrtc.DefaultVideoEncoderFactory
 import org.webrtc.EglBase
@@ -15,6 +20,7 @@ import org.webrtc.PeerConnection
 import org.webrtc.PeerConnectionFactory
 import org.webrtc.SurfaceTextureHelper
 import org.webrtc.VideoCapturer
+import org.webrtc.VideoFrame
 import org.webrtc.VideoSource
 import org.webrtc.VideoTrack
 import org.webrtc.audio.JavaAudioDeviceModule
@@ -183,28 +189,87 @@ class WebRtcFactory @Inject constructor(
      * Il [SurfaceTextureHelper] va rilasciato insieme alla traccia: è un thread
      * con la sua superficie, e lasciarlo aperto tiene occupata la fotocamera
      * anche a chiamata finita.
+     *
+     * Avvolge `source.capturerObserver` con un correttore basato su
+     * [OrientationEventListener]: `Camera2Session` di libwebrtc legge solo
+     * `Display.getRotation()`, che resta bloccato a 0° quando l'utente ha la
+     * rotazione automatica spenta. Senza questa correzione, girando il telefono
+     * in orizzontale il peer vedeva il video ruotato di 90° di lato.
      */
-    fun createVideoTrack(capturer: VideoCapturer): VideoBundle {
+    fun createVideoTrack(capturer: VideoCapturer, initialFrontCamera: Boolean = true): VideoBundle {
         val helper = SurfaceTextureHelper.create("CaptureThread", eglBase.eglBaseContext)
         val source = factory.createVideoSource(capturer.isScreencast)
-        capturer.initialize(helper, context, source.capturerObserver)
+        val frontRef = java.util.concurrent.atomic.AtomicBoolean(initialFrontCamera)
+        val physicalDegRef = java.util.concurrent.atomic.AtomicInteger(-1)
+        val displayManager = context.getSystemService(DisplayManager::class.java)
+
+        val orientationListener = runCatching {
+            object : OrientationEventListener(context) {
+                override fun onOrientationChanged(orientation: Int) {
+                    val snapped = snapPhysicalOrientationDeg(orientation)
+                    if (snapped >= 0) physicalDegRef.set(snapped)
+                }
+            }.apply { if (canDetectOrientation()) enable() }
+        }.getOrNull()
+
+        val delegate = source.capturerObserver
+        val observer = object : CapturerObserver {
+            override fun onCapturerStarted(success: Boolean) = delegate.onCapturerStarted(success)
+            override fun onCapturerStopped() = delegate.onCapturerStopped()
+            override fun onFrameCaptured(frame: VideoFrame) {
+                val physical = physicalDegRef.get()
+                if (physical < 0) {
+                    delegate.onFrameCaptured(frame)
+                    return
+                }
+                val displayDeg = when (displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation) {
+                    Surface.ROTATION_90 -> 90
+                    Surface.ROTATION_180 -> 180
+                    Surface.ROTATION_270 -> 270
+                    else -> 0
+                }
+                val corrected = computeVideoRotationCorrection(
+                    rawRotation = frame.rotation,
+                    isFrontCamera = frontRef.get(),
+                    displayRotationDeg = displayDeg,
+                    physicalClockwiseDeg = physical,
+                )
+                if (corrected == frame.rotation) {
+                    delegate.onFrameCaptured(frame)
+                } else {
+                    delegate.onFrameCaptured(VideoFrame(frame.buffer, corrected, frame.timestampNs))
+                }
+            }
+        }
+
+        capturer.initialize(helper, context, observer)
         capturer.startCapture(WIDTH, HEIGHT, FPS)
         return VideoBundle(
             capturer = capturer,
             helper = helper,
             source = source,
             track = factory.createVideoTrack(VIDEO_TRACK_ID, source),
+            orientationListener = orientationListener,
+            frontCameraFlag = frontRef,
         )
     }
 
-    /** Le quattro risorse video vivono e muoiono insieme: tenerle unite evita di dimenticarne una. */
+    /** Le risorse video vivono e muoiono insieme: tenerle unite evita di dimenticarne una. */
     data class VideoBundle(
         val capturer: VideoCapturer,
         val helper: SurfaceTextureHelper,
         val source: VideoSource,
         val track: VideoTrack,
+        val orientationListener: OrientationEventListener? = null,
+        private val frontCameraFlag: java.util.concurrent.atomic.AtomicBoolean =
+            java.util.concurrent.atomic.AtomicBoolean(true),
     ) {
+        fun setFrontCamera(isFront: Boolean) {
+            frontCameraFlag.set(isFront)
+        }
+
         fun release() {
+            runCatching { orientationListener?.disable() }
             // Ordine: prima si ferma la sorgente dei frame, poi si dismettono
             // gli oggetti che li ricevono. Al contrario, il capturer
             // continuerebbe a spingere frame verso una sorgente già liberata.
@@ -231,5 +296,47 @@ class WebRtcFactory @Inject constructor(
         private const val WIDTH = 1280
         private const val HEIGHT = 720
         private const val FPS = 30
+
+        /**
+         * Converte l'angolo fisico grezzo di [OrientationEventListener] (0..359° in senso
+         * orario, o -1 se il telefono è piatto) nel cardinale più vicino con isteresi ±30°.
+         * Ritorna -1 nelle zone morte intermedie per evitare sfarfallii.
+         */
+        internal fun snapPhysicalOrientationDeg(orientation: Int): Int {
+            if (orientation == OrientationEventListener.ORIENTATION_UNKNOWN || orientation < 0) return -1
+            val norm = orientation % 360
+            return when {
+                norm >= 330 || norm < 30 -> 0
+                norm in 60..120 -> 90
+                norm in 150..210 -> 180
+                norm in 240..300 -> 270
+                else -> -1
+            }
+        }
+
+        /**
+         * Corregge `VideoFrame.rotation` emesso da `Camera2Session` di libwebrtc quando
+         * l'orientamento fisico del telefono diverge da `Display.getRotation()` (caso tipico:
+         * blocco rotazione attivo su Android mentre l'utente gira il telefono in orizzontale).
+         *
+         * Formula verificata contro `Camera2Session.getFrameOrientation()`:
+         * - Frontale: `(sensor + deviceDeg) % 360`
+         * - Posteriore: `(sensor + 360 - deviceDeg) % 360`
+         * dove `deviceDeg = (360 - physicalClockwiseDeg) % 360` coincide con `Surface.ROTATION_*`.
+         */
+        internal fun computeVideoRotationCorrection(
+            rawRotation: Int,
+            isFrontCamera: Boolean,
+            displayRotationDeg: Int,
+            physicalClockwiseDeg: Int,
+        ): Int {
+            val wantedDeviceDeg = (360 - (physicalClockwiseDeg % 360)) % 360
+            val delta = if (isFrontCamera) {
+                (wantedDeviceDeg - displayRotationDeg + 360) % 360
+            } else {
+                (displayRotationDeg - wantedDeviceDeg + 360) % 360
+            }
+            return (rawRotation + delta) % 360
+        }
     }
 }
