@@ -98,6 +98,7 @@ fun GroupChatScreen(
     var pendingAttachment by remember { mutableStateOf<SelectedAttachment?>(null) }
     var showMediaGallery by remember { mutableStateOf(false) }
     var showInChatSearch by remember { mutableStateOf(false) }
+    var inChatSearchQuery by remember { mutableStateOf("") }
     val shareContext = LocalContext.current
     val pendingGroupShare by IncomingShare.pendingForGroup.collectAsState()
     LaunchedEffect(pendingGroupShare, groupId) {
@@ -338,7 +339,8 @@ fun GroupChatScreen(
                 ChatSearchBar(
                     onSearch = { groupViewModel.searchInConversation(it) },
                     onJumpToMessage = groupViewModel::jumpToMessage,
-                    onClose = { showInChatSearch = false },
+                    onQueryChange = { inChatSearchQuery = it },
+                    onClose = { showInChatSearch = false; inChatSearchQuery = "" },
                 )
             }
             }
@@ -432,6 +434,7 @@ fun GroupChatScreen(
                                 senderLabel = senderLabel,
                                 isSelected = selectedMessage?.id == msg.id,
                                 isHighlighted = highlightedMessageId == msg.id,
+                                highlightQuery = if (showInChatSearch) inChatSearchQuery else "",
                                 onOpenReply = { msg.replyToId?.let(groupViewModel::jumpToMessage) },
                                 replyToSenderLabel = replyToSender,
                                 onClick = { if (selectedMessage != null) selectedMessage = null },
@@ -635,6 +638,7 @@ private fun GroupMessageBubble(
     senderLabel: String,
     isSelected: Boolean,
     isHighlighted: Boolean = false,
+    highlightQuery: String = "",
     replyToSenderLabel: String? = null,
     onOpenReply: () -> Unit = {},
     onClick: () -> Unit,
@@ -704,9 +708,13 @@ private fun GroupMessageBubble(
                             // stessa restano fuori, per non degradare scroll e long-press.
                             SelectionContainer {
                                 Text(
-                                    message.content,
+                                    text = highlightSearchQuery(
+                                        androidx.compose.ui.text.AnnotatedString(message.content),
+                                        highlightQuery,
+                                        isOwn,
+                                    ),
                                     color = textColor,
-                                    style = MaterialTheme.typography.bodyMedium
+                                    style = MaterialTheme.typography.bodyMedium,
                                 )
                             }
                         }

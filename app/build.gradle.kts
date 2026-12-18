@@ -174,6 +174,14 @@ android {
         buildConfig = true
     }
 
+    // F-Droid: disabilita il blocco cifrato DEPENDENCY_INFO_BLOCK che AGP
+    // inserisce di default nell'APK/AAB (leggibile solo da Google) e che
+    // impedirebbe la build riproducibile e l'approvazione su F-Droid.
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
     androidResources {
         // Genera `res/xml/locales_config.xml` dalle cartelle `values-*` e lo
         // dichiara nell'`<application>` del manifest unificato.

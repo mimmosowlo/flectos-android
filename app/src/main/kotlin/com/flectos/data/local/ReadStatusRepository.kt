@@ -92,10 +92,22 @@ class ReadStatusRepository @Inject constructor(
         context.readStatusDataStore.data.map { prefs -> parse(prefs[KEY]) }
 
     suspend fun markAsRead(pubkey: String) {
+        markAsReadAt(pubkey, System.currentTimeMillis() / 1000)
+    }
+
+    /**
+     * Aggiornamento monotono del timestamp di lettura: usato quando arriva sui
+     * relay un nostro messaggio inviato da un altro dispositivo (es. Web).
+     * Non retrocede mai rispetto a una lettura più recente già registrata.
+     */
+    suspend fun markAsReadAt(pubkey: String, timestampSec: Long) {
         context.readStatusDataStore.edit { prefs ->
             val current = parse(prefs[KEY]).toMutableMap()
-            current[pubkey] = System.currentTimeMillis() / 1000
-            prefs[KEY] = serialize(current)
+            val prev = current[pubkey] ?: 0L
+            if (timestampSec > prev) {
+                current[pubkey] = timestampSec
+                prefs[KEY] = serialize(current)
+            }
         }
     }
 

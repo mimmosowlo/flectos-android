@@ -17,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -27,17 +28,47 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.dp
 import com.flectos.R
 import com.flectos.data.local.entities.MessageEntity
 import kotlinx.coroutines.delay
 
+/** Evidenzia tutte le occorrenze case-insensitive di [query] preservando gli stili esistenti. */
+internal fun highlightSearchQuery(
+    base: AnnotatedString,
+    query: String,
+    isOwn: Boolean,
+): AnnotatedString {
+    val needle = query.trim()
+    if (needle.isEmpty()) return base
+    val text = base.text
+    var pos = text.indexOf(needle, startIndex = 0, ignoreCase = true)
+    if (pos < 0) return base
+    val style = if (isOwn) {
+        SpanStyle(background = Color(0xFFFCD34D), color = Color(0xFF111827))
+    } else {
+        SpanStyle(background = Color(0xFFFDE68A), color = Color(0xFF111827))
+    }
+    return buildAnnotatedString {
+        append(base)
+        while (pos >= 0) {
+            addStyle(style, pos, (pos + needle.length).coerceAtMost(text.length))
+            pos = text.indexOf(needle, startIndex = pos + needle.length, ignoreCase = true)
+        }
+    }
+}
+
 @Composable
 internal fun ChatSearchBar(
     onSearch: suspend (String) -> List<MessageEntity>,
     onJumpToMessage: (String) -> Unit,
+    onQueryChange: (String) -> Unit = {},
     onClose: () -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
@@ -50,8 +81,13 @@ internal fun ChatSearchBar(
         runCatching { focusRequester.requestFocus() }
     }
 
+    DisposableEffect(Unit) {
+        onDispose { onQueryChange("") }
+    }
+
     LaunchedEffect(query) {
         val trimmed = query.trim()
+        onQueryChange(trimmed)
         if (trimmed.isEmpty()) {
             matches = emptyList()
             index = 0

@@ -8,8 +8,10 @@ import androidx.annotation.StringRes
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.RemoteInput
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -186,9 +188,27 @@ class NotificationHelper internal constructor(
             .setGroup(GROUP_KEY_MESSAGES)
             .setContentIntent(openAppIntent(conversationId))
 
-        // Azione rapida "Segna come letto" solo su conversazioni reali (DM/gruppo)
-        // e solo quando il DB non è bloccato dalla biometria.
+        // Azioni rapide ("Rispondi" + "Segna come letto") solo su conversazioni reali
+        // (DM/gruppo) e solo quando il DB non è bloccato dalla biometria.
+        // Con signer esterno (Amber) omettiamo Rispondi: firmare in background
+        // richiederebbe l'apertura interattiva di Amber.
         if (databaseHolder?.isReady() == true && (isValidPubkey(conversationId) || isValidGroupId(conversationId))) {
+            if (keyManager?.isExternalSignerLogin() != true) {
+                val remoteInput = RemoteInput.Builder(NotificationActionReceiver.KEY_TEXT_REPLY)
+                    .setLabel(context.getString(R.string.notif_action_reply_hint))
+                    .build()
+                builder.addAction(
+                    NotificationCompat.Action.Builder(
+                        0,
+                        context.getString(R.string.notif_action_reply),
+                        replyIntent(conversationId),
+                    )
+                        .addRemoteInput(remoteInput)
+                        .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+                        .setShowsUserInterface(false)
+                        .build()
+                )
+            }
             builder.addAction(
                 NotificationCompat.Action.Builder(
                     0,
@@ -307,6 +327,27 @@ class NotificationHelper internal constructor(
             (conversationId + ":mark_read").hashCode(),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun replyIntent(conversationId: String): PendingIntent {
+        // Explicit Intent + FLAG_MUTABLE (necessario su Android 12+ affinché il
+        // sistema inietti il testo RemoteInput negli extras; sicuro su Android 14+
+        // perché l'Intent è esplicito verso il nostro BroadcastReceiver interno).
+        val intent = Intent(context, NotificationActionReceiver::class.java).apply {
+            action = NotificationActionReceiver.ACTION_REPLY
+            putExtra(NotificationActionReceiver.EXTRA_CONVERSATION_ID, conversationId)
+        }
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+        } else {
+            PendingIntent.FLAG_UPDATE_CURRENT
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            (conversationId + ":reply").hashCode(),
+            intent,
+            flags,
         )
     }
 }

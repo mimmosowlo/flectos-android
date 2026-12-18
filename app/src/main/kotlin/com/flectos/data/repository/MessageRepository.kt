@@ -9,6 +9,7 @@ import com.flectos.data.local.MessageDao
 import com.flectos.data.local.entities.DeletedMessageEntity
 import com.flectos.data.local.entities.HiddenMessageEntity
 import com.flectos.data.local.ProfileDao
+import com.flectos.data.local.ReadStatusRepository
 import com.flectos.domain.DisplayNameResolver
 import com.flectos.data.local.entities.MessageEntity
 import com.flectos.data.notifications.AppStateTracker
@@ -50,6 +51,7 @@ class MessageRepository @Inject constructor(
     private val dmRelayRepository: DmRelayRepository,
     private val deliveryTrace: com.flectos.data.remote.DeliveryTraceStore,
     private val outboxDao: com.flectos.data.local.OutboxDao,
+    private val readStatusRepository: ReadStatusRepository,
     // Lazy per evitare dipendenza circolare (GroupRepository → MessageRepository transitivo via Nip17)
     private val groupRepository: dagger.Lazy<GroupRepository>
 ) {
@@ -614,6 +616,16 @@ class MessageRepository @Inject constructor(
                             .take(100).takeIf { it.isNotEmpty() },
                         replyToIsOwn = isOwn
                     ))
+                }
+            }
+
+            // Sync cross-device: un proprio messaggio arrivato da un altro dispositivo
+            // (es. risposta inviata da Web) implica che la chat è stata letta fino a lì.
+            if (isOwn) {
+                readStatusRepository.markAsReadAt(conversationId, unwrapped.createdAt)
+                val nowSec = System.currentTimeMillis() / 1000
+                if (unwrapped.createdAt >= nowSec - 600) {
+                    notificationHelper.cancelMessageNotification(conversationId)
                 }
             }
 

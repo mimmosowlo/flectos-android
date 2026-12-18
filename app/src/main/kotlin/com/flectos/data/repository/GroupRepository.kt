@@ -258,8 +258,16 @@ class GroupRepository @Inject constructor(
             expiresAt = expiresAt
         ))
 
+        val prevLastAt = groupDao.getGroupById(groupId)?.lastMessageAt ?: 0L
         groupDao.updateLastMessageAt(groupId, createdAt)
-        if (!isOwn && appState.shouldNotify(groupId)) {
+        if (isOwn) {
+            // Sync cross-device: un proprio messaggio recente (es. inviato da Web)
+            // azzera il badge non letti e rimuove eventuali notifiche pendenti del gruppo.
+            if (createdAt >= prevLastAt) {
+                groupDao.clearUnread(groupId)
+                notificationHelper.cancelMessageNotification(groupId)
+            }
+        } else if (appState.shouldNotify(groupId)) {
             groupDao.incrementUnread(groupId)
             val groupName = groupDao.getGroupById(groupId)?.name ?: groupId
             notificationHelper.showMessageNotification(groupId, groupName, preview = content, attachment = file != null)
@@ -380,8 +388,14 @@ class GroupRepository @Inject constructor(
             expiresAt = expiresAt
         ))
 
+        val prevLastAt = group.lastMessageAt
         groupDao.updateLastMessageAt(groupId, event.createdAt)
-        if (!isOwn && appState.shouldNotify(groupId)) {
+        if (isOwn) {
+            if (event.createdAt >= prevLastAt) {
+                groupDao.clearUnread(groupId)
+                notificationHelper.cancelMessageNotification(groupId)
+            }
+        } else if (appState.shouldNotify(groupId)) {
             groupDao.incrementUnread(groupId)
             notificationHelper.showMessageNotification(groupId, group.name, preview = parsed.text, attachment = parsed.url != null)
         }

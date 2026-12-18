@@ -129,9 +129,16 @@ fun ConversationListScreen(
 
     var searchActive by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    var activeFilter by remember { mutableStateOf(0) } // 0 = tutte, 1 = non lette, 2 = gruppi
     val searchFocusRequester = remember { FocusRequester() }
 
-    val filteredConversations by remember(savedMessagesTitle, myPubkey, pinnedIds) {
+    val unreadChatsCount by remember(conversations, groups) {
+        derivedStateOf {
+            conversations.count { it.unreadCount > 0 } + groups.count { it.unreadCount > 0 }
+        }
+    }
+
+    val filteredConversations by remember(savedMessagesTitle, myPubkey, pinnedIds, activeFilter) {
         derivedStateOf {
             val base = if (searchQuery.isBlank()) conversations
             else conversations.filter { conv ->
@@ -141,11 +148,18 @@ fun ConversationListScreen(
                 name.contains(searchQuery, ignoreCase = true) ||
                 conv.lastMessage.contains(searchQuery, ignoreCase = true)
             }
-            com.flectos.data.local.RelayRepository.sortPinnedFirst(base, pinnedIds) { it.contactPubkey }
+            val scoped = when {
+                searchActive -> base
+                activeFilter == 1 -> base.filter { it.unreadCount > 0 }
+                activeFilter == 2 -> emptyList()
+                else -> base
+            }
+            com.flectos.data.local.RelayRepository.sortPinnedFirst(scoped, pinnedIds) { it.contactPubkey }
         }
     }
-    val sortedGroups = remember(groups, pinnedIds) {
-        com.flectos.data.local.RelayRepository.sortPinnedFirst(groups, pinnedIds) { it.groupId }
+    val sortedGroups = remember(groups, pinnedIds, activeFilter, searchActive) {
+        val scoped = if (!searchActive && activeFilter == 1) groups.filter { it.unreadCount > 0 } else groups
+        com.flectos.data.local.RelayRepository.sortPinnedFirst(scoped, pinnedIds) { it.groupId }
     }
 
     // Ricerca nei messaggi con debounce di 300ms
@@ -249,7 +263,7 @@ fun ConversationListScreen(
         },
         contentWindowInsets = WindowInsets(0, 0, 0, 0)
     ) { padding ->
-        val hasResults = filteredConversations.isNotEmpty() || messageSearchResults.isNotEmpty() || (groups.isNotEmpty() && !searchActive) || (pendingInvites.isNotEmpty() && !searchActive)
+        val hasResults = filteredConversations.isNotEmpty() || messageSearchResults.isNotEmpty() || (sortedGroups.isNotEmpty() && !searchActive) || (pendingInvites.isNotEmpty() && !searchActive && activeFilter == 0)
         PullToRefreshBox(
             isRefreshing = isRefreshing,
             onRefresh = { viewModel.refreshRelays() },
@@ -275,6 +289,35 @@ fun ConversationListScreen(
                     )
                 }
             }
+            if (!searchActive && (conversations.isNotEmpty() || groups.isNotEmpty())) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(
+                        selected = activeFilter == 0,
+                        onClick = { activeFilter = 0 },
+                        label = { Text(stringResource(R.string.conv_filter_all)) },
+                    )
+                    FilterChip(
+                        selected = activeFilter == 1,
+                        onClick = { activeFilter = 1 },
+                        label = {
+                            val base = stringResource(R.string.conv_filter_unread)
+                            Text(if (unreadChatsCount > 0) "$base ($unreadChatsCount)" else base)
+                        },
+                    )
+                    if (groups.isNotEmpty()) {
+                        FilterChip(
+                            selected = activeFilter == 2,
+                            onClick = { activeFilter = 2 },
+                            label = { Text(stringResource(R.string.conv_filter_groups)) },
+                        )
+                    }
+                }
+            }
         if (!hasResults) {
             Box(
                 Modifier
@@ -287,7 +330,13 @@ fun ConversationListScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.padding(horizontal = 32.dp)
                 ) {
-                    if (searchActive && conversations.isNotEmpty()) {
+                    if (!searchActive && activeFilter == 1 && (conversations.isNotEmpty() || groups.isNotEmpty())) {
+                        Text(
+                            stringResource(R.string.conv_filter_empty_unread),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else if (searchActive && conversations.isNotEmpty()) {
                         Text("🔍", fontSize = 40.sp)
                         Spacer(Modifier.height(16.dp))
                         Text(stringResource(R.string.conv_no_results), style = MaterialTheme.typography.titleMedium,
@@ -523,7 +572,7 @@ fun ConversationListScreen(
                 }
 
                 // Sezione gruppi
-                if (groups.isNotEmpty() && !searchActive) {
+                if (sortedGroups.isNotEmpty() && !searchActive) {
                     item(key = "groups_header") {
                         Text(
                             stringResource(R.string.conv_groups_header),

@@ -121,6 +121,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     var pendingAttachment by remember { mutableStateOf<SelectedAttachment?>(null) }
     var showMediaGallery by remember { mutableStateOf(false) }
     var showInChatSearch by remember { mutableStateOf(false) }
+    var inChatSearchQuery by remember { mutableStateOf("") }
     val isContactBlocked by viewModel.isContactBlocked.collectAsState()
     val isContactVerified by viewModel.isContactVerified.collectAsState()
     val isContactSaved by viewModel.isContactSaved.collectAsState()
@@ -437,7 +438,8 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                 ChatSearchBar(
                     onSearch = { viewModel.searchInConversation(it) },
                     onJumpToMessage = viewModel::jumpToMessage,
-                    onClose = { showInChatSearch = false },
+                    onQueryChange = { inChatSearchQuery = it },
+                    onClose = { showInChatSearch = false; inChatSearchQuery = "" },
                 )
             }
             }
@@ -583,6 +585,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                                 isOwn = msg.isOwn,
                                 isSelected = selectedMessage?.id == msg.id,
                                 isHighlighted = highlightedMessageId == msg.id,
+                                highlightQuery = if (showInChatSearch) inChatSearchQuery else "",
                                 onOpenReply = { msg.replyToId?.let(viewModel::jumpToMessage) },
                                 replyToSenderLabel = when (msg.replyToIsOwn) {
                                     true -> stringResource(R.string.chat_you)
@@ -819,6 +822,7 @@ private fun MessageBubble(
     isOwn: Boolean,
     isSelected: Boolean,
     isHighlighted: Boolean = false,
+    highlightQuery: String = "",
     replyToSenderLabel: String? = null,
     onOpenReply: () -> Unit = {},
     onClick: () -> Unit,
@@ -962,8 +966,11 @@ private fun MessageBubble(
                             // Solo il testo è selezionabile: media, controlli e la bolla
                             // stessa restano fuori, per non degradare scroll e long-press.
                             SelectionContainer {
-                                Text(annotated, color = textColor,
-                                    style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    text = highlightSearchQuery(annotated, highlightQuery, isOwn),
+                                    color = textColor,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
                             }
                         }
                     }

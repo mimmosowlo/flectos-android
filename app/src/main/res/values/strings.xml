@@ -1059,6 +1059,12 @@
     <string name="settings_notif_test_failed">Could not send test notification. Check connection or re-select this mode.</string>
     <string name="notif_test_push_body">Push notifications are working!</string>
     <string name="notif_action_mark_read">Mark as read</string>
+    <string name="notif_action_reply">Reply</string>
+    <string name="notif_action_reply_hint">Write a reply…</string>
+    <string name="conv_filter_all">All</string>
+    <string name="conv_filter_unread">Unread</string>
+    <string name="conv_filter_groups">Groups</string>
+    <string name="conv_filter_empty_unread">No unread chats</string>
     <string name="call_audio_earpiece">Earpiece</string>
     <string name="call_audio_speaker">Speaker</string>
     <string name="call_audio_headset">Headphones</string>

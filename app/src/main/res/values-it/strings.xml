@@ -985,6 +985,12 @@
     <string name="settings_notif_test_failed">Impossibile inviare il test. Controlla la connessione o riseleziona questa modalità.</string>
     <string name="notif_test_push_body">Le notifiche push funzionano!</string>
     <string name="notif_action_mark_read">Segna come letto</string>
+    <string name="notif_action_reply">Rispondi</string>
+    <string name="notif_action_reply_hint">Scrivi una risposta…</string>
+    <string name="conv_filter_all">Tutte</string>
+    <string name="conv_filter_unread">Non lette</string>
+    <string name="conv_filter_groups">Gruppi</string>
+    <string name="conv_filter_empty_unread">Nessuna chat non letta</string>
     <string name="call_audio_earpiece">Auricolare</string>
     <string name="call_audio_speaker">Vivavoce</string>
     <string name="call_audio_headset">Cuffie</string>
