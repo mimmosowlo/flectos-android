@@ -1,7 +1,7 @@
 [versions]
 agp = "9.5.3"
 screenshot = "0.0.1-alpha16"
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 ksp = "2.3.16"
 hilt = "2.61"
 # FL-70 (audit 2026-09-21): era `2024.12.01`, ventun mesi dietro il catalogo, poi
