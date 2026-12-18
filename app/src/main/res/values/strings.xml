@@ -297,6 +297,8 @@
     <string name="chat_delete_for_everyone">For everyone</string>
     <string name="chat_delete_for_me">For me only</string>
     <string name="chat_ephemeral_off">Off</string>
+    <string name="chat_more_actions">More actions</string>
+    <string name="chat_ephemeral_title">Disappearing messages</string>
     <string name="chat_ephemeral_1h">1 hour</string>
     <string name="chat_ephemeral_1d">1 day</string>
     <string name="chat_ephemeral_1w">1 week</string>

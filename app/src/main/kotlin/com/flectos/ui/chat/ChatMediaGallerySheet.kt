@@ -86,6 +86,7 @@ internal fun ChatMediaGallerySheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .heightIn(min = 320.dp, max = 560.dp)
                 .padding(bottom = 16.dp),
         ) {
@@ -234,6 +235,8 @@ internal fun ChatMediaGallerySheet(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.92f))
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
                     .clickable { previewPhoto = null },
             ) {
                 AsyncImage(
@@ -242,12 +245,12 @@ internal fun ChatMediaGallerySheet(
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(vertical = 72.dp, horizontal = 12.dp),
+                        .padding(top = 24.dp, bottom = 84.dp, start = 12.dp, end = 12.dp),
                 )
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = 28.dp),
+                        .padding(bottom = 20.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Button(

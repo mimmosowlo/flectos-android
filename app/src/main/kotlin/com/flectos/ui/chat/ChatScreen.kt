@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Mic
@@ -366,32 +367,44 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                         }
                     },
                     actions = {
-                        IconButton(onClick = { showMediaGallery = true }) {
-                            Icon(Icons.Default.PhotoLibrary, stringResource(R.string.chat_gallery_title))
+                        if (!isSelfChat) {
+                            CallActions(peerPubkey = viewModel.contactPubkey)
                         }
-                        // Timer messaggi effimeri (NIP-40)
                         Box {
                             IconButton(onClick = { showTimerMenu = true }) {
-                                Text(
-                                    "⏲",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = if (ephemeralSeconds > 0) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.onSurfaceVariant
+                                Icon(
+                                    Icons.Default.MoreVert,
+                                    contentDescription = stringResource(R.string.chat_more_actions),
+                                    tint = if (ephemeralSeconds > 0) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                             DropdownMenu(expanded = showTimerMenu, onDismissRequest = { showTimerMenu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.chat_gallery_title)) },
+                                    leadingIcon = { Icon(Icons.Default.PhotoLibrary, contentDescription = null) },
+                                    onClick = { showTimerMenu = false; showMediaGallery = true },
+                                )
+                                if (!isSelfChat) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.chat_edit_nickname)) },
+                                        leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                                        onClick = { showTimerMenu = false; showNicknameDialog = true },
+                                    )
+                                }
+                                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                                Text(
+                                    text = stringResource(R.string.chat_ephemeral_title),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                )
                                 EPHEMERAL_OPTIONS.forEach { (label, secs) ->
                                     DropdownMenuItem(
                                         text = { Text((if (ephemeralSeconds == secs) "✓ " else "") + stringResource(label)) },
                                         onClick = { viewModel.setEphemeralTimer(secs); showTimerMenu = false }
                                     )
                                 }
-                            }
-                        }
-                        if (!isSelfChat) {
-                            CallActions(peerPubkey = viewModel.contactPubkey)
-                            IconButton(onClick = { showNicknameDialog = true }) {
-                                Icon(Icons.Default.Edit, stringResource(R.string.chat_edit_nickname))
                             }
                         }
                     },
