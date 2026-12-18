@@ -1,6 +1,7 @@
 package com.flectos.data.calls
 
 import android.content.Context
+import android.media.AudioDeviceInfo
 import com.flectos.data.local.ContactDao
 import com.flectos.data.local.ProfileDao
 import com.flectos.data.notifications.CallNotifier
@@ -12,6 +13,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
@@ -35,6 +37,8 @@ class CallCoordinator @Inject constructor(
     private val calls: CallManager,
     private val ringer: CallRinger,
     private val notifier: CallNotifier,
+    private val audioRouter: CallAudioRouter,
+    private val deviceLocks: CallDeviceLocks,
     // Lazy come altrove: i provider dei DAO lanciano finché il database non è
     // aperto, e questo oggetto nasce all'avvio del processo.
     private val profileDao: dagger.Lazy<ProfileDao>,
@@ -57,6 +61,20 @@ class CallCoordinator @Inject constructor(
 
         calls.events
             .onEach { onEvent(it) }
+            .launchIn(scope)
+
+        // Sensore di prossimità: spegne lo schermo all'orecchio SOLO durante una
+        // chiamata vocale su auricolare (senza video né vivavoce/cuffie).
+        combine(calls.state, audioRouter.selected) { state, selected ->
+            val active = state.status == CallSession.State.OFFERING ||
+                state.status == CallSession.State.CONNECTING ||
+                state.status == CallSession.State.CONNECTED
+            val earpiece = selected?.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+            val noVideo = !state.localVideo && !state.remoteVideo
+            active && earpiece && noVideo
+        }
+            .distinctUntilChanged()
+            .onEach { enabled -> deviceLocks.setProximityEnabled(enabled) }
             .launchIn(scope)
     }
 

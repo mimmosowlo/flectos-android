@@ -9,6 +9,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.withLock
 import org.webrtc.AudioSource
 import org.webrtc.AudioTrack
+import org.webrtc.CameraVideoCapturer
 import org.webrtc.IceCandidate
 import org.webrtc.MediaConstraints
 import org.webrtc.MediaStreamTrack
@@ -560,6 +561,29 @@ class CallSession private constructor(
         videoMutex.withLock {
             if (enabled == videoShown.local) return
             if (enabled) addLocalVideo() else removeLocalVideo()
+        }
+    }
+
+    /**
+     * Alterna fotocamera frontale e posteriore durante una videochiamata attiva.
+     * Ritorna `true` se ora è attiva la camera frontale, `false` se posteriore,
+     * oppure `null` se il cambio non è disponibile o è fallito.
+     */
+    suspend fun switchCamera(): Boolean? {
+        if (ended || pc == null || state != State.CONNECTED) return null
+        return videoMutex.withLock {
+            val capturer = video?.capturer as? CameraVideoCapturer ?: return@withLock null
+            suspendCancellableCoroutine { cont ->
+                capturer.switchCamera(object : CameraVideoCapturer.CameraSwitchHandler {
+                    override fun onCameraSwitchDone(isFrontCamera: Boolean) {
+                        if (cont.isActive) cont.resume(isFrontCamera)
+                    }
+
+                    override fun onCameraSwitchError(errorDescription: String?) {
+                        if (cont.isActive) cont.resume(null)
+                    }
+                })
+            }
         }
     }
 

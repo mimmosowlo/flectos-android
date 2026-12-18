@@ -173,6 +173,10 @@ class WebRtcFactory @Inject constructor(
         return enumerator.createCapturer(scelta, null)
     }
 
+    fun hasMultipleCameras(): Boolean = runCatching {
+        Camera2Enumerator(context).deviceNames.size >= 2
+    }.getOrDefault(false)
+
     /**
      * Collega un capturer a una traccia video.
      *

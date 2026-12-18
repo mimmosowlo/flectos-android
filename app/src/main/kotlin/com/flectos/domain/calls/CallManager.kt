@@ -81,6 +81,8 @@ class CallManager @Inject constructor(
          */
         val localVideo: Boolean = false,
         val remoteVideo: Boolean = false,
+        /** Vero quando è attiva la fotocamera frontale (anteprima specchiata). */
+        val frontCamera: Boolean = true,
         /** Il tocco sul bottone fotocamera e' in volo: il bottone si disabilita. */
         val videoBusy: Boolean = false,
         /** Il media passa (o è forzato a passare) dal TURN. */
@@ -377,6 +379,25 @@ class CallManager @Inject constructor(
             try {
                 if (!acceso && !settingsRepository.current().videoCallsEnabled) return@launch
                 s.setLocalVideo(!acceso)
+                if (acceso) _state.value = _state.value.copy(frontCamera = true)
+            } finally {
+                _state.value = _state.value.copy(videoBusy = false)
+            }
+        }
+    }
+
+    /** Alterna fotocamera frontale e posteriore durante una videochiamata attiva. */
+    fun switchCamera() {
+        val corrente = _state.value
+        val s = session ?: return
+        if (!corrente.localVideo || corrente.videoBusy) return
+        _state.value = corrente.copy(videoBusy = true)
+        scope.launch {
+            try {
+                val isFront = s.switchCamera()
+                if (isFront != null) {
+                    _state.value = _state.value.copy(frontCamera = isFront)
+                }
             } finally {
                 _state.value = _state.value.copy(videoBusy = false)
             }

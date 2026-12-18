@@ -33,7 +33,10 @@ private fun formatCallHistoryDuration(sec: Long): String {
 }
 
 @Composable
-internal fun CallHistoryRow(call: CallRecordEntity) {
+internal fun CallHistoryRow(
+    call: CallRecordEntity,
+    onCallBack: (() -> Unit)? = null,
+) {
     val isVideo = call.media == CallRecordEntity.MEDIA_VIDEO
     val isIn = call.direction == CallRecordEntity.DIR_IN
     val isMissedIn = call.outcome == CallRecordEntity.OUTCOME_MISSED && isIn
@@ -73,40 +76,73 @@ internal fun CallHistoryRow(call: CallRecordEntity) {
             .padding(vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Surface(
-            shape = RoundedCornerShape(999.dp),
-            color = containerColor,
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+        if (onCallBack != null) {
+            Surface(
+                onClick = onCallBack,
+                shape = RoundedCornerShape(999.dp),
+                color = containerColor,
             ) {
-                Icon(
-                    imageVector = if (isVideo) Icons.Default.Videocam else Icons.Default.Call,
-                    contentDescription = null,
-                    tint = contentColor,
-                    modifier = Modifier.size(14.dp),
+                CallHistoryPillContent(
+                    isVideo = isVideo,
+                    label = label,
+                    relayUsed = call.relayUsed,
+                    timeLabel = timeLabel,
+                    contentColor = contentColor,
                 )
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = contentColor,
-                )
-                if (call.relayUsed) {
-                    Icon(
-                        imageVector = Icons.Default.Shield,
-                        contentDescription = null,
-                        tint = contentColor.copy(alpha = 0.75f),
-                        modifier = Modifier.size(13.dp),
-                    )
-                }
-                Text(
-                    text = timeLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = contentColor.copy(alpha = 0.7f),
+            }
+        } else {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = containerColor,
+            ) {
+                CallHistoryPillContent(
+                    isVideo = isVideo,
+                    label = label,
+                    relayUsed = call.relayUsed,
+                    timeLabel = timeLabel,
+                    contentColor = contentColor,
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun CallHistoryPillContent(
+    isVideo: Boolean,
+    label: String,
+    relayUsed: Boolean,
+    timeLabel: String,
+    contentColor: androidx.compose.ui.graphics.Color,
+) {
+    Row(
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(
+            imageVector = if (isVideo) Icons.Default.Videocam else Icons.Default.Call,
+            contentDescription = null,
+            tint = contentColor,
+            modifier = Modifier.size(14.dp),
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = contentColor,
+        )
+        if (relayUsed) {
+            Icon(
+                imageVector = Icons.Default.Shield,
+                contentDescription = null,
+                tint = contentColor.copy(alpha = 0.75f),
+                modifier = Modifier.size(13.dp),
+            )
+        }
+        Text(
+            text = timeLabel,
+            style = MaterialTheme.typography.labelSmall,
+            color = contentColor.copy(alpha = 0.7f),
+        )
     }
 }

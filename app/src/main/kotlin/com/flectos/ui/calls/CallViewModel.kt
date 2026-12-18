@@ -49,6 +49,9 @@ class CallViewModel @Inject constructor(
      *  o le tracce non si disegnano. */
     val eglBaseContext: EglBase.Context get() = webrtc.eglBase.eglBaseContext
 
+    /** Vero se il dispositivo espone almeno due fotocamere (frontale + posteriore). */
+    val hasMultipleCameras: Boolean get() = webrtc.hasMultipleCameras()
+
     private val _peerName = MutableStateFlow("")
     val peerName: StateFlow<String> = _peerName.asStateFlow()
 
@@ -101,6 +104,8 @@ class CallViewModel @Inject constructor(
     fun toggleMic() = calls.toggleMic()
 
     fun toggleCamera() = calls.toggleCamera()
+
+    fun switchCamera() = calls.switchCamera()
 
     fun toggleSpeaker() = audioRouter.toggleSpeaker()
 

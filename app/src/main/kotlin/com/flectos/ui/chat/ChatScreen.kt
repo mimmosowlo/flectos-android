@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import com.flectos.R
 import com.flectos.util.ErroreUi
 import com.flectos.ui.calls.CallActions
+import com.flectos.ui.calls.rememberCallStarter
 import com.flectos.ui.theme.FlectosBrand
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.focus.FocusRequester
@@ -161,6 +162,8 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
+    val rawStartCall = rememberCallStarter(viewModel.contactPubkey)
+    val startCall = if (isSelfChat) null else rawStartCall
 
     // Contenuto condiviso da un'altra app (Share Target): il testo compila il composer
     // così l'utente lo rilegge prima di inviare; un file già confermato nel selettore
@@ -562,7 +565,12 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                 when (item) {
                     is ChatHistoryListItem.DateHeader -> DateSeparator(item.date)
                     is ChatHistoryListItem.UnreadHeader -> UnreadSeparator(item.count)
-                    is ChatHistoryListItem.CallItem -> CallHistoryRow(item.call)
+                    is ChatHistoryListItem.CallItem -> CallHistoryRow(
+                        call = item.call,
+                        onCallBack = startCall?.let { launchCall ->
+                            { launchCall(item.call.media == com.flectos.data.local.entities.CallRecordEntity.MEDIA_VIDEO) }
+                        },
+                    )
                     is ChatHistoryListItem.MessageItem -> {
                         val msg = item.message
                         val msgReactions = msg.rumorId?.let { reactions[it] }

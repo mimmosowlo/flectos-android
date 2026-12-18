@@ -166,6 +166,10 @@
             android:name=".data.calls.CallActionReceiver"
             android:exported="false" />
 
+        <receiver
+            android:name=".data.notifications.NotificationActionReceiver"
+            android:exported="false" />
+
         <!-- Sveglie UnifiedPush (ntfy, Sunup...): vedi FlectosUnifiedPushService. -->
         <service
             android:name=".data.push.FlectosUnifiedPushService"

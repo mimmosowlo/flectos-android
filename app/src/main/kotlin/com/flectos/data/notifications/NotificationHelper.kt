@@ -13,6 +13,7 @@ import androidx.core.app.NotificationManagerCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.flectos.data.local.DatabaseHolder
 import com.flectos.data.local.RelayRepository
 import com.flectos.data.push.NotificationContent
 import com.flectos.data.push.PushSettings
@@ -27,6 +28,7 @@ class NotificationHelper internal constructor(
 ) {
     private var relayRepository: RelayRepository? = null
     private var keyManager: KeyManager? = null
+    private var databaseHolder: DatabaseHolder? = null
 
     @Inject
     constructor(
@@ -34,9 +36,11 @@ class NotificationHelper internal constructor(
         pushSettings: PushSettings,
         relayRepository: RelayRepository,
         keyManager: KeyManager,
+        databaseHolder: DatabaseHolder,
     ) : this(context, pushSettings) {
         this.relayRepository = relayRepository
         this.keyManager = keyManager
+        this.databaseHolder = databaseHolder
     }
     companion object {
         const val CHANNEL_MESSAGES = "messages"
@@ -53,6 +57,11 @@ class NotificationHelper internal constructor(
         // si apre sulla lista conversazioni invece di una chat vuota.
         const val AMBER_PENDING_ID = "amber_pending"
         private const val GROUP_KEY_MESSAGES = "com.flectos.MESSAGES"
+        private val PUBKEY_REGEX = Regex("^[0-9a-f]{64}$")
+        private val GROUP_ID_REGEX = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+        fun isValidPubkey(id: String): Boolean = PUBKEY_REGEX.matches(id)
+        fun isValidGroupId(id: String): Boolean = GROUP_ID_REGEX.matches(id)
     }
 
     private val manager = context.getSystemService(NotificationManager::class.java)
@@ -164,7 +173,7 @@ class NotificationHelper internal constructor(
             appName = context.getString(R.string.app_name),
             genericBody = context.getString(R.string.notif_new_message),
         )
-        val notification = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
+        val builder = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
             .setContentTitle(shown.first)
             .setContentText(shown.second)
             .setSmallIcon(R.drawable.ic_notification)
@@ -176,7 +185,23 @@ class NotificationHelper internal constructor(
             .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setGroup(GROUP_KEY_MESSAGES)
             .setContentIntent(openAppIntent(conversationId))
-            .build()
+
+        // Azione rapida "Segna come letto" solo su conversazioni reali (DM/gruppo)
+        // e solo quando il DB non è bloccato dalla biometria.
+        if (databaseHolder?.isReady() == true && (isValidPubkey(conversationId) || isValidGroupId(conversationId))) {
+            builder.addAction(
+                NotificationCompat.Action.Builder(
+                    0,
+                    context.getString(R.string.notif_action_mark_read),
+                    markAsReadIntent(conversationId),
+                )
+                    .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ)
+                    .setShowsUserInterface(false)
+                    .build()
+            )
+        }
+
+        val notification = builder.build()
 
         // Tag = conversationId → una notifica per conversazione (le nuove sostituiscono).
         manager.notify(conversationId, conversationId.hashCode().absoluteValue, notification)
@@ -202,6 +227,12 @@ class NotificationHelper internal constructor(
             .setContentIntent(openAppIntent(null))
             .build()
         manager.notify(WAKE_TAG, WAKE_NOTIFICATION_ID, notification)
+    }
+
+    /** Cancella la notifica di una specifica conversazione e aggiorna il riepilogo. */
+    fun cancelMessageNotification(conversationId: String) {
+        manager.cancel(conversationId, conversationId.hashCode().absoluteValue)
+        updateMessageSummary()
     }
 
     /** Rimuove l'eventuale notifica generica di sveglia quando l'utente apre l'app. */
@@ -261,6 +292,19 @@ class NotificationHelper internal constructor(
         return PendingIntent.getActivity(
             context,
             requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun markAsReadIntent(conversationId: String): PendingIntent {
+        val intent = Intent(context, NotificationActionReceiver::class.java).apply {
+            action = NotificationActionReceiver.ACTION_MARK_READ
+            putExtra(NotificationActionReceiver.EXTRA_CONVERSATION_ID, conversationId)
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            (conversationId + ":mark_read").hashCode(),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )

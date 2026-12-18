@@ -788,6 +788,9 @@
     <string name="call_mic_mute">Muto</string>
     <string name="call_video_stop">Ferma</string>
     <string name="call_video_start">Video</string>
+    <string name="call_switch_camera">Cambia fotocamera</string>
+    <string name="call_minimize">Riduci chiamata</string>
+    <string name="call_expand">Torna alla chiamata</string>
     <string name="call_audio">Audio</string>
     <string name="call_relay_hidden">Instradata via relay, indirizzo di rete non rivelato</string>
     <string name="call_relay_exposed">Instradata via relay, il tuo indirizzo era però già stato condiviso</string>
@@ -981,6 +984,7 @@
     <string name="settings_notif_test_scheduled">Test programmato tra 5s: ora puoi chiudere l’app o bloccare lo schermo.</string>
     <string name="settings_notif_test_failed">Impossibile inviare il test. Controlla la connessione o riseleziona questa modalità.</string>
     <string name="notif_test_push_body">Le notifiche push funzionano!</string>
+    <string name="notif_action_mark_read">Segna come letto</string>
     <string name="call_audio_earpiece">Auricolare</string>
     <string name="call_audio_speaker">Vivavoce</string>
     <string name="call_audio_headset">Cuffie</string>

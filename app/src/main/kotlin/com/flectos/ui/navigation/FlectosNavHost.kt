@@ -236,7 +236,10 @@ fun FlectosNavHost(
         // schermata di chiamata non porta da nessuna parte — chat, contatti e
         // impostazioni restano dietro il blocco, e a chiamata finita resta lui.
         if (isLoggedIn) {
-            CallOverlay(sopraTelefonoBloccato = sopraTelefonoBloccato)
+            CallOverlay(
+                sopraTelefonoBloccato = sopraTelefonoBloccato,
+                consentiRiduci = !sopraTelefonoBloccato && !isAppLocked,
+            )
         }
     }
 }

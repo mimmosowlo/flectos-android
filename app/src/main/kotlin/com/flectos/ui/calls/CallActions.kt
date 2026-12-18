@@ -33,6 +33,40 @@ import com.flectos.R
  * Con le chiamate spente in Impostazioni il pulsante non compare affatto: uno
  * spento che resta visibile invita a premerlo per scoprire che non funziona.
  */
+/**
+ * Restituisce un callback pronto a far partire una chiamata (voce o video) verso
+ * [peerPubkey], chiedendo i permessi runtime necessari; ritorna `null` se le
+ * chiamate sono spente o se una chiamata è già attiva.
+ */
+@Composable
+fun rememberCallStarter(
+    peerPubkey: String,
+    vm: CallViewModel = hiltViewModel(),
+): ((video: Boolean) -> Unit)? {
+    val settings by vm.settings.collectAsState()
+    val state by vm.state.collectAsState()
+    var videoRichiesto by remember { mutableStateOf(false) }
+
+    val permessi = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { esiti ->
+        if (esiti[Manifest.permission.RECORD_AUDIO] == true) {
+            vm.startCall(peerPubkey, videoRichiesto)
+        }
+    }
+
+    if (!settings.callsEnabled || state.peerPubkey != null) return null
+
+    return { video ->
+        val effectiveVideo = video && settings.videoCallsEnabled
+        videoRichiesto = effectiveVideo
+        permessi.launch(
+            if (effectiveVideo) arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+            else arrayOf(Manifest.permission.RECORD_AUDIO)
+        )
+    }
+}
+
 @Composable
 fun CallActions(peerPubkey: String, vm: CallViewModel = hiltViewModel()) {
     val settings by vm.settings.collectAsState()

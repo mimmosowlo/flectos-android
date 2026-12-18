@@ -44,10 +44,14 @@ class CallDeviceLocks @Inject constructor(
 ) {
 
     private var sveglia: PowerManager.WakeLock? = null
+    private var prossimita: PowerManager.WakeLock? = null
     private var wifi: WifiManager.WifiLock? = null
 
     /** Vero se il lock della CPU è preso adesso. Per i test e per la diagnosi. */
     val attivo: Boolean get() = sveglia?.isHeld == true
+
+    /** Vero se il lock di prossimità (schermo spento all'orecchio) è preso adesso. */
+    val prossimitaAttiva: Boolean get() = prossimita?.isHeld == true
 
     /**
      * Prende i lock. Idempotente: due chiamate consecutive non ne prendono due.
@@ -94,8 +98,39 @@ class CallDeviceLocks @Inject constructor(
         }
     }
 
+    /**
+     * Attiva o disattiva il lock di prossimità (`PROXIMITY_SCREEN_OFF_WAKE_LOCK`).
+     *
+     * Va tenuto acceso SOLO durante una chiamata vocale in auricolare (niente
+     * video, niente vivavoce o cuffie): quando il telefono si avvicina
+     * all'orecchio il sensore spegne lo schermo evitando tocchi accidentali con
+     * la guancia su Muto o Riaggancia.
+     */
+    @SuppressLint("WakelockTimeout")
+    fun setProximityEnabled(enabled: Boolean) {
+        if (enabled) {
+            if (prossimitaAttiva) return
+            try {
+                val pm = context.getSystemService(PowerManager::class.java) ?: return
+                if (!pm.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) return
+                prossimita = pm.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, PROXIMITY_TAG)?.apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "proximity lock non concesso: ${e.message}")
+            }
+        } else {
+            runCatching {
+                prossimita?.takeIf { it.isHeld }?.release(PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY)
+            }
+            prossimita = null
+        }
+    }
+
     /** Rilascia i lock. Chiamabile più volte senza danno. */
     fun release() {
+        setProximityEnabled(false)
         runCatching { wifi?.takeIf { it.isHeld }?.release() }
         wifi = null
         runCatching { sveglia?.takeIf { it.isHeld }?.release() }
@@ -104,6 +139,7 @@ class CallDeviceLocks @Inject constructor(
 
     companion object {
         private const val TAG = "flectos:call"
+        private const val PROXIMITY_TAG = "flectos:call-proximity"
 
         /**
          * Il modo del WifiLock per questa versione di Android.

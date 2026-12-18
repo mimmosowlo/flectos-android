@@ -8,6 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,13 +20,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
+import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.Headset
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.PhoneInTalk
@@ -40,10 +44,12 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
@@ -82,6 +88,8 @@ import com.flectos.util.ErroreUi
 fun CallOverlay(
     /** La chiamata è mostrata sopra il blocco del telefono (D2). */
     sopraTelefonoBloccato: Boolean = false,
+    /** Consente di ridurre l'overlay a barra compatta per usare la chat durante la chiamata. */
+    consentiRiduci: Boolean = !sopraTelefonoBloccato,
     vm: CallViewModel = hiltViewModel(),
 ) {
     val state by vm.state.collectAsState()
@@ -90,13 +98,52 @@ fun CallOverlay(
         stringResource(R.string.app_name)
     } else nomeVero
 
+    var minimized by remember { mutableStateOf(false) }
+    var elapsedSeconds by remember { mutableStateOf(0L) }
+
+    val inCorso = state.status == CallSession.State.OFFERING ||
+        state.status == CallSession.State.CONNECTING ||
+        state.status == CallSession.State.CONNECTED
+
+    LaunchedEffect(inCorso, state.peerPubkey, consentiRiduci) {
+        if (!inCorso || !consentiRiduci) minimized = false
+    }
+
+    LaunchedEffect(state.status) {
+        if (state.status == CallSession.State.CONNECTED) {
+            val start = android.os.SystemClock.elapsedRealtime()
+            while (true) {
+                elapsedSeconds = ((android.os.SystemClock.elapsedRealtime() - start) / 1_000L).coerceAtLeast(0L)
+                kotlinx.coroutines.delay(1_000L)
+            }
+        } else {
+            elapsedSeconds = 0L
+        }
+    }
+
     when (state.status) {
         // A chiamata finita l'errore è l'unica cosa che resta da dire, e senza
         // questo ramo sparirebbe insieme all'overlay: chi preme "Chiama" e non
         // vede succedere niente non ha modo di sapere perché.
         CallSession.State.IDLE, CallSession.State.ENDED -> state.error?.let { CallError(it, vm::dismissError) }
         CallSession.State.INCOMING -> IncomingCall(vm, peerName, state.callType == NipAC.CallType.VIDEO, state.answering)
-        else -> ActiveCall(vm, state, peerName)
+        else -> if (minimized && consentiRiduci) {
+            MinimizedCallBar(
+                vm = vm,
+                state = state,
+                peerName = peerName,
+                elapsedSeconds = elapsedSeconds,
+                onExpand = { minimized = false },
+            )
+        } else {
+            ActiveCall(
+                vm = vm,
+                state = state,
+                peerName = peerName,
+                elapsedSeconds = elapsedSeconds,
+                onMinimize = if (consentiRiduci) ({ minimized = true }) else null,
+            )
+        }
     }
     // Sopra lo squillo (in entrata) o da solo (in uscita): vedi RelayBlocked.
     state.relayBlocked?.let { RelayBlockedDialog(it, vm::proceedWithoutRelay, vm::dismissRelayBlocked) }
@@ -230,22 +277,104 @@ private fun IncomingCall(vm: CallViewModel, peerName: String, video: Boolean, an
 // ── Chiamata in corso ────────────────────────────────────────────────────────
 
 @Composable
-private fun ActiveCall(vm: CallViewModel, state: CallManager.UiState, peerName: String) {
-    // Impedisce al tasto Indietro di navigare via durante una chiamata attiva.
-    BackHandler(enabled = true) {}
-
-    var elapsedSeconds by remember { mutableStateOf(0L) }
-    LaunchedEffect(state.status) {
-        if (state.status == CallSession.State.CONNECTED) {
-            val start = android.os.SystemClock.elapsedRealtime()
-            while (true) {
-                elapsedSeconds = ((android.os.SystemClock.elapsedRealtime() - start) / 1_000L).coerceAtLeast(0L)
-                kotlinx.coroutines.delay(1_000L)
+private fun MinimizedCallBar(
+    vm: CallViewModel,
+    state: CallManager.UiState,
+    peerName: String,
+    elapsedSeconds: Long,
+    onExpand: () -> Unit,
+) {
+    val statusLabel = when (state.status) {
+        CallSession.State.OFFERING -> stringResource(R.string.call_state_dialing)
+        CallSession.State.CONNECTING -> stringResource(R.string.call_state_connecting)
+        CallSession.State.CONNECTED -> formatCallElapsed(elapsedSeconds)
+        else -> stringResource(R.string.call_state_connected)
+    }
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = Color(0xFF059669),
+        shadowElevation = 6.dp,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    onClickLabel = stringResource(R.string.call_expand),
+                    onClick = onExpand,
+                )
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Default.Call,
+                contentDescription = stringResource(R.string.call_expand),
+                tint = Color.White,
+                modifier = Modifier.size(18.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = peerName,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = statusLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.85f),
+                )
             }
-        } else {
-            elapsedSeconds = 0L
+            IconButton(
+                onClick = { vm.toggleMic() },
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(if (state.micMuted) Color.White else Color.White.copy(alpha = 0.2f)),
+            ) {
+                Icon(
+                    imageVector = if (state.micMuted) Icons.Default.MicOff else Icons.Default.Mic,
+                    contentDescription = if (state.micMuted) stringResource(R.string.call_mic_unmute)
+                    else stringResource(R.string.call_mic_mute),
+                    tint = if (state.micMuted) Color(0xFF111827) else Color.White,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            IconButton(
+                onClick = { vm.hangup() },
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFFDC2626)),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.CallEnd,
+                    contentDescription = stringResource(R.string.call_hangup),
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
     }
+}
+
+@Composable
+private fun ActiveCall(
+    vm: CallViewModel,
+    state: CallManager.UiState,
+    peerName: String,
+    elapsedSeconds: Long,
+    onMinimize: (() -> Unit)?,
+) {
+    // Tasto Indietro: se l'app è sbloccata riduce la chiamata a barra compatta
+    // per permettere di scrivere in chat; sopra il blocco resta inerte.
+    BackHandler(enabled = true) { onMinimize?.invoke() }
+
     val impostazioni by vm.settings.collectAsState()
     val localVideo by vm.localVideo.collectAsState()
     val remoteTrack by vm.remoteTrack.collectAsState()
@@ -357,6 +486,45 @@ private fun ActiveCall(vm: CallViewModel, state: CallManager.UiState, peerName: 
                 RelayIndicator(state.relayActive, state.addressExposed)
             }
 
+            if (onMinimize != null) {
+                IconButton(
+                    onClick = onMinimize,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .statusBarsPadding()
+                        .padding(start = 12.dp, top = 8.dp)
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.14f)),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.KeyboardArrowDown,
+                        contentDescription = stringResource(R.string.call_minimize),
+                        tint = Color.White,
+                    )
+                }
+            }
+
+            if (state.localVideo && state.status == CallSession.State.CONNECTED && vm.hasMultipleCameras) {
+                IconButton(
+                    onClick = { vm.switchCamera() },
+                    enabled = !state.videoBusy,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(end = 12.dp, top = 8.dp)
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.14f)),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Cameraswitch,
+                        contentDescription = stringResource(R.string.call_switch_camera),
+                        tint = Color.White,
+                    )
+                }
+            }
+
             // Anteprima locale in un angolo: piccola, e in alto a destra così non
             // finisce sotto i controlli.
             val local = localVideo
@@ -372,9 +540,8 @@ private fun ActiveCall(vm: CallViewModel, state: CallManager.UiState, peerName: 
                     VideoRenderer(
                         track = local,
                         eglContext = vm.eglBaseContext,
-                        // Specchiata: è come ci si aspetta di vedersi, tutte le
-                        // app di videochiamata fanno così.
-                        mirror = true,
+                        // Specchiata solo con la camera frontale (mai con quella posteriore).
+                        mirror = state.frontCamera,
                         zOrderMediaOverlay = true,
                         modifier = Modifier.fillMaxSize(),
                     )

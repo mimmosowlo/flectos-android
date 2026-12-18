@@ -111,4 +111,15 @@ class CallDeviceLocksTest {
             CallDeviceLocks.modoWifiLock(Build.VERSION_CODES.UPSIDE_DOWN_CAKE),
         )
     }
+
+    @Test
+    fun `prossimita si attiva e viene rilasciata anche da release`() {
+        val l = locks()
+        assertFalse(l.prossimitaAttiva)
+        l.setProximityEnabled(true)
+        // Robolectric può segnalare isWakeLockLevelSupported=true o false a seconda dell'SDK;
+        // in entrambi i casi il rilascio non deve mai lanciare e deve tornare a false.
+        l.release()
+        assertFalse(l.prossimitaAttiva)
+    }
 }
