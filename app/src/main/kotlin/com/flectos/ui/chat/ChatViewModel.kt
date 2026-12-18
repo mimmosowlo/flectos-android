@@ -63,6 +63,7 @@ class ChatViewModel @Inject constructor(
     private val messageDao: com.flectos.data.local.MessageDao,
     private val callHistoryDao: com.flectos.data.local.CallHistoryDao,
     private val outbox: com.flectos.data.repository.OutboxRepository,
+    private val notificationHelper: com.flectos.data.notifications.NotificationHelper,
 ) : ViewModel() {
 
     /**
@@ -146,6 +147,7 @@ class ChatViewModel @Inject constructor(
             )
             profileRepository.verifyNip05IfNeeded(contactPubkey)
             readStatusRepository.markAsRead(contactPubkey)
+            notificationHelper.cancelMessageNotification(contactPubkey)
         }
     }
 

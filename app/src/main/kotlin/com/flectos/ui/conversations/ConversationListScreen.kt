@@ -176,6 +176,10 @@ fun ConversationListScreen(
         if (searchActive) searchFocusRequester.requestFocus()
     }
 
+    LaunchedEffect(groups.isEmpty(), activeFilter) {
+        if (groups.isEmpty() && activeFilter == 2) activeFilter = 0
+    }
+
     BackHandler(enabled = searchActive) {
         searchActive = false
         searchQuery = ""

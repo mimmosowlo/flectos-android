@@ -985,6 +985,7 @@ class GroupRepository @Inject constructor(
 
     suspend fun markGroupRead(groupId: String) {
         groupDao.clearUnread(groupId)
+        notificationHelper.cancelMessageNotification(groupId)
     }
 
     // ── Invio messaggi ───────────────────────────────────────────────────────────

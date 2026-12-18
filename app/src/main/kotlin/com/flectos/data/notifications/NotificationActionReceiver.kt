@@ -7,13 +7,18 @@ import androidx.core.app.RemoteInput
 import com.flectos.data.local.DatabaseHolder
 import com.flectos.data.local.GroupDao
 import com.flectos.data.local.ReadStatusRepository
+import com.flectos.data.remote.NostrWebSocketClient
+import com.flectos.data.remote.RelaySession
+import com.flectos.data.remote.RelayStatus
 import com.flectos.data.repository.GroupRepository
 import com.flectos.data.repository.MessageRepository
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 
 /**
@@ -32,6 +37,8 @@ class NotificationActionReceiver : BroadcastReceiver() {
     @Inject lateinit var groupDao: dagger.Lazy<GroupDao>
     @Inject lateinit var messageRepository: dagger.Lazy<MessageRepository>
     @Inject lateinit var groupRepository: dagger.Lazy<GroupRepository>
+    @Inject lateinit var relaySession: RelaySession
+    @Inject lateinit var wsClient: NostrWebSocketClient
     @Inject lateinit var notificationHelper: NotificationHelper
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -58,6 +65,18 @@ class NotificationActionReceiver : BroadcastReceiver() {
         scope.launch {
             try {
                 if (replyText != null) {
+                    // Se l'app era in background senza relay connessi, riapri subito
+                    // la sessione e attendi brevemente almeno un relay prima di inviare.
+                    val hasRelay = wsClient.relayStatuses.value.values.any { it == RelayStatus.CONNECTED }
+                    if (!hasRelay) {
+                        relaySession.start()
+                        wsClient.reconnectAllNow()
+                        withTimeoutOrNull(3_000L) {
+                            wsClient.relayStatuses.first { map ->
+                                map.values.any { it == RelayStatus.CONNECTED }
+                            }
+                        }
+                    }
                     if (isPubkey) {
                         runCatching { messageRepository.get().sendMessage(replyText, conversationId) }
                         readStatusRepository.markAsRead(conversationId)
