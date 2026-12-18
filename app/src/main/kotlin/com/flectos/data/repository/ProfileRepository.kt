@@ -257,8 +257,8 @@ class ProfileRepository @Inject constructor(
             picture = picture,
             about = str("about"),
             nip05 = nip05New,
-            nip05Verified = if (nip05Unchanged) existing?.nip05Verified else null,
-            nip05VerifiedAt = if (nip05Unchanged) existing?.nip05VerifiedAt ?: 0L else 0L,
+            nip05Verified = if (nip05Unchanged) existing.nip05Verified else null,
+            nip05VerifiedAt = if (nip05Unchanged) existing.nip05VerifiedAt else 0L,
             fetchedAt = now
         )
 

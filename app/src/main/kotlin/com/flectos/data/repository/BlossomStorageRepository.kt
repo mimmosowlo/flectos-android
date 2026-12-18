@@ -46,8 +46,8 @@ class BlossomStorageRepository @Inject constructor(
             .header("Authorization", authHeader(auth))
             .get().build()
         okHttpClient.newCall(req).execute().use { res ->
-            val body = res.body?.string()
-            if (!res.isSuccessful || body == null) return@withContext emptyList()
+            val body = res.body.string()
+            if (!res.isSuccessful) return@withContext emptyList()
             parseBlobs(body)
         }
     }

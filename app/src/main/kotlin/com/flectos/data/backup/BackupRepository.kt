@@ -478,8 +478,7 @@ class BackupRepository @Inject constructor(
         val res = okHttpClient.newCall(req).execute()
         res.use {
             if (!it.isSuccessful) throw Exception("Blossom download failed: HTTP ${it.code}")
-            val body = it.body ?: throw Exception("Empty download body")
-            return leggiCorpoConTetto(body, MAX_BACKUP_BYTES, "Backup")
+            return leggiCorpoConTetto(it.body, MAX_BACKUP_BYTES, "Backup")
         }
     }
 

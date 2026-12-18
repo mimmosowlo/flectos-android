@@ -43,6 +43,10 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PermMedia
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.*
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.runtime.*
@@ -1231,7 +1235,12 @@ fun SettingsScreen(
                         var showTurnForm by remember { mutableStateOf(false) }
                         var turnUrlInput by remember(callSettings.turnUrl) { mutableStateOf(callSettings.turnUrl) }
                         var turnUserInput by remember(callSettings.turnUsername) { mutableStateOf(callSettings.turnUsername) }
-                        var turnCredInput by remember(callSettings.turnCredential) { mutableStateOf(callSettings.turnCredential) }
+                        val turnCredState = rememberTextFieldState(callSettings.turnCredential)
+                        LaunchedEffect(callSettings.turnCredential) {
+                            if (turnCredState.text.toString() != callSettings.turnCredential) {
+                                turnCredState.setTextAndPlaceCursorAtEnd(callSettings.turnCredential)
+                            }
+                        }
                         var turnError by remember { mutableStateOf(false) }
 
                         Row(
@@ -1283,12 +1292,10 @@ fun SettingsScreen(
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
-                            OutlinedTextField(
-                                value = turnCredInput,
-                                onValueChange = { turnCredInput = it },
+                            OutlinedSecureTextField(
+                                state = turnCredState,
                                 label = { Text(stringResource(R.string.settings_calls_turn_pass_label)) },
-                                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                                singleLine = true,
+                                textObfuscationMode = TextObfuscationMode.Hidden,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             Text(
@@ -1305,7 +1312,7 @@ fun SettingsScreen(
                                         onClick = {
                                             turnUrlInput = ""
                                             turnUserInput = ""
-                                            turnCredInput = ""
+                                            turnCredState.clearText()
                                             turnError = false
                                             viewModel.saveCustomTurn("", "", "")
                                         },
@@ -1321,7 +1328,7 @@ fun SettingsScreen(
                                             turnError = true
                                         } else {
                                             turnError = false
-                                            viewModel.saveCustomTurn(clean, turnUserInput, turnCredInput)
+                                            viewModel.saveCustomTurn(clean, turnUserInput, turnCredState.text.toString())
                                             showTurnForm = false
                                         }
                                     },

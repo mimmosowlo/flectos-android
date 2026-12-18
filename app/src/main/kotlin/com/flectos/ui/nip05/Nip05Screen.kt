@@ -262,7 +262,7 @@ private fun InvoiceSection(ui: Nip05UiState) = Column(modifier = Modifier.fillMa
     Text("${ui.invoiceName}@flectos.com", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
     Spacer(Modifier.height(4.dp))
     Text(
-        stringResource(R.string.nip05_pay_amount, amount?.toInt() ?: 0),
+        stringResource(R.string.nip05_pay_amount, amount.toInt()),
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
     Spacer(Modifier.height(16.dp))

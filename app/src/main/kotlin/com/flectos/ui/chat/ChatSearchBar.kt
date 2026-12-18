@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -71,7 +73,8 @@ internal fun ChatSearchBar(
     onQueryChange: (String) -> Unit = {},
     onClose: () -> Unit,
 ) {
-    var query by remember { mutableStateOf("") }
+    val textFieldState = rememberTextFieldState()
+    val query = textFieldState.text.toString()
     var matches by remember { mutableStateOf<List<MessageEntity>>(emptyList()) }
     var index by remember { mutableIntStateOf(0) }
     var searching by remember { mutableStateOf(false) }
@@ -125,15 +128,14 @@ internal fun ChatSearchBar(
                     modifier = Modifier.size(18.dp),
                 )
                 BasicTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    singleLine = true,
+                    state = textFieldState,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     textStyle = MaterialTheme.typography.bodyMedium.copy(
                         color = MaterialTheme.colorScheme.onSurface,
                     ),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    decorationBox = { inner ->
-                        if (query.isEmpty()) {
+                    decorator = { inner ->
+                        if (textFieldState.text.isEmpty()) {
                             Text(
                                 text = stringResource(R.string.chat_search_placeholder),
                                 style = MaterialTheme.typography.bodyMedium,

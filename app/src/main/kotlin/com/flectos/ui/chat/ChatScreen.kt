@@ -877,7 +877,7 @@ private fun MessageBubble(
                     // Media legacy in chiaro (mediaKey == null)
                     // Media: immagine
                     if (message.mediaType == "image" && !message.mediaUrl.isNullOrBlank() && message.mediaKey == null) {
-                        val url = message.mediaUrl!!
+                        val url = message.mediaUrl
                         val uriHandler = LocalUriHandler.current
                         if (isOwn) {
                             AsyncImage(
@@ -913,12 +913,13 @@ private fun MessageBubble(
                     }
                     // Media: audio
                     if (message.mediaType == "audio" && !message.mediaUrl.isNullOrBlank() && message.mediaKey == null) {
+                        val url = message.mediaUrl
                         if (isOwn) {
-                            AudioPlayerBubble(url = message.mediaUrl!!, textColor = textColor)
+                            AudioPlayerBubble(url = url, textColor = textColor)
                         } else {
                             var showAudio by remember(message.id) { mutableStateOf(false) }
                             if (showAudio) {
-                                AudioPlayerBubble(url = message.mediaUrl!!, textColor = textColor)
+                                AudioPlayerBubble(url = url, textColor = textColor)
                             } else {
                                 TextButton(
                                     onClick = { showAudio = true },
@@ -931,7 +932,7 @@ private fun MessageBubble(
                     }
                     // Media: video o file generico
                     if ((message.mediaType == "video" || message.mediaType == "file") && !message.mediaUrl.isNullOrBlank() && message.mediaKey == null) {
-                        val url = message.mediaUrl!!
+                        val url = message.mediaUrl
                         val uriHandler = LocalUriHandler.current
                         val icon = if (message.mediaType == "video") "🎬" else "📎"
                         val label = if (message.mediaType == "video") stringResource(R.string.chat_video) else fileNameFromUrl(url)

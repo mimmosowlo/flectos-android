@@ -1,5 +1,6 @@
 package com.flectos.data.push
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -90,6 +91,7 @@ class PushSettings internal constructor(private val prefs: SharedPreferences) {
             val ep = prefs.getString(KEY_REG_ENDPOINT, null) ?: return null
             return PushRegistration(pk, ep, prefs.getString(KEY_REG_FINGERPRINT, null) ?: "")
         }
+        @SuppressLint("ApplySharedPref")
         set(v) {
             prefs.edit().apply {
                 if (v == null) remove(KEY_REG_PUBKEY).remove(KEY_REG_ENDPOINT).remove(KEY_REG_FINGERPRINT)

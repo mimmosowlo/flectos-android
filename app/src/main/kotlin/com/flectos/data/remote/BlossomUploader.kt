@@ -113,15 +113,14 @@ class BlossomUploader @Inject constructor(
 
             response.use { res ->
                 if (!res.isSuccessful) {
-                    val body = res.body?.string()?.take(200) ?: ""
+                    val body = res.body.string().take(200)
                     throw BlossomUploadException(
                         "Blossom upload failed: ${res.code} — $body",
                         status = res.code,
                         retryAfterSec = if (res.code == 429) retryAfterSecondi(res) else null,
                     )
                 }
-                val bodyStr = res.body?.string()
-                    ?: throw BlossomUploadException("Empty Blossom response after HTTP ${res.code}", status = res.code)
+                val bodyStr = res.body.string()
                 // BUD-02: blob descriptor { url, sha256, size, type, ... }
                 val url = JSONObject(bodyStr).optString("url")
                 if (!isValidUrl(url)) {
@@ -202,7 +201,7 @@ class BlossomUploader @Inject constructor(
         response.use { r ->
             if (r.code == 404 || r.code == 410) throw MediaNotFoundException(r.code)
             if (!r.isSuccessful) throw Exception("Media download failed: ${r.code}")
-            val body = r.body ?: throw Exception("Empty download body")
+            val body = r.body
             // Fast-reject sulla lunghezza dichiarata, quando c'è.
             if (body.contentLength() > maxBytes) {
                 throw Exception("Media too large (${body.contentLength()} bytes)")

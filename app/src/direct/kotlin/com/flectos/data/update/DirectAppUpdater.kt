@@ -163,8 +163,7 @@ class DirectAppUpdater @Inject constructor(
                     304 -> cachedBody ?: return FetchResult.Failed(R.string.update_error_network)
                     404, 503 -> return FetchResult.Parsed(ManifestParseResult.UpToDate)
                     200 -> {
-                        val body = resp.body?.string()
-                            ?: return FetchResult.Failed(R.string.update_error_invalid_manifest)
+                        val body = resp.body.string()
                         val newEtag = resp.header("ETag")
                         prefs.edit()
                             .putLong(KEY_LAST_CHECK_MS, System.currentTimeMillis())
@@ -235,7 +234,7 @@ class DirectAppUpdater @Inject constructor(
                 if (resp.code != 200) {
                     return UpdateState.Error(R.string.update_error_server, "HTTP ${resp.code}")
                 }
-                val body = resp.body ?: return UpdateState.Error(R.string.update_error_network)
+                val body = resp.body
                 val expectedLength = body.contentLength().takeIf { it > 0L } ?: target.sizeBytes
                 if (expectedLength > UpdateManifestParser.MAX_APK_BYTES) {
                     return UpdateState.Error(R.string.update_error_invalid_manifest)

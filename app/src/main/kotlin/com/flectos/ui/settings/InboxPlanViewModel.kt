@@ -60,7 +60,7 @@ class InboxPlanViewModel @Inject constructor(
                     val bolt11 = res.payment?.bolt11
                     when {
                         bolt11 != null -> {
-                            _state.value = InboxPlanState.Invoice(bolt11, res.payment?.amount_sat, tier)
+                            _state.value = InboxPlanState.Invoice(bolt11, res.payment.amount_sat, tier)
                             startPolling(tier)
                         }
                         res.status == "active" -> _state.value = InboxPlanState.Success

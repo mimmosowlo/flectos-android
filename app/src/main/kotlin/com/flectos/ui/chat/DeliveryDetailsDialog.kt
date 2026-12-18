@@ -44,7 +44,7 @@ fun DeliveryDetailsDialog(
                             discovered.isEmpty() -> Text(
                                 stringResource(
                                     R.string.chat_delivery_none_found,
-                                    trace?.discoverySource
+                                    trace.discoverySource
                                         ?: stringResource(R.string.chat_delivery_reason_unknown)
                                 ),
                                 style = MaterialTheme.typography.bodySmall,

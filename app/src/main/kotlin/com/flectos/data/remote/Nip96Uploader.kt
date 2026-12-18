@@ -52,7 +52,7 @@ class Nip96Uploader @Inject constructor(
                 .build()
 
             okHttpClient.newCall(request).execute().use { response ->
-                val rawBody = response.body?.source()?.let { src ->
+                val rawBody = response.body.source().let { src ->
                     src.request(MAX_RESPONSE_BYTES + 1)
                     if (src.buffer.size > MAX_RESPONSE_BYTES) {
                         throw Exception("Server response too large (>1 MiB)")
@@ -60,12 +60,13 @@ class Nip96Uploader @Inject constructor(
                     src.readUtf8()
                 }
                 if (!response.isSuccessful) {
-                    val body = rawBody?.take(200) ?: ""
+                    val body = rawBody.take(200)
                     throw Exception("Upload failed: ${response.code} — $body")
                 }
-                val bodyStr = rawBody
-                    ?: throw Exception("Empty server response after HTTP ${response.code}")
-                val json = JSONObject(bodyStr)
+                if (rawBody.isEmpty()) {
+                    throw Exception("Empty server response after HTTP ${response.code}")
+                }
+                val json = JSONObject(rawBody)
 
                 // nostr.build v2: { data: [{ url: '...' }] }
                 val fromData = json.optJSONArray("data")

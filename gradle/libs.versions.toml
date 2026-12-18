@@ -2,7 +2,7 @@
 agp = "9.5.3"
 screenshot = "0.0.1-alpha16"
 kotlin = "2.4.21"
-ksp = "2.3.15"
+ksp = "2.3.16"
 hilt = "2.61"
 # FL-70 (audit 2026-09-21): era `2024.12.01`, ventun mesi dietro il catalogo, poi
 # fermo a `2026.06.01` (Compose 1.11) perché le 1.12 chiedono «Android Gradle
@@ -13,7 +13,7 @@ hilt = "2.61"
 # librerie Compose 1.12+/1.13 chiedono di compilare contro le API 37.1, da cui
 # `compileSdk = 37` + `compileSdkMinor = 1` nel build file. Un BOM più vecchio di
 # questo è una regressione, e `ComposeBomTest` la fa fallire.
-compose-bom = "2026.11.01"
+compose-bom = "2026.12.00"
 room = "2.8.5"
 # lifecycle 2.11, navigation 2.10 e hilt-navigation-compose 1.4 chiedono AGP 9.1:
 # adottati con la migrazione del 2026-12-04.
@@ -49,15 +49,14 @@ camerax = "1.7.0"
 coroutines = "1.11.0"
 # 2026-12-04: con AGP 9 e Kotlin 2.4 nessun tetto (prima era ferma alla 3.3.0,
 # perché la 3.4+ porta kotlin-stdlib 2.3/2.4 e la 3.6 Compose 1.12).
-coil = "3.6.3"
+coil = "3.7.0"
 gson = "2.15.0"
 hilt-navigation-compose = "1.4.0"
-activity-compose = "1.13.0"
+activity-compose = "1.13.1"
 datastore = "1.3.0"
-# 2026-12-01: 4.17 -> 4.20, stessa linea 4.x: dal changelog solo base SQLite e
-# correzioni, nessun cambio di formato del file. Va provata comunque su device:
-# e' l'unica dipendenza che i test JVM non esercitano davvero.
-sqlcipher = "4.20.0"
+# 2026-12-18: 4.20 -> 4.22, stessa linea 4.x: solo base SQLite e correzioni,
+# nessun cambio di formato del file.
+sqlcipher = "4.22.0"
 # FL-79 (audit 2026-09-21): libwebrtc precompilata, fork mantenuta da LiveKit e
 # flutter-webrtc. E' un AAR che porta dentro la libreria nativa: qui non si
 # compila dai sorgenti, quindi la provenienza non e' il codice, e' il BINARIO, e
@@ -77,20 +76,19 @@ sqlcipher = "4.20.0"
 # bumpa la versione e ci si dimentica il pin, o viceversa — il test
 # `LibwebrtcProvenienzaTest` fallisce. E' il suo unico scopo: impedire un bump
 # fatto a meta'.
-# 2026-12-01: 150.7871.01 -> .08, stessa milestone M150 (aggiornamenti del branch m150_release).
-webrtc = "150.7871.08"
+# 2026-12-18: 150.7871.08 -> .10, stessa milestone M150 (aggiornamenti del branch m150_release).
+webrtc = "150.7871.10"
 sqlite = "2.7.1"
-biometric = "1.1.0"
+biometric = "1.4.0"
 appcompat = "1.8.0"
-# Notifiche push (versione Play). 26.0.1 e non 26.0.2: la .2 e' uscita da meno di
-# due settimane quando e' stata scelta (2026-11-22).
-firebase-messaging = "26.0.1"
-# 4.5.0: la 4.6.0 era appena uscita. Serve `missingGoogleServicesStrategy`
-# (dalla 4.4.1) per la versione FOSS, che il google-services.json non ce l'ha.
-google-services = "4.5.0"
+# Notifiche push (versione Play).
+firebase-messaging = "26.0.3"
+# Serve `missingGoogleServicesStrategy` (dalla 4.4.1) per la versione FOSS, che
+# il google-services.json non ce l'ha.
+google-services = "4.6.0"
 # UnifiedPush (entrambe le versioni): sveglia tramite un distributore scelto
 # dall'utente (ntfy, Sunup...), senza Google.
-unifiedpush = "3.3.5"
+unifiedpush = "3.3.6"
 # Credential Manager (Passkey WebAuthn + PRF, interoperabili col sito flectos.com).
 # `credentials` e' AndroidX puro (tutte le varianti, nativo da Android 14+);
 # `credentials-play-services-auth` va SOLO in play / directPlay.

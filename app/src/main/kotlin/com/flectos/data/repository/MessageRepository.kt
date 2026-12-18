@@ -469,7 +469,7 @@ class MessageRepository @Inject constructor(
                 // Timer effimero (NIP-40): il peer ha impostato/cambiato la durata. Non è
                 // un messaggio da mostrare. Ordinato per created_at reale del rumor.
                 if (type == "ephemeral_timer") {
-                    val seconds = ((payload?.get("seconds") as? Double)?.toInt() ?: 0).coerceAtLeast(0)
+                    val seconds = ((payload["seconds"] as? Double)?.toInt() ?: 0).coerceAtLeast(0)
                     val peer = if (unwrapped.senderPubkey == pubHex)
                         (unwrapped.recipientPubkey ?: unwrapped.senderPubkey) else unwrapped.senderPubkey
                     ephemeralTimerRepository.setTimer(peer, seconds, unwrapped.createdAt)

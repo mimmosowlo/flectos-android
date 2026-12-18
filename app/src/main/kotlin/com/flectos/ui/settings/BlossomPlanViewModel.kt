@@ -67,7 +67,7 @@ class BlossomPlanViewModel @Inject constructor(
                     val bolt11 = res.payment?.bolt11
                     when {
                         bolt11 != null -> {
-                            _state.value = BlossomPlanState.Invoice(bolt11, res.payment?.amount_sat)
+                            _state.value = BlossomPlanState.Invoice(bolt11, res.payment.amount_sat)
                             startPolling(tier)
                         }
                         res.status == "active" -> _state.value = BlossomPlanState.Success

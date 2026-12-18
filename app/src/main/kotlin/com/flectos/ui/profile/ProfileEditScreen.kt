@@ -152,14 +152,14 @@ fun ProfileEditScreen(onBack: () -> Unit, viewModel: ProfileEditViewModel = hilt
                 )
             }
 
-            field(stringResource(R.string.profile_field_display_name), "display_name", fields, viewModel)
-            field(stringResource(R.string.profile_field_username), "name", fields, viewModel)
-            field(stringResource(R.string.profile_field_bio), "about", fields, viewModel, singleLine = false)
-            field(stringResource(R.string.profile_field_avatar_url), "picture", fields, viewModel)
-            field(stringResource(R.string.profile_field_banner_url), "banner", fields, viewModel)
-            field(stringResource(R.string.profile_field_nip05), "nip05", fields, viewModel)
-            field(stringResource(R.string.profile_field_lightning), "lud16", fields, viewModel)
-            field(
+            ProfileField(stringResource(R.string.profile_field_display_name), "display_name", fields, viewModel)
+            ProfileField(stringResource(R.string.profile_field_username), "name", fields, viewModel)
+            ProfileField(stringResource(R.string.profile_field_bio), "about", fields, viewModel, singleLine = false)
+            ProfileField(stringResource(R.string.profile_field_avatar_url), "picture", fields, viewModel)
+            ProfileField(stringResource(R.string.profile_field_banner_url), "banner", fields, viewModel)
+            ProfileField(stringResource(R.string.profile_field_nip05), "nip05", fields, viewModel)
+            ProfileField(stringResource(R.string.profile_field_lightning), "lud16", fields, viewModel)
+            ProfileField(
                 stringResource(R.string.profile_field_website),
                 "website",
                 fields,
@@ -171,7 +171,7 @@ fun ProfileEditScreen(onBack: () -> Unit, viewModel: ProfileEditViewModel = hilt
 }
 
 @Composable
-private fun field(
+private fun ProfileField(
     label: String,
     key: String,
     fields: Map<String, String>,

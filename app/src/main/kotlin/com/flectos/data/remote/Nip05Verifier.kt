@@ -85,7 +85,7 @@ class Nip05Verifier @Inject constructor() {
                     Log.d(TAG, "$nip05: HTTP ${response.code} (esito negativo definitivo)")
                     return@use false
                 }
-                val body = response.body ?: return@use false
+                val body = response.body
 
                 // Limite hard sulla taglia per evitare che un server malevolo
                 // riempia memoria con una risposta multi-MB.
@@ -144,7 +144,7 @@ class Nip05Verifier @Inject constructor() {
                     Log.w(TAG, "lookup $url: HTTP ${response.code}")
                     return@use null
                 }
-                val body = response.body ?: return@use null
+                val body = response.body
                 if (body.contentLength() > MAX_RESPONSE_BYTES) return@use null
                 val source = body.source()
                 source.request(MAX_RESPONSE_BYTES + 1)

@@ -99,7 +99,7 @@ fun CallOverlay(
     } else nomeVero
 
     var minimized by remember { mutableStateOf(false) }
-    var elapsedSeconds by remember { mutableStateOf(0L) }
+    var elapsedSeconds by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
 
     val inCorso = state.status == CallSession.State.OFFERING ||
         state.status == CallSession.State.CONNECTING ||

@@ -239,8 +239,10 @@ android {
             keepDebugSymbols += listOf(
                 "**/libandroidx.graphics.path.so",
                 "**/libdatastore_shared_counter.so",
+                "**/libimage_processing_util_jni.so",
                 "**/libjingle_peerconnection_so.so",
                 "**/libsqlcipher.so",
+                "**/libsurface_util_jni.so",
             )
         }
     }

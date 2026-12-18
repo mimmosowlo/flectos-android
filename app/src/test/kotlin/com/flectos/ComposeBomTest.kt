@@ -46,8 +46,8 @@ class ComposeBomTest {
         return m!!.groupValues[1]
     }
 
-    /** Il pavimento: il BOM adottato con la migrazione ad AGP 9 (2026-12-04). */
-    private val pavimento = "2026.11.01"
+    /** Il pavimento: il BOM adottato con la migrazione ad AGP 9 e successivi bump. */
+    private val pavimento = "2026.12.00"
 
     @Test
     fun `il Compose BOM non torna indietro sotto il pavimento`() {

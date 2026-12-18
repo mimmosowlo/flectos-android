@@ -164,7 +164,7 @@ class NostrWebSocketService : Service() {
         // Sveglia push (es. chiamata in arrivo): resta acceso solo per la finestra
         // necessaria e poi si ferma da solo, senza mai tornare START_STICKY.
         if (isWake && !keepsRunning) {
-            val isCallWake = intent?.getBooleanExtra(EXTRA_WAKE_CALL, false) == true
+            val isCallWake = intent.getBooleanExtra(EXTRA_WAKE_CALL, false)
             val window = if (isCallWake) WAKE_WINDOW_CALL_MS else WAKE_WINDOW_MS
             wakeStop?.cancel()
             wakeStop = scope.launch {

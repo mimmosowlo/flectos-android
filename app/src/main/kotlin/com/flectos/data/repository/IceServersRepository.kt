@@ -157,8 +157,8 @@ class IceServersRepository @Inject constructor(
                 .post(body.toRequestBody(JSON_MEDIA))
                 .build()
             httpClient.newCall(req).execute().use { res ->
-                val raw = res.body?.string()
-                if (!res.isSuccessful || raw.isNullOrBlank()) return@withContext null
+                val raw = res.body.string()
+                if (!res.isSuccessful || raw.isBlank()) return@withContext null
                 parseResponse(raw)
             }
         } catch (e: Exception) {

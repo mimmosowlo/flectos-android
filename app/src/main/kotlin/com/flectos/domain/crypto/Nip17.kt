@@ -803,7 +803,7 @@ class Nip17 @Inject constructor(
         tags.addAll(extraTags)
         val event = NostrEvent("", ephemeral.publicKeyHex, randomTimestamp(), 1059, tags, encrypted, "")
         val withId = event.copy(id = computeEventId(event))
-        return withId.copy(sig = signEvent(withId, ephemeral.privateKeyHex!!))
+        return withId.copy(sig = signEvent(withId, ephemeral.privateKeyHex))
     }
 
     // ── Accessori per il modulo (usati da domain/calls) ───────────────────────

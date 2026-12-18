@@ -779,7 +779,7 @@ class DriveRepository @Inject constructor(
         val mime = msg.mediaMime ?: mimeByType(msg.mediaType)
         val encrypted = msg.mediaHash != null && msg.mediaKey != null && msg.mediaNonce != null
         val chat = if (encrypted)
-            ChatBlobRef(serverFromUrl(url), msg.mediaHash!!, msg.mediaKey, msg.mediaNonce, 0, url)
+            ChatBlobRef(serverFromUrl(url), msg.mediaHash, msg.mediaKey, msg.mediaNonce, 0, url)
         else
             ChatBlobRef(serverFromUrl(url), "", null, null, 0, url)
         return DriveEntry(

@@ -115,7 +115,7 @@ class SignedHttpTransport internal constructor(
                 // body, not only the wait for response headers. Always close it,
                 // including responses delivered after cancellation.
                 try {
-                    val payload = response.use { Payload(it.code, it.isSuccessful, it.body?.string()) }
+                    val payload = response.use { Payload(it.code, it.isSuccessful, it.body.string()) }
                     continuation.resume(payload)
                 } catch (e: Exception) {
                     continuation.resumeWithException(e)

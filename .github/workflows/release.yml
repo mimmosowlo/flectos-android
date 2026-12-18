@@ -125,9 +125,16 @@ jobs:
           printf 'version_code=%s\n' "$VERSION_CODE" >> "$GITHUB_OUTPUT"
 
       # I test girano PRIMA di firmare: una release non deve poter uscire con la
-      # suite rossa. Sono gli stessi test che `build-check` esegue sui push.
+      # suite rossa. Sono gli stessi 3 flavor che `build-check` esegue sui push
+      # (coprono tutti i sourceSet: main, play, foss, direct, store + debug/release).
       - name: Test
-        run: ./gradlew test --no-daemon --build-cache
+        run: |
+          ./gradlew \
+            testDirectPlayReleaseUnitTest \
+            testFossReleaseUnitTest \
+            testFossDebugUnitTest \
+            --no-daemon \
+            --build-cache
 
       - name: Build release APK
         env:

@@ -16,8 +16,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
@@ -60,7 +61,7 @@ fun LoginScreen(
     val keyboardController = LocalSoftwareKeyboardController.current
     val context = LocalContext.current
 
-    var nsecInput by remember { mutableStateOf("") }
+    val nsecState = rememberTextFieldState()
     var nsecVisible by remember { mutableStateOf(false) }
     var showImportField by remember { mutableStateOf(false) }
     var showRemoteSigner by remember { mutableStateOf(false) }
@@ -181,15 +182,14 @@ fun LoginScreen(
 
             AnimatedVisibility(visible = showImportField) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = nsecInput,
-                        onValueChange = { nsecInput = it },
+                    OutlinedSecureTextField(
+                        state = nsecState,
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text(stringResource(R.string.auth_import_label)) },
-                        visualTransformation = if (nsecVisible)
-                            VisualTransformation.None
+                        textObfuscationMode = if (nsecVisible)
+                            TextObfuscationMode.Visible
                         else
-                            PasswordVisualTransformation(),
+                            TextObfuscationMode.Hidden,
                         trailingIcon = {
                             IconButton(onClick = { nsecVisible = !nsecVisible }) {
                                 Icon(
@@ -208,21 +208,19 @@ fun LoginScreen(
                             keyboardType = KeyboardType.Password,
                             imeAction = ImeAction.Done
                         ),
-                        keyboardActions = KeyboardActions(
-                            onDone = {
-                                keyboardController?.hide()
-                                if (nsecInput.isNotBlank()) viewModel.importKey(nsecInput)
-                            }
-                        ),
-                        singleLine = true
+                        onKeyboardAction = {
+                            keyboardController?.hide()
+                            val nsec = nsecState.text.toString()
+                            if (nsec.isNotBlank()) viewModel.importKey(nsec)
+                        },
                     )
                     BrandButton(
                         onClick = {
                             keyboardController?.hide()
-                            viewModel.importKey(nsecInput)
+                            viewModel.importKey(nsecState.text.toString())
                         },
                         modifier = Modifier.fillMaxWidth(),
-                        enabled = nsecInput.isNotBlank() && uiState !is LoginUiState.Loading
+                        enabled = nsecState.text.isNotBlank() && uiState !is LoginUiState.Loading
                     ) {
                         Text(stringResource(R.string.common_sign_in))
                     }

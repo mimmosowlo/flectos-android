@@ -168,7 +168,7 @@ class PushRegistrar @Inject constructor(
          */
         internal fun planRegistration(current: PushRegistration?, pubkey: String?, desiredEndpoint: String?, fingerprint: String): Plan {
             val stale = current != null && (pubkey == null || current.pubkey != pubkey || current.endpoint != desiredEndpoint)
-            val delete = if (stale && current!!.pubkey == pubkey) current else null
+            val delete = if (stale && current.pubkey == pubkey) current else null
             val upToDate = current != null && !stale && current.fingerprint == fingerprint
             val post = pubkey != null && desiredEndpoint != null && !upToDate
             return Plan(delete, stale, post)

@@ -129,7 +129,7 @@ fun ConversationListScreen(
 
     var searchActive by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
-    var activeFilter by remember { mutableStateOf(0) } // 0 = tutte, 1 = non lette, 2 = gruppi
+    var activeFilter by remember { mutableIntStateOf(0) } // 0 = tutte, 1 = non lette, 2 = gruppi
     val searchFocusRequester = remember { FocusRequester() }
 
     val unreadChatsCount by remember(conversations, groups) {

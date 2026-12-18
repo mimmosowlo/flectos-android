@@ -147,7 +147,7 @@ class LibwebrtcProvenienzaTest {
         )
         assertTrue(
             "il commento non dice che la versione segue la milestone Chromium: senza, " +
-                "`150.7871.08` resta un numero e non si sa quale upstream si sta eseguendo " +
+                "`150.7871.10` resta un numero e non si sa quale upstream si sta eseguendo " +
                 "quando esce una CVE di WebRTC.",
             contesto.contains("milestone") && contesto.contains("Chromium"),
         )
@@ -194,11 +194,12 @@ class LibwebrtcProvenienzaTest {
                 "tutto il finding.",
             readme.contains("prebuilt") && readme.contains("AAR"),
         )
+        val v = versione("webrtc")
         assertTrue(
-            "il README non dice che la versione segue la milestone Chromium (150.7871.08 = M150): " +
+            "il README non dice che la versione segue la milestone Chromium ($v = M150): " +
                 "e' il legame con l'upstream, ed e' l'unico modo di risalire da una CVE di WebRTC " +
                 "a questa build.",
-            readme.contains("150.7871.08") && readme.contains("M150") && readme.contains("milestone"),
+            readme.contains(v) && readme.contains("M150") && readme.contains("milestone"),
         )
 
         // 2. I canali di advisory, con gli URL esatti. `webrtc-sdk/webrtc` NON

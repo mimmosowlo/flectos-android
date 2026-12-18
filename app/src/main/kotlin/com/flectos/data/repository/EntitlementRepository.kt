@@ -91,8 +91,8 @@ class EntitlementRepository @Inject constructor(
             .url("$BASE/api/entitlement/tiers?service=${enc(service)}")
             .header("Accept", "application/json").get().build()
         okHttpClient.newCall(req).execute().use { res ->
-            val raw = res.body?.string()
-            if (!res.isSuccessful || raw.isNullOrBlank())
+            val raw = res.body.string()
+            if (!res.isSuccessful || raw.isBlank())
                 throw EntitlementException("Catalogo non disponibile (HTTP ${res.code})", res.code)
             gson.fromJson(raw, TiersResponse::class.java).tiers
         }
@@ -104,8 +104,8 @@ class EntitlementRepository @Inject constructor(
             .url("$BASE/api/entitlement/tiers?service=blossom")
             .header("Accept", "application/json").get().build()
         okHttpClient.newCall(req).execute().use { res ->
-            val raw = res.body?.string()
-            if (!res.isSuccessful || raw.isNullOrBlank())
+            val raw = res.body.string()
+            if (!res.isSuccessful || raw.isBlank())
                 throw EntitlementException("Catalogo non disponibile (HTTP ${res.code})", res.code)
             val r = gson.fromJson(raw, TiersResponse::class.java)
             BlossomCatalog(r.tiers, r.pricing)

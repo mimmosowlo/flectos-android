@@ -106,7 +106,7 @@ class CallDeviceLocks @Inject constructor(
      * all'orecchio il sensore spegne lo schermo evitando tocchi accidentali con
      * la guancia su Muto o Riaggancia.
      */
-    @SuppressLint("WakelockTimeout")
+    @SuppressLint("WakelockTimeout", "Wakelock")
     fun setProximityEnabled(enabled: Boolean) {
         if (enabled) {
             if (prossimitaAttiva) return

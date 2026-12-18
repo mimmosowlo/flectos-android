@@ -129,7 +129,7 @@ class AccountDataRepository @Inject constructor(
             .post(body.toRequestBody(JSON_MEDIA))
             .build()
         okHttpClient.newCall(req).execute().use { res ->
-            val raw = res.body?.string()
+            val raw = res.body.string()
             if (!res.isSuccessful) {
                 throw AccountDataException(
                     CodiciApi.messaggio(context, raw)
@@ -137,10 +137,13 @@ class AccountDataRepository @Inject constructor(
                     res.code,
                 )
             }
-            return raw ?: throw AccountDataException(
-                context.getString(R.string.nip05_error_empty_response, res.code),
-                res.code,
-            )
+            if (raw.isEmpty()) {
+                throw AccountDataException(
+                    context.getString(R.string.nip05_error_empty_response, res.code),
+                    res.code,
+                )
+            }
+            return raw
         }
     }
 

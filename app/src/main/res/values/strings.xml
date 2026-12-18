@@ -1088,12 +1088,12 @@
     <string name="update_action_install">Install update</string>
     <string name="update_permission_hint">To install beta updates directly, allow “Install unknown apps” for Flectos once, then tap Install.</string>
     <string name="update_action_open_permission">Allow install</string>
-    <string name="update_error_network">Could not reach flectos.com. Check your connection and retry.</string>
-    <string name="update_error_server">Update server returned an error</string>
-    <string name="update_error_invalid_manifest">Invalid update manifest received.</string>
-    <string name="update_error_checksum">SHA-256 verification failed. The downloaded file was discarded.</string>
-    <string name="update_error_storage">Could not prepare the downloaded update file.</string>
-    <string name="update_error_install_launch">Could not open the Android installer.</string>
+    <string name="update_error_network" tools:ignore="UnusedResources">Could not reach flectos.com. Check your connection and retry.</string>
+    <string name="update_error_server" tools:ignore="UnusedResources">Update server returned an error</string>
+    <string name="update_error_invalid_manifest" tools:ignore="UnusedResources">Invalid update manifest received.</string>
+    <string name="update_error_checksum" tools:ignore="UnusedResources">SHA-256 verification failed. The downloaded file was discarded.</string>
+    <string name="update_error_storage" tools:ignore="UnusedResources">Could not prepare the downloaded update file.</string>
+    <string name="update_error_install_launch" tools:ignore="UnusedResources">Could not open the Android installer.</string>
 
     <!-- ── Saved Messages (note to self) ────────────────────────────────── -->
     <string name="saved_messages_title">Saved Messages</string>
