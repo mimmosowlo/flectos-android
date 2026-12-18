@@ -328,6 +328,27 @@ internal val MIGRATION_21_22 = object : Migration(21, 22) {
     }
 }
 
+// Storico locale delle chiamate 1:1 (parita' web tabella `calls` in Dexie).
+internal val MIGRATION_22_23 = object : Migration(22, 23) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `calls` (" +
+                "`callId` TEXT NOT NULL, " +
+                "`conversationId` TEXT NOT NULL, " +
+                "`peerPubkey` TEXT NOT NULL, " +
+                "`direction` TEXT NOT NULL, " +
+                "`outcome` TEXT NOT NULL, " +
+                "`media` TEXT NOT NULL, " +
+                "`startedAt` INTEGER NOT NULL, " +
+                "`durationSec` INTEGER NOT NULL, " +
+                "`relayUsed` INTEGER NOT NULL, " +
+                "`addressExposed` INTEGER NOT NULL, " +
+                "PRIMARY KEY(`callId`))"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_calls_conversationId_startedAt` ON `calls` (`conversationId`, `startedAt`)")
+    }
+}
+
 @Module
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
@@ -420,7 +441,7 @@ object DatabaseModule {
         val factory = SupportOpenHelperFactory(passphrase, null, false)
         val db = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
             .openHelperFactory(factory)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23)
             // SECURITY: NON usare fallbackToDestructiveMigration — cancellerebbe
             // silenziosamente tutti i messaggi in caso di migrazione mancante.
             .build()
@@ -441,6 +462,9 @@ object DatabaseModule {
 
     @Provides
     fun provideOutboxDao(holder: DatabaseHolder): com.flectos.data.local.OutboxDao = holder.get().outboxDao()
+
+    @Provides
+    fun provideCallHistoryDao(holder: DatabaseHolder): com.flectos.data.local.CallHistoryDao = holder.get().callHistoryDao()
 
     @Provides
     fun provideContactDao(holder: DatabaseHolder): ContactDao = holder.get().contactDao()

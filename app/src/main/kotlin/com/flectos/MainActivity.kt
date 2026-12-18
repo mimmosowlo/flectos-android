@@ -76,6 +76,7 @@ class MainActivity : AppCompatActivity() {
     @Inject lateinit var biometricKeyManager: BiometricKeyManager
     @Inject lateinit var pushController: com.flectos.data.push.PushController
     @Inject lateinit var notificationHelper: NotificationHelper
+    @Inject lateinit var callNotifier: com.flectos.data.notifications.CallNotifier
     @Inject lateinit var databaseHolder: DatabaseHolder
     @Inject lateinit var relaySession: com.flectos.data.remote.RelaySession
     @Inject lateinit var callManager: com.flectos.domain.calls.CallManager
@@ -763,6 +764,7 @@ class MainActivity : AppCompatActivity() {
     private fun riprendiRelay() {
         relaySession.onForeground()
         notificationHelper.cancelWakeNotification()
+        callNotifier.cancelLockedIncomingCall()
         // Al primo avvio il DB non e' ancora aperto: il servizio lo allinea startRelays.
         // In modalita' Google / UnifiedPush / Spente ferma subito eventuali servizi
         // residui o finestre di sveglia rimaste aperte.

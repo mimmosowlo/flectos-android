@@ -6,10 +6,13 @@ import android.os.SystemClock
 import android.util.Log
 import com.flectos.data.local.BackgroundDbOpener
 import com.flectos.data.notifications.AppStateTracker
+import com.flectos.data.notifications.CallNotifier
 import com.flectos.data.notifications.NotificationHelper
 import com.flectos.data.remote.NostrWebSocketClient
 import com.flectos.data.remote.NostrWebSocketService
 import com.flectos.data.remote.RelaySession
+import com.flectos.domain.calls.CallManager
+import com.flectos.domain.calls.CallSession
 import com.flectos.domain.crypto.KeyManager
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -75,6 +78,8 @@ class PushWakeHandler @Inject constructor(
     private val appState: AppStateTracker,
     private val dbOpener: BackgroundDbOpener,
     private val notificationHelper: NotificationHelper,
+    private val callNotifier: CallNotifier,
+    private val callManager: CallManager,
     private val relaySession: RelaySession,
     private val wsClient: NostrWebSocketClient,
 ) {
@@ -89,20 +94,49 @@ class PushWakeHandler @Inject constructor(
         if (appState.isForeground) return
 
         if (!dbOpener.openIfAllowed()) {
-            Log.d(TAG, "sveglia con database chiuso: notifica generica")
-            notificationHelper.showWakeNotification()
+            Log.d(TAG, "sveglia con database chiuso (isCall=$isCall): notifica di risveglio")
+            if (isCall) callNotifier.showLockedIncomingCall() else notificationHelper.showWakeNotification()
             return
         }
 
         if (isCall) {
             relaySession.wakeForPush()
             if (!NostrWebSocketService.wake(context, isCall = true)) {
-                notificationHelper.showWakeNotification()
+                waitForCallInPlace()
             }
             return
         }
 
         syncMessageInPlace()
+    }
+
+    /**
+     * Se Android 14-16 nega l'avvio del foreground service dataSync sulla
+     * sveglia di chiamata, tiene acceso il processore con un breve wake-lock
+     * dentro la finestra del servizio push finche' il 21059 non arriva
+     * (innescando CallCoordinator -> squillo) o scade il timeout.
+     */
+    private suspend fun waitForCallInPlace() {
+        val wakeLock = runCatching {
+            context.getSystemService(PowerManager::class.java)
+                ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "flectos:push_call_wake")
+                ?.apply { acquire(PushWakePolicy.MAX_SYNC_MS + 3_000L) }
+        }.getOrNull()
+        try {
+            val startMs = SystemClock.elapsedRealtime()
+            while (SystemClock.elapsedRealtime() - startMs < PushWakePolicy.MAX_SYNC_MS) {
+                if (appState.isForeground) return
+                val st = callManager.state.value.status
+                if (st != CallSession.State.IDLE && st != CallSession.State.ENDED) {
+                    Log.d(TAG, "chiamata in arrivo agganciata senza FGS in ${SystemClock.elapsedRealtime() - startMs}ms")
+                    return
+                }
+                delay(POLL_STEP_MS)
+            }
+            callNotifier.showLockedIncomingCall()
+        } finally {
+            runCatching { if (wakeLock?.isHeld == true) wakeLock.release() }
+        }
     }
 
     private suspend fun syncMessageInPlace() {
@@ -132,6 +166,16 @@ class PushWakeHandler @Inject constructor(
             var firstNotifiedElapsed: Long? = null
             while (true) {
                 if (appState.isForeground) return
+                // UnifiedPush arriva sempre con isCall=false (payload Web Push vuoto):
+                // se durante la finestra di sync entra una chiamata (21059), promuove
+                // subito a sveglia chiamata cosi' il processo non viene congelato a
+                // meta' squillo e non compare il fallback "Hai nuovi messaggi".
+                val callSt = callManager.state.value.status
+                if (callSt != CallSession.State.IDLE && callSt != CallSession.State.ENDED) {
+                    Log.d(TAG, "chiamata entrata durante sveglia push: promuovo finestra chiamata")
+                    NostrWebSocketService.wake(context, isCall = true)
+                    return
+                }
                 val elapsed = SystemClock.elapsedRealtime() - startMs
                 val notified = notificationHelper.messageNotificationCount > notifiedBefore
                 if (notified && firstNotifiedElapsed == null) {

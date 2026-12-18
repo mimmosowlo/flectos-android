@@ -30,6 +30,8 @@ import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Inbox
@@ -1222,6 +1224,112 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = PostureColors.bar(),
                             )
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                        var showTurnForm by remember { mutableStateOf(false) }
+                        var turnUrlInput by remember(callSettings.turnUrl) { mutableStateOf(callSettings.turnUrl) }
+                        var turnUserInput by remember(callSettings.turnUsername) { mutableStateOf(callSettings.turnUsername) }
+                        var turnCredInput by remember(callSettings.turnCredential) { mutableStateOf(callSettings.turnCredential) }
+                        var turnError by remember { mutableStateOf(false) }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showTurnForm = !showTurnForm }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    stringResource(R.string.settings_calls_turn_title),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                Text(
+                                    callSettings.turnUrl.ifBlank { stringResource(R.string.settings_calls_turn_none) },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Icon(
+                                imageVector = if (showTurnForm) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+
+                        if (showTurnForm) {
+                            OutlinedTextField(
+                                value = turnUrlInput,
+                                onValueChange = { turnUrlInput = it; turnError = false },
+                                label = { Text(stringResource(R.string.settings_calls_turn_url_label)) },
+                                placeholder = { Text("turns:turn.example.com:5349") },
+                                singleLine = true,
+                                isError = turnError,
+                                supportingText = if (turnError) {
+                                    { Text(stringResource(R.string.settings_calls_turn_invalid)) }
+                                } else null,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            OutlinedTextField(
+                                value = turnUserInput,
+                                onValueChange = { turnUserInput = it },
+                                label = { Text(stringResource(R.string.settings_calls_turn_user_label)) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            OutlinedTextField(
+                                value = turnCredInput,
+                                onValueChange = { turnCredInput = it },
+                                label = { Text(stringResource(R.string.settings_calls_turn_pass_label)) },
+                                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Text(
+                                stringResource(R.string.settings_calls_turn_note),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                if (callSettings.turnUrl.isNotBlank()) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            turnUrlInput = ""
+                                            turnUserInput = ""
+                                            turnCredInput = ""
+                                            turnError = false
+                                            viewModel.saveCustomTurn("", "", "")
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Text(stringResource(R.string.common_remove))
+                                    }
+                                }
+                                Button(
+                                    onClick = {
+                                        val clean = turnUrlInput.trim()
+                                        if (clean.isNotEmpty() && !com.flectos.data.repository.IceServersRepository.isRelayUrl(clean)) {
+                                            turnError = true
+                                        } else {
+                                            turnError = false
+                                            viewModel.saveCustomTurn(clean, turnUserInput, turnCredInput)
+                                            showTurnForm = false
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text(stringResource(R.string.common_save))
+                                }
+                            }
                         }
                     }
                 }

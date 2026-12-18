@@ -61,6 +61,7 @@ class ChatViewModel @Inject constructor(
     private val ephemeralTimerRepository: com.flectos.data.repository.EphemeralTimerRepository,
     private val savedContactRepository: com.flectos.data.repository.SavedContactRepository,
     private val messageDao: com.flectos.data.local.MessageDao,
+    private val callHistoryDao: com.flectos.data.local.CallHistoryDao,
     private val outbox: com.flectos.data.repository.OutboxRepository,
 ) : ViewModel() {
 
@@ -109,6 +110,16 @@ class ChatViewModel @Inject constructor(
     fun resumeHistoryFollowing() = historyController.resumeFollowing()
     fun pauseHistoryFollowing() = historyController.pauseFollowing()
     fun jumpToMessage(wireId: String) = historyController.jump(wireId)
+
+    val callHistory: StateFlow<List<com.flectos.data.local.entities.CallRecordEntity>> =
+        callHistoryDao.observeForConversation(contactPubkey)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    suspend fun searchInConversation(query: String): List<MessageEntity> {
+        val q = query.trim()
+        if (q.isEmpty()) return emptyList()
+        return messageDao.searchInConversation(contactPubkey, q)
+    }
 
     suspend fun loadConversationMedia(): List<MessageEntity> {
         val owner = keyManager.getPublicKeyHex().orEmpty()

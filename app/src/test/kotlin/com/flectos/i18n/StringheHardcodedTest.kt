@@ -91,6 +91,7 @@ class StringheHardcodedTest {
         "com/flectos/ui/chat/ChatScreen.kt" to setOf("video"),
         "com/flectos/ui/chat/ChatMediaContent.kt" to setOf("video"),
         "com/flectos/ui/chat/ChatMediaGallerySheet.kt" to setOf("video"),
+        "com/flectos/data/local/entities/CallRecordEntity.kt" to setOf("video"),
         "com/flectos/ui/chat/AttachmentPicker.kt" to setOf("video/*"),
         // Id interni delle esposizioni di privacy: valori di una lista, non
         // etichette. Le etichette sono `labelRes` (risorse).

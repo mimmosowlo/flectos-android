@@ -2,9 +2,11 @@ package com.flectos.domain.calls
 
 import android.util.Log
 import com.flectos.data.local.BlockedDao
+import com.flectos.data.local.CallHistoryDao
 import com.flectos.data.local.CallSettingsRepository
 import com.flectos.data.local.CallsAllowFrom
 import com.flectos.data.local.SavedContactDao
+import com.flectos.data.local.entities.CallRecordEntity
 import com.flectos.data.repository.CallSignalingRepository
 import com.flectos.data.repository.IceServersRepository
 import com.flectos.domain.crypto.KeyManager
@@ -53,6 +55,7 @@ class CallManager @Inject constructor(
     // partirebbe alla costruzione di questo singleton — cioè prima dello sblocco.
     private val blockedDao: dagger.Lazy<BlockedDao>,
     private val savedContactDao: dagger.Lazy<SavedContactDao>,
+    private val callHistoryDao: dagger.Lazy<CallHistoryDao>,
     private val ringBudget: com.flectos.data.repository.RingBudgetRepository,
 ) {
 
@@ -160,6 +163,7 @@ class CallManager @Inject constructor(
      * chiuderebbe da solo la chiamata che sta accettando.
      */
     private var announcedByUs: String? = null
+    @Volatile private var startedAtSec: Long = 0L
 
     init {
         signaling.signals
@@ -215,6 +219,7 @@ class CallManager @Inject constructor(
         // comunque subito, ma answer, candidate e hangup troveranno la cache
         // calda e passeranno anche dalla sua inbox.
         signaling.warmPeerRelays(peerPubkey)
+        startedAtSec = System.currentTimeMillis() / 1000L
         // Stato iniziale PRIMA di startOutgoing: durante openMedia la sessione
         // emette onRelayDecided e (se video) onVideoStateChange. Sovrascrivere
         // _state con un nuovo UiState() DOPO startOutgoing azzerava relayActive
@@ -540,6 +545,7 @@ class CallManager @Inject constructor(
             // Vale anche per chi riceve: la nostra answer e i nostri candidate
             // devono poter passare dall'inbox di chi ci ha chiamato.
             signaling.warmPeerRelays(signal.senderPubkey)
+            startedAtSec = System.currentTimeMillis() / 1000L
             // Videochiamata in arrivo con il video spento in Impostazioni: si
             // risponde come chiamata vocale invece di rifiutare. Rifiutare
             // punirebbe chi chiama per una preferenza nostra; così la chiamata si
@@ -677,8 +683,24 @@ class CallManager @Inject constructor(
                 // errori si vedono.
                 _state.value = UiState(error = _state.value.error)
                 _events.tryEmit(Event.Ended(info, peerPubkey, direction))
-                // TODO storico: manca la tabella Room gemella della `calls` in
-                // Dexie. Tabella LOCALE, fuori dal backup, come sul web.
+                val started = startedAtSec.takeIf { it > 0L } ?: (System.currentTimeMillis() / 1000L)
+                val record = CallRecordEntity(
+                    callId = info.callId,
+                    conversationId = peerPubkey,
+                    peerPubkey = peerPubkey,
+                    direction = if (direction == CallSession.Direction.OUT) CallRecordEntity.DIR_OUT else CallRecordEntity.DIR_IN,
+                    outcome = CallRecordEntity.outcomeFor(direction, info.reason, info.answered),
+                    media = if (info.videoEverActive || callType == NipAC.CallType.VIDEO) {
+                        CallRecordEntity.MEDIA_VIDEO
+                    } else {
+                        CallRecordEntity.MEDIA_VOICE
+                    },
+                    startedAt = started,
+                    durationSec = info.durationSec,
+                    relayUsed = info.relayUsed,
+                    addressExposed = info.addressExposed,
+                )
+                scope.launch { runCatching { callHistoryDao.get().upsert(record) } }
             }
         }
 

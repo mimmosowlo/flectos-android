@@ -1,6 +1,7 @@
 package com.flectos.data.repository
 
 import com.flectos.data.local.BlockedDao
+import com.flectos.data.local.CallHistoryDao
 import com.flectos.data.local.ContactDao
 import com.flectos.data.local.DeletedMessageDao
 import com.flectos.data.local.HiddenMessageDao
@@ -31,6 +32,7 @@ import javax.inject.Singleton
 class MessageRepository @Inject constructor(
     private val wsClient: NostrWebSocketClient,
     private val messageDao: MessageDao,
+    private val callHistoryDao: CallHistoryDao,
     private val profileDao: ProfileDao,
     private val contactDao: ContactDao,
     private val blockedDao: BlockedDao,
@@ -139,6 +141,7 @@ class MessageRepository @Inject constructor(
     suspend fun deleteConversation(contactPubkey: String) {
         messageDao.deleteConversation(contactPubkey)
         outboxDao.deleteConversation(contactPubkey)
+        callHistoryDao.deleteConversation(contactPubkey)
     }
 
     /**

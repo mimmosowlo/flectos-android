@@ -481,6 +481,14 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { callSettingsRepository.setForceRelay(v) }
     }
 
+    fun saveCustomTurn(url: String, username: String, credential: String) {
+        viewModelScope.launch {
+            callSettingsRepository.setTurnOverride(url, username, credential)
+            iceServersRepository.clearCache()
+            refreshRelayAvailability()
+        }
+    }
+
     val showExternalAvatars: StateFlow<Boolean> = relayRepository.showExternalAvatars
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 

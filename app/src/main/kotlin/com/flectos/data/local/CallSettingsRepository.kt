@@ -57,6 +57,10 @@ data class CallSettings(
     val forceRelay: Boolean = false,
     /** Relay automatico verso chi non è in rubrica. */
     val relayStrangers: Boolean = true,
+    /** Override TURN self-hosted / di terzi (parita' web turnOverrideStore). */
+    val turnUrl: String = "",
+    val turnUsername: String = "",
+    val turnCredential: String = "",
 )
 
 @Singleton
@@ -71,6 +75,9 @@ class CallSettingsRepository @Inject constructor(
             allowFrom = if (p[ALLOW_FROM] == CallsAllowFrom.EVERYONE.name) CallsAllowFrom.EVERYONE else CallsAllowFrom.CONTACTS,
             forceRelay = p[FORCE_RELAY] ?: false,
             relayStrangers = p[RELAY_STRANGERS] ?: true,
+            turnUrl = p[TURN_URL].orEmpty(),
+            turnUsername = p[TURN_USER].orEmpty(),
+            turnCredential = p[TURN_CRED].orEmpty(),
         )
     }
 
@@ -113,11 +120,30 @@ class CallSettingsRepository @Inject constructor(
         context.callSettingsDataStore.edit { it[RELAY_STRANGERS] = v }
     }
 
+    /** Salva (o rimuove se url vuoto) il server TURN personalizzato dell'utente. */
+    suspend fun setTurnOverride(url: String, username: String, credential: String) {
+        val cleanUrl = url.trim()
+        context.callSettingsDataStore.edit {
+            if (cleanUrl.isEmpty()) {
+                it.remove(TURN_URL)
+                it.remove(TURN_USER)
+                it.remove(TURN_CRED)
+            } else {
+                it[TURN_URL] = cleanUrl
+                it[TURN_USER] = username.trim()
+                it[TURN_CRED] = credential.trim()
+            }
+        }
+    }
+
     private companion object {
         val ENABLED = booleanPreferencesKey("calls_enabled")
         val VIDEO = booleanPreferencesKey("video_calls_enabled")
         val ALLOW_FROM = stringPreferencesKey("calls_allow_from")
         val FORCE_RELAY = booleanPreferencesKey("calls_force_relay")
         val RELAY_STRANGERS = booleanPreferencesKey("calls_relay_strangers")
+        val TURN_URL = stringPreferencesKey("calls_turn_url")
+        val TURN_USER = stringPreferencesKey("calls_turn_username")
+        val TURN_CRED = stringPreferencesKey("calls_turn_credential")
     }
 }

@@ -2,6 +2,7 @@ package com.flectos.data.repository
 
 import android.util.Base64
 import android.util.Log
+import com.flectos.data.local.CallSettingsRepository
 import com.flectos.domain.crypto.KeyManager
 import com.flectos.domain.crypto.Nip17
 import com.flectos.domain.model.NostrEvent
@@ -38,6 +39,7 @@ class IceServersRepository @Inject constructor(
     private val okHttpClient: OkHttpClient,
     private val nip17: Nip17,
     private val keyManager: KeyManager,
+    private val callSettingsRepository: CallSettingsRepository,
 ) {
 
     /** Perché il TURN non è disponibile. Serve alla UI per proporre l'acquisto
@@ -55,7 +57,7 @@ class IceServersRepository @Inject constructor(
         }
     }
 
-    enum class Source { FLECTOS, STUN_ONLY }
+    enum class Source { OVERRIDE, FLECTOS, STUN_ONLY }
 
     data class IceConfig(
         val iceServers: List<PeerConnection.IceServer>,
@@ -97,12 +99,36 @@ class IceServersRepository @Inject constructor(
     suspend fun resolve(force: Boolean = false): IceConfig {
         val cached = cache
         if (!force && cached != null && System.currentTimeMillis() < cached.expiresAtMs) return cached
-        // TODO parità: manca l'override del TURN dell'utente (self-host o servizio
-        // terzo), che sul web ha la precedenza e non tocca la rete. Arriva con le
-        // impostazioni delle chiamate; l'aggancio va qui, prima della richiesta.
+        // Override dell'utente (self-host o servizio terzo): ha precedenza su
+        // Flectos e non tocca la rete (parita' web iceServers.ts).
+        val override = overrideConfig()
+        if (override != null) {
+            cache = override
+            return override
+        }
         val risolta = fetchFlectosTurn() ?: stunOnly(Reason.OFFLINE)
         cache = risolta
         return risolta
+    }
+
+    private suspend fun overrideConfig(): IceConfig? {
+        val s = runCatching { callSettingsRepository.current() }.getOrNull() ?: return null
+        val url = s.turnUrl.trim()
+        if (!isRelayUrl(url)) return null
+        val turnBuilder = PeerConnection.IceServer.builder(url)
+        if (s.turnUsername.isNotBlank()) turnBuilder.setUsername(s.turnUsername.trim())
+        if (s.turnCredential.isNotBlank()) turnBuilder.setPassword(s.turnCredential.trim())
+        val servers = listOf(
+            PeerConnection.IceServer.builder(STUN_LADDER[0]).createIceServer(),
+            turnBuilder.createIceServer(),
+        )
+        return IceConfig(
+            iceServers = servers,
+            hasRelay = true,
+            source = Source.OVERRIDE,
+            reason = null,
+            expiresAtMs = System.currentTimeMillis() + OVERRIDE_TTL_MS,
+        )
     }
 
     /** Configurazione gia' in cache se ancora valida, senza toccare la rete. */
@@ -268,6 +294,7 @@ class IceServersRepository @Inject constructor(
         // Senza TURN si riprova presto: l'utente può aver appena attivato
         // l'entitlement o essere rientrato online.
         private const val STUN_ONLY_RETRY_MS = 5 * 60_000L
+        private const val OVERRIDE_TTL_MS = 60 * 60_000L
 
         private val JSON_MEDIA = "application/json".toMediaType()
 

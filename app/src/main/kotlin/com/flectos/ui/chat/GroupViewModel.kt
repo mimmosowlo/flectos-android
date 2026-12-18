@@ -94,6 +94,13 @@ class GroupViewModel @Inject constructor(
     fun pauseHistoryFollowing() = historyController.pauseFollowing()
     fun jumpToMessage(wireId: String) = historyController.jump(wireId)
 
+    suspend fun searchInConversation(query: String): List<MessageEntity> {
+        val groupId = _activeGroupId.value ?: return emptyList()
+        val q = query.trim()
+        if (q.isEmpty()) return emptyList()
+        return messageDao.searchInConversation(groupId, q)
+    }
+
     suspend fun loadConversationMedia(): List<MessageEntity> {
         val groupId = _activeGroupId.value ?: return emptyList()
         val owner = keyManager.getPublicKeyHex().orEmpty()

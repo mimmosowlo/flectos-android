@@ -78,6 +78,7 @@ class CallNotifier @Inject constructor(
      * heads-up: si vede comunque, semplicemente non si apre da sola.
      */
     fun showIncoming(peerName: String, video: Boolean, acceptToken: String) {
+        cancelLockedIncomingCall()
         val n = NotificationCompat.Builder(context, CHANNEL_CALLS)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(
@@ -123,6 +124,32 @@ class CallNotifier @Inject constructor(
 
     fun cancelIncoming() {
         NotificationManagerCompat.from(context).cancel(INCOMING_ID)
+        cancelLockedIncomingCall()
+    }
+
+    /**
+     * Avviso ad alta priorita' quando una sveglia push di chiamata arriva ma il
+     * database e' bloccato dalla biometrica (o il servizio foreground e' stato
+     * negato): evita di degradare una chiamata in arrivo a un silenzioso
+     * "Hai nuovi messaggi".
+     */
+    fun showLockedIncomingCall() {
+        ensureChannel()
+        val n = NotificationCompat.Builder(context, CHANNEL_CALLS)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(context.getString(R.string.notif_call_incoming))
+            .setContentText(context.getString(R.string.notif_call_locked_body))
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setAutoCancel(true)
+            .setFullScreenIntent(apriApp(), true)
+            .setContentIntent(apriApp())
+            .build()
+        notifica(LOCKED_CALL_ID, n)
+    }
+
+    fun cancelLockedIncomingCall() {
+        NotificationManagerCompat.from(context).cancel(LOCKED_CALL_ID)
     }
 
     /**
@@ -202,6 +229,7 @@ class CallNotifier @Inject constructor(
         const val EXTRA_ACCEPT_TOKEN = "accept_token"
         const val INCOMING_ID = 1100
         const val ONGOING_ID = 1101
+        const val LOCKED_CALL_ID = 1102
         private const val MISSED_BASE_ID = 1200
     }
 }

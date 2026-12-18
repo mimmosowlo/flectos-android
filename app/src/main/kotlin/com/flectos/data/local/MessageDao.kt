@@ -68,6 +68,19 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE content LIKE '%' || :query || '%' ORDER BY createdAt DESC LIMIT 50")
     suspend fun searchMessages(query: String): List<MessageEntity>
 
+    @Query(
+        "SELECT * FROM messages " +
+            "WHERE conversationId = :conversationId " +
+            "AND content LIKE '%' || :query || '%' " +
+            "AND (expiresAt IS NULL OR expiresAt > :nowSec) " +
+            "ORDER BY createdAt DESC LIMIT 100"
+    )
+    suspend fun searchInConversation(
+        conversationId: String,
+        query: String,
+        nowSec: Long = System.currentTimeMillis() / 1000L,
+    ): List<MessageEntity>
+
     /** Messaggi con allegato media (per indicizzarli nel Drive in /allegati). */
     @Query("SELECT * FROM messages WHERE mediaUrl IS NOT NULL ORDER BY createdAt ASC")
     suspend fun getMediaMessages(): List<MessageEntity>

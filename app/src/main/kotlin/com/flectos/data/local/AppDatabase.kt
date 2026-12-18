@@ -3,6 +3,7 @@ package com.flectos.data.local
 import androidx.room.Database
 import androidx.room.RoomDatabase
 import com.flectos.data.local.entities.BlockedUserEntity
+import com.flectos.data.local.entities.CallRecordEntity
 import com.flectos.data.local.entities.ContactEntity
 import com.flectos.data.local.entities.DeletedMessageEntity
 import com.flectos.data.local.entities.EphemeralTimerEntity
@@ -31,13 +32,15 @@ import com.flectos.data.local.entities.ProfileEntity
         HiddenMessageEntity::class,
         PendingGroupInviteEntity::class,
         OutboxEntity::class,
+        CallRecordEntity::class,
     ],
-    version = 22,
+    version = 23,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun messageDao(): MessageDao
     abstract fun outboxDao(): OutboxDao
+    abstract fun callHistoryDao(): CallHistoryDao
     abstract fun contactDao(): ContactDao
     abstract fun profileDao(): ProfileDao
     abstract fun groupDao(): GroupDao

@@ -26,6 +26,7 @@ class NostrWebSocketService : Service() {
     @Inject lateinit var databaseHolder: com.flectos.data.local.DatabaseHolder
     @Inject lateinit var keyManager: KeyManager
     @Inject lateinit var notificationHelper: NotificationHelper
+    @Inject lateinit var callManager: com.flectos.domain.calls.CallManager
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     /** Fine della finestra di una sveglia push; ogni sveglia nuova la sposta. */
@@ -163,10 +164,31 @@ class NostrWebSocketService : Service() {
         // Sveglia push (es. chiamata in arrivo): resta acceso solo per la finestra
         // necessaria e poi si ferma da solo, senza mai tornare START_STICKY.
         if (isWake && !keepsRunning) {
-            val window = if (intent?.getBooleanExtra(EXTRA_WAKE_CALL, false) == true) WAKE_WINDOW_CALL_MS else WAKE_WINDOW_MS
+            val isCallWake = intent?.getBooleanExtra(EXTRA_WAKE_CALL, false) == true
+            val window = if (isCallWake) WAKE_WINDOW_CALL_MS else WAKE_WINDOW_MS
             wakeStop?.cancel()
             wakeStop = scope.launch {
-                delay(window)
+                if (isCallWake) {
+                    // Chiude appena la chiamata viene presa in carico da
+                    // CallForegroundService (CONNECTING/CONNECTED) o termina,
+                    // invece di lasciare la notifica "Flectos attivo" per 60s.
+                    val startMs = android.os.SystemClock.elapsedRealtime()
+                    var sawIncoming = false
+                    while (android.os.SystemClock.elapsedRealtime() - startMs < window) {
+                        val st = callManager.state.value.status
+                        if (st == com.flectos.domain.calls.CallSession.State.INCOMING) sawIncoming = true
+                        val handedOff = st == com.flectos.domain.calls.CallSession.State.CONNECTING ||
+                            st == com.flectos.domain.calls.CallSession.State.CONNECTED
+                        val endedAfterRing = sawIncoming && (
+                            st == com.flectos.domain.calls.CallSession.State.IDLE ||
+                                st == com.flectos.domain.calls.CallSession.State.ENDED
+                            )
+                        if (handedOff || endedAfterRing) break
+                        delay(500L)
+                    }
+                } else {
+                    delay(window)
+                }
                 Log.d(TAG, "finestra della sveglia push finita: il service si ferma")
                 runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
                 stopSelf()

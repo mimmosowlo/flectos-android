@@ -5,6 +5,7 @@ import androidx.room.Room
 import com.flectos.data.local.entities.OutboxEntity
 import com.flectos.di.MIGRATION_20_21
 import com.flectos.di.MIGRATION_21_22
+import com.flectos.di.MIGRATION_22_23
 import com.google.gson.JsonParser
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -50,7 +51,7 @@ class OutboxMigrationTest {
             old.execSQL("INSERT INTO messages (id,conversationId,senderPubkey,content,createdAt,isOwn) VALUES ('kept','chat','me','ciao',123,1)")
             old.version = 20
         }
-        val db = Room.databaseBuilder(context, AppDatabase::class.java, filename).addMigrations(MIGRATION_20_21, MIGRATION_21_22).build()
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, filename).addMigrations(MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23).build()
         try {
             assertEquals("ciao", db.messageDao().findById("kept")!!.content)
             val outbox = db.outboxDao()
@@ -124,7 +125,7 @@ class OutboxMigrationTest {
             old.execSQL("INSERT INTO outbox (messageId,recipientPubkey,recipientEventId,recipientEventJson,selfEventJson,createdAt,attempts) VALUES ('m1','alice','e1','{}','{}',1000,3)")
             old.version = 21
         }
-        val db = Room.databaseBuilder(context, AppDatabase::class.java, filename).addMigrations(MIGRATION_21_22).build()
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, filename).addMigrations(MIGRATION_21_22, MIGRATION_22_23).build()
         try {
             val row = db.outboxDao().findAll("m1").single()
             assertEquals("alice", row.recipientPubkey)

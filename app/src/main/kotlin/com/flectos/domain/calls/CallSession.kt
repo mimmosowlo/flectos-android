@@ -108,6 +108,7 @@ class CallSession private constructor(
          * descrivere cosa è successo.
          */
         val videoEverActive: Boolean = false,
+        val addressExposed: Boolean = false,
     )
 
     /**
@@ -1490,7 +1491,17 @@ class CallSession private constructor(
         // Per lo storico la domanda è «è passata dal relay», non «l'avevamo
         // chiesto»: una chiamata recuperata col relay dopo un fallimento ICE ci
         // è passata davvero, anche senza che nessuno l'avesse imposto.
-        events.onEnded(EndInfo(callId, reason, durata, relayForced || relayDetected, answered, videoEverActive))
+        events.onEnded(
+            EndInfo(
+                callId = callId,
+                reason = reason,
+                durationSec = durata,
+                relayUsed = relayForced || relayDetected,
+                answered = answered,
+                videoEverActive = videoEverActive,
+                addressExposed = relayShown.addressExposed,
+            )
+        )
     }
 }
 

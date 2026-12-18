@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
@@ -118,12 +119,14 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     val compressPhotos by viewModel.compressPhotos.collectAsState()
     var pendingAttachment by remember { mutableStateOf<SelectedAttachment?>(null) }
     var showMediaGallery by remember { mutableStateOf(false) }
+    var showInChatSearch by remember { mutableStateOf(false) }
     val isContactBlocked by viewModel.isContactBlocked.collectAsState()
     val isContactVerified by viewModel.isContactVerified.collectAsState()
     val isContactSaved by viewModel.isContactSaved.collectAsState()
     val reactions by viewModel.reactions.collectAsState()
     val sendStates by viewModel.sendStates.collectAsState()
     val ephemeralSeconds by viewModel.ephemeralSeconds.collectAsState()
+    val callHistory by viewModel.callHistory.collectAsState()
     val conversationsForForward by viewModel.conversationsForForward.collectAsState()
 
     val isSelfChat = viewModel.myPublicKey != null && viewModel.contactPubkey == viewModel.myPublicKey
@@ -201,8 +204,15 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     // La lingua entra fra le chiavi del `remember`: senza, cambiando lingua le
     // date gia' calcolate resterebbero nella lingua di prima.
     val locale = LocalConfiguration.current.locales[0]
-    val chatItems = remember(messages, unreadBoundary, history.unreadCount, history.firstUnreadId, locale) {
-        messages.toHistoryListItems(history.unreadCount, history.firstUnreadId, locale, unreadBoundary)
+    val chatItems = remember(messages, callHistory, history.hasOlder, unreadBoundary, history.unreadCount, history.firstUnreadId, locale) {
+        messages.toHistoryListItems(
+            unreadCount = history.unreadCount,
+            firstUnreadId = history.firstUnreadId,
+            locale = locale,
+            unreadBoundary = unreadBoundary,
+            calls = callHistory,
+            hasOlderMessages = history.hasOlder,
+        )
     }
     HistoryListScroll(
         history, listState, chatItems.size + if (optimisticText != null) 1 else 0,
@@ -228,15 +238,17 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
         viewModel.saveDraft(inputText)
     }
 
-    BackHandler(enabled = selectedMessage != null || replyTo != null) {
+    BackHandler(enabled = selectedMessage != null || replyTo != null || showInChatSearch) {
         when {
             selectedMessage != null -> selectedMessage = null
+            showInChatSearch -> showInChatSearch = false
             else -> viewModel.setReplyTo(null)
         }
     }
 
     Scaffold(
         topBar = {
+            Column {
             if (selectedMessage != null) {
                 // Barra di selezione
                 TopAppBar(
@@ -381,6 +393,11 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                             }
                             DropdownMenu(expanded = showTimerMenu, onDismissRequest = { showTimerMenu = false }) {
                                 DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.chat_search_title)) },
+                                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                                    onClick = { showTimerMenu = false; showInChatSearch = true },
+                                )
+                                DropdownMenuItem(
                                     text = { Text(stringResource(R.string.chat_gallery_title)) },
                                     leadingIcon = { Icon(Icons.Default.PhotoLibrary, contentDescription = null) },
                                     onClick = { showTimerMenu = false; showMediaGallery = true },
@@ -412,6 +429,14 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                         containerColor = MaterialTheme.colorScheme.background
                     )
                 )
+            }
+            if (showInChatSearch && selectedMessage == null) {
+                ChatSearchBar(
+                    onSearch = { viewModel.searchInConversation(it) },
+                    onJumpToMessage = viewModel::jumpToMessage,
+                    onClose = { showInChatSearch = false },
+                )
+            }
             }
         },
         bottomBar = {
@@ -530,12 +555,14 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                         is ChatHistoryListItem.DateHeader -> "date_${item.date}"
                         is ChatHistoryListItem.UnreadHeader -> "unread_header"
                         is ChatHistoryListItem.MessageItem -> item.message.id
+                        is ChatHistoryListItem.CallItem -> "call_${item.call.callId}"
                     }
                 }
             ) { item ->
                 when (item) {
                     is ChatHistoryListItem.DateHeader -> DateSeparator(item.date)
                     is ChatHistoryListItem.UnreadHeader -> UnreadSeparator(item.count)
+                    is ChatHistoryListItem.CallItem -> CallHistoryRow(item.call)
                     is ChatHistoryListItem.MessageItem -> {
                         val msg = item.message
                         val msgReactions = msg.rumorId?.let { reactions[it] }

@@ -20,7 +20,9 @@ import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -95,6 +97,7 @@ fun GroupChatScreen(
     var inputText by remember { mutableStateOf("") }
     var pendingAttachment by remember { mutableStateOf<SelectedAttachment?>(null) }
     var showMediaGallery by remember { mutableStateOf(false) }
+    var showInChatSearch by remember { mutableStateOf(false) }
     val shareContext = LocalContext.current
     val pendingGroupShare by IncomingShare.pendingForGroup.collectAsState()
     LaunchedEffect(pendingGroupShare, groupId) {
@@ -217,6 +220,7 @@ fun GroupChatScreen(
 
     Scaffold(
         topBar = {
+            Column {
             if (selectedMessage != null) {
                 TopAppBar(
                     title = { Text(stringResource(R.string.chat_selected_one)) },
@@ -286,20 +290,33 @@ fun GroupChatScreen(
                         }
                     },
                     actions = {
-                        IconButton(onClick = { showMediaGallery = true }) {
-                            Icon(Icons.Default.PhotoLibrary, stringResource(R.string.chat_gallery_title))
-                        }
-                        // Timer messaggi effimeri (NIP-40): locale per-gruppo.
                         Box {
                             IconButton(onClick = { showTimerMenu = true }) {
-                                Text(
-                                    "⏲",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = if (ephemeralSeconds > 0) MaterialTheme.colorScheme.primary
+                                Icon(
+                                    Icons.Default.MoreVert,
+                                    contentDescription = stringResource(R.string.chat_more_actions),
+                                    tint = if (ephemeralSeconds > 0) MaterialTheme.colorScheme.primary
                                     else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             DropdownMenu(expanded = showTimerMenu, onDismissRequest = { showTimerMenu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.chat_search_title)) },
+                                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                                    onClick = { showTimerMenu = false; showInChatSearch = true },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.chat_gallery_title)) },
+                                    leadingIcon = { Icon(Icons.Default.PhotoLibrary, contentDescription = null) },
+                                    onClick = { showTimerMenu = false; showMediaGallery = true },
+                                )
+                                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                                Text(
+                                    text = stringResource(R.string.chat_ephemeral_title),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                )
                                 EPHEMERAL_OPTIONS.forEach { (label, secs) ->
                                     DropdownMenuItem(
                                         text = { Text((if (ephemeralSeconds == secs) "✓ " else "") + stringResource(label)) },
@@ -316,6 +333,14 @@ fun GroupChatScreen(
                         containerColor = MaterialTheme.colorScheme.background
                     )
                 )
+            }
+            if (showInChatSearch && selectedMessage == null) {
+                ChatSearchBar(
+                    onSearch = { groupViewModel.searchInConversation(it) },
+                    onJumpToMessage = groupViewModel::jumpToMessage,
+                    onClose = { showInChatSearch = false },
+                )
+            }
             }
         },
         bottomBar = {
@@ -375,12 +400,14 @@ fun GroupChatScreen(
                         is ChatHistoryListItem.DateHeader -> "date_${item.date}"
                         is ChatHistoryListItem.UnreadHeader -> "unread_header"
                         is ChatHistoryListItem.MessageItem -> item.message.id
+                        is ChatHistoryListItem.CallItem -> "call_${item.call.callId}"
                     }
                 }
             ) { item ->
                 when (item) {
                     is ChatHistoryListItem.DateHeader -> DateSeparator(item.date)
                     is ChatHistoryListItem.UnreadHeader -> Unit // Group read markers remain managed by GroupRepository.
+                    is ChatHistoryListItem.CallItem -> CallHistoryRow(item.call)
                     is ChatHistoryListItem.MessageItem -> {
                         val msg = item.message
                         val senderLabel = memberNames[msg.senderPubkey] ?: NpubUtils.npubShort(msg.senderPubkey)
