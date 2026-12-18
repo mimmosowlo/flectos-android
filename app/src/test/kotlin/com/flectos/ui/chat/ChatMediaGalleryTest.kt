@@ -1,6 +1,8 @@
 package com.flectos.ui.chat
 
 import com.flectos.data.local.entities.MessageEntity
+import com.flectos.data.remote.MediaAvailability
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -11,6 +13,7 @@ class ChatMediaGalleryTest {
         createdAt: Long,
         mediaType: String? = null,
         mediaUrl: String? = null,
+        expiresAt: Long? = null,
     ) = MessageEntity(
         id = id,
         conversationId = "peer",
@@ -20,6 +23,7 @@ class ChatMediaGalleryTest {
         isOwn = false,
         mediaType = mediaType,
         mediaUrl = mediaUrl,
+        expiresAt = expiresAt,
     )
 
     @Test
@@ -36,5 +40,40 @@ class ChatMediaGalleryTest {
         assertEquals(listOf("img2", "img1"), res.photos.map { it.id })
         assertEquals(listOf("vid1", "aud1"), res.audioVideo.map { it.id })
         assertEquals(listOf("doc1"), res.files.map { it.id })
+    }
+
+    @Test
+    fun `classifySharedMedia excludes expired, non-https, and missing-on-server media`() {
+        val nowSec = 1_700_000_000L
+        val list = listOf(
+            msg("ok", 100, "image", "https://flectos.com/blossom/ok", expiresAt = nowSec + 60),
+            msg("expired", 110, "image", "https://flectos.com/blossom/exp", expiresAt = nowSec - 1),
+            msg("insecure", 120, "image", "http://example.com/a.jpg"),
+            msg("gone404", 130, "file", "https://flectos.com/blossom/gone"),
+        )
+        val res = classifySharedMedia(list, nowSec = nowSec, missingIds = setOf("gone404"))
+        assertEquals(listOf("ok"), res.photos.map { it.id })
+        assertEquals(emptyList<String>(), res.files.map { it.id })
+    }
+
+    @Test
+    fun `filterAvailableConversationMedia drops only MISSING and deduplicates probes per URL`() = runBlocking {
+        var calls = 0
+        val list = listOf(
+            msg("m1", 10, "image", "https://flectos.com/blossom/ok"),
+            msg("m2", 20, "image", "https://flectos.com/blossom/gone"),
+            msg("m3", 30, "file", "https://flectos.com/blossom/gone"),
+            msg("m4", 40, "audio", "https://flectos.com/blossom/offline"),
+        )
+        val filtered = filterAvailableConversationMedia(list) { url ->
+            calls++
+            when {
+                url.endsWith("/gone") -> MediaAvailability.MISSING
+                url.endsWith("/offline") -> MediaAvailability.UNKNOWN
+                else -> MediaAvailability.EXISTS
+            }
+        }
+        assertEquals(listOf("m1", "m4"), filtered.map { it.id })
+        assertEquals(3, calls)
     }
 }

@@ -31,6 +31,14 @@ import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
 import com.flectos.R
 import com.flectos.data.local.entities.MessageEntity
+import com.flectos.data.remote.MediaAvailability
+import com.flectos.data.remote.MediaNotFoundException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import java.net.URI
 import java.text.DateFormat
 import java.util.Date
 
@@ -40,10 +48,27 @@ internal data class ClassifiedMedia(
     val files: List<MessageEntity>,
 )
 
-internal fun classifySharedMedia(messages: List<MessageEntity>): ClassifiedMedia {
+private fun isValidHttpsMediaUrl(url: String?): Boolean {
+    val trimmed = url?.trim().orEmpty()
+    if (trimmed.isEmpty()) return false
+    return try {
+        URI(trimmed).scheme.equals("https", ignoreCase = true)
+    } catch (_: Exception) {
+        false
+    }
+}
+
+internal fun classifySharedMedia(
+    messages: List<MessageEntity>,
+    nowSec: Long = System.currentTimeMillis() / 1000L,
+    missingIds: Set<String> = emptySet(),
+): ClassifiedMedia {
     val deduped = linkedMapOf<String, MessageEntity>()
     for (msg in messages) {
-        if (msg.mediaUrl.isNullOrBlank()) continue
+        if (!isValidHttpsMediaUrl(msg.mediaUrl)) continue
+        val exp = msg.expiresAt
+        if (exp != null && exp <= nowSec) continue
+        if (msg.id in missingIds) continue
         deduped[msg.id] = msg
     }
     val sorted = deduped.values.sortedByDescending { it.createdAt }
@@ -60,6 +85,30 @@ internal fun classifySharedMedia(messages: List<MessageEntity>): ClassifiedMedia
     return ClassifiedMedia(photos, audioVideo, files)
 }
 
+/**
+ * Filtra via i media il cui blob remoto non esiste piu' (404/410 o URL non https),
+ * eseguendo probe HEAD in parallelo con concorrenza limitata e deduplicazione per URL.
+ * Gli esiti [MediaAvailability.UNKNOWN] (offline/timeout/405) vengono mantenuti.
+ */
+internal suspend fun filterAvailableConversationMedia(
+    messages: List<MessageEntity>,
+    concurrency: Int = 6,
+    checkExists: suspend (String) -> MediaAvailability,
+): List<MessageEntity> = coroutineScope {
+    val urls = messages.mapNotNull { it.mediaUrl?.trim()?.takeIf(String::isNotEmpty) }.distinct()
+    if (urls.isEmpty()) return@coroutineScope emptyList()
+    val gate = Semaphore(concurrency.coerceAtLeast(1))
+    val results = urls.map { url ->
+        async {
+            gate.withPermit { url to checkExists(url) }
+        }
+    }.awaitAll().toMap()
+    messages.filter { msg ->
+        val url = msg.mediaUrl?.trim() ?: return@filter false
+        results[url] != MediaAvailability.MISSING
+    }
+}
+
 private fun formatMediaTimestamp(sec: Long): String =
     DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(sec * 1000L))
 
@@ -72,6 +121,7 @@ internal fun ChatMediaGallerySheet(
     onJumpToMessage: (messageId: String) -> Unit,
 ) {
     var items by remember { mutableStateOf<List<MessageEntity>?>(null) }
+    var missingIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedTab by remember { mutableIntStateOf(0) }
     val decryptedCache = remember { mutableStateMapOf<String, ByteArray>() }
     var previewPhoto by remember { mutableStateOf<Pair<MessageEntity, ByteArray>?>(null) }
@@ -80,7 +130,9 @@ internal fun ChatMediaGallerySheet(
         items = runCatching { loadMedia() }.getOrDefault(emptyList())
     }
 
-    val classified = remember(items) { classifySharedMedia(items.orEmpty()) }
+    val classified = remember(items, missingIds) {
+        classifySharedMedia(items.orEmpty(), missingIds = missingIds)
+    }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -156,6 +208,7 @@ internal fun ChatMediaGallerySheet(
                                         message = msg,
                                         cachedBytes = decryptedCache[msg.id],
                                         onDecoded = { bytes -> decryptedCache[msg.id] = bytes },
+                                        onUnavailable = { id -> missingIds = missingIds + id },
                                         decryptMedia = decryptMedia,
                                         onClick = { bytes ->
                                             if (bytes != null) previewPhoto = msg to bytes
@@ -290,6 +343,7 @@ private fun PhotoGalleryTile(
     message: MessageEntity,
     cachedBytes: ByteArray?,
     onDecoded: (ByteArray) -> Unit,
+    onUnavailable: (String) -> Unit,
     decryptMedia: suspend (MessageEntity) -> ByteArray,
     onClick: (ByteArray?) -> Unit,
 ) {
@@ -298,8 +352,16 @@ private fun PhotoGalleryTile(
 
     LaunchedEffect(message.id, cachedBytes) {
         if (cachedBytes != null || !isEncrypted) return@LaunchedEffect
-        val bytes = runCatching { decryptMedia(message) }.getOrNull()
-        if (bytes != null) onDecoded(bytes) else failed = true
+        val result = runCatching { decryptMedia(message) }
+        result.onSuccess { bytes ->
+            onDecoded(bytes)
+        }.onFailure { err ->
+            if (err is MediaNotFoundException) {
+                onUnavailable(message.id)
+            } else {
+                failed = true
+            }
+        }
     }
 
     Box(

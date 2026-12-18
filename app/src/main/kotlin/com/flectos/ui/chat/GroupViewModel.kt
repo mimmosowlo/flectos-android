@@ -94,8 +94,13 @@ class GroupViewModel @Inject constructor(
     fun pauseHistoryFollowing() = historyController.pauseFollowing()
     fun jumpToMessage(wireId: String) = historyController.jump(wireId)
 
-    suspend fun loadConversationMedia(): List<MessageEntity> =
-        _activeGroupId.value?.let { messageDao.getMediaForConversation(it) } ?: emptyList()
+    suspend fun loadConversationMedia(): List<MessageEntity> {
+        val groupId = _activeGroupId.value ?: return emptyList()
+        val owner = keyManager.getPublicKeyHex().orEmpty()
+        val nowSec = System.currentTimeMillis() / 1000L
+        val candidates = messageDao.getMediaForConversation(groupId, owner, nowSec)
+        return filterAvailableConversationMedia(candidates) { blossom.checkExists(it) }
+    }
 
     private val _members = MutableStateFlow<List<GroupMemberEntity>>(emptyList())
     val members: StateFlow<List<GroupMemberEntity>> = _members

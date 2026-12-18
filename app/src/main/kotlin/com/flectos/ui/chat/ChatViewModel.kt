@@ -110,8 +110,12 @@ class ChatViewModel @Inject constructor(
     fun pauseHistoryFollowing() = historyController.pauseFollowing()
     fun jumpToMessage(wireId: String) = historyController.jump(wireId)
 
-    suspend fun loadConversationMedia(): List<MessageEntity> =
-        messageDao.getMediaForConversation(contactPubkey)
+    suspend fun loadConversationMedia(): List<MessageEntity> {
+        val owner = keyManager.getPublicKeyHex().orEmpty()
+        val nowSec = System.currentTimeMillis() / 1000L
+        val candidates = messageDao.getMediaForConversation(contactPubkey, owner, nowSec)
+        return filterAvailableConversationMedia(candidates) { blossom.checkExists(it) }
+    }
 
     init {
         appState.activeChat = contactPubkey

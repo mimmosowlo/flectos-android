@@ -6,6 +6,7 @@ import com.flectos.domain.crypto.Nip17
 import com.google.gson.GsonBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.CacheControl
 import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
@@ -19,6 +20,7 @@ import java.io.IOException
 import java.net.URI
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -41,6 +43,12 @@ class BlossomUploadException(
     /** Solo sul 429: secondi chiesti dal server prima di riprovare. */
     val retryAfterSec: Long? = null,
 ) : Exception(message)
+
+/** Esito della verifica HEAD leggera sulla presenza di un blob remoto. */
+enum class MediaAvailability { EXISTS, MISSING, UNKNOWN }
+
+/** Download fallito con assenza definitiva del blob sul server (HTTP 404/410). */
+class MediaNotFoundException(val statusCode: Int) : Exception("Media download failed: $statusCode")
 
 /**
  * Upload/Download di blob su un server Blossom (BUD-01/02). Usato per i MEDIA
@@ -192,6 +200,7 @@ class BlossomUploader @Inject constructor(
             .build()
         val response = okHttpClient.newCall(request).execute()
         response.use { r ->
+            if (r.code == 404 || r.code == 410) throw MediaNotFoundException(r.code)
             if (!r.isSuccessful) throw Exception("Media download failed: ${r.code}")
             val body = r.body ?: throw Exception("Empty download body")
             // Fast-reject sulla lunghezza dichiarata, quando c'è.
@@ -214,6 +223,35 @@ class BlossomUploader @Inject constructor(
             }
             out.toByteArray()
         }
+    }
+
+    /**
+     * Verifica leggera (HEAD, zero body, no-referrer, FORCE_NETWORK) se un blob
+     * esiste ancora sul server. Restituisce [MediaAvailability.MISSING] SOLO su
+     * assenza definitiva (URL non https, HTTP 404 o 410); errori di rete/offline/
+     * timeout/405/5xx danno [MediaAvailability.UNKNOWN] per non nascondere mai
+     * media validi quando il dispositivo e' offline.
+     */
+    suspend fun checkExists(url: String): MediaAvailability = withContext(Dispatchers.IO) {
+        if (!isValidUrl(url)) return@withContext MediaAvailability.MISSING
+        val probeClient = okHttpClient.newBuilder()
+            .callTimeout(4, TimeUnit.SECONDS)
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .head()
+            .header("Referrer-Policy", "no-referrer")
+            .cacheControl(CacheControl.FORCE_NETWORK)
+            .build()
+        runCatching {
+            probeClient.newCall(request).execute().use { r ->
+                when {
+                    r.isSuccessful -> MediaAvailability.EXISTS
+                    r.code == 404 || r.code == 410 -> MediaAvailability.MISSING
+                    else -> MediaAvailability.UNKNOWN
+                }
+            }
+        }.getOrDefault(MediaAvailability.UNKNOWN)
     }
 
     private fun isValidUrl(url: String?): Boolean {

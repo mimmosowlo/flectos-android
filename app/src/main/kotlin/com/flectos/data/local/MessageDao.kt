@@ -72,9 +72,32 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE mediaUrl IS NOT NULL ORDER BY createdAt ASC")
     suspend fun getMediaMessages(): List<MessageEntity>
 
-    /** Media condivisi di una singola conversazione/gruppo, dal più recente al più vecchio. */
-    @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND mediaUrl IS NOT NULL ORDER BY createdAt DESC")
-    suspend fun getMediaForConversation(conversationId: String): List<MessageEntity>
+    /**
+     * Media condivisi ancora presenti in una conversazione/gruppo, dal più recente
+     * al più vecchio: esclude URL vuoti, effimeri scaduti, eliminati per tutti
+     * (`deleted_messages`) e nascosti localmente (`hidden_messages`).
+     */
+    @Query(
+        "SELECT * FROM messages " +
+            "WHERE conversationId = :conversationId " +
+            "AND mediaUrl IS NOT NULL AND TRIM(mediaUrl) != '' " +
+            "AND (expiresAt IS NULL OR expiresAt > :nowSec) " +
+            "AND NOT EXISTS (" +
+            "    SELECT 1 FROM deleted_messages d " +
+            "    WHERE (d.rumorId = messages.rumorId OR d.rumorId = messages.id) " +
+            "      AND d.deleterPubkey = messages.senderPubkey" +
+            ") " +
+            "AND NOT EXISTS (" +
+            "    SELECT 1 FROM hidden_messages h " +
+            "    WHERE h.messageId = messages.id AND h.ownerPubkey = :ownerPubkey" +
+            ") " +
+            "ORDER BY createdAt DESC"
+    )
+    suspend fun getMediaForConversation(
+        conversationId: String,
+        ownerPubkey: String,
+        nowSec: Long = System.currentTimeMillis() / 1000L,
+    ): List<MessageEntity>
 
     @RawQuery
     suspend fun getConversationUnreadCounts(query: SupportSQLiteQuery): List<ConversationUnreadCount>
