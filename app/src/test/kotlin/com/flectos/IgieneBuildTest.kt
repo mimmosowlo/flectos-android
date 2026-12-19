@@ -60,11 +60,11 @@ class IgieneBuildTest {
     }
 
     @Test
-    fun `Dependabot e' configurato per Gradle e GitHub Actions`() {
+    fun `Dependabot e' configurato per GitHub Actions in un solo gruppo`() {
         val f = File(repoRoot(), ".github/dependabot.yml")
         assertTrue("manca .github/dependabot.yml", f.exists())
         val content = f.readText()
-        assertTrue("manca ecosistema gradle in dependabot.yml", content.contains("gradle"))
         assertTrue("manca ecosistema github-actions in dependabot.yml", content.contains("github-actions"))
+        assertTrue("le PR github-actions devono essere raggruppate in groups", content.contains("groups:"))
     }
 }

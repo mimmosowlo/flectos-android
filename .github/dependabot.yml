@@ -1,22 +1,9 @@
-# Aggiornamenti automatici settimanali delle dipendenze (security + patch/minor).
-# Nota: per le PR Gradle, prima del merge rigenerare i pin SHA-256 con:
-#   ./gradlew --write-verification-metadata sha256 assembleRelease lintDirectPlayRelease lintFossDebug
+# Aggiornamenti automatici settimanali delle GitHub Actions (raggruppati in 1 sola PR).
+# Le dipendenze Gradle non sono delegate a Dependabot perche' questo repo usa pin
+# SHA-256 stretti (`gradle/verification-metadata.xml` + `gradle-wrapper.jar` FL-69)
+# che vanno rigenerati in locale (`--write-verification-metadata sha256`) insieme al bump.
 version: 2
 updates:
-  - package-ecosystem: "gradle"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "07:00"
-      timezone: "Europe/Rome"
-    open-pull-requests-limit: 5
-    groups:
-      minor-and-patch:
-        update-types:
-          - "minor"
-          - "patch"
-
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
@@ -24,4 +11,8 @@ updates:
       day: "monday"
       time: "07:00"
       timezone: "Europe/Rome"
-    open-pull-requests-limit: 3
+    open-pull-requests-limit: 1
+    groups:
+      github-actions:
+        patterns:
+          - "*"
