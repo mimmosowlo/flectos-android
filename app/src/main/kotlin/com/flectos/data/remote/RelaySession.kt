@@ -42,6 +42,7 @@ class RelaySession @Inject constructor(
     private val relayRepository: RelayRepository,
     private val inboxRepository: InboxRepository,
     private val callSignaling: CallSignalingRepository,
+    private val callHistorySync: com.flectos.data.repository.CallHistorySyncRepository,
     private val networkMonitor: NetworkMonitor,
     private val keyManager: KeyManager,
     private val outbox: com.flectos.data.repository.OutboxRepository,
@@ -82,6 +83,7 @@ class RelaySession @Inject constructor(
             // Segnalazione chiamate: sub separata dai DM, con un `since` diverso e
             // nessuno storico da recuperare.
             callSignaling.subscribe(pk)
+            callHistorySync.subscribe(pk)
             // Idratazione di riserva dello stato inbox, dal proprio kind:10050. La
             // via principale e' l'entitlement (ConversationViewModel.reconcileInbox);
             // questa copre offline, server giu', bunker NIP-46 irraggiungibile.
@@ -162,6 +164,10 @@ class RelaySession @Inject constructor(
     @Synchronized
     fun stop() {
         outbox.stop()
+        pubkey?.let {
+            callSignaling.unsubscribe(it)
+            callHistorySync.unsubscribe(it)
+        }
         job?.cancel()
         job = null
         pubkey = null

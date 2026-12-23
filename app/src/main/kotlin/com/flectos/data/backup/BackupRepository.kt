@@ -3,6 +3,7 @@ package com.flectos.data.backup
 import android.util.Log
 import androidx.room.withTransaction
 import com.flectos.data.local.BlockedDao
+import com.flectos.data.local.CallHistoryDao
 import com.flectos.data.local.ContactDao
 import com.flectos.data.local.DatabaseHolder
 import com.flectos.data.local.DeletedMessageDao
@@ -14,6 +15,7 @@ import com.flectos.data.local.ProfileDao
 import com.flectos.data.local.RelayRepository
 import com.flectos.data.local.SavedContactDao
 import com.flectos.data.local.entities.BlockedUserEntity
+import com.flectos.data.local.entities.CallRecordEntity
 import com.flectos.data.local.entities.ContactEntity
 import com.flectos.data.local.entities.DeletedMessageEntity
 import com.flectos.data.local.entities.EphemeralTimerEntity
@@ -85,6 +87,7 @@ class BackupRepository @Inject constructor(
     private val ephemeralTimerDao: EphemeralTimerDao,
     private val savedContactDao: SavedContactDao,
     private val hiddenMessageDao: HiddenMessageDao,
+    private val callHistoryDao: CallHistoryDao,
     private val keyManager: KeyManager,
     private val databaseHolder: DatabaseHolder,
     private val driveRepository: DriveRepository,
@@ -127,6 +130,7 @@ class BackupRepository @Inject constructor(
         tables.add("ephemeral_timers", gson.toJsonTree(ephemeralTimerDao.getAll()))
         tables.add("saved_contacts", gson.toJsonTree(savedContactDao.getAllForBackup()))
         tables.add("hidden_messages", gson.toJsonTree(hiddenMessageDao.getAll()))
+        tables.add("calls", gson.toJsonTree(callHistoryDao.getAll()))
 
         val root = JsonObject()
         root.addProperty("format", BackupSnapshot.CANONICAL_FORMAT)
@@ -286,6 +290,7 @@ class BackupRepository @Inject constructor(
         "ephemeral_timers" to listOf("peerPubkey", "seconds", "updatedAt"),
         "saved_contacts" to listOf("pubkey"),
         "hidden_messages" to listOf("messageId", "ownerPubkey"),
+        "calls" to listOf("callId", "conversationId", "peerPubkey", "direction", "outcome", "media", "startedAt", "durationSec"),
     )
 
     /**
@@ -307,6 +312,7 @@ class BackupRepository @Inject constructor(
         val timers = rowsAsEntities(tables, "ephemeral_timers", EphemeralTimerEntity::class.java)
         val saved = rowsAsEntities(tables, "saved_contacts", SavedContactEntity::class.java)
         val hidden = rowsAsEntities(tables, "hidden_messages", HiddenMessageEntity::class.java)
+        val calls = rowsAsEntities(tables, "calls", CallRecordEntity::class.java)
 
         databaseHolder.get().withTransaction {
             messages?.let { messageDao.insertAllBackup(it) }
@@ -320,8 +326,19 @@ class BackupRepository @Inject constructor(
             timers?.let { ephemeralTimerDao.upsertAll(it) }
             saved?.let { savedContactDao.upsertAll(it) }
             hidden?.let { hiddenMessageDao.upsertAll(it) }
+            calls?.let { incomingCalls ->
+                val merged = incomingCalls.map { remote ->
+                    val existing = callHistoryDao.getById(remote.callId)
+                    if (existing != null) {
+                        com.flectos.domain.calls.CallHistorySyncPolicy.mergeCallRecord(existing, remote)
+                    } else {
+                        remote
+                    }
+                }
+                if (merged.isNotEmpty()) callHistoryDao.upsertAll(merged)
+            }
         }
-        val rows = listOfNotNull(messages, contacts, profiles, groups, members, keys, blocked, deleted, timers, saved, hidden).sumOf { it.size }
+        val rows = listOfNotNull(messages, contacts, profiles, groups, members, keys, blocked, deleted, timers, saved, hidden, calls).sumOf { it.size }
         Log.i(TAG, "Merge canonico: $rows righe")
     }
 

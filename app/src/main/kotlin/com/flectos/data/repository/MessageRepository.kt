@@ -55,10 +55,14 @@ class MessageRepository @Inject constructor(
     private val outboxDao: com.flectos.data.local.OutboxDao,
     private val readStatusRepository: ReadStatusRepository,
     // Lazy per evitare dipendenza circolare (GroupRepository → MessageRepository transitivo via Nip17)
-    private val groupRepository: dagger.Lazy<GroupRepository>
+    private val groupRepository: dagger.Lazy<GroupRepository>,
+    private val callHistorySync: dagger.Lazy<CallHistorySyncRepository>,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val gson = Gson()
+    private val processedCallTraceEventIds = object : LinkedHashMap<String, Unit>(128, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Unit>?): Boolean = size > 500
+    }
 
     init {
         // NIP-42 AUTH: authHandler è suspend — chiamata diretta senza runBlocking.
@@ -146,6 +150,7 @@ class MessageRepository @Inject constructor(
         messageDao.deleteConversation(contactPubkey)
         outboxDao.deleteConversation(contactPubkey)
         callHistoryDao.deleteConversation(contactPubkey)
+        runCatching { callHistorySync.get().markConversationCleared(contactPubkey) }
         pinnedMessageRepository.deleteConversation(contactPubkey)
         draftRepository.delete(contactPubkey)
     }
@@ -403,6 +408,7 @@ class MessageRepository @Inject constructor(
         // per recuperare rumorId e replyToId senza perdere i dati già presenti.
         val cached = messageDao.findById(event.id)
         if (cached != null && cached.rumorId != null) return
+        if (synchronized(processedCallTraceEventIds) { processedCallTraceEventIds.containsKey(event.id) }) return
         // Eliminato in locale su questa identità: il gift wrap resta sui relay e
         // senza questa guardia tornerebbe alla prima ri-consegna. Vedi
         // HiddenMessageEntity — è una scelta locale, non un kind:5.
@@ -444,6 +450,20 @@ class MessageRepository @Inject constructor(
                         messageDao.deleteMessage(existing.id)
                     }
                     deletedMessageDao.upsert(DeletedMessageEntity(target, unwrapped.senderPubkey))
+                }
+                return
+            }
+
+            // Traccia chiamata persa offline (rumor kind:25056 in NIP-59): non entra
+            // in `messages`, rispetta blocchi, "solo contatti" e `cleared`.
+            if (unwrapped.kind == com.flectos.domain.calls.CallHistorySyncPolicy.KIND_CALL_MISSED_TRACE) {
+                synchronized(processedCallTraceEventIds) { processedCallTraceEventIds[event.id] = Unit }
+                if (unwrapped.groupId == null && unwrapped.senderPubkey != pubHex) {
+                    callHistorySync.get().handleMissedCallTrace(
+                        senderPubkey = unwrapped.senderPubkey,
+                        content = unwrapped.content,
+                        createdAt = unwrapped.createdAt,
+                    )
                 }
                 return
             }

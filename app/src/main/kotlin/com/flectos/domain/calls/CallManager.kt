@@ -56,6 +56,7 @@ class CallManager @Inject constructor(
     private val blockedDao: dagger.Lazy<BlockedDao>,
     private val savedContactDao: dagger.Lazy<SavedContactDao>,
     private val callHistoryDao: dagger.Lazy<CallHistoryDao>,
+    private val callHistorySync: com.flectos.data.repository.CallHistorySyncRepository,
     private val ringBudget: com.flectos.data.repository.RingBudgetRepository,
 ) {
 
@@ -726,7 +727,17 @@ class CallManager @Inject constructor(
                     relayUsed = info.relayUsed,
                     addressExposed = info.addressExposed,
                 )
-                scope.launch { runCatching { callHistoryDao.get().upsert(record) } }
+                scope.launch {
+                    runCatching { callHistorySync.recordLocalCall(record) }
+                        .onFailure { runCatching { callHistoryDao.get().upsert(record) } }
+                }
+                if (CallHistorySyncPolicy.shouldSendMissedCallTrace(direction, info)) {
+                    scope.launch {
+                        runCatching {
+                            callHistorySync.sendMissedCallTrace(peerPubkey, record.callId, record.media, record.startedAt)
+                        }
+                    }
+                }
             }
         }
 
