@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Nella variante foss non c'e' FCM: chi usa la connessione diretta puo' chiedere
+         l'esenzione dall'ottimizzazione batteria. Assente nel flavor `play` per le policy Play Store. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+</manifest>

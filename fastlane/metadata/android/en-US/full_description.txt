@@ -1,0 +1,18 @@
+Flectos is a private, open-source messaging client built on the decentralized Nostr protocol. No account, no phone number, no email required — your identity is a cryptographic key pair under your control.
+
+Key features:
+- End-to-end encrypted direct messages and groups (NIP-17 / NIP-44)
+- Encrypted voice and video calls (WebRTC / NIP-AC)
+- Encrypted file attachments in chat for any file type, with automatic EXIF/GPS metadata removal on photos, configurable compression, safe inline previews separated from direct downloads, and warnings for risky extensions
+- Direct system share integration from other Android apps (files, photos, text, and links)
+- Pinned messages synced across devices in direct chats and groups
+- Encrypted local auto-drafts, contact identity verification via QR code or safety number, and per-relay delivery details
+- Encrypted personal Drive (Blossom) with client-side AES-GCM encryption and optional cross-device access
+- Local database encrypted at rest with SQLCipher and protected by Android Keystore, plus biometric app lock
+- Privacy-safe notifications with UnifiedPush support in the FOSS build (no Google Play Services, no Firebase, no trackers)
+- External signer support (Amber NIP-55 and NIP-46 bunker)
+
+Honest privacy note:
+Relays cannot read message contents, but they still see routing metadata such as recipient public key, timestamps, and sizes (and calls leave timing bursts on relays). Optional Flectos server services (NIP-05 names, encrypted blob storage, personal inbox relay, push wake-ups) never receive message decryption keys.
+
+Licensed under the MIT License.

@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SECURITY: vieta tassativamente traffico cleartext (ws://, http://).
+  - cleartextTrafficPermitted="false" impone wss:// e https:// solo
+    anche su API 26-27 (dove il default OS sarebbe permissive).
+  - trust-anchors a system: usa il keystore Android. NESSUNA CA utente
+    (impedisce MITM facili tramite installazione di certificate root in dev mode).
+  - Su debug build mantieniamo trust-anchors user/system per consentire
+    proxy locali (mitmproxy, charles) durante lo sviluppo.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+
+    <!--
+      ── Certificate pinning ──────────────────────────────────────────────────
+
+      COSA SI PINNA E PERCHÉ NON I LEAF.
+
+      La versione precedente pinnava il certificato FOGLIA di nostr.build con
+      accanto una nota "scade 2026-10-01, da aggiornare al rinnovo". Verificato
+      il 2026-09-08: quel certificato era già stato ruotato in anticipo (quello
+      attuale scade 2027-03-03) e il pin configurato NON combacia più. Cioè il
+      pin foglia era già morto e l'app passava unicamente grazie al pin di
+      riserva sulla CA intermedia — senza che nulla lo segnalasse.
+
+      È il difetto strutturale di pinnare una foglia: si rompe da sola, a una
+      data che non decidiamo noi, e quando si rompe o l'host diventa
+      irraggiungibile o (come qui) il pinning degrada in silenzio a "qualunque
+      certificato emesso da quella CA". I certificati di flectos.com durano
+      circa sei settimane e li ruota Cloudflare: pinnarne la foglia sarebbe una
+      fabbrica di disservizi.
+
+      Quindi si pinnano INTERMEDIA + ROOT. Non è pinning stretto — vincola a
+      "certificato emesso da quella catena" invece che "esattamente questo
+      certificato" — ma restringe da ~150 CA del trust store a una, resta valido
+      per anni e non si rompe a ogni rinnovo. Il pin della root è la riserva:
+      senza un secondo pin funzionante, un cambio di intermedia rende l'host
+      irraggiungibile.
+
+      `expiration` È OBBLIGATORIO E NON VA TOLTO.
+
+      Dopo quella data Android SMETTE di applicare i pin. È la valvola di
+      sicurezza che il sistema offre apposta: se l'emittente cambia (Cloudflare
+      può passare da Google Trust Services a un'altra CA senza chiedercelo) e
+      noi non pubblichiamo un aggiornamento in tempo, senza `expiration` ogni
+      installazione esistente resta tagliata fuori PER SEMPRE, senza rimedio
+      lato nostro. Con `expiration`, il pinning semplicemente decade e l'app
+      continua a funzionare sulla validazione di sistema. Meglio perdere una
+      difesa in profondità che murare gli utenti fuori dal servizio.
+
+      COME AGGIORNARE (e il workflow pin-check lo verifica ogni settimana):
+        scripts/pins.sh <host>
+      e riportare qui i pin di intermedia e root. Rialzare `expiration`.
+    -->
+
+    <!-- Server NIP-96 per i media pubblici (non E2EE). Catena: Amazon. -->
+    <domain-config>
+        <domain includeSubdomains="true">nostr.build</domain>
+        <pin-set expiration="2027-09-08">
+            <!-- Amazon RSA 2048 M04 (intermedia) — scade 2030-08-23 -->
+            <pin digest="SHA-256">G9LNNAql897egYsabashkzUCTEJkWBzgoEtk8X/678c=</pin>
+            <!-- Amazon Root CA 1 (riserva) — scade 2037-12-31 -->
+            <pin digest="SHA-256">++MBgDH5WGvL9Bcn5Be30cRcL0f5O+NyoXuWtQdX1aI=</pin>
+        </pin-set>
+    </domain-config>
+
+    <!--
+      Endpoint di prima parte: NIP-05, Blossom (Drive e media cifrati), TURN,
+      inbox relay. Non erano pinnati affatto, pur portando gli eventi di auth
+      NIP-98 e le credenziali TURN a breve scadenza.
+
+      `includeSubdomains` copre inbox.flectos.com, che ha una foglia diversa ma
+      la stessa catena. NON copre i relay configurati dall'utente, che
+      restano deliberatamente non pinnati: li sceglie l'utente, non noi.
+    -->
+    <domain-config>
+        <domain includeSubdomains="true">flectos.com</domain>
+        <pin-set expiration="2027-09-08">
+            <!-- Google Trust Services WE1 (intermedia) — scade 2029-02-20 -->
+            <pin digest="SHA-256">kIdp6NNEd8wsugYyyIYFsi1ylMCED3hZbSR8ZFsa/A4=</pin>
+            <!-- GTS Root R4 (riserva) — scade 2028-01-28 -->
+            <pin digest="SHA-256">mEflZT5enoR1FuXLgYYGqnVEoZvmf9c2bVBpiOjYQ0c=</pin>
+        </pin-set>
+    </domain-config>
+
+    <debug-overrides>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </debug-overrides>
+</network-security-config>

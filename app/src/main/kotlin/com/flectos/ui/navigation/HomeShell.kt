@@ -1,0 +1,133 @@
+package com.flectos.ui.navigation
+
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.outlined.Chat
+import androidx.compose.material.icons.filled.Contacts
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Contacts
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import com.flectos.R
+import com.flectos.ui.contacts.ContactsScreen
+import com.flectos.ui.conversations.ConversationListScreen
+import com.flectos.ui.settings.SettingsScreen
+import com.flectos.ui.update.UpdateBanner
+
+// Shell "home" con bottom NavBar Material 3 persistente (Chat · Rubrica ·
+// Impostazioni), come da mockup di restyle. Le tre schermate sono tab dentro un
+// unico Scaffold; chat, gruppi e le sotto-pagine (NIP-05, profilo, login/aggiungi
+// account) restano push a schermo pieno gestite da FlectosNavHost.
+
+/**
+ * L'etichetta di una tab e' una RISORSA, non una stringa.
+ *
+ * Il testo si legge in due posti — sotto l'icona e come descrizione per lo
+ * screen reader — e con una stringa hardcoded quei due posti resterebbero
+ * l'unico angolo dell'interfaccia a non cambiare lingua. `@StringRes` rende
+ * impossibile dimenticarsene: un id che non esiste non compila.
+ *
+ * Nota per il guardiano: «Chat» non compare nelle sue segnalazioni, perche' la
+ * parola e' identica in inglese. Il guardiano vede l'italiano, non l'hardcoded:
+ * le stringhe che l'inglese e l'italiano scrivono uguale le prende solo la
+ * rilettura a occhio.
+ */
+private enum class HomeTab(
+    @StringRes val labelRes: Int,
+    val filled: ImageVector,
+    val outlined: ImageVector,
+) {
+    CHAT(R.string.nav_chat, Icons.AutoMirrored.Filled.Chat, Icons.AutoMirrored.Outlined.Chat),
+    CONTACTS(R.string.nav_contacts, Icons.Filled.Contacts, Icons.Outlined.Contacts),
+    SETTINGS(R.string.nav_settings, Icons.Filled.Settings, Icons.Outlined.Settings),
+}
+
+@Composable
+fun HomeShell(
+    onOpenChat: (pubkey: String, messageId: String?) -> Unit,
+    onOpenGroup: (groupId: String, messageId: String?) -> Unit,
+    onNewGroup: () -> Unit,
+    onOpenNip05: () -> Unit,
+    onOpenProfileEdit: () -> Unit,
+    onOpenDrive: () -> Unit,
+    onAddAccount: () -> Unit,
+    onLogout: () -> Unit,
+) {
+    var tab by rememberSaveable { mutableStateOf(HomeTab.CHAT) }
+
+    // Un contatto o file condiviso in arrivo si apre nella tab Chat.
+    val incomingContact by IncomingContact.pending.collectAsState()
+    val incomingShare by IncomingShare.pendingPick.collectAsState()
+    LaunchedEffect(incomingContact, incomingShare) {
+        if (incomingContact != null || incomingShare != null) tab = HomeTab.CHAT
+    }
+
+    // Il back di sistema riporta alla tab Chat prima di uscire dall'app.
+    BackHandler(enabled = tab != HomeTab.CHAT) { tab = HomeTab.CHAT }
+
+    Scaffold(
+        bottomBar = {
+            NavigationBar {
+                HomeTab.entries.forEach { t ->
+                    val selected = t == tab
+                    // Si risolve UNA volta per voce: la stessa frase serve
+                    // all'etichetta e alla descrizione dell'icona, e leggerla
+                    // due volte vorrebbe dire poterla cambiare in un posto solo.
+                    val etichetta = stringResource(t.labelRes)
+                    NavigationBarItem(
+                        selected = selected,
+                        onClick = { tab = t },
+                        icon = { Icon(if (selected) t.filled else t.outlined, etichetta) },
+                        label = { Text(etichetta) },
+                    )
+                }
+            }
+        }
+    ) { pad ->
+        // I singoli screen mantengono il proprio Scaffold (top bar per-tab) con
+        // contentWindowInsets a 0: qui riserviamo status bar + nav bar via `pad`.
+        Column(Modifier.fillMaxSize().padding(pad)) {
+            UpdateBanner()
+            Box(Modifier.weight(1f).fillMaxSize()) {
+                when (tab) {
+                    HomeTab.CHAT -> ConversationListScreen(
+                        onOpenChat = onOpenChat,
+                        onOpenGroup = onOpenGroup,
+                        onNewGroup = onNewGroup,
+                        onOpenDrive = onOpenDrive,
+                    )
+                    HomeTab.CONTACTS -> ContactsScreen(
+                        onOpenChat = { pubkey -> onOpenChat(pubkey, null) },
+                    )
+                    HomeTab.SETTINGS -> SettingsScreen(
+                        onLogout = onLogout,
+                        onOpenNip05 = onOpenNip05,
+                        onOpenProfileEdit = onOpenProfileEdit,
+                        onOpenDrive = onOpenDrive,
+                        onAddAccount = onAddAccount,
+                    )
+                }
+            }
+        }
+    }
+}

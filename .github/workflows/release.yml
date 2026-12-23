@@ -1,0 +1,396 @@
+name: Release APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+# Nessun permesso per default: solo il job che pubblica ottiene `contents: write`.
+# Prima stava qui in cima, quindi valeva per OGNI job — incluso quello che ha il
+# keystore di firma decodificato su disco.
+permissions: {}
+
+jobs:
+  build:
+    name: Build & Release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # crea la release e ci allega l'APK
+      # FL-82: serve a `cosign sign-blob` in modalità keyless (l'identità del
+      # workflow arriva da un token OIDC, non da una chiave privata da custodire).
+      #
+      # Perché QUI e non in un job separato, che sarebbe più stretto: il token
+      # OIDC attesta "questo è il workflow che ha costruito QUESTO file". Un job
+      # separato dovrebbe scaricare l'APK da un artifact, e a quel punto
+      # attestrebbe un artefatto ricaricato — non il file firmato da questo job —
+      # oppure si terrebbe il token in un job che non ha costruito niente.
+      # Il rischio aggiunto è nullo in pratica: chi arrivasse a eseguire comandi
+      # in questo job ha già il keystore di firma e il token della release, e
+      # nient'altro in questo repository si fida di un token OIDC.
+      id-token: write
+
+    # FL-13 (audit 2026-09-21): gate di approvazione. Questo job decodifica il
+    # keystore di firma su disco: senza un environment protetto, chiunque possa
+    # spingere un tag `v*` (o una dipendenza compromessa nel workflow) arriva al
+    # materiale di firma. L'environment nasce con questa riga; perche' il gate sia
+    # un gate serve la regola "Required reviewers" nelle impostazioni del
+    # repository — senza quella, questa riga da sola non ferma nulla.
+    environment: release
+
+    steps:
+      # Tutte le action sono pinnate al SHA del commit, non al tag.
+      # Un tag è mutabile: chi controlla il repository dell'action (o chi riesce
+      # a spostarne il puntatore) può cambiare cosa gira dentro QUESTO job — che
+      # è il job in cui il keystore di firma sta in chiaro sul disco del runner.
+      # Per softprops/action-gh-release non serviva nemmeno un tag push: bastava
+      # il puntatore `v3`. Il commento accanto dice a quale tag corrisponde il SHA.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Il refname finisce dentro comandi di shell più sotto. Un refname Git può
+      # contenere `$`, backtick, `(`, `)`, `;`, `|`, `&` e virgolette: sono
+      # vietati solo spazio, `~ ^ : ? * [ \`, i caratteri di controllo, `..` e
+      # `@{`. Un tag tipo  v1.0.0.a$(curl ...)  eseguiva quindi comandi arbitrari
+      # nel job che ha appena scritto il keystore e le quattro password di firma.
+      # Chi può creare un tag spesso NON può scrivere sui branch protetti: quella
+      # differenza era aggirabile da qui.
+      #
+      # Il valore passa da `env:` (dato) e non da `${{ }}` (codice), e prima di
+      # tutto viene validato contro la forma attesa.
+      - name: Valida il tag
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$REF_NAME" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+\.[a-z]$'; then
+            echo "Tag non valido: '$REF_NAME' (atteso vMAJOR.MINOR.PATCH.lettera, es. v0.1.1.a)" >&2
+            exit 1
+          fi
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: gradle
+
+      - name: Grant execute permission to gradlew
+        run: chmod +x gradlew
+
+      # AGP 9 + Compose 1.13 compilano contro le API 37.1 (compileSdk 37,
+      # compileSdkMinor 1). L'immagine del runner puo' non averla ancora: la si
+      # installa esplicitamente invece di contare sul download automatico di AGP.
+      - name: Install Android platform 37.1
+        run: (yes || true) | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" > /dev/null
+
+      - name: Decode keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > flectos-release.jks
+
+      # I secret passano da `env:` e vengono scritti con printf '%s'.
+      # Con `echo "KEY=${{ secrets.X }}"` un secret contenente `$`, un backtick,
+      # una virgoletta, un backslash o un a capo veniva interpretato dalla shell:
+      # la firma si rompeva in modo silenzioso e incomprensibile.
+      - name: Write local.properties
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          {
+            printf 'KEYSTORE_PATH=%s/flectos-release.jks\n' "$GITHUB_WORKSPACE"
+            printf 'KEYSTORE_PASSWORD=%s\n' "$KEYSTORE_PASSWORD"
+            printf 'KEY_ALIAS=%s\n' "$KEY_ALIAS"
+            printf 'KEY_PASSWORD=%s\n' "$KEY_PASSWORD"
+          } >> local.properties
+
+      - name: Compute version
+        id: version
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION_NAME="${REF_NAME#v}"                     # es. 0.1.1.a
+          IFS='.' read -r MAJOR MINOR PATCH LETTER <<< "$VERSION_NAME"
+          # La lettera è già vincolata a [a-z] dalla validazione del tag, quindi
+          # qui non entra niente di arbitrario. Calcolo in shell: non serve
+          # interpolare una variabile dentro un sorgente Python.
+          LETTER_NUM=$(( $(printf '%d' "'$LETTER") - $(printf '%d' "'a") + 1 ))
+          VERSION_CODE=$(( MAJOR * 1000000 + MINOR * 10000 + PATCH * 100 + LETTER_NUM ))
+          printf 'version_name=%s\n' "$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          printf 'version_code=%s\n' "$VERSION_CODE" >> "$GITHUB_OUTPUT"
+
+      # I test girano PRIMA di firmare: una release non deve poter uscire con la
+      # suite rossa. Sono gli stessi 3 flavor che `build-check` esegue sui push
+      # (coprono tutti i sourceSet: main, play, foss, direct, store + debug/release).
+      - name: Test
+        run: |
+          ./gradlew \
+            testDirectPlayReleaseUnitTest \
+            testFossReleaseUnitTest \
+            testFossDebugUnitTest \
+            --no-daemon \
+            --build-cache
+
+      - name: Build release APK
+        env:
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+        run: |
+          set -euo pipefail
+          ./gradlew assembleRelease \
+            -PversionCode="$VERSION_CODE" \
+            -PversionName="$VERSION_NAME" \
+            --no-daemon \
+            --build-cache
+
+      - name: Rename APK
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          # Quattro varianti (vedi productFlavors in app/build.gradle.kts):
+          #  - play / foss: varianti store pulite (zero REQUEST_INSTALL_PACKAGES).
+          #    play tiene il nome di sempre così Obtainium continua a trovarla.
+          #  - directPlay / directFoss: varianti beta con self-updater verificato.
+          mkdir -p app/build/outputs/apk/release
+          mv app/build/outputs/apk/play/release/app-play-release.apk \
+             "app/build/outputs/apk/release/flectos-$REF_NAME.apk"
+          mv app/build/outputs/apk/foss/release/app-foss-release.apk \
+             "app/build/outputs/apk/release/flectos-$REF_NAME-foss.apk"
+          mv app/build/outputs/apk/directPlay/release/app-directPlay-release.apk \
+             "app/build/outputs/apk/release/flectos-$REF_NAME-direct-play.apk"
+          mv app/build/outputs/apk/directFoss/release/app-directFoss-release.apk \
+             "app/build/outputs/apk/release/flectos-$REF_NAME-direct-foss.apk"
+
+      # Checksum pubblicati insieme agli APK: chi installa da Obtainium, da /beta
+      # o a mano può verificare di avere il file uscito da questa build.
+      - name: Checksum e manifest latest.json
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+        run: |
+          set -euo pipefail
+          cd app/build/outputs/apk/release
+          sha256sum \
+            "flectos-$REF_NAME.apk" \
+            "flectos-$REF_NAME-foss.apk" \
+            "flectos-$REF_NAME-direct-play.apk" \
+            "flectos-$REF_NAME-direct-foss.apk" > SHA256SUMS
+
+          python3 - <<'PY'
+          import datetime, hashlib, json, os, pathlib, subprocess
+
+          ref = os.environ["REF_NAME"]
+          vcode = int(os.environ["VERSION_CODE"])
+          vname = os.environ["VERSION_NAME"]
+          ws = os.environ.get("GITHUB_WORKSPACE", "")
+
+          raw_tag_msg = ""
+          if ws:
+              res = subprocess.run(
+                  ["git", "-C", ws, "tag", "-l", "--format=%(contents)", ref],
+                  capture_output=True,
+                  text=True,
+                  check=False,
+              )
+              raw_tag_msg = (res.stdout or "").strip()
+
+          def parse_notes(msg, fallback_it, fallback_en):
+              if not msg:
+                  return {"it": fallback_it, "en": fallback_en}
+              lines = msg.splitlines()
+              it_lines, en_lines = [], []
+              mode = None
+              for line in lines:
+                  stripped = line.strip()
+                  if stripped.upper().startswith("IT:"):
+                      mode = "it"
+                      rest = stripped[3:].strip()
+                      if rest:
+                          it_lines.append(rest)
+                  elif stripped.upper().startswith("EN:"):
+                      mode = "en"
+                      rest = stripped[3:].strip()
+                      if rest:
+                          en_lines.append(rest)
+                  elif mode == "it":
+                      it_lines.append(line.rstrip())
+                  elif mode == "en":
+                      en_lines.append(line.rstrip())
+              it_text = "\n".join(it_lines).strip()
+              en_text = "\n".join(en_lines).strip()
+              if it_text or en_text:
+                  return {"it": it_text or en_text, "en": en_text or it_text}
+              return {"it": msg, "en": msg}
+
+          notes = parse_notes(raw_tag_msg, f"Release beta {ref}", f"Beta release {ref}")
+
+          def info(fname):
+              p = pathlib.Path(fname)
+              h = hashlib.sha256(p.read_bytes()).hexdigest()
+              return {"filename": fname, "sha256": h, "size": p.stat().st_size}
+
+          manifest = {
+              "versionCode": vcode,
+              "versionName": vname,
+              "minVersionCode": 0,
+              "publishedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "notes": notes,
+              "apks": {
+                  "directPlay": info(f"flectos-{ref}-direct-play.apk"),
+                  "directFoss": info(f"flectos-{ref}-direct-foss.apk"),
+              },
+          }
+          pathlib.Path("latest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+          PY
+
+      # FL-82 (audit 2026-09-21): il checksum dice che il file non è corrotto,
+      # non dice CHI l'ha prodotto. Chiunque può mettere un APK e il suo
+      # SHA256SUMS in una release: per un utente che installa da Obtainium o a
+      # mano, la differenza fra "il file che è uscito da questa build" e "un file
+      # che ha lo stesso nome" era una promessa senza prova.
+      #
+      # Sigstore in modalità keyless: la firma è legata all'identità OIDC del
+      # workflow, cioè a questo file in questo repository. Nessuna chiave privata
+      # da custodire e da ruotare, nessun segreto in più nel repository — che è
+      # il motivo per cui è preferibile a una chiave GPG. `--bundle` produce un
+      # solo file da pubblicare e da verificare.
+      #
+      # Le attestazioni di build di GitHub (`actions/attest-build-provenance`)
+      # sarebbero il meccanismo nativo, ma richiedono un repository pubblico (o
+      # GitHub Enterprise Cloud): questo è privato, quindi la firma Sigstore è
+      # l'unica via che funziona in entrambi i casi.
+      #
+      # Firma PRIMA della release: se Sigstore è irraggiungibile, il job si ferma
+      # qui e non esce nessun APK senza provenienza. Una release senza firma ma
+      # pubblicata sarebbe peggio di una release non pubblicata: la prima sembra
+      # verificabile e non lo è.
+      - name: Installa cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          # Pinnato: il flag `--bundle` esiste in tutta la linea v2.2+ e v3, ma
+          # "latest" cambierebbe da solo sotto una pipeline che nessuno esegue in
+          # locale. Con la versione scritta, il comando e la verifica nel README
+          # descrivono lo stesso binario.
+          cosign-release: 'v3.1.3'
+
+      - name: Firma il checksum (Sigstore keyless)
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          cd app/build/outputs/apk/release
+          cosign sign-blob --yes --bundle SHA256SUMS.sigstore.json SHA256SUMS
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
+        with:
+          name: "FLECTOS ${{ github.ref_name }}"
+          # Upload SEQUENZIALE, uno alla volta.
+          #
+          # Per default l'action carica gli asset in parallelo, e l'API di GitHub
+          # su due upload concorrenti alla stessa release ogni tanto risponde
+          #   Error: Error creating asset temp dir
+          # (il messaggio arriva da GitHub, non dall'action: non compare nel suo
+          # bundle). Il risultato e' una release PUBBLICATA e INCOMPLETA -- il
+          # 2026-09-17 su v0.1.4.z l'APK e' salito e SHA256SUMS no, cioe' proprio
+          # il file che serve a verificare l'APK. Il job e' rosso ma la release
+          # resta li', scaricabile e non verificabile.
+          #
+          # In serie i due upload non si pestano i piedi. Costa qualche secondo.
+          preserve_order: true
+          files: |
+            app/build/outputs/apk/release/flectos-${{ github.ref_name }}.apk
+            app/build/outputs/apk/release/flectos-${{ github.ref_name }}-foss.apk
+            app/build/outputs/apk/release/flectos-${{ github.ref_name }}-direct-play.apk
+            app/build/outputs/apk/release/flectos-${{ github.ref_name }}-direct-foss.apk
+            app/build/outputs/apk/release/SHA256SUMS
+            app/build/outputs/apk/release/SHA256SUMS.sigstore.json
+            app/build/outputs/apk/release/latest.json
+
+      # FL-82: verifica che tutti gli asset della release siano presenti.
+      - name: Verifica che gli asset siano tutti presenti
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          presenti=$(gh release view "$REF_NAME" --json assets --jq '.assets[].name')
+          for f in \
+            "flectos-$REF_NAME.apk" \
+            "flectos-$REF_NAME-foss.apk" \
+            "flectos-$REF_NAME-direct-play.apk" \
+            "flectos-$REF_NAME-direct-foss.apk" \
+            SHA256SUMS \
+            SHA256SUMS.sigstore.json \
+            latest.json; do
+            printf '%s\n' "$presenti" | grep -qx -- "$f" || { echo "ASSET MANCANTE nella release: $f" >&2; exit 1; }
+          done
+          echo "asset presenti: $(printf '%s' "$presenti" | tr '\n' ' ')"
+
+      # Pubblicazione su Cloudflare R2 per /beta e self-updater (directPlay/directFoss).
+      # Carica PRIMA entrambi gli APK e SOLO ALLA FINE `android/latest.json`
+      # (cutover atomico: nessun utente vede un manifest che punta a un APK 404).
+      # Se i secret R2 non sono ancora configurati nell'environment `release`,
+      # salta senza fallire la GitHub Release.
+      - name: Pubblica APK direct e latest.json su Cloudflare R2
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          # AWS CLI >= 2.23 invia di default checksum S3 non supportati da R2 su tutti i path.
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+        run: |
+          set -euo pipefail
+          if [ -z "$R2_ACCOUNT_ID" ] || [ -z "$R2_BUCKET_NAME" ] || [ -z "$AWS_ACCESS_KEY_ID" ] || [ -z "$AWS_SECRET_ACCESS_KEY" ]; then
+            echo "Secret R2 non configurati nell'environment release: upload R2 saltato."
+            exit 0
+          fi
+          # Il bucket R2 e' in giurisdizione EU (`*.eu.r2.cloudflarestorage.com`);
+          # R2_ENDPOINT (opzionale) permette di sovrascrivere l'endpoint senza toccare il workflow.
+          ENDPOINT="${R2_ENDPOINT:-https://${R2_ACCOUNT_ID}.eu.r2.cloudflarestorage.com}"
+          DIR="app/build/outputs/apk/release"
+          # `put-object` (singola PUT, R2 supporta fino a 5 GB) evita CreateMultipartUpload.
+          aws s3api put-object \
+            --bucket "$R2_BUCKET_NAME" \
+            --key "android/flectos-$REF_NAME-direct-play.apk" \
+            --body "$DIR/flectos-$REF_NAME-direct-play.apk" \
+            --content-type "application/vnd.android.package-archive" \
+            --endpoint-url "$ENDPOINT"
+          aws s3api put-object \
+            --bucket "$R2_BUCKET_NAME" \
+            --key "android/flectos-$REF_NAME-direct-foss.apk" \
+            --body "$DIR/flectos-$REF_NAME-direct-foss.apk" \
+            --content-type "application/vnd.android.package-archive" \
+            --endpoint-url "$ENDPOINT"
+          aws s3api put-object \
+            --bucket "$R2_BUCKET_NAME" \
+            --key "android/latest.json" \
+            --body "$DIR/latest.json" \
+            --content-type "application/json; charset=utf-8" \
+            --cache-control "no-cache" \
+            --endpoint-url "$ENDPOINT"
+
+      # FL-13: il materiale di firma non deve restare sul runner. Il runner di
+      # GitHub e' effimero, ma "effimero" e' una promessa del fornitore, non una
+      # proprieta' di questo file: il keystore (chiave privata di firma) e
+      # `local.properties` (che contiene le PASSWORD in chiaro) si cancellano qui.
+      # `if: always()` perche' deve valere anche quando build o release falliscono:
+      # e' proprio nel fallimento che si guarda il workspace rimasto.
+      - name: Wipe signing material
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -f flectos-release.jks local.properties
+          ls flectos-release.jks local.properties 2>/dev/null && exit 1 || true

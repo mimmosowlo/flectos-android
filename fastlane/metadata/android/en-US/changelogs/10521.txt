@@ -1,0 +1,4 @@
+- Encrypted local auto-drafts (SQLCipher) for direct chats and groups.
+- Per-relay delivery details now available in groups (Type A and Type B).
+- Contact identity verification via QR code and safety number.
+- Improved long-call reliability and personal F-Droid repository publishing tooling.

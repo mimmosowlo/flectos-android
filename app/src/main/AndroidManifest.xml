@@ -1,0 +1,195 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Videochiamate (NIP-AC). Chiesto solo quando si accetta o si avvia una
+         videochiamata, mai all'apertura dell'app: senza, la sessione degrada a
+         chiamata vocale invece di fallire. `required=false` perche' un device
+         senza fotocamera deve poter installare Flectos e fare chiamate vocali. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Solo per sapere QUANDO la connettività torna, e riconnettere subito i relay
+         invece di aspettare il backoff (fino a 5 minuti su rete mobile instabile).
+         Permesso "normal": nessun prompt, nessun accesso al traffico o a dati
+         personali — solo lo stato della connessione. Vedi NetworkMonitor. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- Chiamate: il servizio in foreground tiene viva la sessione WebRTC quando
+         l'app non e' in primo piano. Senza, Android sospende il processo e la
+         chiamata muore a meta' frase. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <!-- Chiamate: il servizio in foreground impedisce al sistema di sospendere il
+         PROCESSO, ma non che il SoC vada in sospensione profonda e che la radio
+         Wi-Fi entri in risparmio energetico. Con lo schermo spento e il telefono
+         fermo i pacchetti RTP accumulano ritardo, e la chiamata si sente a
+         scatti. Durante la chiamata si tengono PARTIAL_WAKE_LOCK (NON un lock
+         sullo schermo: il display deve potersi spegnere) e un WifiLock, che
+         richiedono entrambi questo permesso. Vedi CallDeviceLocks. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Porta in primo piano la schermata di chiamata a telefono bloccato. Se il
+         sistema non lo concede (dall'API 34 e' riservato a chiamate e sveglie)
+         la notifica degrada da sola a heads-up: si vede comunque. -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Condivisione posizione (una lettura on-demand, nessun tracking continuo).
+         COARSE basta per Approssimata/Città; FINE per l'Esatta. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+
+    <!-- Necessario per Android 11+ per rilevare Amber, lanciare Intent e
+         interrogare il suo ContentProvider (NIP-55 background signing) -->
+    <queries>
+        <package android:name="com.greenart7c3.nostrsigner" />
+        <!-- Variante debug del signer: sta gia' in KeyManager.TRUSTED_SIGNER_PACKAGES,
+             quindi deve essere VISIBILE perche' l'intent esplicito possa trovarla. -->
+        <package android:name="com.greenart7c3.nostrsigner.debug" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="nostrsigner" />
+        </intent>
+        <provider android:authorities="com.greenart7c3.nostrsigner.NIP44_ENCRYPT" />
+        <provider android:authorities="com.greenart7c3.nostrsigner.NIP44_DECRYPT" />
+        <provider android:authorities="com.greenart7c3.nostrsigner.SIGN_EVENT" />
+    </queries>
+
+    <application
+        android:name=".FlectosApp"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Flectos"
+        android:usesCleartextTraffic="false"
+        android:networkSecurityConfig="@xml/network_security_config">
+
+        <!-- Digital Asset Links per Credential Manager (Passkey su flectos.com). -->
+        <meta-data
+            android:name="asset_statements"
+            android:resource="@string/asset_statements" />
+
+        <!--
+          Il contenitore di metadati di appcompat per la lingua per-app.
+
+          Da Android 13 la lingua scelta dall'utente la conserva il sistema.
+          SOTTO il 13 non esiste un posto dove metterla, e appcompat ne tiene
+          una copia sua in SharedPreferences — ma solo se questo servizio e'
+          dichiarato con `autoStoreLocales=true`: senza, la scelta vale per la
+          sessione e sparisce al riavvio, che e' il difetto peggiore possibile
+          in un selettore di lingua. Non parte mai (`enabled=false`): e'
+          dichiarato per i suoi metadati, non per il codice.
+
+          Verificato nel bytecode di appcompat 1.7.1: `AppCompatDelegate` legge
+          `ServiceInfo.metaData.getBoolean("autoStoreLocales")` e da li' decide
+          se ripristinare la lingua salvata. Senza il servizio, quella lettura
+          non avviene affatto.
+        -->
+        <service
+            android:name="androidx.appcompat.app.AppLocalesMetadataHolderService"
+            android:enabled="false"
+            android:exported="false">
+            <meta-data
+                android:name="autoStoreLocales"
+                android:value="true" />
+        </service>
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Link nostr: (NIP-21) da browser, email e altri client: apre
+                 "Nuova chat" compilato, da confermare. Vedi handleContactIntent. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="nostr" />
+            </intent-filter>
+            <!-- Link personali di invito Flectos (https://flectos.com/c/<npub>) -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="flectos.com"
+                    android:pathPrefix="/c/" />
+            </intent-filter>
+            <!-- Condividi verso Flectos: testo/link (inclusi npub/NIP-05/inviti)
+                 oppure qualsiasi tipo di file verso chat, Messaggi salvati o Drive. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <!-- Condivisione multipla di file verso Flectos. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+
+        <!-- Condivisione dei media E2E decifrati (cache) verso app esterne per
+             l'apertura di video/file. Authority per-build (segue applicationId). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
+        <service
+            android:name=".data.remote.NostrWebSocketService"
+            android:foregroundServiceType="dataSync"
+            android:exported="false" />
+
+        <service
+            android:name=".data.calls.CallForegroundService"
+            android:foregroundServiceType="microphone|camera"
+            android:exported="false" />
+
+        <receiver
+            android:name=".data.calls.CallActionReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".data.notifications.NotificationActionReceiver"
+            android:exported="false" />
+
+        <!-- Sveglie UnifiedPush (ntfy, Sunup...): vedi FlectosUnifiedPushService. -->
+        <service
+            android:name=".data.push.FlectosUnifiedPushService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="org.unifiedpush.android.connector.PUSH_EVENT" />
+            </intent-filter>
+        </service>
+
+        <receiver
+            android:name=".data.remote.BootReceiver"
+            android:exported="false"
+            android:enabled="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+    </application>
+
+</manifest>

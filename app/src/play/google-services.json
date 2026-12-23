@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "601759427538",
+    "project_id": "flectos-12680",
+    "storage_bucket": "flectos-12680.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:601759427538:android:57b44e0364908fc3edf60b",
+        "android_client_info": {
+          "package_name": "com.flectos.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCQmMXSEoydBobrGQgoGoK2-gMILl2kdyA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:601759427538:android:83ef445833ef8b8cedf60b",
+        "android_client_info": {
+          "package_name": "com.flectos.app.debug"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCQmMXSEoydBobrGQgoGoK2-gMILl2kdyA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

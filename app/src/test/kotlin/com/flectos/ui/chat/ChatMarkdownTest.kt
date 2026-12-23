@@ -1,0 +1,33 @@
+package com.flectos.ui.chat
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ChatMarkdownTest {
+
+    @Test
+    fun annotateMarkdown_parsesHeadingBoldItalicAndLinks() {
+        val result = "# Title\n**bold** *italic* https://example.com/a.".annotateMarkdown(Color.Blue)
+        assertEquals("Title\nbold italic https://example.com/a.", result.text)
+        assertTrue(result.spanStyles.any { it.item.fontWeight == FontWeight.Bold && it.start == 0 && it.end == 5 })
+        assertTrue(result.spanStyles.any { it.item.fontWeight == FontWeight.Bold && it.start == 6 && it.end == 10 })
+        assertTrue(result.spanStyles.any { it.item.fontStyle == FontStyle.Italic && it.start == 11 && it.end == 17 })
+        val links = result.getLinkAnnotations(0, result.length)
+        assertEquals(1, links.size)
+        assertEquals(18, links[0].start)
+        assertEquals(39, links[0].end)
+    }
+
+    @Test
+    fun highlightMentions_skipsMentionsInsideUrls() {
+        val annotated = "Ciao @Alice vedi https://example.com/@Alice ok".annotateMarkdown(Color.Blue)
+        val highlighted = annotated.highlightMentions(listOf("Alice"), Color.Magenta, Color.LightGray)
+        val mentionSpans = highlighted.spanStyles.filter { it.item.color == Color.Magenta }
+        assertEquals(1, mentionSpans.size)
+        assertEquals("@Alice", highlighted.text.substring(mentionSpans[0].start, mentionSpans[0].end))
+    }
+}

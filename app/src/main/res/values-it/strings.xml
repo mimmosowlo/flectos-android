@@ -1,0 +1,1165 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Dizionario ITALIANO.
+
+  Deve avere ESATTAMENTE le chiavi di `values/strings.xml` (l'inglese e' la
+  fonte): un test di parita' lo verifica, perche' una chiave mancante non
+  produce un errore di compilazione — produce una stringa vuota a schermo, che
+  e' il modo peggiore di scoprire una traduzione dimenticata.
+
+  Tipografia (GLOSSARIO §4.2): apostrofo TIPOGRAFICO (’) ovunque. In italiano
+  e' anche la scelta che evita l'escape `\'` richiesto da Android, quindi la
+  regola tipografica e il vincolo tecnico portano nello stesso posto.
+  Virgolette caporali «...». Nessun trattino lungo.
+-->
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="app_name">FLECTOS</string>
+
+    <!-- Sezione Aspetto -->
+    <string name="settings_section_appearance">Aspetto</string>
+    <string name="settings_theme">Tema</string>
+    <string name="settings_theme_system">Sistema</string>
+    <string name="settings_theme_light">Chiaro</string>
+    <string name="settings_theme_dark">Scuro</string>
+
+    <!-- Selettore di lingua: endonimi, identici all'inglese per scelta. -->
+    <string name="settings_language">Lingua</string>
+    <string name="settings_language_subtitle">La scelta resta su questo dispositivo e non viene mai inviata a un relay.</string>
+    <string name="settings_language_system">Sistema</string>
+    <string name="settings_language_en">English</string>
+    <string name="settings_language_it">Italiano</string>
+
+    <!-- Navigazione: le tre voci della barra in basso. -->
+    <string name="nav_chat">Chat</string>
+    <string name="nav_contacts">Rubrica</string>
+    <string name="nav_settings">Impostazioni</string>
+
+    <!-- Azioni ricorrenti (GLOSSARIO §5). -->
+    <string name="common_cancel">Annulla</string>
+    <string name="common_sign_in">Accedi</string>
+    <string name="common_save">Salva</string>
+    <string name="common_delete">Elimina</string>
+    <string name="common_remove">Rimuovi</string>
+    <string name="common_accept">Accetta</string>
+    <string name="common_decline">Rifiuta</string>
+    <string name="common_open">Apri</string>
+    <string name="common_close">Chiudi</string>
+
+    <!-- ── Chat: errori di invio e caricamento ───────────────────────────── -->
+    <string name="chat_error_send">Invio fallito. Controlla la connessione ai relay.</string>
+    <string name="chat_error_forward">Inoltro fallito. Controlla la connessione ai relay.</string>
+    <string name="chat_upload_failed">Upload fallito: %1$s</string>
+    <string name="chat_upload_failed_unknown">Upload fallito: errore sconosciuto.</string>
+
+    <!--
+      Dettagli di consegna.
+
+      Due frasi contenevano il trattino lungo, vietato nel testo utente
+      (GLOSSARIO §4.1): «Nessuno trovato — motivo» e «Pubblicato su — 2/3
+      accettato». Al posto suo le parentesi e i due punti, che dicono la stessa
+      cosa senza il segno che il progetto ha tolto dal sito.
+    -->
+    <string name="chat_delivery_details">Dettagli consegna</string>
+    <string name="chat_delivery_recipient_relays">DM-relay del destinatario</string>
+    <string name="chat_delivery_no_data">Nessun dato.</string>
+    <string name="chat_delivery_none_found">Nessuno trovato (%1$s). Il messaggio è partito solo sui tuoi relay: se il destinatario ha un inbox, non lo riceverà lì.</string>
+    <string name="chat_delivery_reason_unknown">motivo ignoto</string>
+    <string name="chat_delivery_published_to">Pubblicato su</string>
+    <string name="chat_delivery_published_accepted">Pubblicato su: %1$d di %2$d accettato</string>
+    <string name="chat_delivery_no_data_yet">Nessun dato: i relay non hanno ancora risposto, o il messaggio è stato inviato prima di aprire l’app.</string>
+    <string name="chat_delivery_received_from">Ricevuto da</string>
+    <string name="chat_delivery_own_copy_pending">La copia per te non è ancora tornata indietro dai relay.</string>
+    <string name="chat_delivery_from_archive">Nessun dato: il messaggio era già in archivio da una sessione precedente.</string>
+    <string name="chat_delivery_traces_in_memory">Le tracce vivono solo in memoria e si azzerano riavviando l’app.</string>
+
+    <!-- ── Elenco conversazioni ──────────────────────────────────────────── -->
+    <string name="conv_search_placeholder">Cerca conversazioni…</string>
+    <string name="conv_close_search">Chiudi ricerca</string>
+    <string name="conv_search">Cerca</string>
+    <string name="conv_new_chat">Nuova chat</string>
+    <string name="conv_start_chat">Inizia una chat</string>
+    <string name="conv_no_results">Nessun risultato</string>
+    <string name="conv_no_results_query">Nessuna conversazione o messaggio corrisponde a «%1$s»</string>
+    <string name="conv_empty_title">Nessuna conversazione</string>
+    <string name="conv_syncing_relays">Connessione ai relay…</string>
+    <string name="conv_pin">Fissa in alto</string>
+    <string name="conv_unpin">Rimuovi dai fissati</string>
+    <string name="conv_mute">Silenzia notifiche</string>
+    <string name="conv_unmute">Riattiva notifiche</string>
+    <string name="conv_empty_body">Condividi il tuo QR o scrivi la npub di un contatto</string>
+    <string name="conv_invites_header">Inviti ai gruppi</string>
+    <string name="conv_messages_header">Messaggi</string>
+    <string name="conv_conversations_header">Conversazioni</string>
+    <string name="conv_groups_header">Gruppi</string>
+    <string name="conv_remove_chat_title">Rimuovi chat</string>
+    <string name="conv_remove_chat_body">I messaggi verranno eliminati dal dispositivo. La conversazione è recuperabile riaprendo la chat.</string>
+    <string name="conv_leave_group_title">Esci dal gruppo</string>
+    <string name="conv_leave_group_body">Vuoi davvero uscire da «%1$s»?</string>
+    <string name="conv_leave">Esci</string>
+    <string name="conv_request_sent">Richiesta inviata all’admin di «%1$s»</string>
+    <string name="conv_set_nickname">Imposta nickname</string>
+    <string name="conv_nickname_label">Nickname (vuoto per rimuovere)</string>
+    <string name="conv_own_prefix">Tu: %1$s</string>
+    <string name="conv_avatar_of">Avatar di %1$s</string>
+    <string name="conv_new_chat_or_group">Nuova chat o gruppo</string>
+    <string name="conv_input_label">npub, hex, nome@dominio o link d’invito</string>
+    <string name="conv_new_group">Crea un nuovo gruppo</string>
+    <string name="conv_input_invalid">npub1…, hex o NIP-05 (nome@dominio) non valido</string>
+    <string name="contact_intent_unrecognized">Non è un contatto Nostr né un invito Flectos</string>
+    <string name="qr_scan_open">Scansiona un QR</string>
+    <string name="qr_scan_title">Scansiona un QR</string>
+    <string name="qr_scan_starting">Avvio della fotocamera…</string>
+    <string name="qr_scan_aim">Inquadra il QR del contatto nel riquadro</string>
+    <string name="qr_scan_not_contact">Questo QR non è un contatto Nostr né un invito Flectos</string>
+    <string name="qr_scan_no_qr_in_photo">Nessun QR leggibile in questa immagine</string>
+    <string name="qr_scan_denied">Accesso alla fotocamera negato. Puoi consentirlo dalle impostazioni di Android, oppure scegliere una foto del QR.</string>
+    <string name="qr_scan_no_camera">La fotocamera non è disponibile. Scegli una foto o uno screenshot del QR.</string>
+    <string name="qr_scan_from_photo">Scegli una foto</string>
+    <string name="qr_scan_reading_photo">Lettura della foto…</string>
+    <string name="qr_scan_privacy">Il QR viene letto sul telefono: le immagini non vengono inviate a nessuno.</string>
+    <string name="conv_resolving">Risolvo…</string>
+    <string name="conv_group_fallback">Gruppo</string>
+    <string name="conv_invite_from">Invito da %1$s</string>
+    <string name="conv_accept_admin">Accettando, %1$s sarà l’admin nella tua vista del gruppo.</string>
+    <string name="conv_accept_members">L’invito dichiara anche gli altri membri, eventuali altri admin inclusi: accettare significa fidarsi di quella lista così com’è.</string>
+
+    <!-- Stato dei relay e orario relativo. -->
+    <string name="conv_relay">Relay</string>
+    <string name="conv_offline">Offline</string>
+    <string name="conv_relay_connected">connesso</string>
+    <string name="conv_relay_connecting">connessione…</string>
+    <string name="conv_relay_error">errore</string>
+    <string name="conv_now">adesso</string>
+    <string name="conv_time_minutes">%1$d min fa</string>
+    <string name="conv_time_hours">%1$d h fa</string>
+
+    <!-- ── Rubrica ───────────────────────────────────────────────────────── -->
+    <string name="contacts_title">Rubrica</string>
+    <string name="contacts_add_hint">npub, hex o nome@dominio</string>
+    <string name="contacts_add">Aggiungi</string>
+    <string name="contacts_add_invalid">Inserisci una npub1…, una pubkey hex o un NIP-05 (nome@dominio)</string>
+    <string name="contacts_empty">Nessun contatto salvato</string>
+
+
+    <!-- ── Accesso: schermata di login ─────────────────────────────────────
+         Tre correzioni fatte qui, mentre si traduceva:
+           - «Signer remoto — la chiave…»: il trattino lungo e' VIETATO nel
+             testo utente (GLOSSARIO §4.1) e il sito lo ha rimosso ovunque. Da
+             qui in poi il testo italiano non ne ha piu' nessuno;
+           - «La chiave privata (nsec) sei tu — non condividerla»: stesso caso,
+             risolto con i due punti;
+           - «Entra in FLECTOS»: il maiuscolo e' riservato al logo e al
+             wordmark (GLOSSARIO §1), in prosa si scrive «Flectos».
+    -->
+    <string name="auth_subtitle">Messaggistica Nostr privata</string>
+    <string name="auth_generate_new">Genera nuova identità</string>
+    <string name="auth_import_toggle">Importa nsec / chiave hex</string>
+    <string name="auth_import_label" tools:ignore="TypographyEllipsis">nsec1... oppure chiave hex (64 car.)</string>
+    <string name="auth_key_hide">Nascondi chiave</string>
+    <string name="auth_key_show">Mostra chiave</string>
+    <string name="auth_amber">Accedi con Amber</string>
+    <string name="auth_remote_hide">Nascondi signer remoto</string>
+    <string name="auth_remote_show">Accedi con signer remoto (NIP-46)</string>
+    <string name="auth_signing_in">Accesso in corso…</string>
+    <string name="auth_remote_hint">Signer remoto: la chiave privata resta nel signer.</string>
+    <string name="auth_bunker_hint">Incolla l’URI del tuo signer (es. nsec.app → «Connetti» → copia il bunker://).</string>
+    <string name="auth_bunker_connect">Connetti</string>
+    <string name="auth_nostrconnect_hint">Genera un codice QR da scansionare con il tuo signer (es. nsec.app).</string>
+    <string name="auth_nostrconnect_generate">Genera codice nostrconnect://</string>
+    <string name="auth_nostrconnect_qr">QR nostrconnect</string>
+    <string name="auth_waiting_signer">In attesa del signer…</string>
+    <string name="auth_copied">✓ Copiato</string>
+    <string name="auth_copy_code">Copia codice</string>
+
+    <!-- Salvataggio della nsec, subito dopo la generazione. -->
+    <string name="auth_backup_title">Salva la tua chiave privata</string>
+    <string name="auth_backup_warning">Questa è l’unica volta in cui potrai vedere la tua nsec. Non esiste un recupero password. Salvala in un posto sicuro ora.</string>
+    <string name="auth_backup_copy">Copia nsec</string>
+    <string name="auth_backup_copied">✓ Copiata negli appunti</string>
+    <string name="auth_backup_confirm">Ho salvato la mia chiave privata in modo sicuro</string>
+    <string name="auth_backup_enter">Entra in Flectos</string>
+
+    <!-- Onboarding: come funziona l'accesso, in due frasi per metodo. -->
+    <string name="auth_help_summary">Nuovo su Flectos? Come funziona l’accesso</string>
+    <string name="auth_help_identity_title">La tua identità è una chiave</string>
+    <string name="auth_help_identity_body">Su Nostr non esistono email o password: sei una coppia di chiavi. La chiave privata (nsec) sei tu: non condividerla con nessuno.</string>
+    <string name="auth_help_generate_title">Genera nuova identità</string>
+    <string name="auth_help_generate_body">Crea al volo una nuova chiave. Flectos te la mostra una volta sola: salvala in un posto sicuro, è l’unico modo per rientrare.</string>
+    <string name="auth_help_import_title">Importa nsec / chiave hex</string>
+    <string name="auth_help_import_body">Hai già un’identità Nostr? Incolla la tua nsec per accedere. Resta cifrata sul dispositivo, non lascia mai il telefono.</string>
+    <string name="auth_help_amber_title">Accedi con Amber</string>
+    <string name="auth_help_amber_body">Amber è un’app separata che custodisce la chiave e firma per Flectos. La chiave privata non entra mai in Flectos: l’opzione più sicura.</string>
+    <string name="auth_help_remote_title">Signer remoto (bunker)</string>
+    <string name="auth_help_remote_body">Collega un signer NIP-46 esterno via bunker://. Firma da remoto senza esporre la chiave all’app.</string>
+
+    <!-- Errori di accesso: la frase sta nella risorsa, il dettaglio nel log. -->
+    <string name="auth_error_generate_keys">Impossibile generare le chiavi</string>
+    <string name="auth_error_invalid_key">Chiave non valida</string>
+    <string name="auth_error_no_signer">Nessun signer NIP-55 riconosciuto è installato. Installa Amber per accedere così.</string>
+    <string name="auth_error_amber_pubkey">Amber non ha restituito una pubkey valida</string>
+    <string name="auth_error_amber_save">Impossibile salvare l’accesso con Amber</string>
+    <string name="auth_error_bunker">Connessione al bunker non riuscita</string>
+    <string name="auth_error_nostrconnect">Connessione nostrconnect non riuscita</string>
+    <string name="auth_error_nostrconnect_start">Impossibile avviare nostrconnect</string>
+
+    <!-- FL-38: la risposta del signer non è quella richiesta. Fail-closed. -->
+    <string name="signer_error_response_mismatch">Il signer ha restituito un evento che non corrisponde alla richiesta. Non è stato inviato nulla.</string>
+    <string name="signer_error_group_timestamp">Il signer ha modificato il timestamp richiesto. L’aggiornamento del gruppo non è stato pubblicato. Usa un signer che rispetti il timestamp richiesto e riprova.</string>
+    <string name="group_metadata_update_failed_title">Aggiornamento del gruppo non riuscito</string>
+    <string name="group_metadata_update_failed">Non è stato possibile completare l’aggiornamento del gruppo. Potrebbero essere già presenti modifiche locali. Controlla il gruppo prima di riprovare.</string>
+
+    <!-- ── Blocco biometrico ─────────────────────────────────────────────── -->
+    <string name="lock_title">Sblocca Flectos</string>
+    <string name="lock_subtitle">Conferma la tua identità per accedere ai messaggi</string>
+    <string name="lock_auth_prompt">Autentica per accedere</string>
+    <string name="lock_unlock">Sblocca</string>
+    <string name="lock_biometric_changed">Impronta aggiornata: il blocco biometrico deve essere riconfigurato.</string>
+    <string name="lock_biometric_prepare_error">Errore preparazione biometrica: %1$s</string>
+    <string name="lock_biometric_missing">Dati biometrici non trovati. Esegui logout e riaccedi.</string>
+    <string name="lock_biometric_failed">Impossibile sbloccare con la biometrica attuale.</string>
+    <string name="lock_db_unreadable">I dati di questo dispositivo non sono più apribili: la chiave che li protegge non è recuperabile.\n\nRicominciando si perdono i messaggi salvati qui e le chiavi dei gruppi (quelle NON si riscaricano dai relay). La tua identità non viene toccata.</string>
+    <string name="lock_wipe_confirm_title">Cancellare tutto da questo telefono?</string>
+    <string name="lock_wipe_confirm_body">Verranno cancellati chat, chiavi dei gruppi e account salvati su questo telefono. Potrai rientrare con la tua chiave (nsec) o ripristinare un backup, ma i messaggi che non sono più sui relay non si recuperano.</string>
+    <string name="lock_wipe_confirm_yes">Cancella tutto</string>
+    <string name="lock_wipe_confirm_no">Annulla</string>
+    <string name="lock_wipe_restart">Cancella dati e ricomincia</string>
+    <string name="lock_bad_context">Contesto non valido per la biometrica</string>
+    <string name="lock_cipher_missing">Errore critico: nessun cipher disponibile dopo l’autenticazione</string>
+    <!-- ── Chat: barre, menu, bolle, media ───────────────────────────────── -->
+    <string name="common_copy">Copia</string>
+    <string name="common_forward">Inoltra</string>
+    <string name="common_reply">Rispondi</string>
+    <string name="common_send">Invia</string>
+    <string name="common_back">Indietro</string>
+    <string name="common_ok">OK</string>
+
+    <plurals name="chat_selected_count">
+        <item quantity="one">%1$d selezionato</item>
+        <item quantity="other">%1$d selezionati</item>
+    </plurals>
+    <plurals name="chat_delete_selected_title">
+        <item quantity="one">Eliminare %1$d messaggio?</item>
+        <item quantity="other">Eliminare %1$d messaggi?</item>
+    </plurals>
+    <string name="chat_delete_selected_body">I messaggi selezionati saranno rimossi solo da questo dispositivo.</string>
+    <plurals name="chat_jump_latest_unread">
+        <item quantity="one">%1$d nuovo messaggio, vai agli ultimi</item>
+        <item quantity="other">%1$d nuovi messaggi, vai agli ultimi</item>
+    </plurals>
+    <string name="chat_mentions_title">Menziona un membro</string>
+    <string name="chat_clear_selection">Annulla selezione</string>
+    <string name="chat_selection_hint">Tocca altri messaggi per aggiungerli, o usa la barra in alto</string>
+    <string name="chat_edit_nickname">Modifica nickname</string>
+    <string name="chat_contact_nickname">Nickname contatto</string>
+    <string name="chat_you">Tu</string>
+    <string name="chat_react">Reagisci</string>
+    <string name="chat_delete_message">Elimina messaggio</string>
+    <string name="chat_delete_for_everyone_body">«Per tutti» chiede al destinatario di eliminare la sua copia. Non è garantito.</string>
+    <string name="chat_delete_for_everyone">Per tutti</string>
+    <string name="chat_delete_for_me">Solo per me</string>
+    <string name="chat_request_title">Richiesta di messaggio</string>
+    <string name="chat_request_body">Questo contatto non è nella tua rubrica. Rispondere o accettare sposterà la chat nell’elenco principale.</string>
+    <string name="chat_request_accept">Accetta</string>
+    <string name="chat_request_block_delete">Blocca ed elimina</string>
+    <string name="chat_ephemeral_off">Disattivato</string>
+    <string name="chat_more_actions">Altre azioni</string>
+    <string name="chat_ephemeral_title">Messaggi effimeri</string>
+    <string name="chat_search_title">Cerca nella chat</string>
+    <string name="chat_search_placeholder">Cerca in questa conversazione…</string>
+    <string name="chat_search_prev">Risultato precedente</string>
+    <string name="chat_search_next">Risultato successivo</string>
+    <string name="chat_ephemeral_1h">1 ora</string>
+    <string name="chat_ephemeral_1d">1 giorno</string>
+    <string name="chat_ephemeral_1w">1 settimana</string>
+    <string name="chat_image">Immagine</string>
+    <string name="chat_send_failed_retry">Non inviato · Riprova</string>
+    <string name="chat_sending">Invio in corso</string>
+    <string name="chat_sent">Inviato</string>
+    <string name="chat_show_image">Mostra immagine</string>
+    <string name="chat_play_audio">Riproduci audio</string>
+    <string name="chat_video">Video</string>
+    <string name="chat_load_image">Carica immagine</string>
+    <string name="chat_load_video">Carica video</string>
+    <string name="chat_download_attachment">Scarica allegato</string>
+    <string name="chat_encrypted_label">%1$s (cifrato)</string>
+    <string name="chat_decrypting">Decifro l’allegato…</string>
+    <string name="chat_media_decrypt_failed">Decrittazione media fallita</string>
+    <string name="chat_media_unavailable">Media non disponibile</string>
+    <string name="chat_media_missing">Nessun media</string>
+    <string name="chat_media_not_encrypted">Media non cifrato</string>
+    <string name="chat_media_nonce_missing">Nonce mancante</string>
+    <string name="chat_open_with">Apri con</string>
+    <string name="chat_open_video">Apri video</string>
+    <string name="chat_open_video_failed">Nessuna app disponibile per aprire questo video.</string>
+    <string name="chat_save_attachment">Salva file</string>
+    <string name="chat_risky_file_warning">File potenzialmente rischioso: apri solo se ti fidi del mittente.</string>
+    <string name="chat_download_anyway">Scarica comunque</string>
+    <string name="chat_attachment_saved">Salvato: %1$s</string>
+    <string name="chat_attachment_save_failed">Impossibile salvare l’allegato.</string>
+    <string name="chat_upload_out_of_space">Spazio esaurito: l’allegato supera lo spazio disponibile.</string>
+    <string name="chat_upload_offline">Nessuna connessione: ri-allega il file quando torni online.</string>
+    <string name="chat_unread_count">%1$d non letti</string>
+    <string name="chat_forward_to">Inoltra a…</string>
+    <string name="chat_no_conversations">Nessuna conversazione disponibile</string>
+    <string name="chat_attachment">Allegato</string>
+    <string name="chat_cancel_reply">Annulla risposta</string>
+    <string name="chat_attach_file">Allega file</string>
+    <string name="chat_input_placeholder">Scrivi un messaggio…</string>
+    <string name="chat_cancel_recording">Annulla registrazione</string>
+    <string name="chat_pause_recording">Metti in pausa</string>
+    <string name="chat_resume_recording">Riprendi registrazione</string>
+    <string name="chat_stop_recording">Ferma registrazione</string>
+    <string name="chat_start_recording">Registra audio</string>
+    <string name="chat_pause">Pausa</string>
+    <string name="chat_play">Riproduci</string>
+    <string name="chat_voice_message">Messaggio vocale</string>
+    <!-- ── Gruppi ────────────────────────────────────────────────────────── -->
+    <string name="common_edit">Modifica</string>
+
+    <string name="group_info">Info gruppo</string>
+    <string name="group_name_label">Nome gruppo</string>
+    <string name="group_picture">Foto del gruppo</string>
+    <string name="group_remove_picture">Rimuovi foto</string>
+    <string name="group_type">Tipo</string>
+    <string name="group_kind_small">Piccolo (NIP-17)</string>
+    <string name="group_kind_large">Grande (chiave simmetrica)</string>
+    <string name="group_kind_small_hint">Piccolo (≤10, NIP-17)</string>
+    <string name="group_kind_large_hint">Grande (&gt;10, chiave simmetrica)</string>
+    <string name="group_access">Accesso</string>
+    <string name="group_open">Aperto</string>
+    <string name="group_closed">Chiuso</string>
+    <!-- `tools:ignore="MissingQuantity"`: lint chiede anche la forma `many`,
+         che in italiano CLDR seleziona solo per i numeri grandi (un milione,
+         un miliardo: «un milione DI messaggi»). Questi contatori — membri di
+         un gruppo, impostazioni che espongono, messaggi non letti — non ci
+         arrivano, e senza `many` ICU ricade su `other`, che per i valori veri
+         e' la forma giusta. Scrivere una forma che nessuno leggera' mai
+         sarebbe rumore, non correttezza. -->
+    <plurals name="group_members_count" tools:ignore="MissingQuantity">
+        <item quantity="one">%1$d membro</item>
+        <item quantity="other">%1$d membri</item>
+    </plurals>
+    <string name="group_members_header">Membri (%1$d)</string>
+    <string name="group_pending_requests">Richieste in attesa (%1$d)</string>
+    <string name="group_approve">Approva</string>
+    <string name="group_remove_member">Rimuovi membro</string>
+    <string name="group_add_member">Aggiungi membro</string>
+    <string name="group_member_already_added">Membro già aggiunto</string>
+    <string name="group_create_title">Crea gruppo</string>
+    <string name="group_reply_unknown_author">Un membro</string>
+    <string name="group_create_failed">Non è stato possibile creare il gruppo. Controlla la connessione e riprova.</string>
+    <string name="group_create_in_progress">Creo il gruppo…</string>
+    <string name="group_create_action">Crea</string>
+    <string name="group_copy_invite_link">Copia link invito</string>
+    <string name="group_invite_link_copied">Link invito copiato</string>
+    <string name="group_invite_link_failed">Impossibile generare il link</string>
+    <string name="group_leave_body">Vuoi davvero uscire da questo gruppo? Non potrai più leggere i messaggi futuri.</string>
+    <string name="group_admin">admin</string>
+    <string name="group_delete_for_everyone_body">«Per tutti» chiede agli altri membri di eliminare la loro copia. Non è garantito.</string>
+    <string name="group_not_member_anymore">Non fai più parte di questo gruppo. Puoi ancora leggere i messaggi.</string>
+    <!-- FL-03: stesso blocco dell'inglese, parità web `chat.group.unconfirmed.*`.
+         I messaggi arrivano lo stesso: il testo non deve far credere che la chat
+         sia rotta, sta chiedendo se dare autorità alla lista dichiarata. -->
+    <string name="group_unconfirmed_title">Gruppo non verificato</string>
+    <string name="group_unconfirmed_body">Sei stato aggiunto da qualcuno che non è nei tuoi contatti. Puoi leggere i messaggi. Conferma prima di inviare o accettare modifiche all’elenco dei membri.</string>
+    <string name="group_unconfirmed_confirm">Conferma gruppo</string>
+    <string name="group_unconfirmed_leave">Esci dal gruppo</string>
+    <string name="group_join_error">Errore durante l’adesione.</string>
+    <!-- ── Gruppi: adesione da link ──────────────────────────────────────── -->
+    <string name="group_link_invalid">Link non valido o malformato.</string>
+    <string name="group_join_login_required">Devi essere autenticato per unirti.</string>
+    <string name="group_invite_format_old">Questo invito usa un formato non più supportato: la chiave del gruppo viaggiava dentro il link. Chiedi all’amministratore un invito nuovo.</string>
+    <string name="group_already_admin">Sei già l’admin di questo gruppo.</string>
+    <string name="group_link_incomplete">Link incompleto: manca la chiave o il contatto admin.</string>
+    <string name="group_join_request_body">Nuova richiesta di accesso</string>
+    <!-- ── Impostazioni: sezioni, identità, relay, inbox ─────────────────── -->
+    <string name="settings_identity">Identità</string>
+    <string name="settings_qr_hint">Scansiona per inviarti un messaggio</string>
+    <string name="settings_share_npub">Condividi npub</string>
+    <string name="settings_qr_content_description">QR code della tua npub, tieni premuto per condividere.</string>
+    <string name="settings_public_key">Chiave pubblica (npub)</string>
+    <string name="settings_copied">✓ Copiata!</string>
+    <string name="settings_copy_npub">Copia npub</string>
+    <string name="settings_share_invite_link">Condividi link invito</string>
+    <string name="settings_edit_profile">Modifica profilo Nostr</string>
+    <string name="settings_my_nip05">Il mio NIP-05: %1$s</string>
+    <string name="settings_register_nip05">Registra il tuo indirizzo NIP-05</string>
+    <string name="settings_blocked_users">Utenti bloccati</string>
+    <string name="settings_unblock">Sblocca</string>
+    <string name="settings_remove_relay">Rimuovi relay</string>
+    <string name="settings_relays_discovery_note">Oltre a questi, il client tiene alcuni relay di scoperta che servono solo a cercare i profili: messaggi, liste cifrate e chiamate non passano da lì.</string>
+    <string name="settings_relay_managed">Relay gestito da Flectos</string>
+    <string name="settings_add_relay_hint" tools:ignore="TypographyEllipsis">Aggiungi relay (wss://...)</string>
+    <string name="settings_relay_url_invalid">L’URL deve iniziare con wss:// (cleartext non ammesso)</string>
+    <string name="settings_relay_duplicate">Relay già presente</string>
+    <string name="settings_reset">Ripristina</string>
+    <string name="settings_relay_diagnostics">Diagnostica connessioni relay</string>
+    <string name="settings_show_last_crash">Mostra l’ultimo crash</string>
+    <string name="settings_inbox">Inbox</string>
+    <string name="settings_inbox_name">Flectos Inbox</string>
+    <string name="settings_inbox_hint">Relay personale: riceve i tuoi DM anche quando il mittente non conosce i tuoi relay.</string>
+    <string name="settings_inbox_plan_active">Piano attivo</string>
+    <string name="settings_inbox_plan_active_days">Piano attivo · conserva %1$d giorni</string>
+    <string name="settings_inbox_plan_unknown">Impossibile verificare il piano, tocca per riprovare.</string>
+    <string name="settings_inbox_plan_none">Nessun piano attivo</string>
+    <string name="settings_inbox_activate_plan">Attiva un piano</string>
+    <string name="settings_url_copied">✓ URL copiato</string>
+    <string name="settings_copy_url">Copia URL</string>
+    <string name="settings_biometric_subtitle">Conferma la tua impronta digitale</string>
+    <string name="settings_biometric_cipher_missing">Errore critico: cipher non disponibile</string>
+    <string name="settings_inbox_days">%1$d gg</string>
+    <!-- ── Impostazioni: spazio, backup, media, aspetto ──────────────────── -->
+    <string name="settings_drive_files">I tuoi file cifrati end-to-end</string>
+    <string name="settings_backup">Backup</string>
+    <string name="settings_backup_last">Ultimo backup: %1$s (sha %2$s…)</string>
+    <string name="settings_backup_none">Nessun backup ancora</string>
+    <string name="settings_backup_now">Fai backup adesso</string>
+    <string name="settings_backup_minutes_ago">%1$d min fa</string>
+    <string name="settings_backup_hint">Backup = dump cifrato (AES-GCM con la tua DB-key) del DB locale su Blossom. Ripristino = wholesale replace. Cross-device per login a chiave; same-device per signer remoti.</string>
+    <string name="settings_backup_auto">Backup automatico all’apertura</string>
+    <string name="settings_backup_auto_hint">Se l’ultimo backup ha più di 24 ore, ne lancia uno nuovo in background</string>
+    <string name="settings_storage_used">%1$s di %2$s usati</string>
+    <string name="settings_storage_plan">Piano: %1$s</string>
+    <string name="settings_storage_hint">Storage cifrato per i file del Drive e gli allegati.</string>
+    <string name="settings_storage_expand">Aumenta spazio</string>
+    <string name="settings_storage_free">Libera spazio</string>
+    <string name="settings_retention_title">Scadenza allegati chat</string>
+    <string name="settings_retention_hint">Gli allegati inviati/ricevuti in chat compaiono nel Drive in /allegati e vengono rimossi dopo questo periodo. I file caricati nel Drive non scadono mai.</string>
+    <string name="settings_retention_days">%1$d gg</string>
+    <string name="settings_retention_never">Mai</string>
+    <string name="settings_media">Media</string>
+    <string name="settings_media_compress_title">Comprimi foto prima dell’invio</string>
+    <string name="settings_media_compress_on">Ridimensiona le foto fino a 1920 px (JPEG) e rimuove i metadati EXIF/GPS prima della cifratura (GIF e documenti restano invariati).</string>
+    <string name="settings_media_compress_off">Spento: le foto partono a risoluzione originale; i metadati EXIF/GPS restano comunque rimossi di default (puoi inviare l’originale intatto dall’anteprima).</string>
+    <string name="settings_media_nip96" tools:ignore="TypographyEllipsis">Server upload NIP-96 (https://...)</string>
+    <string name="settings_media_blossom" tools:ignore="TypographyEllipsis">Server Blossom (https://...)</string>
+    <string name="settings_media_url_invalid">L’URL deve iniziare con https://</string>
+    <string name="settings_media_public_hint">Media pubblici in chiaro (foto gruppo, avatar).</string>
+    <string name="settings_media_encrypted_hint">Media CIFRATI E2E delle chat (il server vede solo ciphertext).</string>
+    <!-- ── Impostazioni: chiamate, privacy, blocco biometrico ────────────── -->
+    <string name="settings_calls">Chiamate</string>
+    <string name="settings_calls_enabled">Ricevi e avvia chiamate</string>
+    <string name="settings_calls_enabled_on">Voce e video sono attivi su questa identità.</string>
+    <string name="settings_calls_enabled_off">Nessuno può farti squillare, e non compare il pulsante per chiamare.</string>
+    <string name="settings_video_calls">Videochiamate</string>
+    <string name="settings_video_calls_on">La fotocamera viene chiesta solo al momento della videochiamata.</string>
+    <string name="settings_video_calls_off">Una videochiamata in arrivo viene gestita come vocale.</string>
+    <string name="settings_calls_contacts_only">Solo dai contatti salvati</string>
+    <string name="settings_calls_contacts_only_on">Chi non è in rubrica non ti fa squillare, e non riceve un rifiuto.</string>
+    <string name="settings_calls_contacts_only_off">Chiunque conosca la tua chiave può farti squillare.</string>
+    <string name="settings_calls_caption">Chiamare qualcuno gli rivela il tuo indirizzo di rete, anche quello locale, a meno che la chiamata non passi da un relay.</string>
+    <string name="settings_calls_hide_strangers">Nascondilo a chi non è in rubrica</string>
+    <string name="settings_calls_no_relay">Nessun relay disponibile: tutte le chiamate sono dirette.</string>
+    <string name="settings_calls_relay_contacts">Con i contatti salvati resta la connessione diretta, più veloce.</string>
+    <string name="settings_calls_all_direct">Tutte le chiamate sono dirette.</string>
+    <string name="settings_calls_hide_always">Nascondilo sempre</string>
+    <string name="settings_calls_force_relay">Anche con i contatti salvati. Connessione un po’ più lenta. Se il server non risponde, la chiamata si ferma e ti chiede cosa fare.</string>
+    <string name="settings_calls_force_relay_off">Con i contatti salvati la connessione resta diretta.</string>
+    <string name="settings_calls_turn_required">Richiede il piano Chiamate, oppure un tuo server TURN.</string>
+    <string name="settings_calls_turn_title">Server TURN personalizzato</string>
+    <string name="settings_calls_turn_none">Nessuno configurato (usa il relay Flectos se attivo)</string>
+    <string name="settings_calls_turn_url_label">Indirizzo TURN (turn: o turns:)</string>
+    <string name="settings_calls_turn_user_label">Utente TURN</string>
+    <string name="settings_calls_turn_pass_label">Password TURN</string>
+    <string name="settings_calls_turn_note">Ha la precedenza sul relay Flectos. Lascia vuoto l’indirizzo per tornare al predefinito.</string>
+    <string name="settings_calls_turn_invalid">Inserisci un indirizzo turn: o turns: valido</string>
+    <string name="settings_privacy">Privacy</string>
+    <string name="settings_privacy_avatars">Mostra avatar dei profili</string>
+    <string name="settings_privacy_avatars_on">I server che ospitano le immagini e quelli che confermano gli indirizzi NIP-05 vedono il tuo indirizzo di rete.</string>
+    <string name="settings_privacy_avatars_off">Nessun server esterno viene contattato per le immagini né per verificare gli indirizzi NIP-05.</string>
+    <string name="settings_privacy_preview">Anteprima dei messaggi in elenco</string>
+    <string name="settings_privacy_preview_on">Chi guarda lo schermo legge l’ultimo messaggio senza aprire la chat.</string>
+    <string name="settings_privacy_preview_off">La lista mostra solo l’orario.</string>
+    <string name="settings_privacy_discovery">Cerca profili sui relay altrui</string>
+    <string name="settings_privacy_discovery_on">Flectos contatta anche i relay annunciati dagli altri utenti.</string>
+    <string name="settings_privacy_discovery_off">Flectos usa solo i relay che conosci già.</string>
+    <string name="settings_sync_blocks">Sincronizza i blocchi tra dispositivi</string>
+    <string name="settings_sync_blocks_hint">Disabilitato per default: pubblica una lista CIFRATA (NIP-51) dei tuoi blocchi sui relay, leggibile solo da te</string>
+    <string name="settings_sync_contacts">Sincronizza la rubrica tra dispositivi</string>
+    <string name="settings_sync_contacts_hint">Disabilitato per default: pubblica una rubrica CIFRATA (NIP-51) sui relay, leggibile solo da te. Non usa una contact list pubblica</string>
+    <string name="settings_sync_nicknames">Sincronizza i soprannomi tra dispositivi</string>
+    <string name="settings_sync_nicknames_hint">Disabilitato per default: pubblica una mappa CIFRATA (NIP-78) dei tuoi soprannomi sui relay, leggibile solo da te.</string>
+    <string name="settings_biometric_lock">Blocco biometrico</string>
+    <string name="settings_biometric_lock_hint">Richiede impronta digitale all’avvio (crittograficamente vincolato)</string>
+    <string name="settings_biometric_enable">Abilita blocco biometrico</string>
+    <string name="settings_biometric_disable">Disabilita blocco biometrico</string>
+    <string name="settings_biometric_error">Errore: %1$s</string>
+    <!-- ── Impostazioni: account, crash log, diagnostica, uscita ─────────── -->
+    <string name="settings_account">Account</string>
+    <string name="settings_active">✓ attivo</string>
+    <string name="settings_add_account">Aggiungi account</string>
+    <!-- «Sign out» e non «Logout»: e' la resa che il sito usa da sempre
+         (`auth.identity.logout.button`), ed e' quella del GLOSSARIO §5. -->
+    <string name="settings_sign_out">Esci</string>
+    <string name="settings_crash_title">Ultimo crash</string>
+    <string name="settings_crash_hint">Salvato nello spazio privato dell’app. I messaggi delle eccezioni sono omessi: possono contenere frammenti dei tuoi dati.</string>
+    <string name="settings_copy_all">Copia tutto</string>
+    <string name="settings_clear">Cancella</string>
+    <string name="settings_relay_log_title">Diagnostica connessioni</string>
+    <string name="settings_relay_log_empty">Nessun evento registrato. Il diario si riempie mentre l’app è in uso.</string>
+    <string name="settings_sign_out_intro">Questa operazione:</string>
+    <string name="settings_sign_out_removes_key">• Rimuove la chiave privata dal dispositivo</string>
+    <string name="settings_sign_out_deletes_messages">• Elimina tutti i messaggi locali</string>
+    <string name="settings_sign_out_closes_relays">• Chiude tutte le connessioni ai relay</string>
+    <string name="settings_sign_out_warning">Assicurati di aver salvato la tua nsec.</string>
+    <!-- Errori del backup: template + dettaglio, vedi `ErroreUi`. -->
+    <string name="settings_backup_read_error">Lettura ultimo backup: %1$s</string>
+    <string name="settings_backup_run_error">Backup: %1$s</string>
+    <string name="settings_backup_restore_error">Ripristino: %1$s</string>
+    <string name="settings_backup_restore">Ripristina backup</string>
+    <string name="settings_backup_restart_now">Riavvia ora</string>
+    <string name="settings_backup_restore_confirm_title">Ripristinare il backup?</string>
+    <string name="settings_backup_restore_confirm_body">Chat, contatti e gruppi dell’ultimo backup verranno riportati su questo telefono. Poi l’app andrà riavviata.</string>
+    <string name="settings_backup_restore_done">Ripristino completato. Riavvia l’app per ricaricare i dati.</string>
+    <!-- ── Impostazioni: modali, banner della postura, pulizia ───────────── -->
+    <string name="settings_posture_clean">Nessuna impostazione ti espone.</string>
+    <string name="settings_posture_dismiss">Nascondi l’avviso per questa volta</string>
+    <string name="settings_posture_relay_discovery">Ricerca profili sui relay altrui</string>
+    <string name="settings_posture_avatars">Avatar caricati da server esterni</string>
+    <string name="settings_posture_third_party">Media pubblici su un server di terzi</string>
+    <plurals name="settings_posture_exposed" tools:ignore="MissingQuantity">
+        <item quantity="one">1 impostazione ti espone.</item>
+        <item quantity="other">%1$d impostazioni ti espongono.</item>
+    </plurals>
+    <string name="settings_exposes">ti espone</string>
+
+    <string name="settings_inbox_activated">Inbox attivata!</string>
+    <string name="settings_inbox_activate_title">Attiva Flectos Inbox</string>
+    <string name="settings_inbox_plans_hint">Un relay personale che riceve i tuoi DM anche quando il mittente non conosce i tuoi relay. Scegli un piano:</string>
+    <string name="settings_inbox_retention">Conserva i messaggi per %1$d giorni</string>
+    <string name="settings_inbox_personal_relay">Relay inbox personale</string>
+    <string name="settings_inbox_lifetime">a vita</string>
+    <string name="settings_inbox_one_year">1 anno</string>
+    <string name="settings_inbox_one_month">1 mese</string>
+    <string name="settings_inbox_days_count">%1$d giorni</string>
+
+    <string name="settings_space_activated">Spazio attivato!</string>
+    <string name="settings_space_hint">Storage cifrato per Drive e allegati. Prezzo lineare per GB.</string>
+    <string name="settings_space_yearly">Annuale</string>
+    <string name="settings_space_monthly">Mensile</string>
+    <string name="settings_space_label">Spazio</string>
+    <string name="settings_space_price_year">%1$d sat / anno</string>
+    <string name="settings_space_price_month">%1$d sat / mese</string>
+    <string name="settings_space_buy">Acquista %1$d GB</string>
+
+    <string name="settings_purchase_failed">Qualcosa è andato storto</string>
+    <string name="settings_pay_to_activate">Paga per attivare</string>
+    <string name="settings_pay_sat_lightning">%1$d sat · Lightning</string>
+    <string name="settings_pay_lightning">Pagamento Lightning</string>
+    <string name="settings_qr_invoice">QR invoice</string>
+    <string name="settings_no_wallet">Nessun wallet Lightning trovato</string>
+    <string name="settings_open_in_wallet">Apri nel wallet</string>
+    <string name="settings_invoice_copied">Invoice copiata</string>
+    <string name="settings_copy_invoice">Copia invoice</string>
+    <string name="settings_waiting_payment">In attesa del pagamento…</string>
+    <string name="settings_plans_unavailable">Impossibile leggere i piani.</string>
+    <string name="settings_rates_unavailable">Tariffe non disponibili.</string>
+    <string name="settings_invoice_unavailable">Invoice non disponibile.</string>
+    <string name="settings_purchase_failed_short">Acquisto non riuscito.</string>
+
+    <string name="settings_cleanup_nothing">Niente da liberare: tutti i blob sono in uso.</string>
+    <string name="settings_cleanup_orphans">blob orfani · recuperabili</string>
+    <string name="settings_cleanup_hint">Chunk di file eliminati o vecchie versioni dell’indice. I file in uso e l’indice corrente sono protetti.</string>
+    <string name="settings_cleanup_sort">Ordina:</string>
+    <string name="settings_cleanup_size">Dimensione</string>
+    <string name="settings_cleanup_date">Data</string>
+    <string name="settings_cleanup_deleting">Elimino…</string>
+    <string name="settings_cleanup_select">Seleziona elementi da eliminare</string>
+    <string name="settings_cleanup_delete">Elimina · libera %1$s</string>
+    <string name="settings_cleanup_delete_all">Elimina tutto · libera %1$s</string>
+    <string name="settings_cleanup_drive_index">Indice Drive</string>
+    <string name="settings_cleanup_share">Condivisione</string>
+    <string name="settings_cleanup_file">File / allegato</string>
+    <string name="common_retry">Riprova</string>
+        <!-- ── Drive ─────────────────────────────────────────────────────────── -->
+    <string name="drive_title">Drive</string>
+    <string name="drive_selected_count">%1$d selezionati</string>
+    <string name="drive_move">Sposta</string>
+    <string name="drive_new_folder">Nuova cartella</string>
+    <string name="drive_upload">Carica</string>
+    <string name="drive_empty_title">Cartella vuota</string>
+    <string name="drive_empty_hint">Tocca “Carica” per aggiungere un file cifrato.</string>
+    <string name="drive_delete_file_title">Elimina file</string>
+    <string name="drive_delete_file_body">Rimuovere “%1$s” dal Drive?</string>
+    <string name="drive_bulk_delete_body">Rimuovere %1$d file dal Drive?</string>
+    <string name="drive_rename">Rinomina</string>
+    <string name="drive_share_link_title">Link di condivisione</string>
+    <string name="drive_share_link_hint">Chiunque abbia il link può scaricare il file. Il file resta cifrato; la chiave sta nel link.</string>
+    <string name="drive_share_link_chooser">Condividi link</string>
+    <string name="drive_share">Condividi…</string>
+    <string name="drive_link_copied">Link copiato</string>
+    <string name="drive_send_in_chat">Invia in chat</string>
+    <string name="drive_send_body">Invia “%1$s” a un contatto via messaggio cifrato (NIP-17). La chiave viaggia nel DM, non in un link pubblico.</string>
+    <string name="drive_recipient_hint">npub… o nome@dominio</string>
+    <string name="drive_sent">Inviato</string>
+    <string name="drive_send_failed">Invio non riuscito</string>
+    <string name="drive_sending">Invio…</string>
+    <string name="drive_move_to">Sposta in…</string>
+    <string name="drive_move_selected_to">Sposta i selezionati in…</string>
+    <string name="drive_root">/ (radice)</string>
+    <string name="drive_actions">Azioni</string>
+    <string name="drive_preview">Anteprima</string>
+    <string name="drive_download">Scarica</string>
+    <string name="drive_public_link">Link pubblico</string>
+    <string name="drive_file_unreadable">File non leggibile</string>
+    <string name="drive_downloaded">Scaricato: %1$s</string>
+    <string name="drive_download_failed">Download non riuscito</string>
+    <string name="drive_create_file_failed">Impossibile creare il file</string>
+    <string name="drive_open_external">Apri con app esterna</string>
+    <string name="drive_open_external_failed">Non riesco ad aprire il file con un’altra app. Puoi scaricarlo e aprirlo dal file manager.</string>
+    <string name="drive_text_unreadable">⚠️ Impossibile leggere il testo.</string>
+    <string name="drive_preview_unavailable">Anteprima non disponibile per questo tipo di file.</string>
+    <string name="drive_playing">In riproduzione…</string>
+    <string name="drive_tap_to_play">Tocca per riprodurre</string>
+    <string name="drive_preview_failed">Anteprima non riuscita.</string>
+    <string name="drive_upload_failed">Upload non riuscito.</string>
+    <string name="drive_upload_failed_resumable">Upload interrotto. Il prossimo tentativo riprende da dove era, senza ricaricare i pezzi già inviati.</string>
+    <string name="drive_share_failed">Condivisione non riuscita.</string>
+    <string name="drive_invalid_recipient">Destinatario non valido: usa npub… oppure nome@dominio.</string>
+    <string name="drive_shared_file_message">📎 File condiviso dal Drive:</string>
+    <string name="drive_operation_failed">Operazione non riuscita.</string>
+    <string name="drive_error_pointer">Puntatore del Drive presente ma non decifrabile. Riprova più tardi.</string>
+    <string name="drive_error_offline">Relay non raggiungibili. Riprova quando sei online.</string>
+    <string name="drive_error_download">Manifest non scaricabile.</string>
+    <string name="drive_error_decrypt">Manifest non decifrabile.</string>
+    <string name="drive_error_corrupt">Manifest corrotto.</string>
+    <!-- Etichette di avanzamento del Drive (il secondo pezzo e' "3/10"). -->
+    <string name="drive_busy_upload">Carico… %1$s</string>
+    <string name="drive_busy_upload_batch">Caricamento file %1$d/%2$d (%3$s)…</string>
+    <string name="drive_busy_upload_short">Carico…</string>
+    <string name="drive_busy_upload_waiting">In attesa: il server chiede di riprovare fra %1$s s</string>
+    <string name="drive_busy_download">Scarico… %1$s</string>
+    <string name="drive_busy_download_short">Scarico…</string>
+    <string name="drive_busy_deleting">Elimino…</string>
+    <string name="drive_busy_moving">Sposto…</string>
+    <string name="drive_busy_renaming">Rinomino…</string>
+    <string name="drive_busy_creating_link">Creo il link…</string>
+    <string name="drive_busy_opening">Apro…</string>
+    <string name="drive_error_no_key">Impossibile ottenere la chiave del Drive.</string>
+    <string name="drive_error_no_pubkey">Nessuna pubkey attiva.</string>
+    <string name="drive_attachment_image">Immagine</string>
+    <string name="drive_attachment_video">Video</string>
+    <string name="drive_attachment_audio">Audio</string>
+    <string name="drive_attachment_file">File</string>
+    <!-- ── NIP-05 ────────────────────────────────────────────────────────── -->
+    <string name="nip05_title">Il mio NIP-05</string>
+    <string name="nip05_register_new">Registra un nuovo nome</string>
+    <string name="nip05_choose_hint">Scegli un indirizzo @flectos.com verificabile da qualsiasi client Nostr. Il pagamento in sat serve solo da freno allo spam.</string>
+    <string name="nip05_name_label">Nome</string>
+    <string name="nip05_available">Disponibile</string>
+    <string name="nip05_unavailable">Non disponibile</string>
+    <string name="nip05_checking">Controllo disponibilità…</string>
+    <string name="nip05_available_long">%1$s@flectos.com · disponibile</string>
+    <string name="nip05_taken">Già in uso, prova un altro nome.</string>
+    <string name="nip05_duration">Durata</string>
+    <string name="nip05_creating_invoice">Creo l’invoice…</string>
+    <string name="nip05_register_amount">Registra · %1$d sat</string>
+    <string name="nip05_pay_amount">Paga %1$d sat per attivarlo.</string>
+    <string name="nip05_qr_content_description">QR dell’invoice Lightning</string>
+    <string name="nip05_no_wallet">Nessun wallet Lightning installato</string>
+    <string name="nip05_invoice_copied">✓ Invoice copiata</string>
+    <string name="nip05_invoice_unavailable">Invoice non disponibile. Riprova più tardi.</string>
+    <string name="nip05_activated">%1$s@flectos.com è attivo!</string>
+    <string name="nip05_activated_body">È già verificabile da qualsiasi client Nostr.</string>
+    <string name="common_done">Fine</string>
+    <string name="nip05_how_it_works">Come funziona e termini</string>
+    <string name="nip05_help_identifier">È un identificativo @flectos.com verificabile da qualsiasi client Nostr; non è un account, la tua chiave resta tua.</string>
+    <string name="nip05_help_spam">Il pagamento in sat è un freno allo spam: non è rimborsabile.</string>
+    <string name="nip05_help_duration">Ogni nome ha una durata (1 o 5 anni, oppure a vita); prima della scadenza ricevi un promemoria via messaggio cifrato.</string>
+    <string name="nip05_help_revoke">Puoi revocare un nome e ripristinarlo gratis entro 7 giorni; dopo torna libero per tutti.</string>
+    <string name="nip05_help_privacy">Privacy: nessuna email, nessun dato personale.</string>
+    <string name="nip05_help_reminders">I promemoria arrivano SOLO dall’account di servizio Flectos:</string>
+    <string name="nip05_help_beware">Diffida di messaggi simili da altri mittenti.</string>
+
+    <string name="nip05_my_names">I miei nomi</string>
+    <string name="nip05_refresh">Aggiorna</string>
+    <string name="nip05_loading">Carico…</string>
+    <string name="nip05_load_names">Carica i miei nomi</string>
+    <string name="nip05_no_names">Non hai ancora registrato nomi.</string>
+    <string name="nip05_current">● È il tuo NIP-05 attuale</string>
+    <string name="nip05_use_as_mine">Usa come mio NIP-05</string>
+    <string name="nip05_renew">Rinnova</string>
+    <string name="nip05_revoke">Revoca</string>
+    <string name="nip05_restore">Ripristina</string>
+    <string name="nip05_revoke_title">Revocare %1$s?</string>
+    <string name="nip05_revoke_body">Smetterà di risolvere. Potrai ripristinarlo gratis entro 7 giorni, poi tornerà libero.</string>
+    <string name="nip05_state_lifetime">Attivo · a vita</string>
+    <string name="nip05_state_expires">Attivo · scade il %1$s</string>
+    <string name="nip05_state_grace">In scadenza · rinnova entro il %1$s</string>
+    <string name="nip05_state_pending">In attesa di pagamento</string>
+    <string name="nip05_state_revoked_until">Revocato · ripristinabile fino al %1$s</string>
+    <string name="nip05_state_revoked">Revocato</string>
+    <string name="nip05_state_free">Libero</string>
+
+    <string name="nip05_tier_1y">1 anno</string>
+    <string name="nip05_tier_5y">5 anni</string>
+    <string name="nip05_tier_lifetime">A vita</string>
+    <string name="nip05_tier_1y_hint">Rinnovabile</string>
+    <string name="nip05_tier_5y_hint">Meno rinnovi</string>
+    <string name="nip05_tier_lifetime_hint">Per sempre</string>
+    <string name="nip05_validate_required">Inserisci un nome.</string>
+    <string name="nip05_validate_too_short">Almeno %1$d caratteri.</string>
+    <string name="nip05_validate_too_long">Massimo %1$d caratteri.</string>
+    <string name="nip05_validate_charset">Solo lettere minuscole, cifre, - e _.</string>
+
+    <string name="nip05_error_set">Impossibile impostare il NIP-05.</string>
+    <string name="nip05_reserved">Nome riservato.</string>
+    <!-- Vedi il commento in `values/strings.xml`. -->
+    <string name="nip05_error_reason">%1$s</string>
+    <string name="nip05_error_network">Errore di rete.</string>
+    <string name="nip05_error_load">Impossibile caricare i nomi.</string>
+    <string name="nip05_error_renew">Rinnovo non riuscito.</string>
+    <string name="nip05_error_revoke">Revoca non riuscita.</string>
+    <string name="nip05_error_restore">Ripristino non riuscito.</string>
+    <string name="nip05_error_expired">Operazione scaduta senza pagamento. Riprova.</string>
+    <string name="nip05_error_no_identity">Nessuna identità: effettua il login.</string>
+    <string name="nip05_error_empty_response">Risposta server vuota (HTTP %1$d)</string>
+    <string name="nip05_error_http">Errore %1$d</string>
+    <!-- ── Profilo e posizione ───────────────────────────────────────────── -->
+    <string name="profile_title">Profilo</string>
+    <string name="profile_safety_number">Numero di sicurezza</string>
+    <string name="profile_mark_verified">Segna come verificato</string>
+    <string name="profile_contact_verified">Contatto verificato ✓</string>
+    <string name="profile_verify_qr">Verifica con QR</string>
+    <string name="profile_hide_qr">Nascondi QR</string>
+    <string name="profile_scan_qr">Scansiona QR contatto</string>
+    <string name="profile_qr_hint">Fai scansionare questo QR al contatto, oppure scansiona il suo per verificarlo automaticamente.</string>
+    <string name="profile_qr_matched">Identità verificata tramite codice QR.</string>
+    <string name="profile_qr_mismatch">Il codice QR non corrisponde a questo contatto. Non fidarti di questa chat finché non verifichi di persona.</string>
+    <string name="profile_qr_invalid">Questo codice QR non è un codice di sicurezza Flectos né un’identità Nostr.</string>
+    <string name="profile_safety_self">Ogni conversazione ha un numero diverso: confrontalo con chi ti scrive, non con te stesso.</string>
+    <string name="profile_safety_other">Leggetelo a voce o confrontatelo di persona: se combacia state usando le chiavi giuste. Se no, uno dei due sta parlando con qualcun altro.</string>
+    <string name="profile_copy_number">Copia il numero</string>
+    <string name="profile_remove_contact">★ Rimuovi dalla rubrica</string>
+    <string name="profile_save_contact">☆ Salva in rubrica</string>
+    <string name="profile_unblock_user">Sblocca utente</string>
+    <string name="profile_block_user">Blocca utente</string>
+
+    <string name="profile_edit_title">Modifica profilo</string>
+    <string name="profile_saving">Salvataggio…</string>
+    <string name="profile_uploading">Caricamento…</string>
+    <string name="profile_banner_hint">🖼 Tocca per il banner</string>
+    <string name="profile_banner">Banner</string>
+    <string name="profile_avatar">Avatar</string>
+    <string name="profile_field_display_name">Nome visualizzato</string>
+    <string name="profile_field_username">Username</string>
+    <string name="profile_field_bio">Bio</string>
+    <string name="profile_field_avatar_url">Avatar (URL)</string>
+    <string name="profile_field_banner_url">Banner (URL)</string>
+    <string name="profile_field_nip05">NIP-05</string>
+    <string name="profile_field_lightning">Lightning (lud16)</string>
+    <string name="profile_field_website">Sito web</string>
+    <string name="profile_error_upload">Upload dell’immagine fallito. Puoi incollare un URL.</string>
+    <string name="profile_error_save">Salvataggio del profilo fallito.</string>
+
+    <string name="location_share">Condividi posizione</string>
+    <string name="location_getting">Ottengo la posizione…</string>
+    <string name="location_error">Impossibile ottenere la posizione. Controlla il permesso e che il GPS sia attivo.</string>
+    <string name="location_accuracy">Precisione</string>
+    <string name="location_not_precise">La posizione precisa non viene inviata.</string>
+    <string name="location_shared_area">Area condivisa: %1$s</string>
+    <string name="location_label">Etichetta (opzionale)</string>
+    <string name="location_shared">Posizione condivisa</string>
+    <string name="location_open_in_maps">Apri in mappe →</string>
+    <string name="location_precision_exact">Esatta</string>
+    <string name="location_precision_approx">Approssimata</string>
+    <string name="location_precision_city">Città</string>
+    <!-- ── Chiamate e notifiche ──────────────────────────────────────────── -->
+    <string name="notif_channel_calls_desc">Chiamate voce e video in arrivo e in corso</string>
+    <string name="notif_call_incoming_video">Videochiamata in arrivo</string>
+    <string name="notif_call_incoming">Chiamata in arrivo</string>
+    <string name="notif_call_locked_body">Apri Flectos per rispondere</string>
+    <string name="notif_call_ongoing_video">Videochiamata in corso</string>
+    <string name="notif_call_ongoing">Chiamata in corso</string>
+    <string name="notif_call_missed">Chiamata persa</string>
+    <string name="call_kind_call">Chiamata</string>
+    <string name="call_kind_video">Videochiamata</string>
+    <string name="call_history_answered_out">%1$s in uscita · %2$s</string>
+    <string name="call_history_answered_in">%1$s in entrata · %2$s</string>
+    <string name="call_history_missed_in">%1$s persa</string>
+    <string name="call_history_missed_out">%1$s senza risposta</string>
+    <string name="call_history_declined_in">%1$s rifiutata</string>
+    <string name="call_history_declined_out">%1$s rifiutata dal contatto</string>
+    <string name="call_history_cancelled">%1$s annullata</string>
+    <string name="call_history_failed">%1$s non riuscita</string>
+    <string name="notif_channel_messages_desc">Notifiche per i nuovi messaggi ricevuti</string>
+    <string name="notif_channel_service">Servizio in background</string>
+    <string name="notif_channel_service_desc">Mantiene FLECTOS connesso per ricevere i messaggi</string>
+    <string name="notif_service_title">FLECTOS attivo</string>
+    <string name="notif_service_text">In ascolto di nuovi messaggi</string>
+    <string name="notif_new_message">Nuovo messaggio</string>
+    <string name="notif_new_messages_generic">Hai nuovi messaggi</string>
+    <string name="notif_preview_attachment">Allegato</string>
+    <plurals name="notif_summary" tools:ignore="MissingQuantity">
+        <item quantity="one">1 nuovo messaggio</item>
+        <item quantity="other">%1$d nuovi messaggi</item>
+    </plurals>
+    <string name="call_answer">Rispondi</string>
+    <string name="call_hangup">Chiudi</string>
+    <string name="call_relay_blocked_title_out">La chiamata non è partita</string>
+    <string name="call_relay_blocked_title_in">Non hai ancora risposto</string>
+    <string name="call_relay_blocked_body_out">Il server che nasconde il tuo indirizzo IP non risponde. Hai scelto di non mostrarlo mai, quindi la chiamata è stata fermata.</string>
+    <string name="call_relay_blocked_body_in">Il server che nasconde il tuo indirizzo IP non risponde. Hai scelto di non mostrarlo mai, quindi la risposta è stata fermata. La chiamata sta ancora squillando.</string>
+    <string name="call_relay_blocked_cancel">Annulla</string>
+    <string name="call_relay_blocked_proceed_out">Chiama lo stesso</string>
+    <string name="call_relay_blocked_proceed_in">Rispondi lo stesso</string>
+    <string name="call_relay_blocked_note_out">Se chiami lo stesso, l’altra persona potrà vedere il tuo indirizzo IP, che indica più o meno dove ti trovi.</string>
+    <string name="call_relay_blocked_note_in">Se rispondi lo stesso, l’altra persona potrà vedere il tuo indirizzo IP, che indica più o meno dove ti trovi.</string>
+    <string name="call_error_title">Chiamata non riuscita</string>
+    <string name="call_error_dismiss">Ho capito</string>
+    <string name="call_state_dialing">Sto chiamando…</string>
+    <string name="call_state_connecting">Connessione…</string>
+    <string name="call_state_connected">In chiamata</string>
+    <string name="call_peer_camera_on">%1$s ha attivato la fotocamera</string>
+    <string name="call_mic_unmute">Riattiva</string>
+    <string name="call_mic_mute">Muto</string>
+    <string name="call_video_stop">Ferma</string>
+    <string name="call_video_start">Video</string>
+    <string name="call_switch_camera">Cambia fotocamera</string>
+    <string name="call_minimize">Riduci chiamata</string>
+    <string name="call_expand">Torna alla chiamata</string>
+    <string name="call_audio">Audio</string>
+    <string name="call_relay_hidden">Instradata via relay, indirizzo di rete non rivelato</string>
+    <string name="call_relay_exposed">Instradata via relay, il tuo indirizzo era però già stato condiviso</string>
+    <string name="call_direct_exposed">Connessione diretta, il tuo indirizzo di rete è visibile al contatto</string>
+    <string name="call_call">Chiama</string>
+    <string name="call_voice">Chiamata vocale</string>
+    <string name="call_video">Videochiamata</string>
+    <string name="call_other_device">Altro dispositivo</string>
+    <!-- ── Chiamate: errori del dominio ──────────────────────────────────── -->
+    <string name="call_error_no_path">Rete non compatibile: il server STUN non risponde, quindi non c’è nessun indirizzo pubblico da dare all’altro. Di solito è un blocco della rete o del firewall.</string>
+    <string name="call_error_not_established">Connessione non stabilita</string>
+    <string name="call_error_lost">Connessione persa</string>
+    <string name="call_error_accept">Impossibile accettare la chiamata: %1$s</string>
+    <string name="call_error_camera_unavailable">Fotocamera non disponibile: la chiamata prosegue a voce.</string>
+    <string name="call_error_camera_off">Fotocamera non attivata: %1$s</string>
+    <string name="call_error_renegotiation">Rinegoziazione fallita: %1$s</string>
+    <string name="call_error_renegotiation_failed">Rinegoziazione non riuscita: %1$s</string>
+    <string name="call_error_recovery">Recupero della connessione fallito: %1$s</string>
+    <string name="call_error_start">Impossibile avviare la chiamata: %1$s</string>
+    <string name="call_error_answer_rejected">SDP di risposta non accettata: %1$s</string>
+    <string name="call_error_signal_not_delivered">Segnale non recapitato: %1$s</string>
+    <!-- ── Batteria in background (dialogo di sistema) ───────────────────── -->
+    <string name="notif_battery_title">Ricezione messaggi in background</string>
+    <string name="notif_battery_message">Per ricevere i messaggi anche quando l’app è in background, Flectos deve essere esente dall’ottimizzazione batteria.\n\nNella schermata successiva, seleziona “Non ottimizzare” per garantire la ricezione continua.</string>
+    <string name="common_continue">Continua</string>
+    <string name="common_not_now">Non ora</string>
+    <string name="clip_label_invite">Link di invito</string>
+    <string name="clip_label_relay_log">Registro dei relay</string>
+    <string name="clip_label_crash">Registro degli errori</string>
+    <string name="clip_label_drive_link">Link del Drive</string>
+    <string name="sat_amount">%1$d sat</string>
+    <string name="settings_drive_title">Drive</string>
+
+    <!-- Errori dell'API: vedi il commento in `values/strings.xml`. -->
+    <string name="api_account_confirm_required">Per procedere il body deve contenere {\"conferma\":\"%1$s\"}.</string>
+    <string name="api_account_confirm_warning">L’operazione è irreversibile: i nomi NIP-05 vengono revocati e gli abbonamenti attivi rimossi senza rimborso. I messaggi non sono coinvolti, non sono mai stati sui nostri server.</string>
+    <string name="api_account_export_note_blobs">Il contenuto dei blob non è incluso: è ciphertext, e si scarica da /blossom/&lt;sha256&gt; con la chiave che hai solo tu.</string>
+    <string name="api_account_export_note_inbox">I gift wrap eventualmente in attesa nel tuo inbox relay stanno in un servizio separato e scadono da soli.</string>
+    <string name="api_account_export_note_messages">I messaggi non sono qui perché non sono mai stati qui: il server non li riceve in chiaro e non ha modo di decifrarli.</string>
+    <string name="api_account_export_note_push">Le chiavi p256dh/auth delle notifiche push sono omesse: sono segreti del tuo browser, non dati che ti riguardano.</string>
+    <string name="api_account_export_rate_limited">Troppe richieste di export, riprova più tardi.</string>
+    <string name="api_account_note_blobs_shared">I blob condivisi con altri proprietari restano su disco per loro: è sparita la tua proprietà.</string>
+    <string name="api_account_note_inbox_expiry">Se usavi l’inbox relay, i gift wrap ancora in attesa lì scadono da soli entro 90 giorni.</string>
+    <string name="api_account_note_nip05_revoked">I nomi NIP-05 sono stati REVOCATI, non cancellati: un nome è un identificatore pubblico e renderlo subito ri-registrabile farebbe finire a un estraneo chi ti scriveva a quell’indirizzo.</string>
+    <string name="api_auth_bad_kind">Kind atteso %1$s (NIP-98).</string>
+    <string name="api_auth_bad_signature">Firma dell’evento NIP-98 non valida.</string>
+    <string name="api_auth_event_undecodable">Evento NIP-98 non decodificabile (base64/JSON).</string>
+    <string name="api_auth_malformed">Authorization deve essere nel formato \"Nostr &lt;base64&gt;\".</string>
+    <string name="api_auth_method_mismatch">Il tag \"method\" non corrisponde.</string>
+    <string name="api_auth_missing_header">Header Authorization NIP-98 mancante.</string>
+    <string name="api_auth_payload_mismatch">Il tag \"payload\" non corrisponde all’hash del body.</string>
+    <string name="api_auth_pubkey_mismatch">La firma non corrisponde alla pubkey indicata.</string>
+    <string name="api_auth_replay">Evento di auth già utilizzato.</string>
+    <string name="api_auth_stale">Evento di auth scaduto o non ancora valido (timestamp).</string>
+    <string name="api_auth_url_mismatch">Il tag \"u\" non corrisponde all’endpoint.</string>
+    <string name="api_blossom_auth_bad_kind">Kind atteso %1$s (Blossom).</string>
+    <string name="api_blossom_auth_bad_signature">Firma dell’evento Blossom non valida.</string>
+    <string name="api_blossom_auth_blob_mismatch">Il tag \"x\" non corrisponde all’hash del blob.</string>
+    <string name="api_blossom_auth_event_undecodable">Evento Blossom non decodificabile (base64/JSON).</string>
+    <string name="api_blossom_auth_expiration_too_far">Expiration troppo lontana nel futuro.</string>
+    <string name="api_blossom_auth_expired">Evento di auth scaduto (expiration).</string>
+    <string name="api_blossom_auth_malformed">Authorization deve essere nel formato \"Nostr &lt;base64&gt;\".</string>
+    <string name="api_blossom_auth_missing_expiration">Tag \"expiration\" mancante.</string>
+    <string name="api_blossom_auth_missing_header">Header Authorization Blossom mancante.</string>
+    <string name="api_blossom_auth_verb_mismatch">Il tag \"t\" non è \"%1$s\".</string>
+    <string name="api_blossom_free_tier_full">Spazio free esaurito: passa al trial.</string>
+    <string name="api_blossom_upload_rate_limited">Troppi upload, riprova più tardi.</string>
+    <string name="api_entitlement_already_active">Servizio già attivo: usa /api/entitlement/renew.</string>
+    <string name="api_entitlement_not_found">Nessun entitlement da rinnovare: usa /reserve.</string>
+    <string name="api_entitlement_not_renewable_free">Un tier gratuito non si rinnova a pagamento.</string>
+    <string name="api_entitlement_service_invalid">Service non valido (atteso blossom | inbox | push).</string>
+    <string name="api_entitlement_status_not_renewable">Stato \"%1$s\" non rinnovabile.</string>
+    <string name="api_entitlement_tier_invalid">Tier non valido per questo servizio.</string>
+    <string name="api_nip05_admin_only">Solo un admin può leggere il log dei reminder.</string>
+    <string name="api_nip05_name_charset">Ammessi solo lettere minuscole, cifre, trattino e underscore.</string>
+    <string name="api_nip05_name_empty">Il nome non può essere vuoto.</string>
+    <string name="api_nip05_name_not_found">Nome non trovato.</string>
+    <string name="api_nip05_name_reserved">Questo nome è riservato e non può essere registrato.</string>
+    <string name="api_nip05_name_taken">Questo nome è già registrato o prenotato.</string>
+    <string name="api_nip05_name_too_long">Il nome può avere al massimo %1$s caratteri.</string>
+    <string name="api_nip05_name_too_short">Il nome deve avere almeno %1$s caratteri.</string>
+    <string name="api_nip05_not_renewable_lifetime">Un nome a vita non si rinnova.</string>
+    <string name="api_nip05_not_revoked">Il nome non è revocato: niente da ripristinare.</string>
+    <string name="api_nip05_pubkey_invalid">pubkey_hex deve essere hex lowercase di 64 caratteri.</string>
+    <string name="api_nip05_reclaim_expired">Finestra di ripristino scaduta: ri-registra il nome.</string>
+    <string name="api_nip05_renew_not_owner">Solo il titolare può rinnovare questo nome.</string>
+    <string name="api_nip05_reserve_rate_limited">Troppe prenotazioni, riprova più tardi.</string>
+    <string name="api_nip05_restore_not_owner">Solo il titolare può ripristinare questo nome.</string>
+    <string name="api_nip05_revoke_not_owner">Solo il titolare può revocare questo nome.</string>
+    <string name="api_nip05_status_not_renewable">Stato \"%1$s\" non rinnovabile.</string>
+    <string name="api_nip05_tier_invalid">Tier non valido (atteso 1y | 5y | lifetime).</string>
+    <string name="api_nip05_too_many_pending">Hai troppe prenotazioni in attesa di pagamento: completane una o aspetta che scadano.</string>
+    <string name="api_pay_tier_not_purchasable">Tier non acquistabile.</string>
+    <string name="api_pay_unavailable">Pagamento momentaneamente non disponibile, riprova tra poco.</string>
+    <string name="api_invoice_creation_paused">Le nuove fatture sono temporaneamente sospese per manutenzione. Riprova tra poco.</string>
+    <string name="api_push_subscription_invalid">Subscription Web Push non valida.</string>
+    <string name="api_request_body_invalid">Body JSON non valido.</string>
+    <string name="api_request_endpoint_required">Campo \"endpoint\" obbligatorio.</string>
+    <string name="api_request_name_and_pubkey_required">Campi \"name\" e \"pubkey_hex\" obbligatori.</string>
+    <string name="api_request_name_required">Campo \"name\" obbligatorio.</string>
+    <string name="api_account_delete_rate_limited">Troppe richieste di cancellazione. Riprova fra un’ora.</string>
+    <string name="api_push_register_rate_limited">Le notifiche sono state attivate e disattivate troppe volte. Riprova fra un’ora.</string>
+    <string name="api_turn_credentials_rate_limited">Troppe richieste di credenziali, riprova più tardi.</string>
+
+    <!-- ══ Spazio, sezione delle Impostazioni ══════════════════════════════ -->
+    <string name="settings_section_storage">Spazio</string>
+
+    <!-- ══ I tuoi dati sui nostri server (GDPR art. 15, 17, 20) ═══════════ -->
+    <string name="settings_data_title">I tuoi dati sui nostri server</string>
+    <string name="settings_data_hint">Nomi, abbonamenti, riferimenti di pagamento e dispositivi registrati. Non i tuoi messaggi: quelli sui nostri server non ci sono mai stati.</string>
+    <string name="settings_data_export">Esporta i miei dati</string>
+    <string name="settings_data_export_hint">Scarica tutto quello che conserviamo sulla tua chiave, in un file JSON (art. 15 e 20).</string>
+    <string name="settings_data_export_saved">Export salvato.</string>
+    <string name="settings_data_delete">Elimina account</string>
+    <string name="settings_data_delete_hint">Rimuove tutto quello che conserviamo. Irreversibile, e i servizi pagati si perdono senza rimborso (art. 17).</string>
+    <string name="settings_data_delete_title">Eliminare il tuo account?</string>
+    <string name="settings_data_delete_body">Nomi revocati, abbonamenti, file, notifiche e log vengono rimossi. I servizi che hai già pagato si perdono, senza rimborso. I tuoi messaggi non sono coinvolti: sui nostri server non ci sono mai stati.\n\nTi verrà restituita una copia finale di quello che è stato cancellato, da salvare.</string>
+    <string name="settings_data_delete_confirm">Elimina tutto</string>
+    <string name="settings_data_deleted">Account eliminato. Salva la copia finale.</string>
+    <string name="settings_data_save_file">Salva il file</string>
+    <string name="settings_data_working">Attendi…</string>
+
+    <!-- ══ Le pagine legali: vedi il commento in `values/strings.xml`. ═════ -->
+    <string name="settings_legal">Note legali</string>
+    <string name="settings_legal_hint">Queste pagine vivono su flectos.com e si aprono nel browser, così leggi sempre la versione in vigore.</string>
+    <string name="settings_legal_privacy">Informativa privacy</string>
+    <string name="settings_legal_terms">Termini di servizio</string>
+    <string name="settings_legal_security">Segnala una vulnerabilità</string>
+    <string name="settings_legal_no_browser">Nessun browser disponibile per aprire la pagina.</string>
+    <string name="nip05_error_poll_timeout">La conferma del pagamento sta richiedendo più tempo del previsto. La fattura resta valida fino alla sua scadenza. Controlla i tuoi nomi o riprova più tardi.</string>
+    <string name="drive_text_truncated">Anteprima troncata. Apri con un’app esterna per leggere il file completo.</string>
+    <string name="drive_previous_page">Precedente</string>
+    <string name="drive_next_page">Successiva</string>
+    <string name="drive_page_number">Pagina %1$d di %2$d</string>
+    <string name="chat_attachment_too_large">Il file è troppo grande da allegare. Scegli un file più piccolo di 100 MiB.</string>
+    <string name="chat_attach_preview_title">Invia allegato</string>
+    <string name="chat_attach_preview_title_numbered">Invia allegato (%1$d/%2$d)</string>
+    <string name="chat_attach_preview_compress">Comprimi foto</string>
+    <string name="chat_attach_preview_compress_on">Max 1920 px, JPEG (peso ridotto)</string>
+    <string name="chat_attach_preview_compress_off">Risoluzione originale</string>
+    <string name="chat_attach_preview_strip_metadata">Rimuovi metadati (EXIF / GPS)</string>
+    <string name="chat_attach_preview_strip_metadata_on">Elimina posizione GPS e dati fotocamera prima della cifratura</string>
+    <string name="chat_attach_preview_strip_metadata_off">Invia il file originale intatto con i metadati</string>
+    <string name="chat_attach_preview_send">Invia</string>
+    <string name="chat_uploading_label">Caricamento allegato…</string>
+    <string name="chat_gallery_title">Media e file</string>
+    <string name="chat_gallery_photos">Foto</string>
+    <string name="chat_gallery_audio_video">Audio e video</string>
+    <string name="chat_gallery_files">File</string>
+    <string name="chat_gallery_empty_photos">Nessuna foto condivisa in questa chat.</string>
+    <string name="chat_gallery_empty_audio_video">Nessun vocale o video condiviso in questa chat.</string>
+    <string name="chat_gallery_empty_files">Nessun file condiviso in questa chat.</string>
+    <string name="chat_gallery_jump">Vai al messaggio</string>
+    <string name="chat_gallery_audio_item">Messaggio vocale</string>
+    <string name="chat_gallery_video_item">Video</string>
+    <string name="chat_gallery_file_item">Allegato</string>
+    <string name="chat_attachment_read_failed">Impossibile leggere il file. Prova a selezionarlo di nuovo.</string>
+    <string name="group_action_save_failed">Impossibile salvare l’operazione sul gruppo. Riprova.</string>
+    <string name="chat_history_latest">Ultimi messaggi</string>
+    <string name="chat_history_missing">Questo messaggio non è più disponibile in questa conversazione.</string>
+    <string name="nip05_policy_fallback">Policy nomi salvata %1$s. Prezzi e disponibilità saranno confermati dal server.</string>
+    <string name="nip05_policy_refresh">Aggiorna policy nomi</string>
+    <string name="nip05_error_ownership_unconfirmed">Il nome è attivo, ma non risulta appartenere al tuo account. Controlla i tuoi nomi prima di effettuare un altro pagamento.</string>
+    <string name="settings_notifications">Notifiche</string>
+    <string name="settings_notif_mode">Con l’app chiusa</string>
+    <string name="settings_notif_google">Tramite Google</string>
+    <string name="settings_notif_google_desc">Consuma pochissima batteria. A Google arriva solo una sveglia: non sa chi ti scrive né cosa. Il server Flectos sa che questo telefono usa la tua identità.</string>
+    <string name="settings_notif_unifiedpush">Tramite UnifiedPush</string>
+    <string name="settings_notif_unifiedpush_desc">Poca batteria e niente Google: la sveglia passa dall’app che hai scelto (per esempio ntfy). Anche lei non vede chi scrive né cosa.</string>
+    <string name="settings_notif_unifiedpush_missing">Serve prima un’app UnifiedPush, per esempio ntfy (su F-Droid o Play Store).</string>
+    <string name="settings_notif_direct">Connessione diretta</string>
+    <string name="settings_notif_direct_desc">Flectos resta sempre collegato ai relay, senza intermediari. Consuma più batteria e Android può fermarlo dopo circa 6 ore al giorno.</string>
+    <string name="settings_notif_off">Spente</string>
+    <string name="settings_notif_off_desc">Nessuna notifica quando l’app è chiusa.</string>
+    <string name="settings_notif_saving">Aggiorno le notifiche…</string>
+    <string name="settings_notif_err_google">Google Play Services non è disponibile su questo telefono. Scegli UnifiedPush o la connessione diretta.</string>
+    <string name="settings_notif_err_distributor">Nessuna app UnifiedPush ha risposto. Aprila, controlla che sia attiva e riprova.</string>
+    <string name="settings_notif_err_server">Il server Flectos non ha ancora attivato le notifiche Google. Per ora scegli un’altra modalità.</string>
+    <string name="settings_notif_err_failed">Registrazione non riuscita (rete o server). Riprovo da sola alla prossima apertura dell’app.</string>
+    <string name="settings_notif_content">Cosa mostra la notifica</string>
+    <string name="settings_notif_content_text">Nome e testo</string>
+    <string name="settings_notif_content_text_desc">Il testo del messaggio è visibile anche alle app che leggono le notifiche (smartwatch, assistenti).</string>
+    <string name="settings_notif_content_name">Solo il nome</string>
+    <string name="settings_notif_content_name_desc">Chi ti ha scritto, ma non cosa.</string>
+    <string name="settings_notif_content_none">Nessun dettaglio</string>
+    <string name="settings_notif_content_none_desc">Solo «Nuovo messaggio», senza nome né testo.</string>
+    <string name="settings_notif_lockscreen">Sulla schermata di blocco le notifiche di Flectos restano sempre nascoste.</string>
+    <string name="settings_notif_biometric_note">Con il blocco biometrico attivo, ad app chiusa le notifiche mostrano solo «Hai nuovi messaggi» finché non sblocchi.</string>
+    <string name="settings_notif_autostart_title">Consenti l’avvio automatico</string>
+    <string name="settings_notif_autostart_stopped">L’ultima volta che Flectos è stata chiusa, Android l’ha fermata del tutto: finché non la riapri, le notifiche non possono arrivare.</string>
+    <string name="settings_notif_autostart_desc">Su questo telefono, togliere Flectos dalle app recenti può fermarla del tutto, e allora le notifiche non arrivano più. Consenti a Flectos l’avvio automatico (o l’attività in background). Se l’opzione non è nella schermata successiva, cercala sotto “Utilizzo batteria”.</string>
+    <string name="settings_notif_autostart_open">Apri impostazioni</string>
+    <string name="settings_notif_test_action">Invia notifica di test (tra 5s)</string>
+    <string name="settings_notif_test_sending">Invio test…</string>
+    <string name="settings_notif_test_scheduled">Test programmato tra 5s: ora puoi chiudere l’app o bloccare lo schermo.</string>
+    <string name="settings_notif_test_failed">Impossibile inviare il test. Controlla la connessione o riseleziona questa modalità.</string>
+    <string name="notif_test_push_body">Le notifiche push funzionano!</string>
+    <string name="notif_action_mark_read">Segna come letto</string>
+    <string name="notif_action_reply">Rispondi</string>
+    <string name="notif_action_reply_hint">Scrivi una risposta…</string>
+    <string name="conv_filter_all">Tutte</string>
+    <string name="conv_filter_unread">Non lette</string>
+    <string name="conv_filter_groups">Gruppi</string>
+    <string name="conv_filter_empty_unread">Nessuna chat non letta</string>
+    <string name="conv_filter_requests">Richieste</string>
+    <string name="conv_filter_archived">Archiviate</string>
+    <string name="conv_filter_all_archived">Tutte le chat sono archiviate</string>
+    <string name="conv_archive">Archivia chat</string>
+    <string name="conv_unarchive">Rimuovi dall’archivio</string>
+    <string name="conv_requests_entry_title">Richieste di messaggio</string>
+    <string name="conv_requests_entry_subtitle">%1$d da chi non è in rubrica</string>
+    <string name="conv_requests_list_hint">Messaggi ricevuti da chi non è nella tua rubrica. Apri una richiesta per accettarla o bloccarla.</string>
+    <string name="conv_draft_prefix">Bozza:</string>
+    <string name="conv_mark_unread">Segna come non letta</string>
+    <string name="conv_mark_read">Segna come letta</string>
+    <string name="call_audio_earpiece">Auricolare</string>
+    <string name="call_audio_speaker">Vivavoce</string>
+    <string name="call_audio_headset">Cuffie</string>
+    <string name="call_audio_usb_headset">Cuffie USB</string>
+    <string name="call_audio_hearing_aid">Apparecchio acustico</string>
+    <string name="location_default_label">Posizione</string>
+    <!-- Aggiornamenti in-app (solo varianti directPlay / directFoss) -->
+    <string name="update_section_title">Aggiornamenti (Beta)</string>
+    <string name="update_current_version">Installata: %1$s (%2$s)</string>
+    <string name="update_auto_check_title">Controlla aggiornamenti automaticamente</string>
+    <string name="update_auto_check_desc">Controllo anonimo su flectos.com ogni 12 ore; nessun dato dell’account viene inviato.</string>
+    <string name="update_checking">Controllo aggiornamenti in corso…</string>
+    <string name="update_up_to_date">Flectos è aggiornato all’ultima versione.</string>
+    <string name="update_banner_title">Aggiornamento %1$s disponibile</string>
+    <string name="update_banner_required_title">Aggiornamento importante %1$s disponibile</string>
+    <string name="update_action_check_now">Controlla ora</string>
+    <string name="update_action_download">Scarica aggiornamento (%1$s)</string>
+    <string name="update_downloading_pct">Download %1$s… %2$d%%</string>
+    <string name="update_verifying">Verifica integrità SHA-256…</string>
+    <string name="update_ready_title">Flectos %1$s verificato e pronto</string>
+    <string name="update_action_install">Installa aggiornamento</string>
+    <string name="update_permission_hint">Per installare gli aggiornamenti beta, consenti una sola volta “Installa app sconosciute” per Flectos, poi tocca Installa.</string>
+    <string name="update_action_open_permission">Consenti installazione</string>
+    <string name="update_error_network">Impossibile contattare flectos.com. Controlla la connessione e riprova.</string>
+    <string name="update_error_server">Il server aggiornamenti ha risposto con un errore</string>
+    <string name="update_error_invalid_manifest">Manifest di aggiornamento non valido.</string>
+    <string name="update_error_checksum">Verifica SHA-256 fallita. Il file scaricato è stato scartato.</string>
+    <string name="update_error_storage">Impossibile preparare il file di aggiornamento scaricato.</string>
+    <string name="update_error_install_launch">Impossibile aprire l’installer di Android.</string>
+
+    <!-- ── Messaggi salvati (note a sé stessi) ──────────────────────────── -->
+    <string name="saved_messages_title">Messaggi salvati</string>
+    <string name="saved_messages_subtitle">Note private · sincronizzate tra i tuoi dispositivi</string>
+    <string name="saved_messages_empty">Scrivi appunti, salva link o invia file a te stesso: tutto è cifrato end-to-end e sincronizzato tra i tuoi dispositivi.</string>
+    <string name="conv_backup_banner_title">Backup cifrato trovato</string>
+    <string name="conv_backup_banner_body">Salvato il %1$s. Ripristina tutte le tue chat e i gruppi su questo dispositivo.</string>
+    <string name="conv_backup_banner_restore">Ripristina</string>
+    <string name="conv_backup_banner_restoring">Ripristino…</string>
+    <string name="conv_backup_banner_dismiss">Non ora</string>
+    <string name="conv_backup_banner_failed">Ripristino non riuscito. Puoi riprovare da Impostazioni → Backup.</string>
+
+    <!-- ── Messaggi fissati ─────────────────────────────────────────────── -->
+    <string name="chat_pin_message">Fissa messaggio</string>
+    <string name="chat_unpin_message">Rimuovi dai fissati</string>
+    <string name="chat_pin_banner_title">Messaggio fissato</string>
+    <string name="chat_pin_banner_title_count">Messaggio fissato (%1$d/%2$d)</string>
+    <string name="chat_pin_modal_title">Messaggi fissati (%1$d)</string>
+    <string name="chat_pin_show_all">Mostra tutti i messaggi fissati</string>
+    <string name="chat_pin_unpin">Rimuovi fissaggio</string>
+
+    <!-- ── Share Target (condivisione da altre app) ─────────────────────── -->
+    <string name="share_target_title">Condividi su Flectos</string>
+    <string name="share_target_drive">Carica su Flectos Drive</string>
+    <string name="share_target_drive_subtitle">Cartella cifrata su Drive</string>
+    <string name="share_target_groups_section">Gruppi</string>
+    <string name="share_target_chats_section">Chat</string>
+    <string name="share_target_unsupported_uri">Il file condiviso non può essere aperto per motivi di sicurezza.</string>
+    <string name="share_target_multiple_files">%1$d file · %2$s</string>
+    <string name="share_target_limit_notice">Sono stati caricati solo i primi %1$d file condivisi.</string>
+
+    <!-- ── Passkey (Credential Manager + WebAuthn PRF) ──────────────────── -->
+    <string name="auth_passkey_login">Accedi con Passkey</string>
+    <string name="auth_passkey_error_no_credential">Nessuna passkey Flectos trovata su questo dispositivo o password manager.</string>
+    <string name="auth_passkey_error_prf">Questo gestore passkey non ha restituito la chiave di cifratura (PRF). Prova con Proton Pass / Google Password Manager oppure accedi con la tua nsec.</string>
+    <string name="auth_passkey_error_backup_missing">Passkey riconosciuta, ma nessun backup cifrato trovato sui relay. Accedi con nsec oppure salva la passkey da un altro dispositivo.</string>
+    <string name="auth_passkey_error_decrypt">Impossibile decifrare il backup con questa passkey.</string>
+    <string name="auth_passkey_error_generic">Accesso con passkey non riuscito. Riprova o usa la tua nsec.</string>
+    <string name="settings_passkey_title">Passkey (Web e Android)</string>
+    <string name="settings_passkey_hint">Salva una passkey su flectos.com con backup cifrato NIP-78 per accedere con un tocco su Android, Web e iOS.</string>
+    <string name="settings_passkey_save">Salva passkey</string>
+    <string name="settings_passkey_saving">Salvataggio…</string>
+    <string name="settings_passkey_saved">Passkey salvata e sincronizzata sui relay.</string>
+    <string name="settings_passkey_error_prf">Questo gestore di password non supporta ancora la cifratura PRF per le passkey.</string>
+    <string name="settings_passkey_error_relay">Passkey creata, ma impossibile pubblicare il backup cifrato sui relay. Controlla la connessione e riprova.</string>
+    <string name="settings_passkey_error_generic">Impossibile salvare la passkey. Riprova.</string>
+    <string name="settings_calls_plan_title">Piano Chiamate</string>
+    <string name="settings_calls_plan_pitch">Le chiamate funzionano anche senza un piano. Il piano Chiamate sblocca il relay Flectos per agganciarsi dietro le reti più chiuse e nascondere il tuo indirizzo IP.</string>
+    <string name="settings_calls_plan_activated">Piano Chiamate attivato!</string>
+    <string name="settings_calls_period_1d">1 giorno</string>
+    <string name="settings_calls_period_1w">1 settimana</string>
+    <string name="settings_calls_period_1m">1 mese</string>
+    <string name="settings_calls_period_1y">1 anno</string>
+    <string name="settings_calls_per_day">%1$d sat al giorno</string>
+    <string name="settings_calls_no_plan_note">Il relay non vede mai audio o video: le chiamate restano cifrate end-to-end.</string>
+    <string name="settings_calls_upgrade_body">Le chiamate funzionano già. Con il piano Chiamate sblocchi il relay Flectos: si agganciano anche dietro le reti più chiuse e puoi nascondere il tuo indirizzo.</string>
+    <string name="settings_calls_see_plans">Vedi i piani</string>
+    <string name="settings_calls_reason_offline">Server relay non raggiungibile in questo momento.</string>
+    <string name="settings_calls_relay_flectos">Relay in uso: relay Flectos.</string>
+    <string name="settings_calls_relay_override">Relay in uso: il tuo server TURN.</string>
+    <string name="settings_calls_renew_plan">Rinnova o estendi piano</string>
+    <string name="group_add_member_contacts_header">Dai tuoi contatti</string>
+    <string name="group_add_member_confirm">Aggiungi</string>
+    <string name="conv_block_user_body">Non vedrai più messaggi e chiamate di questo utente. Potrai sbloccarlo in qualsiasi momento nelle Impostazioni.</string>
+    <string name="profile_identity_changed_badge">Profilo del contatto cambiato</string>
+    <string name="identity_field_name">il nome</string>
+    <string name="identity_field_picture">l’immagine del profilo</string>
+    <string name="identity_field_nip05">l’identificatore verificato</string>
+    <string name="identity_field_picture_updated">Immagine del profilo aggiornata</string>
+    <string name="identity_change_and">e</string>
+    <plurals name="identity_change_summary">
+        <item quantity="one">È cambiato %1$s.</item>
+        <item quantity="other">Sono cambiati %1$s.</item>
+    </plurals>
+    <string name="profile_changed_explain">Può essere semplicemente che abbia aggiornato il profilo. Ma questi dati li può cambiare anche un relay: se hai dubbi, confronta il numero di sicurezza qui sotto.</string>
+    <string name="profile_dismiss_changed">Ho capito, chiudi</string>
+    <string name="drive_search">Cerca nel Drive</string>
+    <string name="drive_search_placeholder">Cerca file o cartelle…</string>
+    <string name="drive_search_empty">Nessun file corrisponde a «%1$s»</string>
+</resources>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

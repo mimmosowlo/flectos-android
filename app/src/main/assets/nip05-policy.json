@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "version": "2026-10-21.1",
+  "name": {
+    "minLength": 2,
+    "maxLength": 30,
+    "pattern": "^[a-z0-9_-]+$",
+    "reserved": [
+      "_",
+      "flectos",
+      "flecto",
+      "team",
+      "official",
+      "staff",
+      "owner",
+      "servizio",
+      "admin",
+      "administrator",
+      "root",
+      "mod",
+      "moderator",
+      "support",
+      "help",
+      "info",
+      "contact",
+      "abuse",
+      "security",
+      "privacy",
+      "legal",
+      "billing",
+      "payments",
+      "donate",
+      "noreply",
+      "no-reply",
+      "postmaster",
+      "webmaster",
+      "api",
+      "app",
+      "www",
+      "mail",
+      "status",
+      "relay",
+      "relays",
+      "well-known",
+      "nostr",
+      "pay",
+      "invoice",
+      "register",
+      "login",
+      "auth"
+    ]
+  },
+  "tiers": [
+    {
+      "id": "1y",
+      "priceSat": 2500,
+      "durationSec": 31536000
+    },
+    {
+      "id": "5y",
+      "priceSat": 10000,
+      "durationSec": 157680000
+    },
+    {
+      "id": "lifetime",
+      "priceSat": 30000,
+      "durationSec": null
+    }
+  ]
+}

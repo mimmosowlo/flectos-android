@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Digital Asset Links per Credential Manager (Passkey WebAuthn su flectos.com).
+         File separato da strings.xml così resta fuori dai dizionari UI tradotti. -->
+    <string name="asset_statements" translatable="false">[{\"include\": \"https://flectos.com/.well-known/assetlinks.json\"}]</string>
+</resources>

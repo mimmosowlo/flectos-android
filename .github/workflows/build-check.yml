@@ -1,0 +1,191 @@
+name: Build Check
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - develop
+      - 'feature/**'
+  # Le PR non venivano controllate da nulla: una modifica poteva arrivare fino al
+  # merge senza che niente la compilasse.
+  pull_request:
+    branches:
+      - main
+      - develop
+
+permissions: {}
+
+concurrency:
+  group: build-check-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  windows-wrapper:
+    name: Windows wrapper smoke test
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout in a path containing spaces
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: wrapper smoke test
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+      - name: Start the pinned Gradle distribution
+        shell: cmd
+        working-directory: wrapper smoke test
+        run: gradlew.bat --version
+
+  build:
+    name: Build & test
+    runs-on: ubuntu-latest
+    # Il `permissions: {}` in testa azzera il token per tutto il workflow, ed e'
+    # il default giusto. Ma il checkout di un repository PRIVATO ha comunque
+    # bisogno di leggerlo, e senza questa riga GitHub risponde 404 invece di
+    # 403 — "Repository not found", che sembra un repo cancellato e non un
+    # permesso mancante. E' l'unico scope di cui questo job ha bisogno.
+    permissions:
+      contents: read
+
+    steps:
+      # Pinnate al SHA, non al tag: vedi il commento in release.yml.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: gradle
+
+      - name: Grant execute permission to gradlew
+        run: chmod +x gradlew
+
+      # FL-69 (audit 2026-09-21): provenienza del `gradle-wrapper.jar`. Il jar e'
+      # COMMITTATO e viene eseguito a ogni build, in CI e sulle macchine degli
+      # sviluppatori: sostituirlo significa eseguire codice di terzi con le chiavi
+      # di firma in giro. Il file e' binario, quindi nessuna revisione lo legge.
+      #
+      # Il controllo e' una riga e non dipende da un'action esterna: la sua
+      # attendibilita' non deve passare da un altro repository. L'hash atteso e'
+      # quello del wrapper generato da Gradle 8.14.5 (vedi
+      # `gradle/wrapper/gradle-wrapper.properties`, distributionSha256Sum). Va
+      # aggiornato SOLO insieme a un aggiornamento del wrapper, con lo stesso
+      # metodo con cui si aggiorna quel checksum: se questo step rosseggia dopo un
+      # upgrade, il messaggio dice cosa ricalcolare, non lo si aggira.
+      - name: Verify gradle-wrapper.jar provenance
+        run: |
+          set -euo pipefail
+          atteso='cb0da6751c2b753a16ac168bb354870ebb1e162e9083f116729cec9c781156b8'
+          reale=$(sha256sum gradle/wrapper/gradle-wrapper.jar | cut -d' ' -f1)
+          if [ "$reale" != "$atteso" ]; then
+            echo "::error::gradle-wrapper.jar non corrisponde all'hash atteso (FL-69)."
+            echo "Se hai aggiornato il wrapper di proposito, aggiorna la costante in questo step."
+            echo "atteso: $atteso"
+            echo "reale:  $reale"
+            exit 1
+          fi
+          echo "gradle-wrapper.jar: provenienza verificata"
+
+      # AGP 9 + Compose 1.13 compilano contro le API 37.1 (compileSdk 37,
+      # compileSdkMinor 1). L'immagine del runner puo' non averla ancora: la si
+      # installa esplicitamente invece di contare sul download automatico di AGP.
+      - name: Install Android platform 37.1
+        run: (yes || true) | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" > /dev/null
+
+      # Unica invocazione Gradle per evitare 4 avvii JVM a freddo (`--no-daemon`)
+      # e riutilizzare compilazione/KSP in memoria.
+      # Copertura completa di tutti i sourceSet (main, play, foss, direct, store)
+      # e di entrambi i buildType (debug + release) senza rieseguire 8x gli stessi
+      # test JVM o costruire 4 APK debug inutilizzati su push/PR:
+      #  - testDirectPlayReleaseUnitTest: main + play + direct (BuildConfig release)
+      #  - testFossReleaseUnitTest:       main + foss + store  (BuildConfig release)
+      #  - testFossDebugUnitTest:         debugImplementation + BuildConfig.DEBUG
+      #  - lintDirectPlayRelease + lintFossDebug: lint su tutti i sourceSet
+      #  - assembleRelease: R8 + lintVital + manifest su TUTTE e 4 le varianti
+      - name: Test, Lint & Build release (R8 su tutte e 4 le varianti)
+        run: |
+          set -euo pipefail
+          ./gradlew \
+            testDirectPlayReleaseUnitTest \
+            testFossReleaseUnitTest \
+            testFossDebugUnitTest \
+            lintDirectPlayRelease \
+            lintFossDebug \
+            assembleRelease \
+            --no-daemon --build-cache 2>&1 | tee /tmp/gradle-build.log
+          if grep -q "Unable to strip the following libraries" /tmp/gradle-build.log; then
+            echo "::error::Nuove librerie JNI non strippabili rilevate: aggiungile a packaging.jniLibs.keepDebugSymbols in app/build.gradle.kts."
+            exit 1
+          fi
+
+      # Guardrail Play Store / F-Droid: REQUEST_INSTALL_PACKAGES deve comparire
+      # SOLO nei manifest delle varianti directPlay e directFoss, MAI in play o foss.
+      - name: Verify store manifests have no REQUEST_INSTALL_PACKAGES
+        run: |
+          set -euo pipefail
+          for v in playRelease fossRelease; do
+            m="app/build/intermediates/merged_manifest/$v/process${v^}MainManifest/AndroidManifest.xml"
+            test -f "$m" || { echo "::error::Manifest mancante: $m"; exit 1; }
+            if grep -q "REQUEST_INSTALL_PACKAGES" "$m"; then
+              echo "::error::REQUEST_INSTALL_PACKAGES presente nel manifest store $v!"
+              exit 1
+            fi
+          done
+          if grep -q "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" "app/build/intermediates/merged_manifest/playRelease/processPlayReleaseMainManifest/AndroidManifest.xml"; then
+            echo "::error::REQUEST_IGNORE_BATTERY_OPTIMIZATIONS presente nel manifest playRelease!"
+            exit 1
+          fi
+          for v in directPlayRelease directFossRelease; do
+            m="app/build/intermediates/merged_manifest/$v/process${v^}MainManifest/AndroidManifest.xml"
+            test -f "$m" || { echo "::error::Manifest mancante: $m"; exit 1; }
+            if ! grep -q "REQUEST_INSTALL_PACKAGES" "$m"; then
+              echo "::error::REQUEST_INSTALL_PACKAGES mancante nel manifest direct $v!"
+              exit 1
+            fi
+          done
+          for v in fossRelease directFossRelease; do
+            m="app/build/intermediates/merged_manifest/$v/process${v^}MainManifest/AndroidManifest.xml"
+            if grep -q "FlectosFirebaseService" "$m"; then
+              echo "::error::FlectosFirebaseService presente nel manifest foss $v!"
+              exit 1
+            fi
+          done
+          echo "Manifest isolation verificato: store puliti, direct abilitati, foss senza Firebase."
+
+      - name: Build debug APK (solo su workflow_dispatch)
+        if: github.event_name == 'workflow_dispatch'
+        run: ./gradlew assembleDebug --no-daemon --build-cache
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        # SOLO su richiesta manuale, non a ogni push.
+        #
+        # Questo step caricava l'APK debug a ogni push e a ogni PR, e l'APK pesa
+        # 43 MB (libwebrtc da sola ne fa 12). La quota artifact di GitHub e' un
+        # tetto cumulativo dello storage dell'account, non del singolo workflow:
+        # con retention 3 giorni bastavano pochi push per saturarla, e da li' in
+        # poi OGNI run finiva con
+        #
+        #   Error: Failed to CreateArtifact: Artifact storage quota has been hit.
+        #
+        # `continue-on-error` lo rendeva non-fatale ma non lo rendeva raro: il
+        # rumore restava, e la quota restava piena. Il build-check serve a
+        # compilare e testare: l'APK lo si scarica quando serve davvero, con un
+        # workflow_dispatch. La release continua a pubblicare i suoi su Releases,
+        # che non passano da questo limite.
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: flectos-debug
+          path: |
+            app/build/outputs/apk/play/debug/app-play-debug.apk
+            app/build/outputs/apk/foss/debug/app-foss-debug.apk
+            app/build/outputs/apk/directPlay/debug/app-directPlay-debug.apk
+            app/build/outputs/apk/directFoss/debug/app-directFoss-debug.apk
+          retention-days: 3

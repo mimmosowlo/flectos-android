@@ -1,0 +1,4 @@
+- Bozze automatiche cifrate in locale (SQLCipher) in chat dirette e gruppi.
+- Dettagli di consegna per relay anche nei gruppi (Tipo A e Tipo B).
+- Verifica identità dei contatti tramite codice QR e numero di sicurezza.
+- Migliorata l’affidabilità delle chiamate lunghe e aggiunto il supporto per la repository F-Droid personale.

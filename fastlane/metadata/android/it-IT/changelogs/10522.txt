@@ -1,0 +1,3 @@
+- Scheda richieste messaggi, anteprime bozze, selezione multipla file e segna come non letto manuale.
+- Parità gruppi: messaggi vocali, copia/inoltro, aggiunta membri, avatar e conteggio membri, pausa/ripresa registratore vocale e ricerca per nome file.
+- Acquisto in-app del piano Chiamate (relay TURN), avvisi di cambio profilo/identità dei contatti e ricerca file nel Drive tra tutte le cartelle.

@@ -1,0 +1,142 @@
+package com.flectos.data.remote
+
+import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
+import java.net.URI
+
+/**
+ * Difesa SSRF per relay scoperti da terzi (NIP-65 / kind:10002 / kind:10050):
+ * impedisce che un contatto ostile induca l'app ad aprire WebSocket verso
+ * indirizzi di loopback, LAN (RFC1918), link-local, CGNAT o ULA IPv6 (A-SEC-10).
+ *
+ * I relay configurati manualmente dall'utente NON passano da questo filtro.
+ */
+object PublicRelayUrl {
+
+    private val FORBIDDEN_HOST_SUFFIXES = listOf(
+        ".localhost",
+        ".local",
+        ".internal",
+        ".home.arpa",
+    )
+
+    /**
+     * Controllo sincrono su schema e host letterale: accetta solo `wss://` verso
+     * host che non siano loopback, suffissi locali o IP letterali privati.
+     */
+    fun isSafePublicRelayUrl(url: String): Boolean {
+        val uri = try {
+            URI(url.trim())
+        } catch (_: Exception) {
+            return false
+        }
+        if (!uri.scheme.equals("wss", ignoreCase = true)) return false
+        val rawHost = uri.host?.trim()?.trimEnd('.')?.lowercase() ?: return false
+        if (rawHost.isEmpty()) return false
+        if (rawHost == "localhost" || FORBIDDEN_HOST_SUFFIXES.any { rawHost.endsWith(it) }) {
+            return false
+        }
+        val unbracketed = if (rawHost.startsWith("[") && rawHost.endsWith("]")) {
+            rawHost.substring(1, rawHost.length - 1)
+        } else {
+            rawHost
+        }
+        // Se è un IP letterale (IPv4 o IPv6), verifica subito senza DNS.
+        if (isIpLiteral(unbracketed)) {
+            val addr = runCatching { InetAddress.getByName(unbracketed) }.getOrNull() ?: return false
+            return isPublicAddress(addr)
+        }
+        return true
+    }
+
+    /**
+     * Verifica completa con risoluzione DNS: ogni indirizzo risolto per l'host deve
+     * essere pubblicamente instradabile (chiude il DNS verso 127.0.0.1 / RFC1918).
+     */
+    fun resolvesToPublicIp(
+        url: String,
+        resolver: (String) -> Array<InetAddress> = { InetAddress.getAllByName(it) },
+    ): Boolean {
+        if (!isSafePublicRelayUrl(url)) return false
+        val host = runCatching { URI(url.trim()).host?.trim()?.trimEnd('.') }.getOrNull() ?: return false
+        val unbracketed = if (host.startsWith("[") && host.endsWith("]")) {
+            host.substring(1, host.length - 1)
+        } else {
+            host
+        }
+        val addrs = runCatching { resolver(unbracketed) }.getOrNull() ?: return false
+        return addrs.isNotEmpty() && addrs.all { isPublicAddress(it) }
+    }
+
+    fun isPublicAddress(addr: InetAddress): Boolean {
+        if (addr.isAnyLocalAddress ||
+            addr.isLoopbackAddress ||
+            addr.isLinkLocalAddress ||
+            addr.isSiteLocalAddress ||
+            addr.isMulticastAddress
+        ) {
+            return false
+        }
+        return when (addr) {
+            is Inet4Address -> isPublicIpv4(addr.address)
+            is Inet6Address -> isPublicIpv6(addr.address)
+            else -> false
+        }
+    }
+
+    private fun isPublicIpv4(b: ByteArray): Boolean {
+        if (b.size != 4) return false
+        val b0 = b[0].toInt() and 0xFF
+        val b1 = b[1].toInt() and 0xFF
+        val b2 = b[2].toInt() and 0xFF
+        return when {
+            b0 == 0 -> false                                    // 0.0.0.0/8
+            b0 == 10 -> false                                   // 10.0.0.0/8 (RFC1918)
+            b0 == 100 && b1 in 64..127 -> false                 // 100.64.0.0/10 (CGNAT)
+            b0 == 127 -> false                                  // 127.0.0.0/8 (loopback)
+            b0 == 169 && b1 == 254 -> false                     // 169.254.0.0/16 (link-local)
+            b0 == 172 && b1 in 16..31 -> false                  // 172.16.0.0/12 (RFC1918)
+            b0 == 192 && b1 == 0 && b2 == 0 -> false            // 192.0.0.0/24 (IETF)
+            b0 == 192 && b1 == 0 && b2 == 2 -> false            // 192.0.2.0/24 (TEST-NET-1)
+            b0 == 192 && b1 == 168 -> false                     // 192.168.0.0/16 (RFC1918)
+            b0 == 198 && (b1 == 18 || b1 == 19) -> false        // 198.18.0.0/15 (benchmark)
+            b0 == 198 && b1 == 51 && b2 == 100 -> false         // 198.51.100.0/24 (TEST-NET-2)
+            b0 == 203 && b1 == 0 && b2 == 113 -> false          // 203.0.113.0/24 (TEST-NET-3)
+            b0 >= 224 -> false                                  // multicast + reserved
+            else -> true
+        }
+    }
+
+    private fun isPublicIpv6(b: ByteArray): Boolean {
+        if (b.size != 16) return false
+        val b0 = b[0].toInt() and 0xFF
+        val b1 = b[1].toInt() and 0xFF
+        // Unique Local Address fc00::/7
+        if ((b0 and 0xFE) == 0xFC) return false
+        // Link-local fe80::/10
+        if (b0 == 0xFE && (b1 and 0xC0) == 0x80) return false
+        // Documentation 2001:db8::/32
+        if (b0 == 0x20 && b1 == 0x01 && (b[2].toInt() and 0xFF) == 0x0D && (b[3].toInt() and 0xFF) == 0xB8) return false
+        // IPv4-mapped ::ffff:a.b.c.d o NAT64 64:ff9b::a.b.c.d
+        val isV4Mapped = (0..9).all { b[it] == 0.toByte() } &&
+            b[10] == 0xFF.toByte() && b[11] == 0xFF.toByte()
+        val isNat64 = b0 == 0x00 && b1 == 0x64 &&
+            (b[2].toInt() and 0xFF) == 0xFF && (b[3].toInt() and 0xFF) == 0x9B &&
+            (4..11).all { b[it] == 0.toByte() }
+        if (isV4Mapped || isNat64) {
+            return isPublicIpv4(b.copyOfRange(12, 16))
+        }
+        // IPv4-compatible ::a.b.c.d (tutti zero nei primi 12 byte)
+        if ((0..11).all { b[it] == 0.toByte() }) {
+            return isPublicIpv4(b.copyOfRange(12, 16))
+        }
+        return true
+    }
+
+    private fun isIpLiteral(host: String): Boolean {
+        if (host.contains(':')) return true // IPv6
+        // IPv4 decimale o numerica (es. 127.0.0.1, 2130706433, 0x7f000001)
+        return host.all { it.isDigit() || it == '.' } || host.startsWith("0x")
+    }
+}

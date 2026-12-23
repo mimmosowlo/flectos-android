@@ -1,0 +1,4 @@
+- Support for generic file attachments of any type in chat (application/octet-stream fallback, 100 MiB cap, safe preview separation).
+- Extended filename sanitization (invisible/zero-width chars, trailing dots/spaces, Windows reserved names).
+- Explicit warning and confirmation before downloading risky file extensions or MIME types.
+- Blocked inline SVG preview in Drive and hardened media key/nonce validation.

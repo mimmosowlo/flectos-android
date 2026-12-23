@@ -1,0 +1,1 @@
+Private, end-to-end encrypted Nostr messaging with calls and E2EE Drive

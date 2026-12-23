@@ -1,0 +1,3 @@
+- Fullscreen zoomable photo viewer with pinch/double-tap zoom and Save in chat and Media Gallery.
+- Double-tap ❤️ quick reaction, unread counter badge on Jump-to-latest, multi-select batch actions, and chat archiving.
+- Group chat parity: @mentions with autocomplete, Markdown and clickable links, location sharing, plus duration and seekbar on voice messages.

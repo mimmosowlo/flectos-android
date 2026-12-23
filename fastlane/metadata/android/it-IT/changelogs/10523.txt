@@ -1,0 +1,3 @@
+- Visualizzatore foto a schermo intero con zoom (pinch/doppio tap) e salvataggio in chat e nella Galleria Media.
+- Reazione rapida ❤️ con doppio tap, badge contatore su «Vai agli ultimi», selezione multipla messaggi e archiviazione chat/gruppi.
+- Parità gruppi: menzioni @nome con completamento automatico, Markdown e link cliccabili, condivisione posizione e durata/seekbar nelle note vocali.

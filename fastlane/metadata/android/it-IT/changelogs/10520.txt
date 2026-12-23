@@ -1,0 +1,4 @@
+- Supporto allegati in chat per qualsiasi tipo di file (fallback application/octet-stream, limite 100 MiB, anteprima sicura separata dal download).
+- Sanitizzazione estesa dei nomi file (caratteri invisibili/zero-width, punti e spazi finali, nomi riservati Windows).
+- Avviso e conferma esplicita prima di scaricare estensioni o tipi MIME rischiosi.
+- Bloccata anteprima inline SVG nel Drive e rafforzata la validazione di chiave e nonce media.

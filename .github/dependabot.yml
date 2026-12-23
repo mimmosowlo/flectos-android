@@ -1,0 +1,17 @@
+# Aggiornamenti automatici settimanali delle GitHub Actions (raggruppati in 1 sola PR).
+# Le dipendenze Gradle non sono delegate a Dependabot perche' questo repo usa pin
+# SHA-256 stretti (`gradle/verification-metadata.xml` + `gradle-wrapper.jar` FL-69)
+# che vanno rigenerati in locale (`--write-verification-metadata sha256`) insieme al bump.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+      time: "07:00"
+      timezone: "Europe/Rome"
+    open-pull-requests-limit: 1
+    groups:
+      github-actions:
+        patterns:
+          - "*"

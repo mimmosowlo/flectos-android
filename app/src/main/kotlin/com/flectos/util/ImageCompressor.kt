@@ -1,0 +1,226 @@
+package com.flectos.util
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
+import android.media.ExifInterface
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/**
+ * Client-side image compression and EXIF/GPS metadata removal before E2EE upload:
+ * - Default: `compress = true` (max 1920 px JPEG at quality 82) and `stripMetadata = true`
+ * - If compression does not shrink the file (or Bitmap decoding fails), strips EXIF/GPS
+ *   losslessly instead of falling back to the raw original with metadata intact.
+ * - If `compress = false` and `stripMetadata = true`, strips EXIF/GPS losslessly (or bakes
+ *   non-normal EXIF orientation via full-resolution re-encode).
+ * - If both are `false`, preserves the exact original bytes untouched.
+ */
+object ImageCompressor {
+    const val DEFAULT_MAX_DIM = 1920
+    const val DEFAULT_JPEG_QUALITY = 82
+
+    private val SKIPPED_MIMES = setOf("image/gif", "image/svg+xml")
+
+    data class TargetDimensions(val width: Int, val height: Int, val resized: Boolean)
+
+    data class CompressedImage(
+        val bytes: ByteArray,
+        val mimeType: String,
+        val compressed: Boolean,
+        val metadataStripped: Boolean = compressed,
+    )
+
+    fun shouldCompressImage(mimeType: String, enabled: Boolean): Boolean {
+        if (!enabled) return false
+        val norm = mimeType.trim().lowercase()
+        if (!norm.startsWith("image/")) return false
+        return norm !in SKIPPED_MIMES
+    }
+
+    fun computeTargetDimensions(
+        width: Int,
+        height: Int,
+        maxDim: Int = DEFAULT_MAX_DIM,
+    ): TargetDimensions {
+        if (width <= 0 || height <= 0 || maxDim <= 0) {
+            return TargetDimensions(max(0, width), max(0, height), resized = false)
+        }
+        val longest = max(width, height)
+        if (longest <= maxDim) {
+            return TargetDimensions(width, height, resized = false)
+        }
+        val scale = maxDim.toDouble() / longest.toDouble()
+        return TargetDimensions(
+            width = max(1, (width * scale).roundToInt()),
+            height = max(1, (height * scale).roundToInt()),
+            resized = true,
+        )
+    }
+
+    fun computeInSampleSize(
+        rawWidth: Int,
+        rawHeight: Int,
+        maxDim: Int = DEFAULT_MAX_DIM,
+    ): Int {
+        if (rawWidth <= 0 || rawHeight <= 0 || maxDim <= 0) return 1
+        var sample = 1
+        var longest = max(rawWidth, rawHeight)
+        while (longest / 2 >= maxDim) {
+            sample *= 2
+            longest /= 2
+        }
+        return sample
+    }
+
+    fun exifRotationDegrees(orientation: Int): Int = when (orientation) {
+        ExifInterface.ORIENTATION_ROTATE_90 -> 90
+        ExifInterface.ORIENTATION_ROTATE_180 -> 180
+        ExifInterface.ORIENTATION_ROTATE_270 -> 270
+        else -> 0
+    }
+
+    private fun reencodeAsJpeg(
+        bytes: ByteArray,
+        maxDim: Int,
+        quality: Int,
+    ): ByteArray? {
+        var current: Bitmap? = null
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+            val rotation = runCatching {
+                val exif = ExifInterface(ByteArrayInputStream(bytes))
+                exifRotationDegrees(
+                    exif.getAttributeInt(
+                        ExifInterface.TAG_ORIENTATION,
+                        ExifInterface.ORIENTATION_NORMAL,
+                    ),
+                )
+            }.getOrDefault(0)
+
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = if (maxDim == Int.MAX_VALUE) 1 else computeInSampleSize(bounds.outWidth, bounds.outHeight, maxDim)
+            }
+            current = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts) ?: return null
+
+            if (rotation != 0) {
+                val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
+                val rotated = Bitmap.createBitmap(
+                    current, 0, 0, current.width, current.height, matrix, true,
+                )
+                if (rotated !== current) {
+                    current.recycle()
+                    current = rotated
+                }
+            }
+
+            if (maxDim != Int.MAX_VALUE) {
+                val target = computeTargetDimensions(current.width, current.height, maxDim)
+                if (target.resized) {
+                    val scaled = Bitmap.createScaledBitmap(current, target.width, target.height, true)
+                    if (scaled !== current) {
+                        current.recycle()
+                        current = scaled
+                    }
+                }
+            }
+
+            if (current.hasAlpha()) {
+                val flattened = Bitmap.createBitmap(
+                    current.width, current.height, Bitmap.Config.ARGB_8888,
+                )
+                val canvas = Canvas(flattened)
+                canvas.drawColor(Color.WHITE)
+                canvas.drawBitmap(current, 0f, 0f, null)
+                current.recycle()
+                current = flattened
+            }
+
+            val out = ByteArrayOutputStream()
+            val ok = current.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(50, 95), out)
+            val result = out.toByteArray()
+            if (ok && result.isNotEmpty()) result else null
+        } catch (_: Throwable) {
+            null
+        } finally {
+            current?.recycle()
+        }
+    }
+
+    fun prepareForUpload(
+        bytes: ByteArray,
+        mimeType: String,
+        compress: Boolean = true,
+        stripMetadata: Boolean = true,
+        maxDim: Int = DEFAULT_MAX_DIM,
+        quality: Int = DEFAULT_JPEG_QUALITY,
+    ): CompressedImage {
+        if (!compress && !stripMetadata) {
+            return CompressedImage(bytes, mimeType, compressed = false, metadataStripped = false)
+        }
+        if (!shouldCompressImage(mimeType, enabled = true) || bytes.isEmpty()) {
+            return CompressedImage(bytes, mimeType, compressed = false, metadataStripped = false)
+        }
+
+        val jpegOrientation = ImageMetadataStripper.readJpegExifOrientation(bytes)
+
+        if (compress) {
+            val reencoded = reencodeAsJpeg(bytes, maxDim, quality)
+            if (reencoded != null && reencoded.size < bytes.size) {
+                return CompressedImage(reencoded, "image/jpeg", compressed = true, metadataStripped = true)
+            }
+            if (jpegOrientation == 1) {
+                val stripped = ImageMetadataStripper.strip(bytes, mimeType)
+                if (stripped != null) {
+                    return CompressedImage(stripped, mimeType, compressed = false, metadataStripped = true)
+                }
+            }
+            if (reencoded != null) {
+                return CompressedImage(reencoded, "image/jpeg", compressed = true, metadataStripped = true)
+            }
+            val stripped = ImageMetadataStripper.strip(bytes, mimeType)
+            if (stripped != null) {
+                return CompressedImage(stripped, mimeType, compressed = false, metadataStripped = true)
+            }
+            return CompressedImage(bytes, mimeType, compressed = false, metadataStripped = false)
+        }
+
+        // compress == false && stripMetadata == true
+        if (jpegOrientation != 1) {
+            val reencoded = reencodeAsJpeg(bytes, Int.MAX_VALUE, 95)
+            if (reencoded != null) {
+                return CompressedImage(reencoded, "image/jpeg", compressed = true, metadataStripped = true)
+            }
+        }
+        val stripped = ImageMetadataStripper.strip(bytes, mimeType)
+        if (stripped != null) {
+            return CompressedImage(stripped, mimeType, compressed = false, metadataStripped = true)
+        }
+        val fallbackReencoded = reencodeAsJpeg(bytes, Int.MAX_VALUE, 95)
+        if (fallbackReencoded != null) {
+            return CompressedImage(fallbackReencoded, "image/jpeg", compressed = true, metadataStripped = true)
+        }
+        return CompressedImage(bytes, mimeType, compressed = false, metadataStripped = false)
+    }
+
+    fun compressIfSmaller(
+        bytes: ByteArray,
+        mimeType: String,
+        maxDim: Int = DEFAULT_MAX_DIM,
+        quality: Int = DEFAULT_JPEG_QUALITY,
+    ): CompressedImage = prepareForUpload(
+        bytes = bytes,
+        mimeType = mimeType,
+        compress = true,
+        stripMetadata = true,
+        maxDim = maxDim,
+        quality = quality,
+    )
+}

@@ -1,0 +1,77 @@
+# Merge automatico delle PR Dependabot SOLO dopo che `Build Check` è verde.
+#
+# Perché `workflow_run` invece di `pull_request_target` + `gh pr merge --auto`:
+#  1. Funziona anche su repository privati senza richiedere Branch Protection Rules.
+#  2. Non fa MAI `actions/checkout` del codice della PR (zero esecuzione di codice
+#     non fidato) e non usa alcuna action di terzi (solo `gh` preinstallato).
+#  3. Prima del merge verifica via API GitHub che OGNI check-run sullo stesso
+#     `head_sha` sia `completed` con esito positivo, e che la PR sia aperta da
+#     `dependabot[bot]` su un branch `dependabot/*` di questo stesso repository verso `main`.
+
+name: Dependabot auto-merge
+
+on:
+  workflow_run:
+    workflows:
+      - "Build Check"
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: dependabot-auto-merge-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  auto-merge:
+    name: Merge PR Dependabot verde
+    runs-on: ubuntu-latest
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.actor.login == 'dependabot[bot]'
+    permissions:
+      contents: write
+      pull-requests: write
+      checks: read
+
+    steps:
+      - name: Verifica tutti i check e fai merge se PR Dependabot valida
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          SELF_JOB: "Merge PR Dependabot verde"
+        run: |
+          set -euo pipefail
+
+          PR_JSON=$(gh api "repos/${REPO}/commits/${HEAD_SHA}/pulls" \
+            --jq '[.[] | select(.state == "open" and .draft == false and .user.login == "dependabot[bot]" and .base.ref == "main" and (.head.ref | startswith("dependabot/")) and .head.sha == "'"${HEAD_SHA}"'" and .head.repo.full_name == "'"${REPO}"'")] | .[0] // empty')
+
+          if [ -z "${PR_JSON}" ]; then
+            echo "Nessuna PR Dependabot aperta e idonea per ${HEAD_SHA} (forse già mergiata)."
+            exit 0
+          fi
+
+          PR_NUMBER=$(printf '%s' "${PR_JSON}" | jq -r '.number')
+          PR_TITLE=$(printf '%s' "${PR_JSON}" | jq -r '.title')
+          echo "PR candidata: #${PR_NUMBER} — ${PR_TITLE}"
+
+          CHECK_JSON=$(gh api "repos/${REPO}/commits/${HEAD_SHA}/check-runs?per_page=100")
+          PENDING=$(printf '%s' "${CHECK_JSON}" | jq --arg self "${SELF_JOB}" '[.check_runs[] | select(.app.slug == "github-actions" and .name != $self and .status != "completed")] | length')
+          FAILED=$(printf '%s' "${CHECK_JSON}" | jq --arg self "${SELF_JOB}" '[.check_runs[] | select(.app.slug == "github-actions" and .name != $self and .status == "completed" and (.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral"))] | length')
+          PASSED=$(printf '%s' "${CHECK_JSON}" | jq --arg self "${SELF_JOB}" '[.check_runs[] | select(.app.slug == "github-actions" and .name != $self and .status == "completed" and .conclusion == "success")] | length')
+
+          echo "Stato check-runs su ${HEAD_SHA}: pending=${PENDING}, failed=${FAILED}, passed=${PASSED}"
+
+          if [ "${FAILED}" -gt 0 ]; then
+            echo "Almeno un check è fallito: annullo il merge automatico."
+            exit 0
+          fi
+          if [ "${PENDING}" -gt 0 ] || [ "${PASSED}" -eq 0 ]; then
+            echo "Altri check ancora in corso: attendo il completamento."
+            exit 0
+          fi
+
+          echo "Tutti i check sono verdi: eseguo merge squash di #${PR_NUMBER}."
+          gh pr merge "${PR_NUMBER}" --repo "${REPO}" --squash --delete-branch

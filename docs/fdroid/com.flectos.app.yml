@@ -1,0 +1,44 @@
+Categories:
+  - Internet
+  - Security
+License: MIT
+AuthorName: Jacopo Musti
+WebSite: https://flectos.com
+SourceCode: https://github.com/mimmosowlo/flectos-android
+IssueTracker: https://github.com/mimmosowlo/flectos-android/issues
+Changelog: https://github.com/mimmosowlo/flectos-android/releases
+
+AutoName: FLECTOS
+
+RepoType: git
+Repo: https://github.com/mimmosowlo/flectos-android.git
+Binaries: https://github.com/mimmosowlo/flectos-android/releases/download/v%v/flectos-v%v-foss.apk
+
+Builds:
+  - versionName: 0.1.5.w
+    versionCode: 10523
+    commit: v0.1.5.w
+    subdir: app
+    gradle:
+      - foss
+    output: build/outputs/apk/foss/release/app-foss-release-unsigned.apk
+    prebuild:
+      - sed -i '/google\.services/d' ../build.gradle.kts
+      - sed -i '/com\.google\.gms\.google-services/d' build.gradle.kts
+      - (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" > /dev/null
+    build:
+      - ./gradlew :app:assembleFossRelease -PversionCode=$$VERCODE$$ -PversionName=$$VERSION$$ --no-daemon
+
+# Note for fdroiddata review:
+# - Flavor `foss` contains zero Google Play Services / Firebase dependencies (UnifiedPush only).
+# - `dependenciesInfo { includeInApk = false; includeInBundle = false }` is enabled in app/build.gradle.kts.
+# - `app/build.gradle.kts` skips applying `com.google.gms.google-services` on FOSS-only Gradle tasks.
+# - Prebuilt native libraries pinned via SHA-256 in gradle/verification-metadata.xml:
+#   io.github.webrtc-sdk:android and net.zetetic:sqlcipher-android.
+# - Verify `prebuild` sed lines on the first real `fdroid build` run (especially if root build.gradle.kts changes).
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+UpdateCheckData: '^v[0-9]+\.[0-9]+\.[0-9]+\.[a-z]$'
+CurrentVersion: 0.1.5.w
+CurrentVersionCode: 10523

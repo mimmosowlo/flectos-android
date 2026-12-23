@@ -1,0 +1,44 @@
+# Controllo settimanale dei certificate pin.
+#
+# Perché settimanale e non a ogni push: i pin cambiano di rado, ma quando
+# cambiano lo fanno senza avvisare — è il certificato di qualcun altro. Il
+# guasto precedente era proprio questo: il leaf di nostr.build ruotato, il pin
+# non più combaciante, e l'app che continuava a funzionare passando solo dalla
+# riserva. Nessun errore da nessuna parte; se n'è accorto un audit, settimane
+# dopo. Legarlo ai push non avrebbe aiutato — il repo può stare fermo mentre il
+# certificato scade.
+#
+# Fa rete verso host esterni, quindi non sta nel build-check: un blip di
+# connettività non deve tingere di rosso una PR che non c'entra nulla.
+
+name: Certificate pin check
+
+on:
+  schedule:
+    # Lunedì alle 07:00 UTC. GitHub può ritardare sotto carico: va benissimo,
+    # qui la puntualità non conta.
+    - cron: '0 7 * * 1'
+  workflow_dispatch: {}
+  # Anche quando la configurazione dei pin viene toccata: se qualcuno riscrive
+  # un pin a mano, lo si scopre subito e non fra una settimana.
+  push:
+    paths:
+      - 'app/src/main/res/xml/network_security_config.xml'
+      - 'scripts/check-pins.sh'
+      - '.github/workflows/pin-check.yml'
+
+permissions: {}
+
+jobs:
+  pins:
+    runs-on: ubuntu-latest
+    # Vedi build-check.yml: col token azzerato dal `permissions: {}` in testa,
+    # il checkout di un repository privato fallisce con "Repository not found".
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Verifica i pin contro le catene reali
+        run: bash scripts/check-pins.sh

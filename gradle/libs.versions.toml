@@ -1,0 +1,156 @@
+[versions]
+agp = "9.5.3"
+screenshot = "0.0.1-alpha16"
+kotlin = "2.4.21"
+ksp = "2.3.16"
+hilt = "2.61"
+# FL-70 (audit 2026-09-21): era `2024.12.01`, ventun mesi dietro il catalogo, poi
+# fermo a `2026.06.01` (Compose 1.11) perché le 1.12 chiedono «Android Gradle
+# plugin 9.1.0 or higher».
+#
+# 2026-12-04: migrazione ad AGP 9 fatta (Gradle 9.9, Kotlin 2.4, KSP 2.3, Hilt
+# 2.61), quindi BOM all'ultima. Attenzione al requisito che si porta dietro: le
+# librerie Compose 1.12+/1.13 chiedono di compilare contro le API 37.1, da cui
+# `compileSdk = 37` + `compileSdkMinor = 1` nel build file. Un BOM più vecchio di
+# questo è una regressione, e `ComposeBomTest` la fa fallire.
+compose-bom = "2026.12.00"
+room = "2.8.5"
+# lifecycle 2.11, navigation 2.10 e hilt-navigation-compose 1.4 chiedono AGP 9.1:
+# adottati con la migrazione del 2026-12-04.
+lifecycle = "2.11.1"
+navigation = "2.10.2"
+okhttp = "5.5.1"
+# FL-48 (audit 2026-09-21): 1.84 ha advisory corretti in 1.85 (la 1.85 chiude 32
+# CVE, vedi l'annuncio oss-sec). 2026-12-01: 1.87, stessa linea 1.x. Il bump resta nella stessa linea 1.x, quindi non
+# cambia API: le reti di sicurezza sono i test sui vettori (NIP-44, BIP-340,
+# gift wrap d'oro), che girano a ogni build e verificano che la crittografia
+# produca ancora gli stessi byte.
+bouncycastle = "1.87"
+# FL-80 (audit 2026-09-21): le due dipendenze di TEST erano scritte a mano nel
+# build file, uniche a sfuggire al catalog. Il catalog è il posto dove si guarda
+# per sapere cosa c'è e che versione è: un'eccezione lì è una versione che nessuno
+# aggiorna quando aggiorna le altre.
+junit = "4.13.2"
+robolectric = "4.18.1"
+# FL-73 (audit 2026-09-21): i test STRUMENTATI, quelli che girano su un device o
+# su un emulatore. Sono l'unico posto dove SQLCipher, l'AndroidKeyStore e i file
+# della cache dell'app si provano DAVVERO: in JVM (Robolectric) sono finti, e i
+# moduli che FL-73 segnala come scoperti stanno esattamente lì.
+# Versioni: le ultime release stabili sulla Google Maven (verificate il
+# 2026-09-23, `maven-metadata.xml` del gruppo).
+androidx-test-runner = "1.7.0"
+androidx-test-ext-junit = "1.3.0"
+zxing = "3.5.4"
+# Scansione QR dei contatti. Ferma alla 1.5.x finche' Hilt generava codice con
+# Dagger 2.57.2: dalla 1.6 camera-camera2 usa camera2-pipe, che porta Dagger 2.59.
+# 2026-12-04: con Hilt 2.61 (Dagger 2.61) il conflitto non c'e' piu'. Si porta
+# dietro Guava completa a runtime: il peso dell'APK di release va guardato.
+camerax = "1.7.0"
+coroutines = "1.11.0"
+# 2026-12-04: con AGP 9 e Kotlin 2.4 nessun tetto (prima era ferma alla 3.3.0,
+# perché la 3.4+ porta kotlin-stdlib 2.3/2.4 e la 3.6 Compose 1.12).
+coil = "3.7.0"
+gson = "2.15.0"
+hilt-navigation-compose = "1.4.0"
+activity-compose = "1.13.1"
+datastore = "1.3.0"
+# 2026-12-18: 4.20 -> 4.22, stessa linea 4.x: solo base SQLite e correzioni,
+# nessun cambio di formato del file.
+sqlcipher = "4.22.0"
+# FL-79 (audit 2026-09-21): libwebrtc precompilata, fork mantenuta da LiveKit e
+# flutter-webrtc. E' un AAR che porta dentro la libreria nativa: qui non si
+# compila dai sorgenti, quindi la provenienza non e' il codice, e' il BINARIO, e
+# il binario si verifica col pin in `gradle/verification-metadata.xml`: Gradle lo
+# confronta a ogni build, e un artefatto diverso da quello pinnato fa fallire la
+# build (stessa macchina del `gradle-wrapper.jar` di FL-69).
+#
+# Il numero segue la milestone Chromium (150 = M150): serve a sapere quale
+# upstream si sta eseguendo quando esce una CVE su WebRTC. Il canale di advisory
+# da seguire e' il fork webrtc-sdk/webrtc — pagina delle Security Advisories e un
+# branch per milestone, perche' non pubblica Release. I canali e la procedura di
+# bump stanno nel README, sotto "Security / Sicurezza".
+#
+# REGOLA: la versione qui e il componente pinnato in
+# `gradle/verification-metadata.xml` si muovono INSIEME, rigenerando il pin con
+# `./gradlew --write-verification-metadata sha256 ...`. Se divergono — cioe' se si
+# bumpa la versione e ci si dimentica il pin, o viceversa — il test
+# `LibwebrtcProvenienzaTest` fallisce. E' il suo unico scopo: impedire un bump
+# fatto a meta'.
+# 2026-12-18: 150.7871.08 -> .10, stessa milestone M150 (aggiornamenti del branch m150_release).
+webrtc = "150.7871.10"
+sqlite = "2.7.1"
+biometric = "1.4.0"
+appcompat = "1.8.0"
+# Notifiche push (versione Play).
+firebase-messaging = "26.0.3"
+# Serve `missingGoogleServicesStrategy` (dalla 4.4.1) per la versione FOSS, che
+# il google-services.json non ce l'ha.
+google-services = "4.6.0"
+# UnifiedPush (entrambe le versioni): sveglia tramite un distributore scelto
+# dall'utente (ntfy, Sunup...), senza Google.
+unifiedpush = "3.3.6"
+# Credential Manager (Passkey WebAuthn + PRF, interoperabili col sito flectos.com).
+# `credentials` e' AndroidX puro (tutte le varianti, nativo da Android 14+);
+# `credentials-play-services-auth` va SOLO in play / directPlay.
+credentials = "1.6.0"
+
+[libraries]
+compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "compose-bom" }
+# Porta l'annotazione `@PreviewTest` che il motore di rendering cerca sulle anteprime.
+# Normalmente la inietta il plugin del compilatore; qui la scriviamo a mano, quindi serve
+# questa dipendenza (vedi `scripts/anteprime-render.py`).
+screenshot-validation-api = { group = "com.android.tools.screenshot", name = "screenshot-validation-api", version.ref = "screenshot" }
+compose-ui = { group = "androidx.compose.ui", name = "ui" }
+compose-ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling" }
+compose-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling-preview" }
+compose-material3 = { group = "androidx.compose.material3", name = "material3" }
+compose-icons-extended = { group = "androidx.compose.material", name = "material-icons-extended" }
+activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activity-compose" }
+navigation-compose = { group = "androidx.navigation", name = "navigation-compose", version.ref = "navigation" }
+hilt-android = { group = "com.google.dagger", name = "hilt-android", version.ref = "hilt" }
+hilt-compiler = { group = "com.google.dagger", name = "hilt-compiler", version.ref = "hilt" }
+hilt-navigation-compose = { group = "androidx.hilt", name = "hilt-navigation-compose", version.ref = "hilt-navigation-compose" }
+room-runtime = { group = "androidx.room", name = "room-runtime", version.ref = "room" }
+room-ktx = { group = "androidx.room", name = "room-ktx", version.ref = "room" }
+room-compiler = { group = "androidx.room", name = "room-compiler", version.ref = "room" }
+okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
+okhttp-logging = { group = "com.squareup.okhttp3", name = "logging-interceptor", version.ref = "okhttp" }
+bouncycastle = { group = "org.bouncycastle", name = "bcprov-jdk18on", version.ref = "bouncycastle" }
+junit = { group = "junit", name = "junit", version.ref = "junit" }
+robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
+# FL-73: le due dipendenze dei test strumentati. `runner` e' l'esecutore che
+# Android avvia sul device (`androidx.test.runner.AndroidJUnitRunner`, gia'
+# dichiarato in `defaultConfig`); `ext-junit` da' `AndroidJUnit4` e
+# `ApplicationProvider`. Sono `androidTestImplementation`, quindi NON entrano
+# nell'APK di release.
+androidx-test-runner = { group = "androidx.test", name = "runner", version.ref = "androidx-test-runner" }
+androidx-test-ext-junit = { group = "androidx.test.ext", name = "junit", version.ref = "androidx-test-ext-junit" }
+# F-73: prima dichiarato inline in build.gradle.kts, bypassando il catalogo.
+zxing = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
+camerax-camera2 = { group = "androidx.camera", name = "camera-camera2", version.ref = "camerax" }
+camerax-lifecycle = { group = "androidx.camera", name = "camera-lifecycle", version.ref = "camerax" }
+camerax-view = { group = "androidx.camera", name = "camera-view", version.ref = "camerax" }
+firebase-messaging = { group = "com.google.firebase", name = "firebase-messaging", version.ref = "firebase-messaging" }
+unifiedpush-connector = { group = "org.unifiedpush.android", name = "connector", version.ref = "unifiedpush" }
+androidx-credentials = { group = "androidx.credentials", name = "credentials", version.ref = "credentials" }
+androidx-credentials-play-services-auth = { group = "androidx.credentials", name = "credentials-play-services-auth", version.ref = "credentials" }
+coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
+lifecycle-viewmodel-compose = { group = "androidx.lifecycle", name = "lifecycle-viewmodel-compose", version.ref = "lifecycle" }
+lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycle" }
+coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
+coil-network-okhttp = { group = "io.coil-kt.coil3", name = "coil-network-okhttp", version.ref = "coil" }
+gson = { group = "com.google.code.gson", name = "gson", version.ref = "gson" }
+datastore-preferences = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastore" }
+sqlcipher = { group = "net.zetetic", name = "sqlcipher-android", version.ref = "sqlcipher" }
+sqlite = { group = "androidx.sqlite", name = "sqlite", version.ref = "sqlite" }
+biometric = { group = "androidx.biometric", name = "biometric", version.ref = "biometric" }
+appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
+webrtc = { group = "io.github.webrtc-sdk", name = "android", version.ref = "webrtc" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+hilt = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }
+ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
+screenshot = { id = "com.android.compose.screenshot", version.ref = "screenshot" }
+google-services = { id = "com.google.gms.google-services", version.ref = "google-services" }
