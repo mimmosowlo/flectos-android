@@ -36,6 +36,7 @@ class CallNotifier @Inject constructor(
 ) {
 
     private val manager = context.getSystemService(NotificationManager::class.java)
+    private val accentColor: Int get() = context.getColor(R.color.notification_accent)
 
     /**
      * Con "Contenuto delle notifiche: niente" il nome di chi chiama non compare,
@@ -81,6 +82,7 @@ class CallNotifier @Inject constructor(
         cancelLockedIncomingCall()
         val n = NotificationCompat.Builder(context, CHANNEL_CALLS)
             .setSmallIcon(R.drawable.ic_notification)
+            .setColor(accentColor)
             .setContentTitle(
                 context.getString(
                     if (video) R.string.notif_call_incoming_video else R.string.notif_call_incoming
@@ -108,6 +110,7 @@ class CallNotifier @Inject constructor(
     fun buildOngoing(peerName: String, video: Boolean): Notification =
         NotificationCompat.Builder(context, CHANNEL_CALLS)
             .setSmallIcon(R.drawable.ic_notification)
+            .setColor(accentColor)
             .setContentTitle(
                 context.getString(
                     if (video) R.string.notif_call_ongoing_video else R.string.notif_call_ongoing
@@ -137,6 +140,7 @@ class CallNotifier @Inject constructor(
         ensureChannel()
         val n = NotificationCompat.Builder(context, CHANNEL_CALLS)
             .setSmallIcon(R.drawable.ic_notification)
+            .setColor(accentColor)
             .setContentTitle(context.getString(R.string.notif_call_incoming))
             .setContentText(context.getString(R.string.notif_call_locked_body))
             .setCategory(NotificationCompat.CATEGORY_CALL)
@@ -160,6 +164,7 @@ class CallNotifier @Inject constructor(
     fun showMissed(peerName: String, peerPubkey: String) {
         val n = NotificationCompat.Builder(context, CHANNEL_CALLS)
             .setSmallIcon(R.drawable.ic_notification)
+            .setColor(accentColor)
             .setContentTitle(context.getString(R.string.notif_call_missed))
             .setContentText(nomeVisibile(peerName))
             .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)

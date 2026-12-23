@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Accento viola del brand Flectos (LightColorScheme.primary) per le notifiche -->
+    <color name="notification_accent">#7C3AED</color>
+</resources>

@@ -67,6 +67,7 @@ class NotificationHelper internal constructor(
     }
 
     private val manager = context.getSystemService(NotificationManager::class.java)
+    private val accentColor: Int get() = context.getColor(R.color.notification_accent)
 
     // Contatore monotonico di notifiche reali mostrate da questa sessione di processo.
     // Usato da PushWakeHandler per sapere se una sveglia FCM/UnifiedPush ha gia'
@@ -107,6 +108,7 @@ class NotificationHelper internal constructor(
             .setContentTitle(context.getString(R.string.notif_service_title))
             .setContentText(context.getString(R.string.notif_service_text))
             .setSmallIcon(R.drawable.ic_notification)
+            .setColor(accentColor)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setContentIntent(openAppIntent(null))
@@ -179,6 +181,7 @@ class NotificationHelper internal constructor(
             .setContentTitle(shown.first)
             .setContentText(shown.second)
             .setSmallIcon(R.drawable.ic_notification)
+            .setColor(accentColor)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
@@ -240,6 +243,7 @@ class NotificationHelper internal constructor(
             .setContentTitle(context.getString(R.string.app_name))
             .setContentText(context.getString(R.string.notif_new_messages_generic))
             .setSmallIcon(R.drawable.ic_notification)
+            .setColor(accentColor)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
@@ -267,6 +271,7 @@ class NotificationHelper internal constructor(
             .setContentTitle(context.getString(R.string.app_name))
             .setContentText(context.getString(R.string.notif_test_push_body))
             .setSmallIcon(R.drawable.ic_notification)
+            .setColor(accentColor)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
@@ -286,6 +291,7 @@ class NotificationHelper internal constructor(
         }
         val summary = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
             .setSmallIcon(R.drawable.ic_notification)
+            .setColor(accentColor)
             .setContentTitle(context.getString(R.string.app_name))
             .setContentText(
                 context.resources.getQuantityString(

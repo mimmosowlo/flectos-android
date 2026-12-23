@@ -1,11 +1,47 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Icona fulmine (⚡) per le notifiche — bianco su trasparente come richiesto da Android -->
+<!-- Marchio orbitale Flectos per le notifiche — bianco su trasparente come richiesto da Android -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
+    <!-- Orbita esterna 1 (+28°) -->
+    <group
+        android:pivotX="11.96"
+        android:pivotY="11.15"
+        android:rotation="28">
+        <path
+            android:pathData="M1.12,11.15 A10.84,5.68 0 1,0 22.80,11.15 A10.84,5.68 0 1,0 1.12,11.15 Z"
+            android:strokeColor="@android:color/white"
+            android:strokeWidth="1.5" />
+    </group>
+    <!-- Orbita esterna 2 (-32°) -->
+    <group
+        android:pivotX="11.96"
+        android:pivotY="11.15"
+        android:rotation="-32">
+        <path
+            android:pathData="M1.12,11.15 A10.84,5.68 0 1,0 22.80,11.15 A10.84,5.68 0 1,0 1.12,11.15 Z"
+            android:strokeColor="@android:color/white"
+            android:strokeWidth="1.35" />
+    </group>
+    <!-- Anello del nucleo -->
+    <path
+        android:pathData="M7.93,11.15 A4.03,4.03 0 1,0 15.99,11.15 A4.03,4.03 0 1,0 7.93,11.15 Z"
+        android:strokeColor="@android:color/white"
+        android:strokeWidth="1.35" />
+    <!-- Nucleo centrale -->
     <path
         android:fillColor="@android:color/white"
-        android:pathData="M7,2v11h3v9l7-12h-4l4-8z" />
+        android:pathData="M10.61,11.15 A1.35,1.35 0 1,0 13.31,11.15 A1.35,1.35 0 1,0 10.61,11.15 Z" />
+    <!-- Satelliti -->
+    <path
+        android:fillColor="@android:color/white"
+        android:pathData="M2.04,5.16 A1.35,1.35 0 1,0 4.74,5.16 A1.35,1.35 0 1,0 2.04,5.16 Z" />
+    <path
+        android:fillColor="@android:color/white"
+        android:pathData="M19.70,13.01 A1.55,1.55 0 1,0 22.80,13.01 A1.55,1.55 0 1,0 19.70,13.01 Z" />
+    <path
+        android:fillColor="@android:color/white"
+        android:pathData="M6.48,19.93 A1.25,1.25 0 1,0 8.98,19.93 A1.25,1.25 0 1,0 6.48,19.93 Z" />
 </vector>
