@@ -1,7 +1,7 @@
 # Flectos Android
 
-> Private, encrypted messaging — built on Nostr.  
-> Messaggistica privata e cifrata — costruita su Nostr.
+> Encrypted messaging, voice & video calls, and encrypted Drive — built on Nostr.  
+> Messaggistica cifrata, chiamate vocali e video e Drive cifrato — costruiti su Nostr.
 
 [![Status](https://img.shields.io/badge/status-beta-orange)](https://flectos.com)
 [![Platform](https://img.shields.io/badge/platform-Android-green)](https://flectos.com)
@@ -9,48 +9,139 @@
 
 ---
 
-Flectos is an open-source Android messaging app that gives you full ownership
-of your conversations. No central server to trust. No account to create. Just
-your cryptographic keys, your messages, and the relays you choose.
+Flectos is an open-source communication app (native Android and Web/PWA) that
+gives you full ownership of your keys, conversations, calls, and files. No
+central server to trust. No account to create. Just your cryptographic keys and
+the relays you choose.
 
-Flectos è un'app Android open-source che ti restituisce il controllo completo
-sulle tue conversazioni. Nessun server da cui dipendere, nessun account da
-registrare. Solo le tue chiavi crittografiche, i tuoi messaggi e i relay che
-scegli tu.
+Flectos è un’app di comunicazione open-source (Android nativa e Web/PWA) che ti
+restituisce il controllo completo su chiavi, conversazioni, chiamate e file.
+Nessun server centrale da cui dipendere, nessun account da registrare. Solo le
+tue chiavi crittografiche e i relay che scegli tu.
+
+Web/PWA companion: [flectos.com](https://flectos.com)
 
 ---
 
 ## Features / Funzionalità
 
-**End-to-end encrypted DMs**  
-Private messages are sealed with NIP-17 — only you and the recipient can
-read them. Not even the relay operators can.
+**English**
 
-**Cryptographic identity**  
-Your identity is a key pair. No email, no password, no company in between.
-Bring your existing Nostr keys or generate new ones in seconds.
+- **End-to-end encrypted messaging (DMs & groups)**  
+  One-to-one chats and encrypted groups (small and large, with explicit consent
+  for group invites) sealed with NIP-17 / NIP-59 / NIP-44. Includes replies,
+  emoji reactions (`kind:7`), best-effort delete for everyone (`kind:5`),
+  disappearing messages (NIP-40), pinned messages, forwarding, multi-select,
+  drafts, voice notes, encrypted attachments (`kind:15`), location sharing,
+  media gallery, Markdown rendering, global and in-chat search, Saved Messages
+  (self-DM), Message Requests for unknown senders, pin/mute/archive/mark-unread,
+  and safety number verification.
+- **Voice & video calls**  
+  One-to-one WebRTC calls (`libwebrtc`) with NIP-AC signaling (draft spec,
+  `kind:21059`) and optional TURN relay routing (entitlement or custom TURN
+  server). Features a dedicated **Calls** tab in the bottom navigation bar
+  (`Chat · Calls · Contacts · Settings`) with unread badge, All / Missed filter,
+  search, quick voice/video callback, and New call dialog; full integration in
+  the Chat list (sorted by latest message or call, call preview, missed-call
+  unread badge); cross-device history sync via self-encrypted NIP-78
+  (`kind:30078`, `d="flectos/calls"`); and encrypted offline missed-call traces
+  (`kind:25056` inside `kind:1059`).
+- **Encrypted Drive & file sharing**  
+  Client-side AES-GCM encrypted storage on Blossom / NIP-96 servers, with safe
+  size-bounded previews, indexing of chat attachments, shareable links keeping
+  the decryption key in the URL fragment, and Android Share Sheet integration.
+- **Cryptographic identity, Passkeys & multi-account**  
+  Generate new Nostr keys or import an existing `nsec`, sign in with
+  **Passkeys** (Android Credential Manager WebAuthn PRF, interoperable with the
+  Web app), or connect external signers via **Amber (NIP-55)** and **Nostr
+  Connect (NIP-46)**. Supports multi-account with isolated local databases per
+  identity, NIP-05 verification, QR code sharing/scanning (CameraX + ZXing), and
+  opt-in encrypted sync of contacts, nicknames, and block lists (NIP-51).
+- **Cross-device encrypted backup & push notifications**  
+  Encrypted Backup v2 (messages, groups, keys, and call history) with guided
+  restore. Background notifications via **UnifiedPush** (all flavors, zero
+  Google dependencies on FOSS builds) or **FCM** (Play builds), plus an
+  optional dedicated inbox relay.
+- **Encrypted local storage**  
+  Messages are stored on-device in a SQLCipher database, and the key is held by
+  the Android Keystore. That protects the FILE at rest — a stolen or powered-off
+  device, a copy of the database — not the running app: whoever can run code as
+  Flectos, or use the app while it is unlocked, reads what the app reads.
+- **Biometric unlock, themes & languages**  
+  Lock the app with fingerprint or face recognition. Supports Light / Dark /
+  System themes and English / Italian UI.
+- **Decentralized by design & open source**  
+  Built on [Nostr](https://nostr.com). Ships with default relays so it works out
+  of the box — the Flectos inbox and push relays among them — and you can point
+  it at your own. Every line of code is public and auditable.
 
-**Encrypted local storage**  
-Messages are stored on-device in a SQLCipher database, and the key is held by
-the Android Keystore. That protects the FILE at rest — a stolen or powered-off
-device, a copy of the database — not the running app: whoever can run code as
-Flectos, or use the app while it is unlocked, reads what the app reads.
+**Italiano**
 
-**Biometric unlock**  
-Lock the app with fingerprint or face recognition.
-
-**Decentralized by design**  
-Built on [Nostr](https://nostr.com). No server can read your messages, and no
-authority can shut you out of your identity. The app ships with default relays
-so it works out of the box — the Flectos inbox and push relays among them — and
-you can point it at your own.
-
-**Open source & auditable**  
-Every line of code is public. Trust the math, not the company.
+- **Messaggistica cifrata end-to-end (DM e gruppi)**  
+  Chat 1:1 e gruppi cifrati (piccoli e grandi, con consenso esplicito agli
+  inviti) sigillati con NIP-17 / NIP-59 / NIP-44. Include risposte, reazioni
+  emoji (`kind:7`), elimina per tutti best-effort (`kind:5`), messaggi effimeri
+  a scadenza (NIP-40), messaggi fissati, inoltro, selezione multipla, bozze,
+  note vocali, allegati cifrati (`kind:15`), condivisione posizione, galleria
+  media, Markdown, ricerca globale e in chat, Messaggi salvati (self-DM),
+  Richieste di messaggio per sconosciuti, fissa/silenzia/archivia/non letti e
+  verifica del safety number.
+- **Chiamate vocali e video**  
+  Chiamate 1:1 WebRTC (`libwebrtc`) con segnalazione NIP-AC (spec in draft,
+  `kind:21059`) e routing TURN opzionale (entitlement o server TURN
+  personalizzato). Include la tab dedicata **Chiamate** nella barra inferiore
+  (`Chat · Chiamate · Rubrica · Impostazioni`) con badge non viste, filtro
+  Tutte / Perse, ricerca, richiama rapido voce/video e dialogo Nuova chiamata;
+  integrazione nella lista Chat (ordinamento per ultimo messaggio o chiamata,
+  anteprima chiamata, badge chiamate perse); sincronizzazione storico
+  cross-device via NIP-78 auto-cifrato (`kind:30078`, `d="flectos/calls"`); e
+  traccia cifrata per le chiamate perse offline (`kind:25056` in `kind:1059`).
+- **Drive cifrato e condivisione file**  
+  Archiviazione cifrata lato client (AES-GCM) su server Blossom / NIP-96, con
+  anteprime protette da limiti di dimensione, indicizzazione degli allegati di
+  chat, link condivisibili con chiave nel frammento dell’URL e integrazione con
+  lo Share Sheet di Android.
+- **Identità crittografica, Passkey e multi-account**  
+  Genera nuove chiavi Nostr o importa una `nsec`, accedi con **Passkey**
+  (Android Credential Manager WebAuthn PRF, interoperabile col Web) oppure
+  collega signer esterni **Amber (NIP-55)** e **Nostr Connect (NIP-46)**.
+  Supporta il multi-account con database isolati per identità, verifica NIP-05,
+  scansione e condivisione QR (CameraX + ZXing) e sincronizzazione opt-in
+  cifrata di rubrica, soprannomi e blocchi (NIP-51).
+- **Backup cifrato cross-device e notifiche push**  
+  Backup v2 cifrato (messaggi, gruppi, chiavi e storico chiamate) con
+  ripristino guidato. Notifiche in background via **UnifiedPush** (tutte le
+  varianti, zero dipendenze Google nelle build FOSS) oppure **FCM** (build
+  Play), più relay inbox opzionale.
+- **Archiviazione locale cifrata**  
+  I messaggi sono salvati sul dispositivo in un database SQLCipher con chiave
+  custodita nel Keystore Android. Questo protegge il FILE a riposo — un
+  dispositivo rubato o spento, una copia del database — non l’app in
+  esecuzione: chi può eseguire codice come Flectos, o usare l’app sbloccata,
+  legge ciò che legge l’app.
+- **Sblocco biometrico, temi e lingue**  
+  Blocca l’app con impronta digitale o riconoscimento facciale. Supporta temi
+  Chiaro / Scuro / Sistema e interfaccia in italiano e inglese.
+- **Decentralizzata e open source**  
+  Costruita su [Nostr](https://nostr.com). Include relay predefiniti (tra cui
+  l’inbox e il push relay Flectos) per funzionare subito, e puoi configurare i
+  tuoi. Ogni riga di codice è pubblica e verificabile.
 
 ---
 
 ## Download / Scarica
+
+Requires **Android 8.0+ (API 26)**, **`arm64-v8a`**. Four distribution flavors
+share the same `applicationId` and signing key: `play` (FCM, no self-updater),
+`foss` (UnifiedPush only, no Google code, no self-updater), `directPlay`
+(FCM + verified self-updater), and `directFoss` (UnifiedPush + verified
+self-updater).
+
+Richiede **Android 8.0+ (API 26)**, **`arm64-v8a`**. Quattro varianti di
+distribuzione condividono `applicationId` e firma: `play` (FCM, nessun
+self-updater), `foss` (solo UnifiedPush, zero codice Google, nessun
+self-updater), `directPlay` (FCM + self-updater verificato) e `directFoss`
+(UnifiedPush + self-updater verificato).
 
 **Obtainium (recommended)**  
 Install and keep Flectos updated directly from GitHub — no app store needed.
@@ -128,41 +219,57 @@ controlla la firma: se ti serve la garanzia, scarica gli asset e verificali.
 **English**
 
 1. Install the app.
-2. Generate a new key pair — or import your existing Nostr keys (`nsec...`).
+2. Generate a new key pair, import your existing `nsec`, sign in with a
+   Passkey, or connect Amber (NIP-55) / a NIP-46 remote signer.
 3. Pick your relays (the defaults work out of the box).
-4. Start messaging.
+4. Start chatting, calling, and storing encrypted files in Drive.
 
 **Italiano**
 
 1. Installa l'app.
-2. Genera una nuova coppia di chiavi — o importa le chiavi Nostr che hai già
-   (`nsec...`).
+2. Genera una nuova coppia di chiavi, importa la tua `nsec`, accedi con una
+   Passkey oppure collega Amber (NIP-55) / un signer remoto NIP-46.
 3. Scegli i tuoi relay (i default funzionano subito).
-4. Inizia a scrivere.
+4. Inizia a scrivere, chiamare e archiviare file cifrati nel Drive.
 
 ---
 
 ## Protocol / Protocollo
 
-Flectos implements the following Nostr Improvement Proposals:
+Flectos implements the following Nostr Improvement Proposals and companion specs:
 
-| NIP    | Purpose                               |
-|--------|---------------------------------------|
-| NIP-01 | Base protocol, profiles, event kinds  |
-| NIP-17 | Sealed-sender private direct messages |
-| NIP-05 | DNS-based identity verification       |
+| Spec / NIP | Purpose |
+|------------|---------|
+| NIP-01 | Base protocol, profiles, event kinds |
+| NIP-05 | DNS-based identity verification |
+| NIP-09 | Best-effort delete for everyone (`kind:5` rumor) |
+| NIP-17 / NIP-59 / NIP-44 | Sealed-sender DMs (`kind:14`), encrypted attachments (`kind:15`), and offline missed-call traces (`kind:25056` inside `kind:1059`) |
+| NIP-19 | `npub` / `nsec` / bech32 entity encoding |
+| NIP-25 | Emoji reactions (`kind:7` rumor) |
+| NIP-40 | Message expiration / disappearing messages (outer `expiration` tag) |
+| NIP-42 | Relay authentication (`AUTH`) |
+| NIP-46 | Remote signing (Nostr Connect) |
+| NIP-51 | Opt-in encrypted sync for contacts, nicknames, and mute/block lists |
+| NIP-55 | External Android signer integration (Amber) |
+| NIP-65 / `kind:10050` | Relay discovery and DM inbox relay lists |
+| NIP-78 | Self-encrypted app data (`kind:30078`, including `flectos/calls` history sync and backup pointer) |
+| NIP-96 / NIP-98 & Blossom (BUD-01/02) | Authenticated encrypted file uploads and Drive storage |
+| NIP-AC (draft) | P2P WebRTC voice and video call signaling (`kind:21059`) |
 
 ---
 
 ## Built with
 
-- [Kotlin](https://kotlinlang.org) + [Jetpack Compose](https://developer.android.com/compose)
+- [Kotlin 2.4](https://kotlinlang.org) + [Jetpack Compose](https://developer.android.com/compose) (Material 3)
 - [Hilt](https://dagger.dev/hilt/) (dependency injection)
 - [Room](https://developer.android.com/training/data-storage/room) + [SQLCipher](https://www.zetetic.net/sqlcipher/) (encrypted local database)
 - [Bouncy Castle](https://www.bouncycastle.org) (Schnorr / secp256k1 cryptography)
-- [OkHttp](https://square.github.io/okhttp/) (WebSocket relay connections)
-- [Coil](https://coil-kt.github.io/coil/) (image loading)
-- [AndroidX Biometric](https://developer.android.com/jetpack/androidx/releases/biometric) (fingerprint / face unlock)
+- [OkHttp](https://square.github.io/okhttp/) (WebSocket relay connections & HTTP)
+- [Coil 3](https://coil-kt.github.io/coil/) (image loading)
+- [`io.github.webrtc-sdk:android`](https://github.com/webrtc-sdk/webrtc) (prebuilt WebRTC for voice & video calls)
+- [CameraX](https://developer.android.com/media/camera/camerax) + [ZXing](https://github.com/zxing/zxing) (QR scanning and generation)
+- [AndroidX Biometric](https://developer.android.com/jetpack/androidx/releases/biometric) & [Credential Manager](https://developer.android.com/identity/sign-in/credential-manager) (biometric lock & Passkeys)
+- [UnifiedPush](https://unifiedpush.org/) (+ Firebase Cloud Messaging on Play flavors only)
 
 ---
 
@@ -175,12 +282,21 @@ git clone https://github.com/mimmosowlo/flectos-android.git
 cd flectos-android
 ```
 
-Open the project in Android Studio and run it on a device or emulator,
-or build a release APK with:
+Build one of the four distribution flavors:
 
 ```bash
-./gradlew assembleRelease
+./gradlew assemblePlayRelease        # Google Play (FCM, no self-updater)
+./gradlew assembleFossRelease        # F-Droid / FOSS (UnifiedPush only, no Google code)
+./gradlew assembleDirectPlayRelease  # Direct beta (FCM + verified self-updater)
+./gradlew assembleDirectFossRelease  # Direct beta (UnifiedPush + verified self-updater)
 ```
+
+| Flavor | Push | Google dependencies | Self-updater |
+|--------|------|---------------------|--------------|
+| `play` | FCM + UnifiedPush | Yes | No |
+| `foss` | UnifiedPush | No | No |
+| `directPlay` | FCM + UnifiedPush | Yes | Yes |
+| `directFoss` | UnifiedPush | No | Yes |
 
 ---
 
