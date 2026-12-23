@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
@@ -44,6 +45,7 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Unarchive
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
@@ -157,7 +159,7 @@ fun ConversationListScreen(
             savedContacts = savedContacts,
             nicknames = nicknames,
             pubkeyOf = { it.contactPubkey },
-            hasOwnMessageOf = { it.hasOwnMessage || it.isOwn },
+            hasOwnMessageOf = { it.hasOwnMessage || it.isOwn || it.hasOwnCall },
         )
     }
     val acceptedConversations = partitioned.accepted
@@ -1766,6 +1768,34 @@ private fun ConversationItem(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
+                } else if (item.showCallPreview && item.lastCall != null) {
+                    if (showConversationPreview) {
+                        val isVideo = item.lastCall.media == com.flectos.data.local.entities.CallRecordEntity.MEDIA_VIDEO
+                        val isMissedIn = com.flectos.domain.calls.CallConversationPolicy.isIncomingMissed(item.lastCall)
+                        val callTint = if (isMissedIn) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (isVideo) Icons.Default.Videocam else Icons.Default.Call,
+                                contentDescription = null,
+                                tint = callTint,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                text = com.flectos.ui.chat.callHistoryLabel(item.lastCall),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (isMissedIn) FontWeight.Medium else FontWeight.Normal,
+                                color = callTint,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
                 } else {
                     Text(
                         text = when {
@@ -2128,7 +2158,7 @@ private fun avatarColor(pubkey: String): Color {
  * segue la lingua scelta dall'utente per l'app, la seconda no.
  */
 @Composable
-private fun formatTimestamp(epochSeconds: Long): String {
+internal fun formatTimestamp(epochSeconds: Long): String {
     val locale = LocalConfiguration.current.locales[0]
     val diff = System.currentTimeMillis() / 1000 - epochSeconds
     return when {

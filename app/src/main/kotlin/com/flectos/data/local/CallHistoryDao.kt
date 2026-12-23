@@ -18,6 +18,9 @@ interface CallHistoryDao {
     @Query("SELECT * FROM calls ORDER BY startedAt DESC")
     suspend fun getAll(): List<CallRecordEntity>
 
+    @Query("SELECT * FROM calls ORDER BY startedAt DESC")
+    fun observeAll(): Flow<List<CallRecordEntity>>
+
     @Query("SELECT * FROM calls WHERE callId = :callId LIMIT 1")
     suspend fun getById(callId: String): CallRecordEntity?
 

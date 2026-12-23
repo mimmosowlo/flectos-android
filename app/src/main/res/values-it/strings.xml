@@ -31,6 +31,7 @@
 
     <!-- Navigazione: le tre voci della barra in basso. -->
     <string name="nav_chat">Chat</string>
+    <string name="nav_calls">Chiamate</string>
     <string name="nav_contacts">Rubrica</string>
     <string name="nav_settings">Impostazioni</string>
 
@@ -782,6 +783,20 @@
     <string name="call_history_declined_out">%1$s rifiutata dal contatto</string>
     <string name="call_history_cancelled">%1$s annullata</string>
     <string name="call_history_failed">%1$s non riuscita</string>
+    <string name="calls_tab_filter_all">Tutte</string>
+    <string name="calls_tab_filter_missed">Perse</string>
+    <string name="calls_tab_search_placeholder">Cerca chiamate…</string>
+    <string name="calls_tab_new_call">Nuova chiamata</string>
+    <string name="calls_tab_empty_title">Nessuna chiamata</string>
+    <string name="calls_tab_empty_body">Le chiamate vocali e video con i tuoi contatti appariranno qui.</string>
+    <string name="calls_tab_empty_missed">Nessuna chiamata persa</string>
+    <string name="calls_tab_disabled_notice">Le chiamate sono disattivate nelle impostazioni.</string>
+    <string name="calls_tab_call_voice">Chiama %1$s</string>
+    <string name="calls_tab_call_video">Videochiama %1$s</string>
+    <string name="calls_new_dialog_title">Nuova chiamata</string>
+    <string name="calls_new_dialog_search">Cerca contatto o incolla npub…</string>
+    <string name="calls_new_dialog_empty">Nessun contatto trovato. Aggiungi contatti dalla Rubrica o incolla una npub.</string>
+    <string name="calls_new_dialog_direct">Chiama questo contatto</string>
     <string name="notif_channel_messages_desc">Notifiche per i nuovi messaggi ricevuti</string>
     <string name="notif_channel_service">Servizio in background</string>
     <string name="notif_channel_service_desc">Mantiene FLECTOS connesso per ricevere i messaggi</string>

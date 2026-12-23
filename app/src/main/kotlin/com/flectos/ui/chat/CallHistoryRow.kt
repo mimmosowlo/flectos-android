@@ -25,7 +25,7 @@ import com.flectos.data.local.entities.CallRecordEntity
 import java.text.DateFormat
 import java.util.Date
 
-private fun formatCallHistoryDuration(sec: Long): String {
+internal fun formatCallHistoryDuration(sec: Long): String {
     val safe = sec.coerceAtLeast(0L)
     val m = safe / 60L
     val s = safe % 60L
@@ -33,15 +33,11 @@ private fun formatCallHistoryDuration(sec: Long): String {
 }
 
 @Composable
-internal fun CallHistoryRow(
-    call: CallRecordEntity,
-    onCallBack: (() -> Unit)? = null,
-) {
+internal fun callHistoryLabel(call: CallRecordEntity): String {
     val isVideo = call.media == CallRecordEntity.MEDIA_VIDEO
     val isIn = call.direction == CallRecordEntity.DIR_IN
-    val isMissedIn = call.outcome == CallRecordEntity.OUTCOME_MISSED && isIn
     val kind = stringResource(if (isVideo) R.string.call_kind_video else R.string.call_kind_call)
-    val label = when (call.outcome) {
+    return when (call.outcome) {
         CallRecordEntity.OUTCOME_ANSWERED -> stringResource(
             if (isIn) R.string.call_history_answered_in else R.string.call_history_answered_out,
             kind,
@@ -58,6 +54,16 @@ internal fun CallHistoryRow(
         CallRecordEntity.OUTCOME_CANCELLED -> stringResource(R.string.call_history_cancelled, kind)
         else -> stringResource(R.string.call_history_failed, kind)
     }
+}
+
+@Composable
+internal fun CallHistoryRow(
+    call: CallRecordEntity,
+    onCallBack: (() -> Unit)? = null,
+) {
+    val isVideo = call.media == CallRecordEntity.MEDIA_VIDEO
+    val isMissedIn = call.direction == CallRecordEntity.DIR_IN && call.outcome == CallRecordEntity.OUTCOME_MISSED
+    val label = callHistoryLabel(call)
     val timeLabel = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(call.startedAt * 1000L))
     val containerColor = if (isMissedIn) {
         MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)

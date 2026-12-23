@@ -11,10 +11,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.outlined.Chat
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Contacts
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -28,7 +32,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.flectos.R
+import com.flectos.ui.calls.CallsScreen
+import com.flectos.ui.calls.CallsViewModel
 import com.flectos.ui.contacts.ContactsScreen
 import com.flectos.ui.conversations.ConversationListScreen
 import com.flectos.ui.settings.SettingsScreen
@@ -58,6 +65,7 @@ private enum class HomeTab(
     val outlined: ImageVector,
 ) {
     CHAT(R.string.nav_chat, Icons.AutoMirrored.Filled.Chat, Icons.AutoMirrored.Outlined.Chat),
+    CALLS(R.string.nav_calls, Icons.Filled.Call, Icons.Outlined.Call),
     CONTACTS(R.string.nav_contacts, Icons.Filled.Contacts, Icons.Outlined.Contacts),
     SETTINGS(R.string.nav_settings, Icons.Filled.Settings, Icons.Outlined.Settings),
 }
@@ -74,6 +82,8 @@ fun HomeShell(
     onLogout: () -> Unit,
 ) {
     var tab by rememberSaveable { mutableStateOf(HomeTab.CHAT) }
+    val callsViewModel: CallsViewModel = hiltViewModel()
+    val unreadMissedCalls by callsViewModel.unreadMissedCount.collectAsState()
 
     // Un contatto o file condiviso in arrivo si apre nella tab Chat.
     val incomingContact by IncomingContact.pending.collectAsState()
@@ -97,7 +107,21 @@ fun HomeShell(
                     NavigationBarItem(
                         selected = selected,
                         onClick = { tab = t },
-                        icon = { Icon(if (selected) t.filled else t.outlined, etichetta) },
+                        icon = {
+                            if (t == HomeTab.CALLS && unreadMissedCalls > 0) {
+                                BadgedBox(
+                                    badge = {
+                                        Badge {
+                                            Text(if (unreadMissedCalls > 99) "99+" else unreadMissedCalls.toString())
+                                        }
+                                    }
+                                ) {
+                                    Icon(if (selected) t.filled else t.outlined, etichetta)
+                                }
+                            } else {
+                                Icon(if (selected) t.filled else t.outlined, etichetta)
+                            }
+                        },
                         label = { Text(etichetta) },
                     )
                 }
@@ -115,6 +139,10 @@ fun HomeShell(
                         onOpenGroup = onOpenGroup,
                         onNewGroup = onNewGroup,
                         onOpenDrive = onOpenDrive,
+                    )
+                    HomeTab.CALLS -> CallsScreen(
+                        onOpenChat = { pubkey -> onOpenChat(pubkey, null) },
+                        viewModel = callsViewModel,
                     )
                     HomeTab.CONTACTS -> ContactsScreen(
                         onOpenChat = { pubkey -> onOpenChat(pubkey, null) },

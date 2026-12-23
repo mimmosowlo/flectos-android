@@ -47,6 +47,7 @@ class ReadStatusRepository @Inject constructor(
 ) {
     companion object {
         private val KEY = stringPreferencesKey("read_timestamps")
+        private val CALLS_TAB_SEEN_KEY = stringPreferencesKey("calls_tab_seen_at")
         /** Marcatore del formato cifrato: distingue i valori nuovi dai vecchi in chiaro. */
         private const val ENC_PREFIX = "enc:"
     }
@@ -91,6 +92,23 @@ class ReadStatusRepository @Inject constructor(
     fun getAllLastRead(): Flow<Map<String, Long>> =
         context.readStatusDataStore.data.map { prefs -> parse(prefs[KEY]) }
 
+    fun observeCallsTabSeenAt(): Flow<Long> =
+        context.readStatusDataStore.data.map { prefs ->
+            decodifica(prefs[CALLS_TAB_SEEN_KEY])?.toLongOrNull() ?: 0L
+        }
+
+    suspend fun markCallsTabSeen(timestampSec: Long = System.currentTimeMillis() / 1000L) {
+        context.readStatusDataStore.edit { prefs ->
+            val prev = decodifica(prefs[CALLS_TAB_SEEN_KEY])?.toLongOrNull() ?: 0L
+            if (timestampSec > prev) {
+                prefs[CALLS_TAB_SEEN_KEY] = ENC_PREFIX + Base64.encodeToString(
+                    keystoreCrypto.encrypt(timestampSec.toString().toByteArray(Charsets.UTF_8)),
+                    Base64.NO_WRAP,
+                )
+            }
+        }
+    }
+
     suspend fun markAsRead(pubkey: String) {
         markAsReadAt(pubkey, System.currentTimeMillis() / 1000)
     }
@@ -117,6 +135,9 @@ class ReadStatusRepository @Inject constructor(
      * un'altra identità sullo stesso dispositivo.
      */
     suspend fun clear() {
-        context.readStatusDataStore.edit { prefs -> prefs.remove(KEY) }
+        context.readStatusDataStore.edit { prefs ->
+            prefs.remove(KEY)
+            prefs.remove(CALLS_TAB_SEEN_KEY)
+        }
     }
 }

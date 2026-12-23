@@ -119,6 +119,9 @@ interface MessageDao {
     @Query("SELECT COALESCE(MAX(createdAt), 0) FROM messages WHERE conversationId = :pubkey AND isOwn = 1")
     suspend fun getLastSentTimestamp(pubkey: String): Long
 
+    @Query("SELECT conversationId, MAX(createdAt) AS lastSent FROM messages WHERE groupId IS NULL AND isOwn = 1 GROUP BY conversationId")
+    suspend fun getLastSentTimestamps(): List<ConversationLastSent>
+
     @Query("SELECT DISTINCT conversationId FROM messages WHERE groupId IS NULL AND isOwn = 1")
     fun observeConversationsWithOwnMessages(): Flow<List<String>>
 
@@ -154,3 +157,8 @@ interface MessageDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAllBackup(rows: List<MessageEntity>)
 }
+
+data class ConversationLastSent(
+    val conversationId: String,
+    val lastSent: Long,
+)

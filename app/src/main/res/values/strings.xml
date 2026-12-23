@@ -68,6 +68,7 @@
       parola che l'utente cerca, non quella tecnicamente piu' precisa.
     -->
     <string name="nav_chat">Chat</string>
+    <string name="nav_calls">Calls</string>
     <string name="nav_contacts">Contacts</string>
     <string name="nav_settings">Settings</string>
 
@@ -845,6 +846,20 @@
     <string name="call_history_declined_out">%1$s declined by contact</string>
     <string name="call_history_cancelled">Cancelled %1$s</string>
     <string name="call_history_failed">Failed %1$s</string>
+    <string name="calls_tab_filter_all">All</string>
+    <string name="calls_tab_filter_missed">Missed</string>
+    <string name="calls_tab_search_placeholder">Search calls…</string>
+    <string name="calls_tab_new_call">New call</string>
+    <string name="calls_tab_empty_title">No calls yet</string>
+    <string name="calls_tab_empty_body">Voice and video calls with your contacts will appear here.</string>
+    <string name="calls_tab_empty_missed">No missed calls</string>
+    <string name="calls_tab_disabled_notice">Calls are turned off in settings.</string>
+    <string name="calls_tab_call_voice">Call %1$s</string>
+    <string name="calls_tab_call_video">Video call %1$s</string>
+    <string name="calls_new_dialog_title">New call</string>
+    <string name="calls_new_dialog_search">Search contact or paste npub…</string>
+    <string name="calls_new_dialog_empty">No contacts found. Add contacts in Contacts or paste an npub.</string>
+    <string name="calls_new_dialog_direct">Call this contact</string>
     <string name="notif_channel_messages_desc">Notifications for new messages received</string>
     <string name="notif_channel_service">Background service</string>
     <string name="notif_channel_service_desc">Keeps FLECTOS connected to receive messages</string>

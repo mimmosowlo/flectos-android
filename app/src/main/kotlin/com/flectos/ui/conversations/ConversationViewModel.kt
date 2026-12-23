@@ -33,6 +33,9 @@ data class ConversationItem(
     val isOwn: Boolean,
     val unreadCount: Int = 0,
     val hasOwnMessage: Boolean = false,
+    val lastCall: com.flectos.data.local.entities.CallRecordEntity? = null,
+    val showCallPreview: Boolean = false,
+    val hasOwnCall: Boolean = false,
 )
 
 data class MessageSearchResult(
@@ -65,6 +68,7 @@ class ConversationViewModel @Inject constructor(
     private val savedContactRepository: com.flectos.data.repository.SavedContactRepository,
     private val blockRepository: com.flectos.data.repository.BlockRepository,
     private val draftRepository: com.flectos.data.repository.DraftRepository,
+    private val callHistoryDao: com.flectos.data.local.CallHistoryDao,
 ) : ViewModel() {
 
     private val _conversations = MutableStateFlow<List<ConversationItem>>(emptyList())
@@ -296,20 +300,42 @@ class ConversationViewModel @Inject constructor(
             readStatusRepository.getAllLastRead(),
             messageDao.observeConversationsWithOwnMessages(),
             blockRepository.blockedPubkeys(),
-        ) { messages, lastRead, ownConvIds, blocked ->
+            callHistoryDao.observeAll(),
+        ) { messages, lastRead, ownConvIds, blocked, calls ->
             val visible = messages.filter { it.conversationId !in blocked }
             val ownSet = ownConvIds.toSet()
             val counts = messageDao.countUnreadForConversations(
                 visible.associate { it.conversationId to (lastRead[it.conversationId] ?: 0L) }
             )
-            visible.map { msg ->
-                ConversationItem(
+            val lastSentByPeer = messageDao.getLastSentTimestamps()
+                .associate { it.conversationId to it.lastSent }
+            val messageSummaries = visible.map { msg ->
+                com.flectos.domain.calls.CallConversationPolicy.MessageConvSummary(
                     contactPubkey = msg.conversationId,
                     lastMessage = msg.content.take(60),
-                    lastTimestamp = msg.createdAt,
+                    lastMessageTimestamp = msg.createdAt,
                     isOwn = msg.isOwn,
-                    unreadCount = counts[msg.conversationId] ?: 0,
+                    unreadMessageCount = counts[msg.conversationId] ?: 0,
                     hasOwnMessage = msg.conversationId in ownSet || msg.isOwn,
+                )
+            }
+            com.flectos.domain.calls.CallConversationPolicy.mergeConversationsWithCalls(
+                messages = messageSummaries,
+                calls = calls,
+                lastReadByPeer = lastRead,
+                lastOwnMessageAtByPeer = lastSentByPeer,
+                blocked = blocked,
+            ).map { row ->
+                ConversationItem(
+                    contactPubkey = row.contactPubkey,
+                    lastMessage = row.lastMessage,
+                    lastTimestamp = row.lastTimestamp,
+                    isOwn = row.isOwn,
+                    unreadCount = row.unreadCount,
+                    hasOwnMessage = row.hasOwnMessage,
+                    lastCall = row.lastCall,
+                    showCallPreview = row.showCallPreview,
+                    hasOwnCall = row.hasOwnCall,
                 )
             }
         }
