@@ -23,6 +23,9 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 private const val TAG = "Nip46Signer"
+
+/** Transient NIP-46 transport failure (timeout or disconnected bunker relay). */
+class Nip46TransientException(message: String, cause: Throwable? = null) : java.io.IOException(message, cause)
 private const val REQUEST_TIMEOUT_MS = 30_000L
 private const val CONNECT_TIMEOUT_MS = 120_000L
 private const val NOSTRCONNECT_RELAY = "wss://relay.nsec.app"
@@ -269,14 +272,14 @@ class Nip46SignerManager @Inject constructor(
         pending[id] = deferred
         ws?.send(gson.toJson(listOf("EVENT", event))) ?: run {
             pending.remove(id)
-            error("NIP-46: WebSocket non aperto per '$method'")
+            throw Nip46TransientException("NIP-46: WebSocket non aperto per '$method'")
         }
 
         return try {
             withTimeout(REQUEST_TIMEOUT_MS) { deferred.await() }
         } catch (e: TimeoutCancellationException) {
             pending.remove(id)
-            throw Exception("NIP-46 timeout per '$method' (${REQUEST_TIMEOUT_MS / 1000}s)")
+            throw Nip46TransientException("NIP-46 timeout per '$method' (${REQUEST_TIMEOUT_MS / 1000}s)", e)
         } catch (e: CancellationException) {
             pending.remove(id)
             throw e
@@ -465,7 +468,7 @@ class Nip46SignerManager @Inject constructor(
     }
 
     private fun failAllPending(reason: String) {
-        val ex = Exception(reason)
+        val ex = Nip46TransientException(reason)
         pending.values.forEach { it.completeExceptionally(ex) }
         pending.clear()
     }

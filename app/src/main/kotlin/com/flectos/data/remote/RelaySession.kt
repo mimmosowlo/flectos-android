@@ -12,11 +12,24 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
+
+internal const val FOREGROUND_REFRESH_INTERVAL_MS = 5 * 60_000L
+internal const val REFRESH_AFTER_BACKGROUND_MS = 5_000L
+
+internal object ForegroundRefreshPolicy {
+    fun shouldRefreshOnForeground(
+        hadBackground: Boolean,
+        backgroundMs: Long,
+        minBackgroundMs: Long = REFRESH_AFTER_BACKGROUND_MS,
+    ): Boolean = hadBackground && backgroundMs >= minBackgroundMs
+}
 
 /**
  * Il collegamento ai relay dell'identita' attiva: relay utente, inbox Flectos,
@@ -49,6 +62,7 @@ class RelaySession @Inject constructor(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
+    private var foregroundWatchdogJob: Job? = null
     private var pubkey: String? = null
     private var networkHooked = false
 
@@ -61,7 +75,12 @@ class RelaySession @Inject constructor(
     fun start(): Boolean {
         val pk = keyManager.getPublicKeyHex() ?: return false
         if (!databaseHolder.isReady()) return false
-        if (job?.isActive == true && pubkey == pk) return true
+        if (job?.isActive == true && pubkey == pk) {
+            if (!wsClient.hasActiveSubscription(MessageRepository.inboxSubId(pk))) {
+                scope.launch { runCatching { messageRepository.get().subscribeToMessages(pk) } }
+            }
+            return true
+        }
         job?.cancel()
         pubkey = pk
         if (!networkHooked) {
@@ -135,15 +154,45 @@ class RelaySession @Inject constructor(
     fun onForeground() {
         val since = backgroundedAt
         backgroundedAt = 0L
-        val backgroundMs = if (since > 0) SystemClock.elapsedRealtime() - since else 0L
+        val hadBackground = since > 0L
+        val backgroundMs = if (hadBackground) SystemClock.elapsedRealtime() - since else 0L
         wsClient.onForeground(backgroundMs)
         if (start()) {
             Log.d(TAG, "Primo piano dopo ${backgroundMs}ms: connessioni svegliate")
             outbox.flush()
+            if (ForegroundRefreshPolicy.shouldRefreshOnForeground(hadBackground, backgroundMs)) {
+                scope.launch {
+                    keyManager.getPublicKeyHex()?.let { pk ->
+                        runCatching { messageRepository.get().refreshMessageSubscription(pk) }
+                    }
+                }
+            }
+            startForegroundWatchdog()
         }
     }
 
+    @Synchronized
+    private fun startForegroundWatchdog() {
+        foregroundWatchdogJob?.cancel()
+        foregroundWatchdogJob = scope.launch {
+            while (isActive) {
+                delay(FOREGROUND_REFRESH_INTERVAL_MS)
+                val stuck = wsClient.recoverStuckConnections()
+                val pk = keyManager.getPublicKeyHex()
+                val refreshed = if (pk != null && databaseHolder.isReady()) {
+                    runCatching { messageRepository.get().refreshMessageSubscription(pk) }.getOrDefault(0)
+                } else {
+                    0
+                }
+                Log.d(TAG, "watchdog: stuckReopened=$stuck dmInboxRefreshed=$refreshed")
+            }
+        }
+    }
+
+    @Synchronized
     fun onBackground() {
+        foregroundWatchdogJob?.cancel()
+        foregroundWatchdogJob = null
         backgroundedAt = SystemClock.elapsedRealtime()
         wsClient.onBackground()
     }
@@ -163,8 +212,11 @@ class RelaySession @Inject constructor(
     /** Al logout: niente deve riaprire connessioni per un'identita' uscita. */
     @Synchronized
     fun stop() {
+        foregroundWatchdogJob?.cancel()
+        foregroundWatchdogJob = null
         outbox.stop()
         pubkey?.let {
+            wsClient.unsubscribe(MessageRepository.inboxSubId(it))
             callSignaling.unsubscribe(it)
             callHistorySync.unsubscribe(it)
         }

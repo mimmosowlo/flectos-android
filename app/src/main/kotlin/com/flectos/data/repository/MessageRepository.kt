@@ -19,13 +19,16 @@ import com.flectos.domain.crypto.KeyManager
 import com.flectos.domain.crypto.Nip17
 import com.flectos.domain.model.NostrEvent
 import com.google.gson.Gson
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.onEach
+import java.util.Collections
+import java.util.IdentityHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -393,27 +396,46 @@ class MessageRepository @Inject constructor(
 
     fun unsubscribe(publicKey: String) = wsClient.unsubscribe(inboxSubId(publicKey))
 
-    private fun inboxSubId(publicKey: String): String = "dm-inbox-${publicKey.take(16)}"
+    suspend fun refreshMessageSubscription(
+        publicKey: String,
+        nowSec: Long = System.currentTimeMillis() / 1000L,
+    ): Int {
+        val subId = inboxSubId(publicKey)
+        if (!wsClient.hasActiveSubscription(subId)) {
+            subscribeToMessages(publicKey)
+            return -1
+        }
+        return wsClient.refreshSubscription(subId, refreshFilter(publicKey, nowSec))
+    }
 
     private fun observeIncomingEvents() {
-        wsClient.events
-            .onEach { event -> if (event.kind == 1059) handleGiftWrap(event) }
-            .launchIn(scope)
+        scope.launch {
+            collectGiftWraps(
+                events = wsClient.events,
+                onGiftWrap = ::handleGiftWrap,
+                onCollectorError = { e ->
+                    android.util.Log.e(
+                        "MessageRepo",
+                        "Incoming collector error: ${e::class.java.simpleName}: ${e.message}",
+                    )
+                },
+            )
+        }
     }
 
     private suspend fun handleGiftWrap(event: NostrEvent) {
-        val pubHex = keyManager.getPublicKeyHex() ?: return
-        // Salta solo se il messaggio è già in cache E ha già il rumorId.
-        // Se rumorId è null (messaggio salvato prima del fix), riprocessa
-        // per recuperare rumorId e replyToId senza perdere i dati già presenti.
-        val cached = messageDao.findById(event.id)
-        if (cached != null && cached.rumorId != null) return
-        if (synchronized(processedCallTraceEventIds) { processedCallTraceEventIds.containsKey(event.id) }) return
-        // Eliminato in locale su questa identità: il gift wrap resta sui relay e
-        // senza questa guardia tornerebbe alla prima ri-consegna. Vedi
-        // HiddenMessageEntity — è una scelta locale, non un kind:5.
-        if (isHiddenLocally(event.id)) return
         try {
+            val pubHex = keyManager.getPublicKeyHex() ?: return
+            // Salta solo se il messaggio è già in cache E ha già il rumorId.
+            // Se rumorId è null (messaggio salvato prima del fix), riprocessa
+            // per recuperare rumorId e replyToId senza perdere i dati già presenti.
+            val cached = messageDao.findById(event.id)
+            if (cached != null && cached.rumorId != null) return
+            if (synchronized(processedCallTraceEventIds) { processedCallTraceEventIds.containsKey(event.id) }) return
+            // Eliminato in locale su questa identità: il gift wrap resta sui relay e
+            // senza questa guardia tornerebbe alla prima ri-consegna. Vedi
+            // HiddenMessageEntity — è una scelta locale, non un kind:5.
+            if (isHiddenLocally(event.id)) return
             // unwrapGiftWrapAny sceglie Amber o chiave locale internamente (suspend).
             val unwrapped = nip17.unwrapGiftWrapAny(event)
 
@@ -697,15 +719,35 @@ class MessageRepository @Inject constructor(
                     conversationId, senderName, preview = storedContent, attachment = mediaUrl != null || file != null,
                 )
             }
+        } catch (e: CancellationException) {
+            if (!currentCoroutineContext().isActive) throw e
+            handleGiftWrapFailure(event, e)
         } catch (e: Exception) {
-            android.util.Log.e("MessageRepo", "Unwrap fallito ${event.id}: ${e.message}")
-            // Amber ad app chiusa: il prompt foreground non può partire e l'unwrap fallisce.
-            // Per non perdere l'avviso, mostra una notifica generica senza contenuto.
-            // Il messaggio resta sul relay e verrà decifrato alla riapertura dell'app.
-            // event.pubkey è una chiave effimera NIP-17, non identifica il mittente.
-            // AMBER_PENDING_ID collassa tutte le notifiche irrisolte in una sola e,
-            // non essendo hex valido, handleNotificationIntent apre la lista chat
-            // invece di navigare a una conversazione vuota (bug con event.id).
+            handleGiftWrapFailure(event, e)
+        }
+    }
+
+    private fun handleGiftWrapFailure(event: NostrEvent, e: Throwable) {
+        val transient = isTransientGiftWrapError(e)
+        val shortId = event.id.take(8)
+        android.util.Log.e(
+            "MessageRepo",
+            "GiftWrap failed id=$shortId transient=$transient err=${e::class.java.simpleName}: ${e.message}",
+        )
+        if (transient) {
+            wsClient.forgetSeenEvent(event.id)
+            wsClient.logRelay("dm-inbox", "giftwrap transient fail id=$shortId (${e::class.java.simpleName}) -> retryable")
+        } else {
+            wsClient.logRelay("dm-inbox", "giftwrap permanent fail id=$shortId (${e::class.java.simpleName})")
+        }
+        // Amber ad app chiusa: il prompt foreground non può partire e l'unwrap fallisce.
+        // Per non perdere l'avviso, mostra una notifica generica senza contenuto.
+        // Il messaggio resta sul relay e verrà decifrato alla riapertura dell'app.
+        // event.pubkey è una chiave effimera NIP-17, non identifica il mittente.
+        // AMBER_PENDING_ID collassa tutte le notifiche irrisolte in una sola e,
+        // non essendo hex valido, handleNotificationIntent apre la lista chat
+        // invece di navigare a una conversazione vuota (bug con event.id).
+        runCatching {
             if (keyManager.isExternalSignerLogin() && !appState.isForeground) {
                 notificationHelper.showMessageNotification(
                     NotificationHelper.AMBER_PENDING_ID,
@@ -747,5 +789,92 @@ class MessageRepository @Inject constructor(
         val contact = contactDao.getContactOnce(pubkeyHex)
         val profile = profileDao.getProfileOnce(pubkeyHex)
         return DisplayNameResolver.resolve(contact?.nickname, profile, pubkeyHex)
+    }
+
+    companion object {
+        const val REFRESH_WINDOW_SEC = 72 * 3600L
+
+        fun inboxSubId(publicKey: String): String = "dm-inbox-${publicKey.take(16)}"
+
+        internal fun refreshFilter(
+            publicKey: String,
+            nowSec: Long = System.currentTimeMillis() / 1000L,
+        ): Map<String, Any> = mapOf(
+            "kinds" to listOf(1059),
+            "#p" to listOf(publicKey),
+            "since" to (nowSec - REFRESH_WINDOW_SEC).coerceAtLeast(0L),
+        )
+
+        /**
+         * Classifies whether a gift-wrap failure is transient (safe to forget from
+         * the cross-relay dedup cache and retry on refresh) or permanent (corrupt JSON,
+         * invalid signature/crypto, rejected signer, etc.).
+         */
+        internal fun isTransientGiftWrapError(t: Throwable): Boolean {
+            val visited = Collections.newSetFromMap(IdentityHashMap<Throwable, Boolean>())
+            val chain = mutableListOf<Throwable>()
+            var cur: Throwable? = t
+            while (cur != null && visited.add(cur)) {
+                chain.add(cur)
+                cur = cur.cause
+            }
+            // Pass 1: permanent exclusions take precedence (e.g. MalformedJsonException extends IOException).
+            for (ex in chain) {
+                if (ex is com.google.gson.stream.MalformedJsonException ||
+                    ex is com.google.gson.JsonSyntaxException ||
+                    ex is java.security.GeneralSecurityException ||
+                    ex is IllegalArgumentException ||
+                    ex is com.flectos.domain.crypto.AmberCryptoProvider.AmberRejectedException ||
+                    ex is com.flectos.domain.crypto.SignerResponseMismatchException
+                ) {
+                    return false
+                }
+            }
+            // Pass 2: transient failures (including EOFException and Nip46TransientException via IOException).
+            for (ex in chain) {
+                if (ex is kotlinx.coroutines.TimeoutCancellationException ||
+                    ex is java.util.concurrent.TimeoutException ||
+                    ex is android.database.SQLException ||
+                    ex is java.io.IOException ||
+                    ex is com.flectos.domain.crypto.AmberCryptoProvider.AmberUnavailableException
+                ) {
+                    return true
+                }
+            }
+            return false
+        }
+
+        /**
+         * Resilient gift-wrap collector: survives per-event exceptions and internal
+         * `TimeoutCancellationException`s while still propagating real parent cancellation.
+         */
+        internal suspend fun collectGiftWraps(
+            events: Flow<NostrEvent>,
+            onGiftWrap: suspend (NostrEvent) -> Unit,
+            onCollectorError: (Throwable) -> Unit = {},
+        ) {
+            while (currentCoroutineContext().isActive) {
+                try {
+                    events.collect { event ->
+                        if (event.kind != 1059) return@collect
+                        try {
+                            onGiftWrap(event)
+                        } catch (e: CancellationException) {
+                            if (!currentCoroutineContext().isActive) throw e
+                            onCollectorError(e)
+                        } catch (e: Exception) {
+                            onCollectorError(e)
+                        }
+                    }
+                    // SharedFlow never completes normally; break if a finite Flow ends in tests.
+                    break
+                } catch (e: CancellationException) {
+                    if (!currentCoroutineContext().isActive) throw e
+                    onCollectorError(e)
+                } catch (e: Exception) {
+                    onCollectorError(e)
+                }
+            }
+        }
     }
 }

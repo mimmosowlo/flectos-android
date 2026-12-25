@@ -362,6 +362,9 @@ class ConversationViewModel @Inject constructor(
         val pubkey = keyManager.getPublicKeyHex() ?: return
         reconcileInbox()
         // Registra le subscription PRIMA di connettere i relay (FIX S55).
+        // L'ownership della subscription dm-inbox appartiene a RelaySession
+        // (chiusa solo al logout in RelaySession.stop() / disconnectAll()),
+        // mai a ConversationViewModel.onCleared().
         viewModelScope.launch { repository.subscribeToMessages(pubkey) }
         // Segnalazione chiamate anche da QUI, non solo dal Service. Dall'API 35
         // un foreground service dataSync ha sei ore al giorno: esaurite quelle,
@@ -439,10 +442,5 @@ class ConversationViewModel @Inject constructor(
 
     fun clearMessageSearch() {
         _messageSearchResults.value = emptyList()
-    }
-
-    override fun onCleared() {
-        super.onCleared()
-        publicKey?.let { repository.unsubscribe(it) }
     }
 }

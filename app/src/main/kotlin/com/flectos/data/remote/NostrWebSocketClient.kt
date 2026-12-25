@@ -78,6 +78,32 @@ private const val SLOW_RETRY_DISCOVERY_MS = 15 * 60_000L
 // pingInterval: un socket vivo in quell'intervallo avrebbe dovuto rispondere a un ping.
 internal const val RECYCLE_AFTER_BACKGROUND_MS = 30_000L
 
+// Timeout dell'handshake WebSocket (upgrade HTTP 101). OkHttp usa readTimeout(0)
+// sui WebSocket, quindi un server che accetta TCP ma lascia appeso l'upgrade
+// potrebbe tenere `connecting = true` indefinitamente bloccando wake() e retryNow().
+internal const val HANDSHAKE_TIMEOUT_MS = 20_000L
+
+// Retry limitato con backoff esponenziale per CLOSED temporanei del relay.
+internal const val CLOSED_RETRY_BASE_MS = 2_000L
+internal const val CLOSED_RETRY_MAX_ATTEMPTS = 3
+
+internal fun isRetryableClosedReason(reason: String): Boolean {
+    val norm = reason.trim().lowercase()
+    if (norm.isEmpty()) return true
+    val permanentPrefixes = listOf(
+        "auth-required",
+        "too-many-subscriptions",
+        "filter-too-large",
+        "invalid",
+        "restricted",
+        "blocked",
+        "unsupported",
+        "pow",
+        "duplicate",
+    )
+    return permanentPrefixes.none { norm.startsWith(it) }
+}
+
 // Quanto attendere l'esito dell'AUTH prima di mandare comunque le subscription a un
 // relay che le rifiuta senza autenticazione. Generoso: con un signer esterno la firma
 // può richiedere un round-trip (Amber) o passare da un bunker remoto (NIP-46).
@@ -129,6 +155,8 @@ private class SeenIdSet(private val capacity: Int = 50_000) {
         return false
     }
     @Synchronized
+    fun remove(id: String): Boolean = set.remove(id)
+    @Synchronized
     fun reset() { set.clear() }
 }
 
@@ -151,6 +179,7 @@ internal class IncomingEventDispatcher(
     scope: CoroutineScope,
     capacity: Int = INCOMING_QUEUE_CAPACITY,
     seenCapacity: Int = 50_000,
+    private val onDeliverError: (NostrEvent, Throwable) -> Unit = { _, _ -> },
     private val deliver: suspend (NostrEvent) -> Unit,
 ) {
     private val seen = SeenIdSet(seenCapacity)
@@ -159,7 +188,14 @@ internal class IncomingEventDispatcher(
     init {
         scope.launch {
             for (event in queue) {
-                deliver(event)
+                try {
+                    deliver(event)
+                } catch (e: CancellationException) {
+                    if (!currentCoroutineContext().isActive) throw e
+                    onDeliverError(event, e)
+                } catch (e: Exception) {
+                    onDeliverError(event, e)
+                }
             }
         }
     }
@@ -171,6 +207,9 @@ internal class IncomingEventDispatcher(
         seen.mark(event.id)
         return true
     }
+
+    @Synchronized
+    fun forget(eventId: String): Boolean = seen.remove(eventId)
 
     fun submitWithoutDedup(event: NostrEvent): Boolean =
         queue.trySend(event).isSuccess
@@ -243,7 +282,11 @@ class NostrRelayConnection(
      *  (la classe interna non lo vede). */
     private val onEose: (subId: String) -> Unit = {},
     /** App in primo piano: niente fascia lenta del backoff, l'utente sta guardando. */
-    private val isForeground: () -> Boolean = { false }
+    private val isForeground: () -> Boolean = { false },
+    private val clockMs: () -> Long = { android.os.SystemClock.elapsedRealtime() },
+    private val handshakeTimeoutMs: Long = HANDSHAKE_TIMEOUT_MS,
+    private val closedRetryBaseMs: Long = CLOSED_RETRY_BASE_MS,
+    private val maxClosedRetries: Int = CLOSED_RETRY_MAX_ATTEMPTS,
 ) {
     private var ws: WebSocket? = null
     /** Fallimenti consecutivi dall'ultima connessione riuscita. Guida il backoff. */
@@ -268,6 +311,8 @@ class NostrRelayConnection(
      * NIP-42 ma servono lo stesso le letture non autenticate.
      */
     @Volatile private var authRequiredForReads = false
+    /** NIP-42 AUTH completata con OK su QUESTA socket (si azzera a ogni nuova apertura). */
+    @Volatile private var authenticated = false
     /** Subscription già inviate su QUESTA connessione (evita il doppio invio). */
     @Volatile private var subsEmitted = false
     @Volatile private var intentionallyClosed = false
@@ -276,6 +321,10 @@ class NostrRelayConnection(
     @Volatile private var isConnected = false
     /** Un handshake e' in corso: non aprirne un secondo in parallelo. */
     @Volatile private var connecting = false
+    @Volatile private var connectingSinceMs = 0L
+    private var handshakeTimeoutJob: Job? = null
+    private val closedRetryJobs = ConcurrentHashMap<String, Job>()
+    private val closedRetryAttempts = ConcurrentHashMap<String, Int>()
     /**
      * Identifica il socket CORRENTE. Ogni openSocket() lo incrementa e i callback
      * di un socket superato vengono ignorati: senza, un vecchio socket che fallisce
@@ -309,17 +358,26 @@ class NostrRelayConnection(
         onStatusChange(url, status)
     }
 
+    private fun cancelSubRetries() {
+        closedRetryJobs.values.forEach { it.cancel() }
+        closedRetryJobs.clear()
+        closedRetryAttempts.clear()
+    }
+
     @Synchronized
     fun disconnect() {
         intentionallyClosed = true
         socketGen++ // i callback del socket in volo non contano piu'
+        handshakeTimeoutJob?.cancel()
+        handshakeTimeoutJob = null
+        cancelSubRetries()
         onLog("disconnect() volontario")
         // cancel(), non solo close(): close() è la chiusura garbata dell'handshake e
         // su un socket ancora in fase di connessione non ha effetto — restava vivo e
         // arrivava fino a onOpen. cancel() lo abortisce subito.
         ws?.close(NORMAL_CLOSURE, "Disconnessione volontaria")
         ws?.cancel()
-        ws = null; isConnected = false; connecting = false
+        ws = null; isConnected = false; authenticated = false; connecting = false; connectingSinceMs = 0L
         // Nessun cambio di stato: una rimozione voluta non è un errore, e la voce
         // viene comunque eliminata da updateRelays/disconnectAll.
     }
@@ -335,33 +393,68 @@ class NostrRelayConnection(
     }
 
     @Synchronized
+    private fun onHandshakeTimeout(gen: Int) {
+        if (intentionallyClosed || gen != socketGen || !connecting) return
+        onLog("handshake timeout after ${handshakeTimeoutMs}ms -> reconnect")
+        socketGen++
+        ws?.cancel()
+        ws = null
+        handshakeTimeoutJob = null
+        cancelSubRetries()
+        isConnected = false
+        authenticated = false
+        connecting = false
+        connectingSinceMs = 0L
+        setStatus(RelayStatus.ERROR)
+        scheduleReconnect()
+    }
+
+    @Synchronized
     private fun openSocket() {
         // Stesso lock di disconnect(): un wake()/retryNow() che arriva mentre il
         // relay viene rimosso non deve riaprirlo.
         if (intentionallyClosed) return
         val gen = ++socketGen
+        handshakeTimeoutJob?.cancel()
+        handshakeTimeoutJob = null
+        cancelSubRetries()
         // Un socket precedente ancora in mano (zombie o handshake in volo) va chiuso:
         // da qui in poi i suoi callback non contano piu'.
         ws?.cancel()
         isConnected = false
+        authenticated = false
         connecting = true
+        connectingSinceMs = clockMs()
+        if (handshakeTimeoutMs > 0L) {
+            handshakeTimeoutJob = scope.launch {
+                delay(handshakeTimeoutMs)
+                onHandshakeTimeout(gen)
+            }
+        }
         val request = Request.Builder().url(url).build()
         ws = okHttpClient.newWebSocket(request, object : WebSocketListener() {
             private fun stale() = gen != socketGen
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                if (stale()) { webSocket.cancel(); return }
-                connecting = false
-                // Il relay può essere stato rimosso mentre il socket si apriva: in tal
-                // caso non va usato, o ci ritroveremmo a mandare le nostre REQ (con la
-                // pubkey nei filtri #p) a un relay che non è più nel set dell'utente.
-                if (intentionallyClosed) {
-                    onLog("APERTA ma relay già rimosso → chiudo")
-                    webSocket.cancel()
-                    return
+                synchronized(this@NostrRelayConnection) {
+                    if (stale()) { webSocket.cancel(); return }
+                    handshakeTimeoutJob?.cancel()
+                    handshakeTimeoutJob = null
+                    connecting = false
+                    connectingSinceMs = 0L
+                    authenticated = false
+                    cancelSubRetries()
+                    // Il relay può essere stato rimosso mentre il socket si apriva: in tal
+                    // caso non va usato, o ci ritroveremmo a mandare le nostre REQ (con la
+                    // pubkey nei filtri #p) a un relay che non è più nel set dell'utente.
+                    if (intentionallyClosed) {
+                        onLog("APERTA ma relay già rimosso → chiudo")
+                        webSocket.cancel()
+                        return
+                    }
+                    isConnected = true; consecutiveFailures = 0; everConnected = true
                 }
                 Log.d(TAG, "[$url] Connesso")
                 onLog("APERTA (http ${response.code})")
-                isConnected = true; consecutiveFailures = 0; everConnected = true
                 setStatus(RelayStatus.CONNECTED)
 
                 // FIX S55: ri-emetti TUTTE le subscription attive a questo relay
@@ -411,20 +504,29 @@ class NostrRelayConnection(
                 scope.launch { handleMessage(text) }
             }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                if (stale()) return
-                connecting = false
+                synchronized(this@NostrRelayConnection) {
+                    if (stale()) return
+                    handshakeTimeoutJob?.cancel()
+                    handshakeTimeoutJob = null
+                    cancelSubRetries()
+                    connecting = false
+                    connectingSinceMs = 0L
+                    isConnected = false
+                    authenticated = false
+                }
                 // I DISCOVERY_RELAYS sono best-effort e non configurati dall'utente:
                 // i loro fallimenti sono attesi e non azionabili → debug, per non
                 // riempire logcat di warning ripetuti. Per i relay dell'utente resta warn.
                 if (isUserRelay(url)) Log.w(TAG, "[$url] Errore: ${t.message}")
                 else Log.d(TAG, "[$url] discovery relay non raggiunto (best-effort): ${t.message}")
                 onLog("FALLITA: ${t::class.java.simpleName}: ${t.message} (http ${response?.code ?: "-"})")
-                isConnected = false
                 setStatus(RelayStatus.ERROR)
                 scheduleReconnect()
             }
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                 if (stale()) { webSocket.cancel(); return }
+                isConnected = false
+                authenticated = false
                 // Il peer ha iniziato la chiusura: distingue "il relay ci ha chiuso"
                 // da "il socket e' morto" (onFailure), che in logcat si confondono.
                 onLog("CHIUSURA dal peer code=$code reason='${reason.take(80)}'")
@@ -435,11 +537,18 @@ class NostrRelayConnection(
                 webSocket.close(NORMAL_CLOSURE, null)
             }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                if (stale()) return
-                connecting = false
+                synchronized(this@NostrRelayConnection) {
+                    if (stale()) return
+                    handshakeTimeoutJob?.cancel()
+                    handshakeTimeoutJob = null
+                    cancelSubRetries()
+                    connecting = false
+                    connectingSinceMs = 0L
+                    isConnected = false
+                    authenticated = false
+                }
                 Log.d(TAG, "[$url] Chiuso ($code)")
                 onLog("CHIUSA code=$code reason='${reason.take(80)}' volontaria=$intentionallyClosed")
-                isConnected = false
                 if (!intentionallyClosed) {
                     setStatus(RelayStatus.ERROR)
                     scheduleReconnect()
@@ -457,8 +566,10 @@ class NostrRelayConnection(
         }
         try {
             val array = JsonParser.parseString(text).asJsonArray
+            if (array.size() == 0) return
             when (array[0].asString) {
                 "EVENT"  -> {
+                    if (array.size() <= 2) return
                     val event = gson.fromJson(array[2], NostrEvent::class.java)
 
                     // UNICO punto di verifica in ingresso.
@@ -500,8 +611,9 @@ class NostrRelayConnection(
                     }
                     onEvent(event)
                 }
-                "AUTH"   -> handleAuth(array[1].asString)
+                "AUTH"   -> if (array.size() > 1) handleAuth(array[1].asString)
                 "NOTICE" -> {
+                    if (array.size() <= 1) return
                     Log.d(TAG, "[$url] NOTICE: ${array[1].asString}")
                     onLog("NOTICE: ${array[1].asString.take(80)}")
                 }
@@ -510,14 +622,16 @@ class NostrRelayConnection(
                 // silenzio. Ora finisce nel diario e, se il motivo è la mancata
                 // autenticazione, ce lo ricordiamo per le prossime riconnessioni.
                 "CLOSED" -> {
+                    if (array.size() <= 1) return
                     val reason = if (array.size() > 2) array[2].asString else ""
-                    if (reason.startsWith("auth-required", ignoreCase = true)) {
-                        authRequiredForReads = true
-                    }
-                    onLog("CLOSED sub=${array[1].asString} motivo='${reason.take(80)}'")
+                    handleClosed(array[1].asString, reason)
                 }
                 "EOSE"   -> {
-                    Log.d(TAG, "[$url] EOSE subId=${array[1].asString}")
+                    if (array.size() <= 1) return
+                    val subId = array[1].asString
+                    closedRetryJobs.remove(subId)?.cancel()
+                    closedRetryAttempts.remove(subId)
+                    Log.d(TAG, "[$url] EOSE subId=$subId")
                     // Emesso sul flow SubEvent per consentire al chiamante di
                     // sapere QUANDO il relay ha finito di mandare gli storici
                     // (NIP-01). Permette di distinguere "drive mai esistito"
@@ -525,10 +639,13 @@ class NostrRelayConnection(
                     // (EOSE non arrivato nel timeout). Vedi DriveRepository
                     // .fetchLatestContent — chiude il limite residuo del
                     // reviewer f215b81 ("relay connesso ma lento >3.5s").
-                    onEose(array[1].asString)
+                    onEose(subId)
                 }
-                "OK"     -> handleOk(array[1].asString, array[2].asBoolean,
-                               if (array.size() > 3) array[3].asString else "")
+                "OK"     -> {
+                    if (array.size() <= 2) return
+                    handleOk(array[1].asString, array[2].asBoolean,
+                        if (array.size() > 3) array[3].asString else "")
+                }
             }
         } catch (e: Exception) {
             Log.e(TAG, "[$url] Parse fallito: ${e.message}")
@@ -559,6 +676,34 @@ class NostrRelayConnection(
         Log.d(TAG, "[$url] AUTH inviato, id=${authEvent.id}")
     }
 
+    private fun handleClosed(subId: String, reason: String) {
+        if (reason.startsWith("auth-required", ignoreCase = true)) {
+            authRequiredForReads = true
+        }
+        onLog("CLOSED sub=$subId motivo='${reason.take(80)}'")
+        if (!isRetryableClosedReason(reason)) return
+        if (intentionallyClosed || !isConnected) return
+        if (!getActiveSubscriptions().containsKey(subId)) return
+        val attempt = (closedRetryAttempts[subId] ?: 0) + 1
+        if (attempt > maxClosedRetries) {
+            onLog("CLOSED retry limit reached sub=$subId max=$maxClosedRetries")
+            return
+        }
+        closedRetryAttempts[subId] = attempt
+        val delayMs = closedRetryBaseMs shl (attempt - 1)
+        val gen = socketGen
+        closedRetryJobs.remove(subId)?.cancel()
+        onLog("CLOSED retry scheduled sub=$subId attempt=$attempt/$maxClosedRetries delay=${delayMs}ms")
+        closedRetryJobs[subId] = scope.launch {
+            delay(delayMs)
+            if (gen != socketGen || intentionallyClosed || !isConnected) return@launch
+            if (authRequiredForReads && !authenticated) return@launch
+            val filter = getActiveSubscriptions()[subId] ?: return@launch
+            onLog("CLOSED re-REQ sub=$subId attempt=$attempt/$maxClosedRetries")
+            ws?.send(gson.toJson(listOf("REQ", subId, filter)))
+        }
+    }
+
     /** Invia tutte le subscription attive su questa connessione. Ritorna quante. */
     private fun emitSubscriptions(): Int {
         val subs = getActiveSubscriptions()
@@ -585,6 +730,7 @@ class NostrRelayConnection(
         if (eventId in pendingAuthEventIds) {
             pendingAuthEventIds.remove(eventId)
             if (success) {
+                authenticated = true
                 val n = emitSubscriptions()
                 if (n > 0) {
                     Log.d(TAG, "[$url] Re-subscribing $n subscription(s) post-AUTH")
@@ -625,8 +771,51 @@ class NostrRelayConnection(
      * Azzera il backoff: i fallimenti precedenti erano dovuti all'assenza di rete,
      * non a un relay malmesso, quindi non devono pesare sui prossimi tentativi.
      */
+    @Synchronized
+    fun recoverIfStuck(nowMs: Long = clockMs()): Boolean {
+        if (intentionallyClosed || !connecting) return false
+        val since = connectingSinceMs
+        if (since <= 0L || nowMs - since < handshakeTimeoutMs) return false
+        onLog("stuck connecting ${nowMs - since}ms -> reopen")
+        consecutiveFailures = 0
+        reconnectGeneration++
+        pendingAuthEventIds.clear()
+        setStatus(RelayStatus.CONNECTING)
+        try {
+            openSocket()
+        } catch (t: Throwable) {
+            connecting = false
+            connectingSinceMs = 0L
+            onLog("openSocket ha lanciato: ${t::class.java.simpleName}: ${t.message}")
+            setStatus(RelayStatus.ERROR)
+            scheduleReconnect()
+        }
+        return true
+    }
+
+    /**
+     * Ri-emette la REQ di una subscription attiva su questa socket senza cambiare
+     * il filtro canonico salvato nel client. Su relay NIP-42 attende AUTH OK su
+     * questa socket (`authenticated`), NON `!authRequiredForReads` (che resta true).
+     */
+    fun refreshSubscription(subId: String, filter: Map<String, Any>): Boolean {
+        if (intentionallyClosed || !isConnected) return false
+        if (authRequiredForReads && !authenticated) return false
+        closedRetryJobs.remove(subId)?.cancel()
+        closedRetryAttempts.remove(subId)
+        val req = gson.toJson(listOf("REQ", subId, filter))
+        val sent = ws?.send(req) == true
+        if (sent) onLog("refresh REQ sub=$subId since=${filter["since"] ?: "-"}")
+        return sent
+    }
+
+    @Synchronized
     fun retryNow() {
-        if (intentionallyClosed || isConnected || connecting) return
+        if (intentionallyClosed || isConnected) return
+        if (connecting) {
+            recoverIfStuck()
+            return
+        }
         // Si ritenta sempre — anche un relay mai connesso merita un tentativo, o
         // un'app aperta in aereo non si riprenderebbe più al ritorno della rete.
         // Cambia solo se il BACKOFF viene azzerato:
@@ -648,6 +837,7 @@ class NostrRelayConnection(
             openSocket()
         } catch (t: Throwable) {
             connecting = false
+            connectingSinceMs = 0L
             onLog("openSocket ha lanciato: ${t::class.java.simpleName}: ${t.message}")
             setStatus(RelayStatus.ERROR)
             scheduleReconnect()
@@ -666,13 +856,14 @@ class NostrRelayConnection(
      *   [RECYCLE_AFTER_BACKGROUND_MS].
      * - handshake in corso: lo si lascia finire, col backoff azzerato.
      */
+    @Synchronized
     fun wake(backgroundMs: Long) {
         if (intentionallyClosed) return
         if (connecting) {
-            // Handshake gia' in volo (finisce entro il connectTimeout): lo si lascia
-            // stare, ma se fallisce deve ripartire dalla scala veloce, non da dove
-            // l'aveva lasciato il background.
+            // Handshake gia' in volo: lo si lascia stare solo se non e' bloccato
+            // oltre la soglia; se fallisce deve ripartire dalla scala veloce.
             consecutiveFailures = 0
+            recoverIfStuck()
             return
         }
         if (isConnected) {
@@ -689,6 +880,7 @@ class NostrRelayConnection(
             openSocket()
         } catch (t: Throwable) {
             connecting = false
+            connectingSinceMs = 0L
             onLog("openSocket ha lanciato: ${t::class.java.simpleName}: ${t.message}")
             setStatus(RelayStatus.ERROR)
             scheduleReconnect()
@@ -758,7 +950,12 @@ class NostrWebSocketClient @Inject constructor(
      * Coda di consegna condivisa cross-relay: deduplica per `event.id` e consegna
      * su `_events` con `emit()` sospendente (zero scarti sul backfill storico).
      */
-    private val incomingDispatcher = IncomingEventDispatcher(scope = scope) { event ->
+    private val incomingDispatcher = IncomingEventDispatcher(
+        scope = scope,
+        onDeliverError = { ev, t ->
+            logRelay("dispatcher", "deliver error kind=${ev.kind} id=${ev.id.take(8)} ${t::class.java.simpleName}")
+        },
+    ) { event ->
         _events.emit(event)
     }
 
@@ -884,6 +1081,27 @@ class NostrWebSocketClient @Inject constructor(
      */
     fun reconnectAllNow() {
         connections.values.forEach { it.retryNow() }
+    }
+
+    /** Dimentica un event.id nel dedup cross-relay dopo un errore transitorio di gestione. */
+    fun forgetSeenEvent(eventId: String): Boolean = incomingDispatcher.forget(eventId)
+
+    /** Riapre eventuali connessioni rimaste bloccate in CONNECTING oltre la soglia di handshake. */
+    fun recoverStuckConnections(): Int = connections.values.count { it.recoverIfStuck() }
+
+    fun hasActiveSubscription(subscriptionId: String): Boolean = activeSubscriptions.containsKey(subscriptionId)
+
+    /**
+     * Ri-invia la REQ di una subscription attiva sui relay ammessi dal suo ambito,
+     * senza sovrascrivere il filtro canonico registrato in [activeSubscriptions].
+     */
+    fun refreshSubscription(subscriptionId: String, overrideFilter: Map<String, Any>? = null): Int {
+        val sub = activeSubscriptions[subscriptionId] ?: return 0
+        val filter = overrideFilter ?: sub.filter
+        val destinatari = relayDestinatari(sub.ambito, userRelays, extraRelays, DISCOVERY_RELAYS)
+        return connections.entries
+            .filter { it.key in destinatari }
+            .count { (_, conn) -> conn.refreshSubscription(subscriptionId, filter) }
     }
 
     /** App visibile: decide la fascia del backoff (vedi NostrRelayConnection). */
