@@ -66,4 +66,41 @@ class PushWakePolicyTest {
             ),
         )
     }
+
+    @Test
+    fun `con inbox attiva non chiude la sveglia sul solo EOSE di un relay pubblico`() {
+        assertEquals(
+            WakeSyncAction.CONTINUE,
+            PushWakePolicy.evaluate(
+                elapsedMs = PushWakePolicy.EOSE_GRACE_MS + 1_000L,
+                notified = false,
+                notifiedElapsedMs = null,
+                eoseSeen = true,
+                inboxRequired = true,
+                inboxEoseSeen = false,
+            ),
+        )
+        assertEquals(
+            WakeSyncAction.FINISH_SILENT,
+            PushWakePolicy.evaluate(
+                elapsedMs = PushWakePolicy.EOSE_GRACE_MS,
+                notified = false,
+                notifiedElapsedMs = null,
+                eoseSeen = true,
+                inboxRequired = true,
+                inboxEoseSeen = true,
+            ),
+        )
+        assertEquals(
+            WakeSyncAction.SHOW_FALLBACK,
+            PushWakePolicy.evaluate(
+                elapsedMs = PushWakePolicy.MAX_SYNC_MS,
+                notified = false,
+                notifiedElapsedMs = null,
+                eoseSeen = true,
+                inboxRequired = true,
+                inboxEoseSeen = false,
+            ),
+        )
+    }
 }

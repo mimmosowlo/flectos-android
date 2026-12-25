@@ -87,7 +87,9 @@ class RelaySession @Inject constructor(
             networkHooked = true
             // Rete tornata: riconnetti subito i relay giu', azzerandone il backoff.
             // Senza, dopo un blackout si aspetterebbe la fascia lenta (fino a 5 minuti).
-            networkMonitor.onAvailable { if (job?.isActive == true) wsClient.reconnectAllNow() }
+            networkMonitor.onAvailable { switched ->
+                if (job?.isActive == true) wsClient.reconnectAllNow(forceRecycleConnected = switched)
+            }
         }
         job = scope.launch {
             // Registra la sub PRIMA di connettere i relay (FIX S55), cosi' e' gia'

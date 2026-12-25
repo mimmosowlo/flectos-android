@@ -153,3 +153,22 @@ data class Sottoscrizione(
     val filter: Map<String, Any>,
     val ambito: Ambito = ambitoDelFiltro(filter),
 )
+
+/**
+ * Kind di gruppo Tipo B: vivono sui relay utente/discovery, non sull'inbox
+ * personale (che accetta solo eventi del titolare, kind:1059 e kind:21059).
+ */
+private val KIND_GRUPPO_BRIDGE: Set<Int> = setOf(1060, 39100, 39101)
+
+/**
+ * True se la REQ puo' essere inviata anche all'inbox personale (`extraRelays`).
+ * Esclude profili/NIP-65/liste DM altrui (`KIND_PUBBLICI`, che possono avere
+ * decine di `authors` saturando i 2 KB di attachment del Durable Object) e i
+ * gruppi Tipo B (`KIND_GRUPPO_BRIDGE`, non conservati dall'inbox).
+ */
+fun sottoscrizioneAmmessaPerInbox(filter: Map<String, Any>): Boolean {
+    val kinds = filter["kinds"] as? List<*> ?: return false
+    if (kinds.isEmpty()) return false
+    val ints = kinds.map { (it as? Number)?.toInt() ?: return false }
+    return ints.all { k -> k !in KIND_PUBBLICI && k !in KIND_GRUPPO_BRIDGE }
+}

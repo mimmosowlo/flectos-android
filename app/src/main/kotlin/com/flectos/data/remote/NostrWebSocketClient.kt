@@ -287,6 +287,8 @@ class NostrRelayConnection(
     private val handshakeTimeoutMs: Long = HANDSHAKE_TIMEOUT_MS,
     private val closedRetryBaseMs: Long = CLOSED_RETRY_BASE_MS,
     private val maxClosedRetries: Int = CLOSED_RETRY_MAX_ATTEMPTS,
+    private val requiresAuthForReads: Boolean = false,
+    private val authWaitBeforeSubsMs: Long = AUTH_WAIT_BEFORE_SUBS_MS,
 ) {
     private var ws: WebSocket? = null
     /** Fallimenti consecutivi dall'ultima connessione riuscita. Guida il backoff. */
@@ -310,7 +312,7 @@ class NostrRelayConnection(
      * Si impara dal relay invece di assumerlo, perché molti mandano la challenge
      * NIP-42 ma servono lo stesso le letture non autenticate.
      */
-    @Volatile private var authRequiredForReads = false
+    @Volatile private var authRequiredForReads = requiresAuthForReads
     /** NIP-42 AUTH completata con OK su QUESTA socket (si azzera a ogni nuova apertura). */
     @Volatile private var authenticated = false
     /** Subscription già inviate su QUESTA connessione (evita il doppio invio). */
@@ -451,7 +453,9 @@ class NostrRelayConnection(
                         webSocket.cancel()
                         return
                     }
-                    isConnected = true; consecutiveFailures = 0; everConnected = true
+                    isConnected = true
+                    everConnected = true
+                    if (!authRequiredForReads) consecutiveFailures = 0
                 }
                 Log.d(TAG, "[$url] Connesso")
                 onLog("APERTA (http ${response.code})")
@@ -469,33 +473,30 @@ class NostrRelayConnection(
                 subsEmitted = false
                 if (authRequiredForReads) {
                     onLog("subscription rimandate all'AUTH (il relay le rifiuta senza)")
-                    // Rete di sicurezza: se l'AUTH non arriva o fallisce (con signer
-                    // esterno può non essere firmabile in background), le mandiamo
-                    // comunque invece di restare connessi e muti per sempre.
+                    // L'inbox emette una sola challenge AUTH all'apertura: se non
+                    // arriva o non si conclude entro il timeout, ricicliamo la
+                    // socket con backoff esponenziale per ottenerne una nuova.
                     scope.launch {
-                        delay(AUTH_WAIT_BEFORE_SUBS_MS)
-                        if (!subsEmitted && isConnected && !intentionallyClosed) {
-                            onLog("AUTH non conclusa entro ${AUTH_WAIT_BEFORE_SUBS_MS}ms → mando comunque le subscription")
-                            emitSubscriptions()
+                        delay(authWaitBeforeSubsMs)
+                        if (!authenticated && isConnected && !intentionallyClosed && gen == socketGen) {
+                            recycleForAuthRetry(gen, "auth-timeout")
                         }
                     }
                 } else {
                     val subs = getActiveSubscriptions()
                     subs.forEach { (subId, filter) ->
-                        pendingMessages.addLast(gson.toJson(listOf("REQ", subId, filter)))
+                        webSocket.send(gson.toJson(listOf("REQ", subId, filter)))
                     }
                     if (subs.isNotEmpty()) subsEmitted = true
                 }
 
                 var queued = pendingMessages.poll()
                 while (queued != null) {
-                    // Le REQ accodate mentre il relay era giù non vanno spedite prima
-                    // dell'AUTH su un relay che le rifiuta: erano loro a riportare i
-                    // CLOSED "auth-required" nonostante il rinvio qui sopra. Scartarle
-                    // non perde nulla — restano in activeSubscriptions e partono con
-                    // emitSubscriptions() appena l'AUTH riesce (o al fallback a 15s).
+                    // Le REQ accodate prima dell'apertura vanno sempre scartate:
+                    // restano in activeSubscriptions e sono gia' state emesse qui
+                    // sopra (o rinviate all'AUTH OK). Evita doppie REQ iniziali.
                     val isReq = queued.startsWith("[\"REQ\"")
-                    if (!(authRequiredForReads && isReq)) webSocket.send(queued)
+                    if (!isReq) webSocket.send(queued)
                     queued = pendingMessages.poll()
                 }
             }
@@ -652,7 +653,27 @@ class NostrRelayConnection(
         }
     }
 
+    @Synchronized
+    private fun recycleForAuthRetry(gen: Int, reason: String) {
+        if (intentionallyClosed || gen != socketGen || !isConnected || authenticated) return
+        onLog("AUTH recycle ($reason) -> reconnect")
+        socketGen++
+        ws?.cancel()
+        ws = null
+        handshakeTimeoutJob?.cancel()
+        handshakeTimeoutJob = null
+        cancelSubRetries()
+        pendingAuthEventIds.clear()
+        isConnected = false
+        authenticated = false
+        connecting = false
+        connectingSinceMs = 0L
+        setStatus(RelayStatus.ERROR)
+        scheduleReconnect()
+    }
+
     private suspend fun handleAuth(challenge: String) {
+        val gen = socketGen
         Log.d(TAG, "[$url] AUTH challenge ricevuto: $challenge")
         onLog("AUTH challenge ricevuto, firmo…")
         val authEvent = try {
@@ -666,6 +687,7 @@ class NostrRelayConnection(
         } ?: run {
             Log.w(TAG, "[$url] AUTH: nessun handler disponibile")
             onLog("AUTH non firmata (nessun handler o firma nulla)")
+            if (authRequiredForReads) recycleForAuthRetry(gen, "sign-failed")
             return
         }
         // FIX S54: registro l'id PRIMA di inviare, per essere pronti quando arriva OK
@@ -731,6 +753,7 @@ class NostrRelayConnection(
             pendingAuthEventIds.remove(eventId)
             if (success) {
                 authenticated = true
+                consecutiveFailures = 0
                 val n = emitSubscriptions()
                 if (n > 0) {
                     Log.d(TAG, "[$url] Re-subscribing $n subscription(s) post-AUTH")
@@ -742,6 +765,7 @@ class NostrRelayConnection(
             } else {
                 Log.w(TAG, "[$url] AUTH rifiutato dal relay: $message")
                 onLog("AUTH RIFIUTATA: ${message.take(80)}")
+                if (authRequiredForReads) recycleForAuthRetry(socketGen, "auth-rejected")
             }
         }
         // OK di pubblicazione normali: nessuna azione (già loggati sopra)
@@ -807,6 +831,29 @@ class NostrRelayConnection(
         val sent = ws?.send(req) == true
         if (sent) onLog("refresh REQ sub=$subId since=${filter["since"] ?: "-"}")
         return sent
+    }
+
+    @Synchronized
+    fun onNetworkHandover() {
+        if (intentionallyClosed) return
+        if (connecting) {
+            recoverIfStuck()
+            return
+        }
+        if (everConnected) consecutiveFailures = 0
+        reconnectGeneration++
+        pendingAuthEventIds.clear()
+        onLog("network handover -> reopen")
+        setStatus(RelayStatus.CONNECTING)
+        try {
+            openSocket()
+        } catch (t: Throwable) {
+            connecting = false
+            connectingSinceMs = 0L
+            onLog("openSocket ha lanciato: ${t::class.java.simpleName}: ${t.message}")
+            setStatus(RelayStatus.ERROR)
+            scheduleReconnect()
+        }
     }
 
     @Synchronized
@@ -987,7 +1034,7 @@ class NostrWebSocketClient @Inject constructor(
      */
     sealed interface SubEvent {
         data class Event(val event: NostrEvent) : SubEvent
-        data class Eose(val subId: String) : SubEvent
+        data class Eose(val subId: String, val relayUrl: String = "") : SubEvent
     }
     private val _subEvents = MutableSharedFlow<SubEvent>(extraBufferCapacity = 256)
     val subEvents: SharedFlow<SubEvent> = _subEvents.asSharedFlow()
@@ -1010,6 +1057,39 @@ class NostrWebSocketClient @Inject constructor(
     private val logBuf = ArrayDeque<RelayLogEntry>()
     private val _relayLog = MutableStateFlow<List<RelayLogEntry>>(emptyList())
     val relayLog: StateFlow<List<RelayLogEntry>> = _relayLog.asStateFlow()
+    @Volatile private var logStore: RelayLogStore? = null
+    private var logFlushJob: Job? = null
+
+    fun attachLogStore(store: RelayLogStore) {
+        logStore = store
+        val restored = store.load()
+        if (restored.isEmpty()) return
+        synchronized(logBuf) {
+            val current = logBuf.toList()
+            logBuf.clear()
+            restored.forEach { logBuf.addLast(it) }
+            logBuf.addLast(RelayLogEntry(System.currentTimeMillis(), "session", "--- app started ---"))
+            current.forEach { logBuf.addLast(it) }
+            while (logBuf.size > RELAY_LOG_CAP) logBuf.removeFirst()
+            _relayLog.value = logBuf.toList()
+        }
+    }
+
+    private fun scheduleLogFlush(immediate: Boolean) {
+        val store = logStore ?: return
+        if (immediate) {
+            logFlushJob?.cancel()
+            val snapshot = synchronized(logBuf) { logBuf.toList() }
+            logFlushJob = scope.launch { store.save(snapshot) }
+            return
+        }
+        if (logFlushJob?.isActive == true) return
+        logFlushJob = scope.launch {
+            delay(2_000L)
+            val snapshot = synchronized(logBuf) { logBuf.toList() }
+            store.save(snapshot)
+        }
+    }
 
     fun logRelay(url: String, msg: String) {
         synchronized(logBuf) {
@@ -1017,6 +1097,13 @@ class NostrWebSocketClient @Inject constructor(
             while (logBuf.size > RELAY_LOG_CAP) logBuf.removeFirst()
             _relayLog.value = logBuf.toList()
         }
+        val urgent = msg.startsWith("CLOSED") ||
+            msg.startsWith("FALLITA:") ||
+            msg.startsWith("AUTH") ||
+            msg.startsWith("handshake") ||
+            msg.startsWith("stuck") ||
+            msg.startsWith("giftwrap")
+        scheduleLogFlush(immediate = urgent)
     }
 
     var authHandler: (suspend (challenge: String, relayUrl: String) -> NostrEvent?)? = null
@@ -1079,8 +1166,10 @@ class NostrWebSocketClient @Inject constructor(
      * ad aspettare la scadenza della fascia lenta — fino a 5 minuti senza ricevere
      * messaggi, pur avendo di nuovo la rete.
      */
-    fun reconnectAllNow() {
-        connections.values.forEach { it.retryNow() }
+    fun activeExtraRelays(): Set<String> = extraRelays
+
+    fun reconnectAllNow(forceRecycleConnected: Boolean = false) {
+        connections.values.forEach { if (forceRecycleConnected) it.onNetworkHandover() else it.retryNow() }
     }
 
     /** Dimentica un event.id nel dedup cross-relay dopo un errore transitorio di gestione. */
@@ -1099,8 +1188,9 @@ class NostrWebSocketClient @Inject constructor(
         val sub = activeSubscriptions[subscriptionId] ?: return 0
         val filter = overrideFilter ?: sub.filter
         val destinatari = relayDestinatari(sub.ambito, userRelays, extraRelays, DISCOVERY_RELAYS)
+        val inboxAllowed = sottoscrizioneAmmessaPerInbox(filter)
         return connections.entries
-            .filter { it.key in destinatari }
+            .filter { it.key in destinatari && (inboxAllowed || it.key !in extraRelays) }
             .count { (_, conn) -> conn.refreshSubscription(subscriptionId, filter) }
     }
 
@@ -1135,6 +1225,8 @@ class NostrWebSocketClient @Inject constructor(
         activeSubscriptions.clear()
         incomingDispatcher.reset()
         _relayStatuses.value = emptyMap()
+        logFlushJob?.cancel()
+        logStore?.clear()
     }
 
     /**
@@ -1288,14 +1380,16 @@ class NostrWebSocketClient @Inject constructor(
         val msg = gson.toJson(listOf("REQ", subscriptionId, filter))
         val destinatari = relayDestinatari(sub.ambito, userRelays, extraRelays, DISCOVERY_RELAYS)
         val targets = connections.filterKeys { it in destinatari }
+        val inboxAllowed = sottoscrizioneAmmessaPerInbox(filter)
+        val effectiveTargets = if (inboxAllowed) targets else targets.filterKeys { it !in extraRelays }
         // subId contiene i primi 16 hex della pubkey: linkable identifier in logcat.
         // In release lo omettiamo; in debug è utile per correlare REQ/EOSE.
         if (BuildConfig.DEBUG) {
-            Log.d(TAG, "Subscribe subId=$subscriptionId kinds=${filter["kinds"]} ambito=${sub.ambito} su ${targets.size} relay")
+            Log.d(TAG, "Subscribe subId=$subscriptionId kinds=${filter["kinds"]} ambito=${sub.ambito} su ${effectiveTargets.size} relay")
         } else {
-            Log.d(TAG, "Subscribe kinds=${filter["kinds"]} su ${targets.size} relay")
+            Log.d(TAG, "Subscribe kinds=${filter["kinds"]} su ${effectiveTargets.size} relay")
         }
-        targets.values.forEach { it.send(msg) }
+        effectiveTargets.values.forEach { it.send(msg) }
     }
 
     /**
@@ -1308,7 +1402,10 @@ class NostrWebSocketClient @Inject constructor(
      */
     private fun sottoscrizioniPerRelay(url: String): Map<String, Map<String, Any>> =
         activeSubscriptions.entries
-            .filter { url in relayDestinatari(it.value.ambito, userRelays, extraRelays, DISCOVERY_RELAYS) }
+            .filter {
+                url in relayDestinatari(it.value.ambito, userRelays, extraRelays, DISCOVERY_RELAYS) &&
+                    (url !in extraRelays || sottoscrizioneAmmessaPerInbox(it.value.filter))
+            }
             .associate { it.key to it.value.filter }
 
     fun unsubscribe(subscriptionId: String) {
@@ -1359,8 +1456,9 @@ class NostrWebSocketClient @Inject constructor(
                 deliveryTrace.recordOutcome(eventId, url, ok, reason)
             },
             onEventSeen = { eventId -> deliveryTrace.recordSeen(eventId, url) },
-            onEose = { subId -> _subEvents.tryEmit(SubEvent.Eose(subId)) },
-            isForeground = { inForeground }
+            onEose = { subId -> _subEvents.tryEmit(SubEvent.Eose(subId, url)) },
+            isForeground = { inForeground },
+            requiresAuthForReads = url in extraRelays,
         )
         connections[url] = conn; conn.connect()
     }

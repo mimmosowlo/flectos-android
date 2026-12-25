@@ -19,6 +19,7 @@ class FlectosApp : Application(), SingletonImageLoader.Factory {
      * quindi la sottoscrizione ai segnali NIP-AC.
      */
     @Inject lateinit var callCoordinator: CallCoordinator
+    @Inject lateinit var wsClient: com.flectos.data.remote.NostrWebSocketClient
 
     override fun onCreate() {
         // PRIMA di super.onCreate(): l'inizializzazione di Hilt può essa stessa
@@ -26,6 +27,7 @@ class FlectosApp : Application(), SingletonImageLoader.Factory {
         CrashLog.install(this)
         super.onCreate()
         // Dopo super: l'iniezione dei campi avviene lì dentro.
+        wsClient.attachLogStore(com.flectos.data.remote.RelayLogStore(this))
         callCoordinator.start()
     }
 

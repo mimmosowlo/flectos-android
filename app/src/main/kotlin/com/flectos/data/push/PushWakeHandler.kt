@@ -37,6 +37,8 @@ internal object PushWakePolicy {
         notified: Boolean,
         notifiedElapsedMs: Long?,
         eoseSeen: Boolean,
+        inboxRequired: Boolean = false,
+        inboxEoseSeen: Boolean = false,
     ): WakeSyncAction {
         if (notified) {
             val sinceNotify = notifiedElapsedMs?.let { elapsedMs - it } ?: 0L
@@ -46,7 +48,8 @@ internal object PushWakePolicy {
                 WakeSyncAction.CONTINUE
             }
         }
-        if (eoseSeen && elapsedMs >= EOSE_GRACE_MS) {
+        val eoseSatisfied = if (inboxRequired) inboxEoseSeen else eoseSeen
+        if (eoseSatisfied && elapsedMs >= EOSE_GRACE_MS) {
             return WakeSyncAction.FINISH_SILENT
         }
         if (elapsedMs >= MAX_SYNC_MS) {
@@ -147,10 +150,14 @@ class PushWakeHandler @Inject constructor(
         }.getOrNull()
 
         val eoseSeen = AtomicBoolean(false)
+        val inboxEoseSeen = AtomicBoolean(false)
         val eoseJob = scope.launch {
             wsClient.subEvents.collect { ev ->
                 if (ev is NostrWebSocketClient.SubEvent.Eose && ev.subId.startsWith("dm-inbox-")) {
                     eoseSeen.set(true)
+                    if (ev.relayUrl in wsClient.activeExtraRelays()) {
+                        inboxEoseSeen.set(true)
+                    }
                 }
             }
         }
@@ -181,10 +188,23 @@ class PushWakeHandler @Inject constructor(
                 if (notified && firstNotifiedElapsed == null) {
                     firstNotifiedElapsed = elapsed
                 }
-                when (PushWakePolicy.evaluate(elapsed, notified, firstNotifiedElapsed, eoseSeen.get())) {
+                val inboxRequired = wsClient.activeExtraRelays().isNotEmpty()
+                when (
+                    PushWakePolicy.evaluate(
+                        elapsedMs = elapsed,
+                        notified = notified,
+                        notifiedElapsedMs = firstNotifiedElapsed,
+                        eoseSeen = eoseSeen.get(),
+                        inboxRequired = inboxRequired,
+                        inboxEoseSeen = inboxEoseSeen.get(),
+                    )
+                ) {
                     WakeSyncAction.CONTINUE -> delay(POLL_STEP_MS)
                     WakeSyncAction.FINISH_SILENT -> {
-                        Log.d(TAG, "sveglia push completata in ${elapsed}ms (notified=$notified, eose=${eoseSeen.get()})")
+                        Log.d(
+                            TAG,
+                            "push wake completed in ${elapsed}ms (notified=$notified, eose=${eoseSeen.get()}, inboxEose=${inboxEoseSeen.get()}, inboxReq=$inboxRequired)",
+                        )
                         return
                     }
                     WakeSyncAction.SHOW_FALLBACK -> {

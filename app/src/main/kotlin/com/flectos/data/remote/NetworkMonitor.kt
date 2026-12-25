@@ -29,29 +29,37 @@ class NetworkMonitor @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
     private var registered = false
-    private val listeners = mutableListOf<() -> Unit>()
+    private val listeners = mutableListOf<(Boolean) -> Unit>()
     private var lastNetwork: Network? = null
     private var lastValidated = false
     private var lastNotifyMs = 0L
+    private var lastNotifySwitched = false
 
-    /** Registra un'azione da eseguire a ogni ritorno o cambio di rete validata. */
+    /**
+     * Registra un'azione da eseguire a ogni ritorno o cambio di rete validata.
+     * `networkSwitched == true` indica un handover reale fra due reti diverse
+     * (es. Wi-Fi <-> 4G/5G), utile per riciclare eventuali socket half-open.
+     */
     @Synchronized
-    fun onAvailable(action: () -> Unit) {
+    fun onAvailable(action: (networkSwitched: Boolean) -> Unit) {
         listeners.add(action)
         register()
     }
 
-    private fun notifyListeners() {
+    private fun notifyListeners(switched: Boolean) {
         val now = SystemClock.elapsedRealtime()
         val snapshot = synchronized(this) {
             // Debounce 1s: durante un handover Android può emettere onAvailable +
-            // onCapabilitiesChanged a distanza di pochi millisecondi.
-            if (now - lastNotifyMs < 1_000L) return
+            // onCapabilitiesChanged a distanza di pochi millisecondi. Un vero
+            // cambio rete (switched=true) non viene pero' mai soppresso da una
+            // notifica non-handover recente.
+            if (now - lastNotifyMs < 1_000L && !(switched && !lastNotifySwitched)) return
             lastNotifyMs = now
+            lastNotifySwitched = switched
             listeners.toList()
         }
-        Log.d(TAG, "Connettività disponibile/cambiata: sveglio le riconnessioni")
-        snapshot.forEach { runCatching { it() } }
+        Log.d(TAG, "Connettività disponibile/cambiata (switched=$switched): sveglio le riconnessioni")
+        snapshot.forEach { runCatching { it(switched) } }
     }
 
     @Synchronized
@@ -60,27 +68,31 @@ class NetworkMonitor @Inject constructor(
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
+                var switched = false
                 val changed = synchronized(this@NetworkMonitor) {
                     val prev = lastNetwork
                     lastNetwork = network
                     val caps = runCatching { cm.getNetworkCapabilities(network) }.getOrNull()
                     val validated = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
                     lastValidated = validated
+                    switched = prev != null && prev != network
                     validated && prev != network
                 }
-                if (changed) notifyListeners()
+                if (changed) notifyListeners(switched)
             }
 
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                var networkSwitched = false
                 val becameReady = synchronized(this@NetworkMonitor) {
                     val validated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-                    val networkSwitched = lastNetwork != network
+                    val prev = lastNetwork
+                    networkSwitched = prev != null && prev != network
                     val flippedToValidated = validated && !lastValidated
                     lastNetwork = network
                     lastValidated = validated
-                    validated && (networkSwitched || flippedToValidated)
+                    validated && (prev != network || flippedToValidated)
                 }
-                if (becameReady) notifyListeners()
+                if (becameReady) notifyListeners(networkSwitched)
             }
 
             override fun onLost(network: Network) {
