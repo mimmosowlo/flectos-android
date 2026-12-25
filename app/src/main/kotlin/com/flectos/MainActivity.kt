@@ -78,6 +78,7 @@ class MainActivity : AppCompatActivity() {
     @Inject lateinit var pushController: com.flectos.data.push.PushController
     @Inject lateinit var notificationHelper: NotificationHelper
     @Inject lateinit var callNotifier: com.flectos.data.notifications.CallNotifier
+    @Inject lateinit var callRinger: com.flectos.data.calls.CallRinger
     @Inject lateinit var databaseHolder: DatabaseHolder
     @Inject lateinit var relaySession: com.flectos.data.remote.RelaySession
     @Inject lateinit var callManager: com.flectos.domain.calls.CallManager
@@ -403,6 +404,11 @@ class MainActivity : AppCompatActivity() {
             .launchIn(lifecycleScope)
 
         // D2: la chiamata compare sopra il blocco del telefono, come WhatsApp.
+        // Applicazione sincrona immediata sullo stato corrente prima del collector,
+        // cosi' su ROM MIUI/Android meno recenti il WindowManager vede i flag gia' al primo frame.
+        val initialCallStatus = callManager.state.value.status
+        _chiamataVisibile.value = BloccoAppPolicy.mostraChiamataSopraBlocco(initialCallStatus)
+        applicaChiamataSopraBlocco(initialCallStatus)
         callManager.state
             .map { it.status }
             .distinctUntilChanged()
@@ -542,6 +548,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        val currentCallStatus = callManager.state.value.status
+        _chiamataVisibile.value = BloccoAppPolicy.mostraChiamataSopraBlocco(currentCallStatus)
+        applicaChiamataSopraBlocco(currentCallStatus)
         handleNotificationIntent(intent)
         handleCallAccept(intent)
         handleContactIntent(intent)
@@ -822,6 +831,7 @@ class MainActivity : AppCompatActivity() {
         relaySession.onForeground()
         notificationHelper.cancelWakeNotification()
         callNotifier.cancelLockedIncomingCall()
+        callRinger.stopIfLockedFallback()
         // Al primo avvio il DB non e' ancora aperto: il servizio lo allinea startRelays.
         // In modalita' Google / UnifiedPush / Spente ferma subito eventuali servizi
         // residui o finestre di sveglia rimaste aperte.

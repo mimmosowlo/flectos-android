@@ -3,6 +3,7 @@ package com.flectos.data.calls
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.flectos.data.notifications.CallNotifier
 import com.flectos.domain.calls.CallManager
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
@@ -27,6 +28,8 @@ import javax.inject.Inject
 class CallActionReceiver : BroadcastReceiver() {
 
     @Inject lateinit var calls: CallManager
+    @Inject lateinit var ringer: CallRinger
+    @Inject lateinit var callNotifier: CallNotifier
 
     override fun onReceive(context: Context, intent: Intent) {
         val azione = intent.action ?: return
@@ -40,6 +43,10 @@ class CallActionReceiver : BroadcastReceiver() {
                 when (azione) {
                     ACTION_REJECT -> calls.reject()
                     ACTION_HANGUP -> calls.hangup()
+                    ACTION_DISMISS_LOCKED_CALL -> {
+                        ringer.stopIfLockedFallback()
+                        callNotifier.cancelLockedIncomingCall()
+                    }
                 }
             } finally {
                 pending.finish()
@@ -50,5 +57,6 @@ class CallActionReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_REJECT = "com.flectos.call.REJECT"
         const val ACTION_HANGUP = "com.flectos.call.HANGUP"
+        const val ACTION_DISMISS_LOCKED_CALL = "com.flectos.call.DISMISS_LOCKED"
     }
 }

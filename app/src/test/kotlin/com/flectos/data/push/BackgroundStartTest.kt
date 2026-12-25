@@ -5,7 +5,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class BackgroundStartTest {
 
     @Test
@@ -44,5 +49,19 @@ class BackgroundStartTest {
     fun `su un telefono qualsiasi compare solo se Android conferma l'arresto forzato`() {
         assertFalse(BackgroundStart.shouldGuide(PushMode.GOOGLE, Vendor.OTHER, false))
         assertTrue(BackgroundStart.shouldGuide(PushMode.GOOGLE, Vendor.OTHER, true))
+    }
+
+    @Test
+    fun `guida permessi chiamata compare su Xiaomi o senza full-screen intent`() {
+        assertTrue(BackgroundStart.shouldGuideCallPermissions(Vendor.XIAOMI, true))
+        assertTrue(BackgroundStart.shouldGuideCallPermissions(Vendor.OTHER, false))
+        assertFalse(BackgroundStart.shouldGuideCallPermissions(Vendor.OTHER, true))
+    }
+
+    @Test
+    fun `xiaomiPermissionsIntent imposta action ed extra_pkgname`() {
+        val intent = BackgroundStart.xiaomiPermissionsIntent("com.flectos.app")
+        assertEquals("miui.intent.action.APP_PERM_EDITOR", intent.action)
+        assertEquals("com.flectos.app", intent.getStringExtra("extra_pkgname"))
     }
 }

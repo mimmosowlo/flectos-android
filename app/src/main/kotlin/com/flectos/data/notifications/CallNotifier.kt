@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.Person
 import com.flectos.MainActivity
 import com.flectos.R
 import com.flectos.data.calls.CallActionReceiver
@@ -79,8 +80,29 @@ class CallNotifier @Inject constructor(
      * heads-up: si vede comunque, semplicemente non si apre da sola.
      */
     fun showIncoming(peerName: String, video: Boolean, acceptToken: String) {
+        ensureChannel()
         cancelLockedIncomingCall()
-        val n = NotificationCompat.Builder(context, CHANNEL_CALLS)
+        notifica(INCOMING_ID, buildIncoming(peerName, video, acceptToken))
+    }
+
+    internal fun buildIncoming(peerName: String, video: Boolean, acceptToken: String): Notification {
+        val callerName = nomeVisibile(peerName).ifBlank { context.getString(R.string.app_name) }
+        val caller = Person.Builder()
+            .setName(callerName)
+            .setImportant(true)
+            .build()
+        val callStyle = NotificationCompat.CallStyle.forIncomingCall(
+            caller,
+            azione(CallActionReceiver.ACTION_REJECT),
+            // "Rispondi" apre l'app invece di parlare direttamente al servizio.
+            // Non è un giro inutile: dall'API 34 un foreground service di tipo
+            // microphone non si può avviare dal background, e accettare significa
+            // aprire il microfono. Portando prima l'app in primo piano l'avvio
+            // diventa legittimo, e all'utente costa lo stesso singolo tocco.
+            accettaApp(acceptToken),
+        ).setIsVideo(video)
+
+        return NotificationCompat.Builder(context, CHANNEL_CALLS)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(accentColor)
             .setContentTitle(
@@ -88,22 +110,16 @@ class CallNotifier @Inject constructor(
                     if (video) R.string.notif_call_incoming_video else R.string.notif_call_incoming
                 )
             )
-            .setContentText(nomeVisibile(peerName))
+            .setContentText(callerName)
+            .setStyle(callStyle)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setAutoCancel(false)
             .setFullScreenIntent(apriApp(), true)
             .setContentIntent(apriApp())
-            .addAction(0, context.getString(R.string.common_decline), azione(CallActionReceiver.ACTION_REJECT))
-            // "Rispondi" apre l'app invece di parlare direttamente al servizio.
-            // Non è un giro inutile: dall'API 34 un foreground service di tipo
-            // microphone non si può avviare dal background, e accettare significa
-            // aprire il microfono. Portando prima l'app in primo piano l'avvio
-            // diventa legittimo, e all'utente costa lo stesso singolo tocco.
-            .addAction(0, context.getString(R.string.call_answer), accettaApp(acceptToken))
             .build()
-        notifica(INCOMING_ID, n)
     }
 
     /** Notifica persistente della chiamata in corso, richiesta dal foreground service. */
@@ -120,6 +136,8 @@ class CallNotifier @Inject constructor(
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
             .setUsesChronometer(true)
             .setContentIntent(apriApp())
             .addAction(0, context.getString(R.string.call_hangup), azione(CallActionReceiver.ACTION_HANGUP))
@@ -138,19 +156,28 @@ class CallNotifier @Inject constructor(
      */
     fun showLockedIncomingCall() {
         ensureChannel()
-        val n = NotificationCompat.Builder(context, CHANNEL_CALLS)
+        notifica(LOCKED_CALL_ID, buildLockedIncomingCall())
+    }
+
+    internal fun buildLockedIncomingCall(): Notification =
+        NotificationCompat.Builder(context, CHANNEL_CALLS)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(accentColor)
             .setContentTitle(context.getString(R.string.notif_call_incoming))
             .setContentText(context.getString(R.string.notif_call_locked_body))
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
             .setFullScreenIntent(apriApp(), true)
             .setContentIntent(apriApp())
+            .setDeleteIntent(azione(CallActionReceiver.ACTION_DISMISS_LOCKED_CALL))
+            .addAction(
+                0,
+                context.getString(R.string.common_decline),
+                azione(CallActionReceiver.ACTION_DISMISS_LOCKED_CALL),
+            )
             .build()
-        notifica(LOCKED_CALL_ID, n)
-    }
 
     fun cancelLockedIncomingCall() {
         NotificationManagerCompat.from(context).cancel(LOCKED_CALL_ID)

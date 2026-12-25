@@ -4,6 +4,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.os.IBinder
+import android.os.PowerManager
 import android.util.Log
 import com.flectos.data.notifications.NotificationHelper
 import com.flectos.data.push.PushSettings
@@ -31,9 +32,11 @@ class NostrWebSocketService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     /** Fine della finestra di una sveglia push; ogni sveglia nuova la sposta. */
     private var wakeStop: Job? = null
+    @Volatile private var callWakeLock: PowerManager.WakeLock? = null
 
     companion object {
         private const val TAG = "NostrWSService"
+        private const val CALL_WAKE_LOCK_TAG = "flectos:ws_call_wake"
 
         private const val EXTRA_WAKE = "wake"
         private const val EXTRA_WAKE_CALL = "wake_call"
@@ -168,30 +171,35 @@ class NostrWebSocketService : Service() {
             val window = if (isCallWake) WAKE_WINDOW_CALL_MS else WAKE_WINDOW_MS
             wakeStop?.cancel()
             wakeStop = scope.launch {
-                if (isCallWake) {
-                    // Chiude appena la chiamata viene presa in carico da
-                    // CallForegroundService (CONNECTING/CONNECTED) o termina,
-                    // invece di lasciare la notifica "Flectos attivo" per 60s.
-                    val startMs = android.os.SystemClock.elapsedRealtime()
-                    var sawIncoming = false
-                    while (android.os.SystemClock.elapsedRealtime() - startMs < window) {
-                        val st = callManager.state.value.status
-                        if (st == com.flectos.domain.calls.CallSession.State.INCOMING) sawIncoming = true
-                        val handedOff = st == com.flectos.domain.calls.CallSession.State.CONNECTING ||
-                            st == com.flectos.domain.calls.CallSession.State.CONNECTED
-                        val endedAfterRing = sawIncoming && (
-                            st == com.flectos.domain.calls.CallSession.State.IDLE ||
-                                st == com.flectos.domain.calls.CallSession.State.ENDED
-                            )
-                        if (handedOff || endedAfterRing) break
-                        delay(500L)
+                val lock = if (isCallWake) acquireCallWakeLock() else null
+                try {
+                    if (isCallWake) {
+                        // Chiude appena la chiamata viene presa in carico da
+                        // CallForegroundService (CONNECTING/CONNECTED) o termina,
+                        // invece di lasciare la notifica "Flectos attivo" per 60s.
+                        val startMs = android.os.SystemClock.elapsedRealtime()
+                        var sawIncoming = false
+                        while (android.os.SystemClock.elapsedRealtime() - startMs < window) {
+                            val st = callManager.state.value.status
+                            if (st == com.flectos.domain.calls.CallSession.State.INCOMING) sawIncoming = true
+                            val handedOff = st == com.flectos.domain.calls.CallSession.State.CONNECTING ||
+                                st == com.flectos.domain.calls.CallSession.State.CONNECTED
+                            val endedAfterRing = sawIncoming && (
+                                st == com.flectos.domain.calls.CallSession.State.IDLE ||
+                                    st == com.flectos.domain.calls.CallSession.State.ENDED
+                                )
+                            if (handedOff || endedAfterRing) break
+                            delay(500L)
+                        }
+                    } else {
+                        delay(window)
                     }
-                } else {
-                    delay(window)
+                    Log.d(TAG, "finestra della sveglia push finita: il service si ferma")
+                    runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+                    stopSelf()
+                } finally {
+                    if (lock != null) releaseCallWakeLock(lock)
                 }
-                Log.d(TAG, "finestra della sveglia push finita: il service si ferma")
-                runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
-                stopSelf()
             }
             // Non STICKY: il sistema non deve resuscitarlo, la prossima sveglia
             // arrivera' dal server.
@@ -224,12 +232,38 @@ class NostrWebSocketService : Service() {
         stopSelf()
     }
 
+    @Synchronized
+    private fun acquireCallWakeLock(): PowerManager.WakeLock? {
+        val prev = callWakeLock
+        val next = runCatching {
+            getSystemService(PowerManager::class.java)
+                ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, CALL_WAKE_LOCK_TAG)
+                ?.apply {
+                    setReferenceCounted(false)
+                    acquire(WAKE_WINDOW_CALL_MS + 5_000L)
+                }
+        }.getOrNull()
+        callWakeLock = next
+        runCatching { prev?.takeIf { it.isHeld }?.release() }
+        return next
+    }
+
+    @Synchronized
+    private fun releaseCallWakeLock(lock: PowerManager.WakeLock? = callWakeLock) {
+        runCatching { lock?.takeIf { it.isHeld }?.release() }
+        if (lock != null && callWakeLock === lock) callWakeLock = null
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         // Rimuove esplicitamente la notifica persistente allo stop del servizio.
-        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
-        // NON chiudiamo le connessioni: il NostrWebSocketClient è @Singleton e può
-        // essere ancora usato dalla UI. La disconnessione avviene solo al logout.
-        scope.cancel()
+        try {
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+            // NON chiudiamo le connessioni: il NostrWebSocketClient è @Singleton e può
+            // essere ancora usato dalla UI. La disconnessione avviene solo al logout.
+            scope.cancel()
+        } finally {
+            releaseCallWakeLock()
+        }
     }
 }

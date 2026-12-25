@@ -1025,6 +1025,9 @@
     <string name="settings_notif_autostart_stopped">L’ultima volta che Flectos è stata chiusa, Android l’ha fermata del tutto: finché non la riapri, le notifiche non possono arrivare.</string>
     <string name="settings_notif_autostart_desc">Su questo telefono, togliere Flectos dalle app recenti può fermarla del tutto, e allora le notifiche non arrivano più. Consenti a Flectos l’avvio automatico (o l’attività in background). Se l’opzione non è nella schermata successiva, cercala sotto “Utilizzo batteria”.</string>
     <string name="settings_notif_autostart_open">Apri impostazioni</string>
+    <string name="settings_notif_calls_bg_title">Squillo e schermata chiamate a schermo chiuso</string>
+    <string name="settings_notif_calls_bg_desc">Se le chiamate arrivano come un messaggio a Flectos chiuso, abilita “Mostra nella schermata di blocco”, “Mostra finestre pop-up quando in esecuzione in background” (o Notifiche a schermo intero) e imposta il risparmio energetico senza restrizioni.</string>
+    <string name="settings_notif_calls_bg_open">Apri autorizzazioni chiamate</string>
     <string name="settings_notif_test_action">Invia notifica di test (tra 5s)</string>
     <string name="settings_notif_test_sending">Invio test…</string>
     <string name="settings_notif_test_scheduled">Test programmato tra 5s: ora puoi chiudere l’app o bloccare lo schermo.</string>

@@ -198,6 +198,7 @@ fun NotificationSettingsCard(viewModel: NotificationSettingsViewModel = hiltView
                 }
             }
             BackgroundStartGuide(mode)
+            CallPermissionsGuide()
 
             HorizontalDivider(Modifier.padding(vertical = 12.dp))
 
@@ -274,6 +275,31 @@ private fun BackgroundStartGuide(mode: PushMode) {
     )
     OutlinedButton(onClick = { BackgroundStart.openSettings(context) }, modifier = Modifier.padding(top = 4.dp)) {
         Text(stringResource(R.string.settings_notif_autostart_open))
+    }
+}
+
+@Composable
+private fun CallPermissionsGuide() {
+    val context = LocalContext.current
+    val vendor = remember { BackgroundStart.currentVendor() }
+    val canFullScreen = remember { BackgroundStart.canUseFullScreenIntent(context) }
+    if (!BackgroundStart.shouldGuideCallPermissions(vendor, canFullScreen)) return
+    Spacer(Modifier.height(8.dp))
+    Text(
+        stringResource(R.string.settings_notif_calls_bg_title),
+        style = MaterialTheme.typography.bodyMedium,
+        fontWeight = FontWeight.Medium,
+    )
+    Text(
+        stringResource(R.string.settings_notif_calls_bg_desc),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    OutlinedButton(
+        onClick = { BackgroundStart.openCallPermissions(context) },
+        modifier = Modifier.padding(top = 4.dp),
+    ) {
+        Text(stringResource(R.string.settings_notif_calls_bg_open))
     }
 }
 

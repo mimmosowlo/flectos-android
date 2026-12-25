@@ -2,6 +2,7 @@ package com.flectos.data.push
 
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
+import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
@@ -51,6 +52,68 @@ object BackgroundStart {
     fun shouldGuide(mode: PushMode, vendor: Vendor, lastExitWasForceStop: Boolean): Boolean {
         if (mode != PushMode.GOOGLE && mode != PushMode.UNIFIED_PUSH) return false
         return lastExitWasForceStop || vendor != Vendor.OTHER
+    }
+
+    /** Guida ai permessi di chiamata (schermo intero / pop-up in background / lock screen). */
+    fun shouldGuideCallPermissions(vendor: Vendor, canUseFullScreenIntent: Boolean): Boolean =
+        vendor == Vendor.XIAOMI || !canUseFullScreenIntent
+
+    /** True se i full-screen intent sono concessi (sempre true prima di Android 14). */
+    fun canUseFullScreenIntent(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            return context.getSystemService(NotificationManager::class.java)?.canUseFullScreenIntent() != false
+        }
+        return true
+    }
+
+    /** Intent per la pagina "Altre autorizzazioni" su MIUI/HyperOS (Xiaomi, Redmi, POCO). */
+    fun xiaomiPermissionsIntent(packageName: String): Intent =
+        Intent("miui.intent.action.APP_PERM_EDITOR")
+            .setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity")
+            .putExtra("extra_pkgname", packageName)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    /** Apre la schermata dei permessi per le chiamate a schermo chiuso (FSI o MIUI). */
+    fun openCallPermissions(context: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && !canUseFullScreenIntent(context)) {
+            try {
+                context.startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                        Uri.fromParts("package", context.packageName, null),
+                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+                return
+            } catch (_: ActivityNotFoundException) {
+                // Ripiega sui permessi OEM o sulla scheda app.
+            } catch (_: SecurityException) {
+                // Idem.
+            }
+        }
+        if (currentVendor() == Vendor.XIAOMI) {
+            val intents = listOf(
+                xiaomiPermissionsIntent(context.packageName),
+                Intent("miui.intent.action.APP_PERM_EDITOR")
+                    .putExtra("extra_pkgname", context.packageName)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+            for (intent in intents) {
+                try {
+                    context.startActivity(intent)
+                    return
+                } catch (_: ActivityNotFoundException) {
+                    // Non presente su questa versione MIUI/HyperOS: prova il prossimo.
+                } catch (_: SecurityException) {
+                    // Non esportato: idem.
+                }
+            }
+        }
+        runCatching {
+            context.startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }.onFailure { Log.w(TAG, "scheda app non apribile: ${it.message}") }
     }
 
     /**

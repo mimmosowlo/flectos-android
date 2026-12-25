@@ -4,7 +4,9 @@ import android.content.Context
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import com.flectos.data.calls.CallRinger
 import com.flectos.data.local.BackgroundDbOpener
+import com.flectos.data.local.CallSettingsRepository
 import com.flectos.data.notifications.AppStateTracker
 import com.flectos.data.notifications.CallNotifier
 import com.flectos.data.notifications.NotificationHelper
@@ -82,6 +84,8 @@ class PushWakeHandler @Inject constructor(
     private val dbOpener: BackgroundDbOpener,
     private val notificationHelper: NotificationHelper,
     private val callNotifier: CallNotifier,
+    private val callRinger: CallRinger,
+    private val callSettings: CallSettingsRepository,
     private val callManager: CallManager,
     private val relaySession: RelaySession,
     private val wsClient: NostrWebSocketClient,
@@ -95,48 +99,63 @@ class PushWakeHandler @Inject constructor(
         if (settings.mode.value == PushMode.OFF) return
         // App aperta: i relay sono gia' collegati, la UI ha gia' tutto.
         if (appState.isForeground) return
+        if (isCall && !callSettings.current().callsEnabled) return
 
         if (!dbOpener.openIfAllowed()) {
             Log.d(TAG, "sveglia con database chiuso (isCall=$isCall): notifica di risveglio")
-            if (isCall) callNotifier.showLockedIncomingCall() else notificationHelper.showWakeNotification()
+            if (isCall) triggerLockedIncomingFallback("db_locked") else notificationHelper.showWakeNotification()
             return
         }
 
         if (isCall) {
             relaySession.wakeForPush()
-            if (!NostrWebSocketService.wake(context, isCall = true)) {
-                waitForCallInPlace()
-            }
+            val fgsStarted = NostrWebSocketService.wake(context, isCall = true)
+            waitForCallInPlace(fgsStarted)
             return
         }
 
         syncMessageInPlace()
     }
 
+    private fun triggerLockedIncomingFallback(reason: String) {
+        wsClient.logRelay("call-wake", "call wake $reason -> fallback ring")
+        callNotifier.showLockedIncomingCall()
+        callRinger.startIncoming(
+            maxDurationMs = CallRinger.LOCKED_FALLBACK_MAX_RING_MS,
+            isLockedFallback = true,
+        )
+    }
+
     /**
-     * Se Android 14-16 nega l'avvio del foreground service dataSync sulla
-     * sveglia di chiamata, tiene acceso il processore con un breve wake-lock
-     * dentro la finestra del servizio push finche' il 21059 non arriva
-     * (innescando CallCoordinator -> squillo) o scade il timeout.
+     * Tiene acceso il processore con un breve wake-lock dentro la finestra del
+     * servizio push anche quando `startForegroundService()` sembra essere partito
+     * (su Android 14-16 `startForeground()` puo' fallire dopo, e su MIUI la CPU
+     * puo' andare in sospensione prima che arrivino WebSocket + AUTH + 21059).
      */
-    private suspend fun waitForCallInPlace() {
+    private suspend fun waitForCallInPlace(fgsStarted: Boolean) {
         val wakeLock = runCatching {
             context.getSystemService(PowerManager::class.java)
                 ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "flectos:push_call_wake")
-                ?.apply { acquire(PushWakePolicy.MAX_SYNC_MS + 3_000L) }
+                ?.apply {
+                    setReferenceCounted(false)
+                    acquire(CALL_WAKE_SYNC_MS + 3_000L)
+                }
         }.getOrNull()
+        wsClient.logRelay("call-wake", "call wake start fgsStarted=$fgsStarted")
         try {
             val startMs = SystemClock.elapsedRealtime()
-            while (SystemClock.elapsedRealtime() - startMs < PushWakePolicy.MAX_SYNC_MS) {
+            while (SystemClock.elapsedRealtime() - startMs < CALL_WAKE_SYNC_MS) {
                 if (appState.isForeground) return
                 val st = callManager.state.value.status
                 if (st != CallSession.State.IDLE && st != CallSession.State.ENDED) {
-                    Log.d(TAG, "chiamata in arrivo agganciata senza FGS in ${SystemClock.elapsedRealtime() - startMs}ms")
+                    val elapsed = SystemClock.elapsedRealtime() - startMs
+                    Log.d(TAG, "chiamata in arrivo agganciata in ${elapsed}ms (fgsStarted=$fgsStarted)")
+                    wsClient.logRelay("call-wake", "call latched in ${elapsed}ms")
                     return
                 }
                 delay(POLL_STEP_MS)
             }
-            callNotifier.showLockedIncomingCall()
+            triggerLockedIncomingFallback("timeout_${CALL_WAKE_SYNC_MS}ms")
         } finally {
             runCatching { if (wakeLock?.isHeld == true) wakeLock.release() }
         }
@@ -223,5 +242,6 @@ class PushWakeHandler @Inject constructor(
     private companion object {
         const val TAG = "PushWake"
         const val POLL_STEP_MS = 250L
+        const val CALL_WAKE_SYNC_MS = 15_000L
     }
 }

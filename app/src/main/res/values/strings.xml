@@ -1106,6 +1106,9 @@
     <string name="settings_notif_autostart_stopped">The last time Flectos was closed, Android stopped it completely: until you reopen it, notifications cannot arrive.</string>
     <string name="settings_notif_autostart_desc">On this phone, swiping Flectos away from recent apps can stop it completely, and then notifications no longer arrive. Allow auto-start (or background activity) for Flectos. If the setting is not on the next screen, look under “Battery usage”.</string>
     <string name="settings_notif_autostart_open">Open settings</string>
+    <string name="settings_notif_calls_bg_title">Incoming call screen &amp; ring</string>
+    <string name="settings_notif_calls_bg_desc">If calls arrive like silent messages when Flectos is closed, allow “Show on Lock screen”, “Display pop-up windows while running in the background” (or Full-screen notifications), and set battery saver to unrestricted.</string>
+    <string name="settings_notif_calls_bg_open">Open call permissions</string>
     <string name="settings_notif_test_action">Send test notification (in 5s)</string>
     <string name="settings_notif_test_sending">Scheduling test…</string>
     <string name="settings_notif_test_scheduled">Test scheduled in 5s: you can close the app or lock the screen now.</string>
