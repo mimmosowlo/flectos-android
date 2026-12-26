@@ -1,0 +1,1 @@
+- Chiamate in arrivo più affidabili ad app chiusa (suoneria e vibrazione in background su MIUI/HyperOS, notifica CallStyle e guida ai permessi chiamata).

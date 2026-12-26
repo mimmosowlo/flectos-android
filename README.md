@@ -153,6 +153,13 @@ Install and keep Flectos updated directly from GitHub — no app store needed.
 
 Future updates will appear automatically inside Obtainium.
 
+**F-Droid / Droid-ify (FOSS repository)**  
+Install and update the `foss` flavor (zero Google Play Services, same signing key as GitHub releases) from the official personal F-Droid repository:
+
+- Repository URL: `https://flectos.com/fdroid/repo`
+- SHA-256 Fingerprint: `A569 2CA2 6F82 F468 9CDF F74B 80DB 8D3D 47D9 B534 9306 A2B4 FBB3 06EE 3C0E FBE9`
+- QR code & one-tap deep link: [flectos.com/#/beta](https://flectos.com/#/beta)
+
 **Verify what you downloaded (optional)**  
 Every release ships `SHA256SUMS` and `SHA256SUMS.sigstore.json`. The checksum
 tells you the file is intact; the signature tells you the checksum was produced
@@ -188,6 +195,13 @@ bisogno di uno store.
 4. Tocca **Add** — Obtainium scarica l'ultima release e installa l'app.
 
 Gli aggiornamenti futuri appariranno automaticamente dentro Obtainium.
+
+**F-Droid / Droid-ify (repository FOSS)**  
+Installa e aggiorna la variante `foss` (zero Google Play Services, stessa chiave di firma delle release GitHub) dal repository F-Droid personale ufficiale:
+
+- URL repository: `https://flectos.com/fdroid/repo`
+- Impronta SHA-256: `A569 2CA2 6F82 F468 9CDF F74B 80DB 8D3D 47D9 B534 9306 A2B4 FBB3 06EE 3C0E FBE9`
+- QR code e link diretto: [flectos.com/#/beta](https://flectos.com/#/beta)
 
 **Verifica di ciò che hai scaricato (facoltativa)**  
 Ogni release pubblica `SHA256SUMS` e `SHA256SUMS.sigstore.json`. Il checksum dice

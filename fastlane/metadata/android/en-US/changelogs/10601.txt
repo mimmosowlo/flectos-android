@@ -1,0 +1,1 @@
+- More reliable incoming calls when the app is closed (background ringtone and vibration on MIUI/HyperOS, CallStyle notification, and call permissions guide).

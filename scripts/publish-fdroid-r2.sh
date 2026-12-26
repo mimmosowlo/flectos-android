@@ -101,7 +101,7 @@ icons_re = re.compile(
     r"^icons(?:-(?:120|160|240|320|480|640))?/[a-zA-Z0-9][a-zA-Z0-9._-]{0,120}\.(?:png|jpe?g|webp)$"
 )
 graphic_re = re.compile(
-    r"^com\.flectos\.app/[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})?(?:/(?:phoneScreenshots|sevenInchScreenshots|tenInchScreenshots|tvScreenshots|wearScreenshots|featureGraphic|promoGraphic|tvBanner))?/[a-zA-Z0-9][a-zA-Z0-9._-]{0,120}\.(?:png|jpe?g|webp)$"
+    r"^com\.flectos\.app/[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})?(?:/(?:phoneScreenshots|sevenInchScreenshots|tenInchScreenshots|tvScreenshots|wearScreenshots|featureGraphic|promoGraphic|tvBanner))?/[a-zA-Z0-9][a-zA-Z0-9._=-]{0,120}\.(?:png|jpe?g|webp)$"
 )
 
 def allowed(rel: str) -> bool:
