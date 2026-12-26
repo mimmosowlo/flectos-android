@@ -61,7 +61,10 @@ Web/PWA companion: [flectos.com](https://flectos.com)
   Encrypted Backup v2 (messages, groups, keys, and call history) with guided
   restore. Background notifications via **UnifiedPush** (all flavors, zero
   Google dependencies on FOSS builds) or **FCM** (Play builds), plus an
-  optional dedicated inbox relay.
+  optional dedicated inbox relay. Supports **Android Auto** messaging
+  notifications (voice readout, voice reply, and mark as read via
+  `NotificationCompat.MessagingStyle`, respecting notification privacy
+  settings).
 - **Encrypted local storage**  
   Messages are stored on-device in a SQLCipher database, and the key is held by
   the Android Keystore. That protects the FILE at rest — a stolen or powered-off
@@ -112,7 +115,10 @@ Web/PWA companion: [flectos.com](https://flectos.com)
   Backup v2 cifrato (messaggi, gruppi, chiavi e storico chiamate) con
   ripristino guidato. Notifiche in background via **UnifiedPush** (tutte le
   varianti, zero dipendenze Google nelle build FOSS) oppure **FCM** (build
-  Play), più relay inbox opzionale.
+  Play), più relay inbox opzionale. Supporta le notifiche messaggi su
+  **Android Auto** (lettura vocale, risposta vocale e segna come letto via
+  `NotificationCompat.MessagingStyle`, nel rispetto delle impostazioni di
+  privacy).
 - **Archiviazione locale cifrata**  
   I messaggi sono salvati sul dispositivo in un database SQLCipher con chiave
   custodita nel Keystore Android. Questo protegge il FILE a riposo — un
@@ -311,6 +317,9 @@ Build one of the four distribution flavors:
 | `foss` | UnifiedPush | No | No |
 | `directPlay` | FCM + UnifiedPush | Yes | Yes |
 | `directFoss` | UnifiedPush | No | Yes |
+
+> **Android Auto note / Nota Android Auto:** All four flavors include only a passive XML manifest descriptor (`com.google.android.gms.car.application` pointing to `@xml/automotive_app_desc` with `<uses name="notification" />`) for messaging notifications, with zero Google Play Services SDKs or proprietary libraries in `foss` and `directFoss`. When installing from F-Droid or direct APKs (outside Google Play), enable *Unknown sources* in Android Auto developer settings.  
+> Tutte e quattro le varianti includono solo un metadato XML passivo nel manifest (`com.google.android.gms.car.application` verso `@xml/automotive_app_desc` con `<uses name="notification" />`) per le notifiche dei messaggi, senza alcun SDK o libreria Google Play Services in `foss` e `directFoss`. Per installazioni fuori da Google Play (F-Droid o APK diretti), abilita *Origini sconosciute* nelle impostazioni sviluppatore di Android Auto.
 
 ---
 

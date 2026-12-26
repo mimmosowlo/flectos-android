@@ -2,7 +2,6 @@ package com.flectos.ui.settings
 
 import com.flectos.util.svuotaCacheDecifrata
 import android.app.Activity
-import android.app.NotificationManager
 import android.content.Context
 import androidx.biometric.BiometricManager
 import androidx.lifecycle.ViewModel
@@ -80,6 +79,7 @@ class SettingsViewModel @Inject constructor(
     private val accountDataRepository: com.flectos.data.repository.AccountDataRepository,
     private val passkeyManager: PasskeyManager,
     private val databaseHolder: com.flectos.data.local.DatabaseHolder,
+    private val notificationHelper: com.flectos.data.notifications.NotificationHelper,
 ) : ViewModel() {
 
     val canEnrollPasskey: Boolean
@@ -135,7 +135,7 @@ class SettingsViewModel @Inject constructor(
             // cache sono in chiaro su disco e appartengono all'identità che si
             // lascia, e le notifiche già mostrate parlano delle sue chat.
             withContext(Dispatchers.IO) { svuotaCacheDecifrata(context) }
-            (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancelAll()
+            notificationHelper.clearAll()
             if (accountsRepository.activate(pubkeyHex)) onSwitched()
         }
     }
@@ -686,8 +686,7 @@ class SettingsViewModel @Inject constructor(
 
             com.flectos.ui.navigation.IncomingShare.clearAll()
             NostrWebSocketService.stop(context)
-            (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
-                .cancelAll()
+            notificationHelper.clearAll()
             // Riavvio pulito del processo (come switchAccount e onLockLogout): distrugge
             // tutti i repository @Singleton e i vecchi DAO legati al DB appena chiuso,
             // garantendo che il login successivo (Passkey / nsec / Amber / NIP-46) parta

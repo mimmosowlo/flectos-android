@@ -11,6 +11,7 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.Person
 import androidx.core.app.RemoteInput
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -20,6 +21,7 @@ import com.flectos.data.local.RelayRepository
 import com.flectos.data.push.NotificationContent
 import com.flectos.data.push.PushSettings
 import com.flectos.domain.crypto.KeyManager
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.absoluteValue
 
@@ -59,12 +61,27 @@ class NotificationHelper internal constructor(
         // si apre sulla lista conversazioni invece di una chat vuota.
         const val AMBER_PENDING_ID = "amber_pending"
         private const val GROUP_KEY_MESSAGES = "com.flectos.MESSAGES"
+        private const val MAX_HISTORY_PER_CONVERSATION = 8
         private val PUBKEY_REGEX = Regex("^[0-9a-f]{64}$")
         private val GROUP_ID_REGEX = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
         fun isValidPubkey(id: String): Boolean = PUBKEY_REGEX.matches(id)
         fun isValidGroupId(id: String): Boolean = GROUP_ID_REGEX.matches(id)
     }
+
+    private data class CachedNotifMessage(
+        val text: String,
+        val timestampMs: Long,
+        val senderName: String,
+        val senderKey: String?,
+    )
+
+    private data class CachedConversation(
+        val level: NotificationContent,
+        val messages: List<CachedNotifMessage>,
+    )
+
+    private val conversationHistory = ConcurrentHashMap<String, CachedConversation>()
 
     private val manager = context.getSystemService(NotificationManager::class.java)
     private val accentColor: Int get() = context.getColor(R.color.notification_accent)
@@ -161,6 +178,10 @@ class NotificationHelper internal constructor(
         body: String = context.getString(R.string.notif_new_message),
         preview: String? = null,
         attachment: Boolean = false,
+        isGroup: Boolean = isValidGroupId(conversationId),
+        messageSenderName: String? = null,
+        messageSenderKey: String? = null,
+        timestampMs: Long = System.currentTimeMillis(),
     ) {
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
         val activePubkey = keyManager?.getPublicKeyHex()
@@ -168,14 +189,49 @@ class NotificationHelper internal constructor(
             return
         }
 
+        val notification = buildMessageNotification(
+            conversationId = conversationId,
+            senderName = senderName,
+            body = body,
+            preview = preview,
+            attachment = attachment,
+            isGroup = isGroup,
+            messageSenderName = messageSenderName,
+            messageSenderKey = messageSenderKey,
+            timestampMs = timestampMs,
+        )
+
+        // Tag = conversationId → una notifica per conversazione (le nuove sostituiscono).
+        manager.notify(conversationId, conversationId.hashCode().absoluteValue, notification)
+        _messageNotificationCount.incrementAndGet()
+        updateMessageSummary()
+    }
+
+    internal fun buildMessageNotification(
+        conversationId: String,
+        senderName: String,
+        body: String = context.getString(R.string.notif_new_message),
+        preview: String? = null,
+        attachment: Boolean = false,
+        isGroup: Boolean = isValidGroupId(conversationId),
+        messageSenderName: String? = null,
+        messageSenderKey: String? = null,
+        timestampMs: Long = System.currentTimeMillis(),
+        canUseQuickActions: Boolean = databaseHolder?.isReady() == true,
+        canReply: Boolean = keyManager?.isExternalSignerLogin() != true,
+    ): Notification {
+        val level = pushSettings.content.value
+        val appName = context.getString(R.string.app_name)
+        val genericBody = context.getString(R.string.notif_new_message)
+
         // Un gruppo senza nome (invito arrivato senza `&name=`) arriva qui con la
         // stringa vuota: un titolo vuoto in una notifica e' peggio di un titolo
         // generico, perche' non si capisce nemmeno da cosa arriva.
         val shown = notificationText(
-            pushSettings.content.value, senderName, body,
+            level, senderName, body,
             preview = if (attachment) context.getString(R.string.notif_preview_attachment) else preview,
-            appName = context.getString(R.string.app_name),
-            genericBody = context.getString(R.string.notif_new_message),
+            appName = appName,
+            genericBody = genericBody,
         )
         val builder = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
             .setContentTitle(shown.first)
@@ -189,32 +245,86 @@ class NotificationHelper internal constructor(
             // alcune ROM/launcher questa flag è ignorata se non impostata sul builder.
             .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setGroup(GROUP_KEY_MESSAGES)
+            .setWhen(timestampMs)
+            .setShowWhen(true)
             .setContentIntent(openAppIntent(conversationId))
+
+        val isRealConversation = isValidPubkey(conversationId) || isValidGroupId(conversationId)
+        if (isRealConversation) {
+            val entrySenderName = when {
+                level == NotificationContent.NOTHING -> appName
+                isGroup -> (messageSenderName ?: senderName).ifBlank { appName }
+                else -> shown.first
+            }
+            val entrySenderKey = if (level == NotificationContent.NOTHING) {
+                null
+            } else {
+                messageSenderKey ?: conversationId
+            }
+            val entry = CachedNotifMessage(
+                text = shown.second,
+                timestampMs = timestampMs,
+                senderName = entrySenderName,
+                senderKey = entrySenderKey,
+            )
+            val updated = conversationHistory.compute(conversationId) { _, prev ->
+                if (level == NotificationContent.NAME_AND_TEXT && prev != null && prev.level == level) {
+                    CachedConversation(level, (prev.messages + entry).takeLast(MAX_HISTORY_PER_CONVERSATION))
+                } else {
+                    CachedConversation(level, listOf(entry))
+                }
+            }!!
+            val me = Person.Builder()
+                .setName(context.getString(R.string.chat_you))
+                .setKey("self")
+                .build()
+            val messagingStyle = NotificationCompat.MessagingStyle(me)
+            if (level != NotificationContent.NOTHING && isGroup) {
+                messagingStyle.setConversationTitle(shown.first)
+                messagingStyle.setGroupConversation(true)
+            } else {
+                messagingStyle.setGroupConversation(false)
+            }
+            for (m in updated.messages) {
+                val senderPerson = Person.Builder()
+                    .setName(m.senderName)
+                    .apply {
+                        if (m.senderKey != null) {
+                            setKey(m.senderKey)
+                            setImportant(true)
+                        }
+                    }
+                    .build()
+                messagingStyle.addMessage(m.text, m.timestampMs, senderPerson)
+            }
+            builder.setStyle(messagingStyle)
+        }
 
         // Azioni rapide ("Rispondi" + "Segna come letto") solo su conversazioni reali
         // (DM/gruppo) e solo quando il DB non è bloccato dalla biometria.
         // Con signer esterno (Amber) omettiamo Rispondi: firmare in background
         // richiederebbe l'apertura interattiva di Amber.
-        if (databaseHolder?.isReady() == true && (isValidPubkey(conversationId) || isValidGroupId(conversationId))) {
-            if (keyManager?.isExternalSignerLogin() != true) {
+        if (canUseQuickActions && isRealConversation) {
+            if (canReply) {
                 val remoteInput = RemoteInput.Builder(NotificationActionReceiver.KEY_TEXT_REPLY)
                     .setLabel(context.getString(R.string.notif_action_reply_hint))
                     .build()
                 builder.addAction(
                     NotificationCompat.Action.Builder(
-                        0,
+                        R.drawable.ic_notification,
                         context.getString(R.string.notif_action_reply),
                         replyIntent(conversationId),
                     )
                         .addRemoteInput(remoteInput)
                         .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
                         .setShowsUserInterface(false)
+                        .setAllowGeneratedReplies(false)
                         .build()
                 )
             }
             builder.addAction(
                 NotificationCompat.Action.Builder(
-                    0,
+                    R.drawable.ic_notification,
                     context.getString(R.string.notif_action_mark_read),
                     markAsReadIntent(conversationId),
                 )
@@ -224,12 +334,7 @@ class NotificationHelper internal constructor(
             )
         }
 
-        val notification = builder.build()
-
-        // Tag = conversationId → una notifica per conversazione (le nuove sostituiscono).
-        manager.notify(conversationId, conversationId.hashCode().absoluteValue, notification)
-        _messageNotificationCount.incrementAndGet()
-        updateMessageSummary()
+        return builder.build()
     }
 
     /**
@@ -255,8 +360,20 @@ class NotificationHelper internal constructor(
 
     /** Cancella la notifica di una specifica conversazione e aggiorna il riepilogo. */
     fun cancelMessageNotification(conversationId: String) {
+        conversationHistory.remove(conversationId)
         manager.cancel(conversationId, conversationId.hashCode().absoluteValue)
         updateMessageSummary()
+    }
+
+    /** Svuota la cronologia in memoria usata da MessagingStyle (es. cambio privacy). */
+    fun clearHistory() {
+        conversationHistory.clear()
+    }
+
+    /** Svuota la cronologia in memoria e cancella tutte le notifiche attive. */
+    fun clearAll() {
+        conversationHistory.clear()
+        manager.cancelAll()
     }
 
     /** Rimuove l'eventuale notifica generica di sveglia quando l'utente apre l'app. */

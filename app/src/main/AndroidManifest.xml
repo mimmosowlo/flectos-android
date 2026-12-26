@@ -75,6 +75,13 @@
             android:name="asset_statements"
             android:resource="@string/asset_statements" />
 
+        <!-- Android Auto (notifiche messaggi): solo metadato XML passivo, nessuna
+             dipendenza o libreria Google Play Services. Consente lettura vocale,
+             risposta vocale (RemoteInput) e segna come letto su Android Auto. -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+
         <!--
           Il contenitore di metadati di appcompat per la lingua per-app.
 

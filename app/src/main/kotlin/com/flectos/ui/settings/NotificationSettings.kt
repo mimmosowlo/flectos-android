@@ -70,6 +70,7 @@ class NotificationSettingsViewModel @Inject constructor(
     private val settings: PushSettings,
     private val controller: PushController,
     private val batteryOptimizationMonitor: BatteryOptimizationMonitor,
+    private val notificationHelper: com.flectos.data.notifications.NotificationHelper,
     biometricRepository: BiometricRepository,
 ) : ViewModel() {
     val mode: StateFlow<PushMode> = settings.mode
@@ -118,7 +119,12 @@ class NotificationSettingsViewModel @Inject constructor(
         }
     }
 
-    fun setContent(v: NotificationContent) = settings.setContent(v)
+    fun setContent(v: NotificationContent) {
+        settings.setContent(v)
+        if (v != NotificationContent.NAME_AND_TEXT) {
+            notificationHelper.clearHistory()
+        }
+    }
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
@@ -272,6 +278,12 @@ fun NotificationSettingsCard(viewModel: NotificationSettingsViewModel = hiltView
             Spacer(Modifier.height(6.dp))
             Text(
                 stringResource(R.string.settings_notif_lockscreen),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                stringResource(R.string.settings_notif_android_auto_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

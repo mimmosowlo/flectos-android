@@ -82,6 +82,8 @@ class GroupRepository @Inject constructor(
     private val replaceableSync: ReplaceableSyncStore,
     private val rosterUpdates: GroupRosterUpdates,
     private val outboxDao: com.flectos.data.local.OutboxDao,
+    private val profileDao: com.flectos.data.local.ProfileDao,
+    private val contactDao: com.flectos.data.local.ContactDao,
 ) {
 
     /**
@@ -296,7 +298,16 @@ class GroupRepository @Inject constructor(
         } else if (appState.shouldNotify(groupId)) {
             groupDao.incrementUnread(groupId)
             val groupName = groupDao.getGroupById(groupId)?.name ?: groupId
-            notificationHelper.showMessageNotification(groupId, groupName, preview = content, attachment = file != null)
+            val memberName = resolveMemberDisplayName(senderPubkey)
+            notificationHelper.showMessageNotification(
+                conversationId = groupId,
+                senderName = groupName,
+                preview = content,
+                attachment = file != null,
+                isGroup = true,
+                messageSenderName = memberName,
+                messageSenderKey = senderPubkey,
+            )
         }
     }
 
@@ -429,7 +440,16 @@ class GroupRepository @Inject constructor(
             }
         } else if (appState.shouldNotify(groupId)) {
             groupDao.incrementUnread(groupId)
-            notificationHelper.showMessageNotification(groupId, group.name, preview = parsed.text, attachment = parsed.url != null)
+            val memberName = resolveMemberDisplayName(event.pubkey)
+            notificationHelper.showMessageNotification(
+                conversationId = groupId,
+                senderName = group.name,
+                preview = parsed.text,
+                attachment = parsed.url != null,
+                isGroup = true,
+                messageSenderName = memberName,
+                messageSenderKey = event.pubkey,
+            )
         }
     }
 
@@ -1660,6 +1680,12 @@ class GroupRepository @Inject constructor(
     }
 
     // ── Helper privati ───────────────────────────────────────────────────────────
+
+    private suspend fun resolveMemberDisplayName(pubkeyHex: String): String {
+        val nickname = runCatching { contactDao.getContactOnce(pubkeyHex)?.nickname }.getOrNull()
+        val profile = runCatching { profileDao.getProfileOnce(pubkeyHex) }.getOrNull()
+        return com.flectos.domain.DisplayNameResolver.resolve(nickname, profile, pubkeyHex)
+    }
 
     private suspend fun distributeGroupKey(
         groupId: String,
