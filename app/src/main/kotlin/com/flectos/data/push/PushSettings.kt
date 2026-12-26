@@ -3,6 +3,8 @@ package com.flectos.data.push
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
+import com.flectos.BuildConfig
+import com.flectos.data.repository.AccountsRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -51,15 +53,28 @@ data class PushRegistration(val pubkey: String, val endpoint: String, val finger
  * receiver, dove non c'e' una coroutine. Non contengono segreti.
  */
 @Singleton
-class PushSettings internal constructor(private val prefs: SharedPreferences) {
+class PushSettings internal constructor(
+    private val prefs: SharedPreferences,
+    private val hasFcm: Boolean = BuildConfig.HAS_FCM,
+) {
 
-    @Inject constructor(@ApplicationContext context: Context) : this(prefsOf(context))
+    @Inject constructor(@ApplicationContext context: Context) : this(prefsOf(context), BuildConfig.HAS_FCM)
 
     private val _mode = MutableStateFlow(readMode())
     val mode: StateFlow<PushMode> = _mode.asStateFlow()
 
     private val _content = MutableStateFlow(readContent())
     val content: StateFlow<NotificationContent> = _content.asStateFlow()
+
+    private val _onboardingPromptCompleted = MutableStateFlow(
+        prefs.getBoolean(KEY_ONBOARDING_PROMPT_DONE, false)
+    )
+    val onboardingPromptCompleted: StateFlow<Boolean> = _onboardingPromptCompleted.asStateFlow()
+
+    private val _batteryBannerDismissed = MutableStateFlow(
+        prefs.getBoolean(KEY_BATTERY_BANNER_DISMISSED, false)
+    )
+    val batteryBannerDismissed: StateFlow<Boolean> = _batteryBannerDismissed.asStateFlow()
 
     fun setMode(v: PushMode) {
         prefs.edit().putString(KEY_MODE, v.name).apply()
@@ -69,6 +84,25 @@ class PushSettings internal constructor(private val prefs: SharedPreferences) {
     fun setContent(v: NotificationContent) {
         prefs.edit().putString(KEY_CONTENT, v.name).apply()
         _content.value = v
+    }
+
+    fun markOnboardingPromptCompleted() {
+        prefs.edit().putBoolean(KEY_ONBOARDING_PROMPT_DONE, true).apply()
+        _onboardingPromptCompleted.value = true
+    }
+
+    fun setBatteryBannerDismissed(dismissed: Boolean) {
+        prefs.edit().putBoolean(KEY_BATTERY_BANNER_DISMISSED, dismissed).apply()
+        _batteryBannerDismissed.value = dismissed
+    }
+
+    val pendingMigrationCleanupFrom: PushMode?
+        get() = prefs.getString(KEY_PENDING_MIGRATION_CLEANUP_FROM, null)?.let { raw ->
+            PushMode.entries.firstOrNull { it.name == raw }
+        }
+
+    fun clearPendingMigrationCleanup() {
+        prefs.edit().remove(KEY_PENDING_MIGRATION_CLEANUP_FROM).apply()
     }
 
     var unifiedPushEndpoint: UnifiedPushEndpoint?
@@ -99,7 +133,7 @@ class PushSettings internal constructor(private val prefs: SharedPreferences) {
             }.commit() // commit: dopo il logout il processo puo' morire subito
         }
 
-    private fun readMode(): PushMode = parseMode(prefs.getString(KEY_MODE, null))
+    private fun readMode(): PushMode = parseMode(prefs.getString(KEY_MODE, null), hasFcm)
     private fun readContent(): NotificationContent =
         NotificationContent.entries.firstOrNull { it.name == prefs.getString(KEY_CONTENT, null) } ?: NotificationContent.NAME_ONLY
 
@@ -113,13 +147,80 @@ class PushSettings internal constructor(private val prefs: SharedPreferences) {
         private const val KEY_REG_PUBKEY = "reg_pubkey"
         private const val KEY_REG_ENDPOINT = "reg_endpoint"
         private const val KEY_REG_FINGERPRINT = "reg_fingerprint"
+        internal const val KEY_MIGRATION_VERSION = "notif_migration_version"
+        internal const val KEY_ONBOARDING_PROMPT_DONE = "notif_onboarding_prompt_done"
+        internal const val KEY_BATTERY_BANNER_DISMISSED = "battery_banner_dismissed"
+        internal const val KEY_PENDING_MIGRATION_CLEANUP_FROM = "notif_migration_cleanup_from"
+        internal const val LEGACY_KEYS_PREFS = "flectos_keys_v2"
+        internal const val LEGACY_KEY_PUBLIC = "public_key_hex"
+        internal const val LEGACY_UI_PREFS = "flectos_ui"
+        internal const val LEGACY_BATTERY_OPT_ASKED = "battery_opt_asked"
 
         private fun prefsOf(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
-        /** Un valore sconosciuto (versione futura, file rovinato) torna al comportamento di sempre. */
-        internal fun parseMode(raw: String?): PushMode = PushMode.entries.firstOrNull { it.name == raw } ?: PushMode.DIRECT
+        fun defaultMode(hasFcm: Boolean = BuildConfig.HAS_FCM): PushMode =
+            NotificationDefaultsPolicy.defaultModeFor(hasFcm)
+
+        /** Un valore sconosciuto o non supportato dal flavor torna al default del flavor. */
+        internal fun parseMode(raw: String?, hasFcm: Boolean = BuildConfig.HAS_FCM): PushMode =
+            NotificationDefaultsPolicy.parseMode(raw, hasFcm)
 
         /** Lettura sincrona per chi non ha l'iniezione (metodi statici, receiver). */
-        fun modeOf(context: Context): PushMode = parseMode(prefsOf(context).getString(KEY_MODE, null))
+        fun modeOf(context: Context): PushMode =
+            parseMode(prefsOf(context).getString(KEY_MODE, null), BuildConfig.HAS_FCM)
+
+        /**
+         * Esegue in modo sincrono e atomico la migrazione una tantum verso la modalita'
+         * predefinita del flavor, distinguendo nuove installazioni da upgrade senza
+         * accedere al Keystore.
+         */
+        @SuppressLint("ApplySharedPref")
+        fun migrateIfNeeded(
+            context: Context,
+            hasFcm: Boolean = BuildConfig.HAS_FCM,
+        ): NotificationDefaultsPolicy.MigrationDecision {
+            val pushPrefs = prefsOf(context)
+            val currentVersion = pushPrefs.getInt(KEY_MIGRATION_VERSION, 0)
+            val storedRawMode = pushPrefs.getString(KEY_MODE, null)
+            val hasExistingPushPrefs = pushPrefs.contains(KEY_MODE) ||
+                pushPrefs.contains(KEY_CONTENT) ||
+                pushPrefs.contains(KEY_UP_URL) ||
+                pushPrefs.contains(KEY_REG_PUBKEY)
+            val hasExistingKeys = context
+                .getSharedPreferences(LEGACY_KEYS_PREFS, Context.MODE_PRIVATE)
+                .contains(LEGACY_KEY_PUBLIC)
+            val hasExistingBatteryPromptPref = context
+                .getSharedPreferences(LEGACY_UI_PREFS, Context.MODE_PRIVATE)
+                .contains(LEGACY_BATTERY_OPT_ASKED)
+            val hasExistingDatabase = context
+                .getDatabasePath(AccountsRepository.LEGACY_DB_NAME)
+                .exists()
+
+            val decision = NotificationDefaultsPolicy.decideMigration(
+                currentMigrationVersion = currentVersion,
+                hasFcm = hasFcm,
+                storedRawMode = storedRawMode,
+                hasExistingPushPrefs = hasExistingPushPrefs,
+                hasExistingKeys = hasExistingKeys,
+                hasExistingBatteryPromptPref = hasExistingBatteryPromptPref,
+                hasExistingDatabase = hasExistingDatabase,
+            )
+            if (decision.shouldRun) {
+                val editor = pushPrefs.edit()
+                    .putString(KEY_MODE, decision.targetMode.name)
+                    .putInt(KEY_MIGRATION_VERSION, NotificationDefaultsPolicy.CURRENT_MIGRATION_VERSION)
+                    .putBoolean(KEY_ONBOARDING_PROMPT_DONE, decision.markOnboardingPromptCompleted)
+                if (decision.resetBatteryBannerDismissed) {
+                    editor.putBoolean(KEY_BATTERY_BANNER_DISMISSED, false)
+                }
+                if (decision.cleanupPreviousMode != null) {
+                    editor.putString(KEY_PENDING_MIGRATION_CLEANUP_FROM, decision.cleanupPreviousMode.name)
+                } else {
+                    editor.remove(KEY_PENDING_MIGRATION_CLEANUP_FROM)
+                }
+                editor.commit()
+            }
+            return decision
+        }
     }
 }

@@ -25,6 +25,7 @@ class FlectosApp : Application(), SingletonImageLoader.Factory {
         // PRIMA di super.onCreate(): l'inizializzazione di Hilt può essa stessa
         // crashare, e in quel caso vogliamo comunque lo stack trace.
         CrashLog.install(this)
+        com.flectos.data.push.PushSettings.migrateIfNeeded(this)
         super.onCreate()
         // Dopo super: l'iniezione dei campi avviene lì dentro.
         wsClient.attachLogStore(com.flectos.data.remote.RelayLogStore(this))

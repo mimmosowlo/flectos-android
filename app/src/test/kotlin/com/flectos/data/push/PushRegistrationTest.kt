@@ -63,10 +63,19 @@ class PushRegistrationTest {
         assertTrue(out.all { it.startsWith("wss://") })
     }
 
-    @Test fun `modalita sconosciuta o assente - resta la connessione diretta di sempre`() {
-        assertEquals(PushMode.DIRECT, PushSettings.parseMode(null))
-        assertEquals(PushMode.DIRECT, PushSettings.parseMode("FUTURA"))
-        assertEquals(PushMode.GOOGLE, PushSettings.parseMode("GOOGLE"))
+    @Test fun `modalita sconosciuta o assente - segue il default del flavor`() {
+        assertEquals(PushMode.DIRECT, PushSettings.parseMode(null, hasFcm = false))
+        assertEquals(PushMode.DIRECT, PushSettings.parseMode("FUTURA", hasFcm = false))
+        assertEquals(PushMode.DIRECT, PushSettings.parseMode("GOOGLE", hasFcm = false))
+        assertEquals(PushMode.GOOGLE, PushSettings.parseMode(null, hasFcm = true))
+        assertEquals(PushMode.GOOGLE, PushSettings.parseMode("FUTURA", hasFcm = true))
+        assertEquals(PushMode.GOOGLE, PushSettings.parseMode("GOOGLE", hasFcm = true))
+        assertEquals(PushMode.OFF, PushSettings.parseMode("OFF", hasFcm = true))
+        assertEquals(PushMode.UNIFIED_PUSH, PushSettings.parseMode("UNIFIED_PUSH", hasFcm = false))
+        assertEquals(
+            if (com.flectos.BuildConfig.HAS_FCM) PushMode.GOOGLE else PushMode.DIRECT,
+            PushSettings.defaultMode(),
+        )
         assertTrue(PushMode.DIRECT.keepsServiceRunning)
         assertFalse(PushMode.GOOGLE.keepsServiceRunning)
         assertFalse(PushMode.UNIFIED_PUSH.keepsServiceRunning)

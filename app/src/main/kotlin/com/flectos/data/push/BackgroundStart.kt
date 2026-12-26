@@ -30,6 +30,8 @@ object BackgroundStart {
 
     enum class Vendor { OPPO_FAMILY, XIAOMI, HUAWEI, VIVO, OTHER }
 
+    enum class DirectOem { XIAOMI, SAMSUNG, OPPO_FAMILY, HUAWEI, VIVO, OTHER }
+
     /** Il produttore, da Build.MANUFACTURER (o BRAND per i sotto-marchi). */
     fun vendorOf(manufacturer: String, brand: String = ""): Vendor {
         val m = "${manufacturer.lowercase()} ${brand.lowercase()}"
@@ -42,7 +44,63 @@ object BackgroundStart {
         }
     }
 
+    fun directOemOf(manufacturer: String, brand: String = ""): DirectOem {
+        val m = "${manufacturer.lowercase()} ${brand.lowercase()}"
+        return when {
+            listOf("xiaomi", "redmi", "poco").any { it in m } -> DirectOem.XIAOMI
+            "samsung" in m -> DirectOem.SAMSUNG
+            listOf("oppo", "realme", "oneplus").any { it in m } -> DirectOem.OPPO_FAMILY
+            listOf("huawei", "honor").any { it in m } -> DirectOem.HUAWEI
+            listOf("vivo", "iqoo").any { it in m } -> DirectOem.VIVO
+            else -> DirectOem.OTHER
+        }
+    }
+
     fun currentVendor(): Vendor = vendorOf(Build.MANUFACTURER ?: "", Build.BRAND ?: "")
+
+    fun currentDirectOem(): DirectOem = directOemOf(Build.MANUFACTURER ?: "", Build.BRAND ?: "")
+
+    fun shouldShowDirectOemWarning(mode: PushMode, oem: DirectOem): Boolean =
+        mode == PushMode.DIRECT && oem != DirectOem.OTHER
+
+    fun openDirectOemSettings(context: Context) {
+        when (currentDirectOem()) {
+            DirectOem.XIAOMI, DirectOem.OPPO_FAMILY, DirectOem.HUAWEI, DirectOem.VIVO -> {
+                openSettings(context)
+            }
+            DirectOem.SAMSUNG -> {
+                val intent = Intent()
+                    .setComponent(
+                        ComponentName(
+                            "com.samsung.android.lool",
+                            "com.samsung.android.sm.battery.ui.BatteryActivity",
+                        )
+                    )
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                try {
+                    context.startActivity(intent)
+                    return
+                } catch (_: ActivityNotFoundException) {
+                    // Fallback to app details settings.
+                } catch (_: SecurityException) {
+                    // Fallback to app details settings.
+                }
+                openAppDetailsSettings(context)
+            }
+            DirectOem.OTHER -> openAppDetailsSettings(context)
+        }
+    }
+
+    private fun openAppDetailsSettings(context: Context) {
+        runCatching {
+            context.startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", context.packageName, null),
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }.onFailure { Log.w(TAG, "Unable to open app details settings: ${it.message}") }
+    }
 
     /**
      * Va mostrata la guida? Solo se la consegna dipende da una sveglia push e

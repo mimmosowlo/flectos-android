@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -21,10 +22,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -33,11 +39,17 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewModelScope
 import com.flectos.R
 import com.flectos.data.local.BiometricRepository
 import com.flectos.data.push.BackgroundStart
+import com.flectos.data.push.BatteryBannerPolicy
+import com.flectos.data.push.BatteryOptimizationHelper
+import com.flectos.data.push.BatteryOptimizationMonitor
 import com.flectos.data.push.NotificationContent
 import com.flectos.data.push.PushController
 import com.flectos.data.push.PushMode
@@ -57,13 +69,18 @@ import javax.inject.Inject
 class NotificationSettingsViewModel @Inject constructor(
     private val settings: PushSettings,
     private val controller: PushController,
+    private val batteryOptimizationMonitor: BatteryOptimizationMonitor,
     biometricRepository: BiometricRepository,
 ) : ViewModel() {
     val mode: StateFlow<PushMode> = settings.mode
     val content: StateFlow<NotificationContent> = settings.content
     val googleAvailable: Boolean = controller.googleAvailable
+    val isIgnoringBatteryOptimizations: StateFlow<Boolean> = batteryOptimizationMonitor.isIgnoring
+    val canRequestDirectBatteryExemption: Boolean = BatteryOptimizationHelper.canRequestDirectExemption()
     val biometricEnabled: StateFlow<Boolean> = biometricRepository.isEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    fun refreshBatteryOptimization() = batteryOptimizationMonitor.refresh()
 
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
@@ -123,8 +140,22 @@ fun NotificationSettingsCard(viewModel: NotificationSettingsViewModel = hiltView
     val result by viewModel.result.collectAsState()
     val testBusy by viewModel.testBusy.collectAsState()
     val testResult by viewModel.testResult.collectAsState()
-    val activity = LocalContext.current.findActivity()
+    val isIgnoringBatteryOptimizations by viewModel.isIgnoringBatteryOptimizations.collectAsState()
+    val context = LocalContext.current
+    val activity = context.findActivity()
+    val lifecycleOwner = LocalLifecycleOwner.current
     val hasDistributor = viewModel.hasDistributor()
+    var showManualDirectBatteryDialog by rememberSaveable { mutableStateOf(false) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshBatteryOptimization()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -154,7 +185,14 @@ fun NotificationSettingsCard(viewModel: NotificationSettingsViewModel = hiltView
                     stringResource(R.string.settings_notif_direct),
                     stringResource(R.string.settings_notif_direct_desc),
                     selected = mode == PushMode.DIRECT, enabled = !busy,
-                ) { viewModel.setMode(PushMode.DIRECT, activity) }
+                ) {
+                    val switchingToDirect = mode != PushMode.DIRECT
+                    viewModel.refreshBatteryOptimization()
+                    viewModel.setMode(PushMode.DIRECT, activity)
+                    if (switchingToDirect && !viewModel.isIgnoringBatteryOptimizations.value) {
+                        showManualDirectBatteryDialog = true
+                    }
+                }
                 ChoiceRow(
                     stringResource(R.string.settings_notif_off),
                     stringResource(R.string.settings_notif_off_desc),
@@ -197,6 +235,12 @@ fun NotificationSettingsCard(viewModel: NotificationSettingsViewModel = hiltView
                     null -> Unit
                 }
             }
+            DirectBatteryOptimizationGuide(
+                mode = mode,
+                isIgnoringBatteryOptimizations = isIgnoringBatteryOptimizations,
+                canRequestDirectExemption = viewModel.canRequestDirectBatteryExemption,
+            )
+            DirectOemBackgroundGuide(mode)
             BackgroundStartGuide(mode)
             CallPermissionsGuide()
 
@@ -240,6 +284,107 @@ fun NotificationSettingsCard(viewModel: NotificationSettingsViewModel = hiltView
                 )
             }
         }
+    }
+
+    if (showManualDirectBatteryDialog) {
+        val canDirect = viewModel.canRequestDirectBatteryExemption
+        AlertDialog(
+            onDismissRequest = { showManualDirectBatteryDialog = false },
+            title = { Text(stringResource(R.string.notif_battery_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        if (canDirect) R.string.notif_battery_message
+                        else R.string.notif_battery_message_play_settings
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showManualDirectBatteryDialog = false
+                    BatteryOptimizationHelper.openExemptionFlow(context)
+                }) {
+                    Text(
+                        stringResource(
+                            if (canDirect) R.string.notif_battery_enable_action
+                            else R.string.settings_notif_battery_open_settings
+                        )
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showManualDirectBatteryDialog = false }) {
+                    Text(stringResource(R.string.common_not_now))
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun DirectBatteryOptimizationGuide(
+    mode: PushMode,
+    isIgnoringBatteryOptimizations: Boolean,
+    canRequestDirectExemption: Boolean,
+) {
+    if (!BatteryBannerPolicy.shouldShowInNotificationSettings(mode, isIgnoringBatteryOptimizations)) return
+    val context = LocalContext.current
+    Spacer(Modifier.height(8.dp))
+    Text(
+        stringResource(R.string.settings_notif_battery_title),
+        style = MaterialTheme.typography.bodyMedium,
+        fontWeight = FontWeight.Medium,
+    )
+    Text(
+        stringResource(
+            if (canRequestDirectExemption) R.string.settings_notif_battery_desc_direct
+            else R.string.settings_notif_battery_desc_play
+        ),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    OutlinedButton(
+        onClick = { BatteryOptimizationHelper.openExemptionFlow(context) },
+        modifier = Modifier.padding(top = 4.dp),
+    ) {
+        Text(
+            stringResource(
+                if (canRequestDirectExemption) R.string.notif_battery_enable_action
+                else R.string.settings_notif_battery_open_settings
+            )
+        )
+    }
+}
+
+@Composable
+private fun DirectOemBackgroundGuide(mode: PushMode) {
+    val context = LocalContext.current
+    val oem = remember { BackgroundStart.currentDirectOem() }
+    if (!BackgroundStart.shouldShowDirectOemWarning(mode, oem)) return
+    val descRes = when (oem) {
+        BackgroundStart.DirectOem.XIAOMI -> R.string.settings_notif_direct_oem_xiaomi
+        BackgroundStart.DirectOem.SAMSUNG -> R.string.settings_notif_direct_oem_samsung
+        BackgroundStart.DirectOem.OPPO_FAMILY -> R.string.settings_notif_direct_oem_oppo
+        BackgroundStart.DirectOem.HUAWEI -> R.string.settings_notif_direct_oem_huawei
+        BackgroundStart.DirectOem.VIVO -> R.string.settings_notif_direct_oem_vivo
+        BackgroundStart.DirectOem.OTHER -> return
+    }
+    Spacer(Modifier.height(8.dp))
+    Text(
+        stringResource(R.string.settings_notif_direct_oem_title),
+        style = MaterialTheme.typography.bodyMedium,
+        fontWeight = FontWeight.Medium,
+    )
+    Text(
+        stringResource(descRes),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    OutlinedButton(
+        onClick = { BackgroundStart.openDirectOemSettings(context) },
+        modifier = Modifier.padding(top = 4.dp),
+    ) {
+        Text(stringResource(R.string.settings_notif_autostart_open))
     }
 }
 

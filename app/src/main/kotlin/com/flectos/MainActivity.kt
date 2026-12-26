@@ -13,8 +13,6 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.PowerManager
-import android.provider.Settings
 import android.util.Log
 import android.view.WindowManager
 import androidx.appcompat.app.AppCompatActivity
@@ -76,6 +74,7 @@ class MainActivity : AppCompatActivity() {
     @Inject lateinit var biometricRepository: BiometricRepository
     @Inject lateinit var biometricKeyManager: BiometricKeyManager
     @Inject lateinit var pushController: com.flectos.data.push.PushController
+    @Inject lateinit var batteryOptimizationMonitor: com.flectos.data.push.BatteryOptimizationMonitor
     @Inject lateinit var notificationHelper: NotificationHelper
     @Inject lateinit var callNotifier: com.flectos.data.notifications.CallNotifier
     @Inject lateinit var callRinger: com.flectos.data.calls.CallRinger
@@ -348,7 +347,6 @@ class MainActivity : AppCompatActivity() {
     val openChat: StateFlow<String?> = _openChat
     fun consumeOpenChat() { _openChat.value = null }
 
-    private lateinit var notifPermLauncher: ActivityResultLauncher<String>
     /** Permessi per accettare una chiamata dalla notifica. Vedi handleCallAccept. */
     private lateinit var callPermLauncher: ActivityResultLauncher<Array<String>>
 
@@ -384,10 +382,6 @@ class MainActivity : AppCompatActivity() {
                 )
             }
         }
-
-        notifPermLauncher = registerForActivityResult(
-            ActivityResultContracts.RequestPermission()
-        ) { }
 
         callPermLauncher = registerForActivityResult(
             ActivityResultContracts.RequestMultiplePermissions()
@@ -494,13 +488,10 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        requestNotificationPermissionIfNeeded()
-
         // Il Service viene avviato solo se il DB è già pronto (no biometrica).
         // Con biometrica attiva, il Service parte in onBiometricUnlocked().
         if (keyManager.hasKeys() && databaseHolder.isReady()) {
             startRelays()
-            requestIgnoreBatteryOptimizationsIfNeeded()
         }
         // Notifiche push: riallinea il server alla modalita' scelta e
         // all'identita' attiva. Non serve il database, solo la chiave.
@@ -756,6 +747,9 @@ class MainActivity : AppCompatActivity() {
         // Durante una chiamata sopra il blocco (D2), `isKeyguardLocked` resta true
         // anche con `hasFocus == true`, quindi il velo nero sotto la chiamata resta.
         aggiornaTelefonoBloccato()
+        if (hasFocus) {
+            batteryOptimizationMonitor.refresh()
+        }
         if (hasFocus && !_telefonoBloccato.value) {
             chiudiCronometroBlocco()
         }
@@ -764,6 +758,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         appState.isForeground = true
+        batteryOptimizationMonitor.refresh()
         aggiornaTelefonoBloccato()
         window.decorView.post { aggiornaTelefonoBloccato() }
         // Auto-backup on app open (scelta utente, default ON): se l'ultimo backup
@@ -863,47 +858,6 @@ class MainActivity : AppCompatActivity() {
         val isGroupId = chat.matches(Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"))
         if (!isPubkey && !isGroupId) return
         _openChat.value = chat
-    }
-
-    private fun requestNotificationPermissionIfNeeded() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val granted = ContextCompat.checkSelfPermission(
-                this, Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
-    }
-
-    /**
-     * Chiede l'esenzione dall'ottimizzazione batteria SOLO dopo il login e SOLO
-     * quando serve davvero: modalita' DIRECT attiva su dispositivi/varianti senza
-     * sveglie Google FCM (e mai nel flavor `play`, dove il permesso non e' dichiarato
-     * per rispetto delle policy Play Store).
-     */
-    private fun requestIgnoreBatteryOptimizationsIfNeeded() {
-        if (BuildConfig.FLAVOR == "play") return
-        if (!pushController.keepsServiceRunning) return
-        if (pushController.googleAvailable) return
-        val pm = getSystemService(PowerManager::class.java)
-        if (pm.isIgnoringBatteryOptimizations(packageName)) return
-        val prefs = getSharedPreferences("flectos_ui", MODE_PRIVATE)
-        if (prefs.getBoolean("battery_opt_asked", false)) return
-        android.app.AlertDialog.Builder(this)
-            .setTitle(getString(R.string.notif_battery_title))
-            .setMessage(getString(R.string.notif_battery_message))
-            .setPositiveButton(getString(R.string.common_continue)) { _, _ ->
-                prefs.edit().putBoolean("battery_opt_asked", true).apply()
-                try {
-                    startActivity(Intent(
-                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                        Uri.parse("package:$packageName")
-                    ))
-                } catch (_: Exception) { }
-            }
-            .setNegativeButton(getString(R.string.common_not_now)) { _, _ ->
-                prefs.edit().putBoolean("battery_opt_asked", true).apply()
-            }
-            .show()
     }
 
     private fun dispatchToAmber(req: AmberSignerRequest) {

@@ -919,8 +919,20 @@
     <string name="call_error_signal_not_delivered">Signal not delivered: %1$s</string>
     <!-- ── Batteria in background (dialogo di sistema) ───────────────────── -->
     <string name="notif_battery_title">Receiving messages in the background</string>
-    <string name="notif_battery_message">To receive messages even when the app is in the background, Flectos must be exempt from battery optimisation.\n\nOn the next screen, select “Do not optimise” to guarantee continuous delivery.</string>
-    <string name="common_continue">Continue</string>
+    <string name="notif_battery_message">Direct notifications work without Google services, so Flectos needs to be exempt from battery optimization to keep receiving messages in the background.</string>
+    <string name="notif_battery_message_play_settings">Direct notifications keep a background connection active. Open battery optimization settings and set Flectos to Unrestricted so Android does not stop it.</string>
+    <string name="notif_battery_enable_action">Enable</string>
+    <string name="conv_battery_banner_text">Disable battery optimization for reliable direct notifications.</string>
+    <string name="settings_notif_battery_title">Battery optimization active</string>
+    <string name="settings_notif_battery_desc_direct">Android may stop the direct connection in the background. Exempt Flectos from battery optimization to receive messages reliably.</string>
+    <string name="settings_notif_battery_desc_play">Android may stop the direct connection in the background. Open system battery optimization settings and set Flectos to Unrestricted.</string>
+    <string name="settings_notif_battery_open_settings">Open battery settings</string>
+    <string name="settings_notif_direct_oem_title">Background restrictions on this device</string>
+    <string name="settings_notif_direct_oem_xiaomi">On Xiaomi, Redmi and POCO (MIUI/HyperOS), also enable Auto-start for Flectos and set Battery saver to “No restrictions” so the direct connection is not killed.</string>
+    <string name="settings_notif_direct_oem_samsung">On Samsung devices (One UI), set Battery to “Unrestricted” and make sure Flectos is not listed under “Sleeping” or “Deep sleeping apps”.</string>
+    <string name="settings_notif_direct_oem_oppo">On OPPO, Realme and OnePlus devices, enable “Allow background activity” and “Allow auto-launch” for Flectos so the direct connection stays active.</string>
+    <string name="settings_notif_direct_oem_huawei">On Huawei and Honor devices, open App launch for Flectos, switch to manual management, and allow Auto-launch, Secondary launch and Run in background.</string>
+    <string name="settings_notif_direct_oem_vivo">On vivo and iQOO devices, allow Autostart and high background power consumption for Flectos so the system does not close the direct connection.</string>
     <string name="common_not_now">Not now</string>
     <string name="clip_label_invite">Invite link</string>
     <string name="clip_label_relay_log">Relay log</string>

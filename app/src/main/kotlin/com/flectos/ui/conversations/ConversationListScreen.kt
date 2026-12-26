@@ -1,5 +1,21 @@
 package com.flectos.ui.conversations
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.filled.BatteryAlert
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.flectos.BuildConfig
+import com.flectos.data.push.BatteryBannerPolicy
+import com.flectos.data.push.BatteryOptimizationHelper
+import com.flectos.data.push.OnboardingNotificationPromptPolicy
+import com.flectos.data.push.OnboardingPromptAction
 import com.flectos.ui.navigation.IncomingContact
 import com.flectos.ui.navigation.IncomingShare
 import com.flectos.ui.contacts.QrScanDialog
@@ -127,6 +143,78 @@ fun ConversationListScreen(
     val backupRestoreFailed by viewModel.backupRestoreFailed.collectAsState()
     val isConnectingRelays by viewModel.isConnectingRelays.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
+    val pushMode by viewModel.pushMode.collectAsState()
+    val isIgnoringBatteryOptimizations by viewModel.isIgnoringBatteryOptimizations.collectAsState()
+    val batteryBannerDismissed by viewModel.batteryBannerDismissed.collectAsState()
+    val onboardingPromptCompleted by viewModel.onboardingPromptCompleted.collectAsState()
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var onboardingPromptStarted by rememberSaveable { mutableStateOf(false) }
+    var showOnboardingBatteryDialog by rememberSaveable { mutableStateOf(false) }
+
+    val notifPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        viewModel.refreshBatteryOptimization()
+        val next = OnboardingNotificationPromptPolicy.nextAction(
+            onboardingPromptCompleted = false,
+            sdkInt = Build.VERSION.SDK_INT,
+            hasPostNotificationsPermission = granted,
+            postNotificationsRequestedThisFlow = true,
+            mode = viewModel.pushMode.value,
+            hasFcm = BuildConfig.HAS_FCM,
+            isIgnoringBatteryOptimizations = viewModel.isIgnoringBatteryOptimizations.value,
+        )
+        viewModel.markOnboardingPromptCompleted()
+        if (next == OnboardingPromptAction.REQUEST_BATTERY_OPTIMIZATION) {
+            showOnboardingBatteryDialog = true
+        }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshBatteryOptimization()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(onboardingPromptCompleted) {
+        if (!onboardingPromptCompleted && !onboardingPromptStarted) {
+            onboardingPromptStarted = true
+            viewModel.refreshBatteryOptimization()
+            val hasNotifPerm = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS,
+                ) == PackageManager.PERMISSION_GRANTED
+            when (
+                OnboardingNotificationPromptPolicy.nextAction(
+                    onboardingPromptCompleted = false,
+                    sdkInt = Build.VERSION.SDK_INT,
+                    hasPostNotificationsPermission = hasNotifPerm,
+                    postNotificationsRequestedThisFlow = false,
+                    mode = viewModel.pushMode.value,
+                    hasFcm = BuildConfig.HAS_FCM,
+                    isIgnoringBatteryOptimizations = viewModel.isIgnoringBatteryOptimizations.value,
+                )
+            ) {
+                OnboardingPromptAction.REQUEST_POST_NOTIFICATIONS -> {
+                    notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+                OnboardingPromptAction.REQUEST_BATTERY_OPTIMIZATION -> {
+                    viewModel.markOnboardingPromptCompleted()
+                    showOnboardingBatteryDialog = true
+                }
+                OnboardingPromptAction.NONE -> {
+                    viewModel.markOnboardingPromptCompleted()
+                }
+            }
+        }
+    }
+
     val myPubkey = viewModel.myPubkey
     val savedMessagesTitle = stringResource(R.string.saved_messages_title)
     var showNewChatDialog by remember { mutableStateOf(false) }
@@ -374,6 +462,19 @@ fun ConversationListScreen(
                             .padding(vertical = 4.dp),
                     )
                 }
+            }
+            if (!searchActive &&
+                BatteryBannerPolicy.shouldShowInChatList(
+                    mode = pushMode,
+                    isIgnoringBatteryOptimizations = isIgnoringBatteryOptimizations,
+                    dismissed = batteryBannerDismissed,
+                    onboardingDialogVisible = showOnboardingBatteryDialog,
+                )
+            ) {
+                BatteryOptimizationBanner(
+                    onEnable = { BatteryOptimizationHelper.openExemptionFlow(context) },
+                    onDismiss = { viewModel.dismissBatteryBanner() },
+                )
             }
             if (!searchActive && (conversations.isNotEmpty() || groups.isNotEmpty())) {
                 Row(
@@ -756,6 +857,27 @@ fun ConversationListScreen(
         }
         }
         }
+    }
+
+    if (showOnboardingBatteryDialog) {
+        AlertDialog(
+            onDismissRequest = { showOnboardingBatteryDialog = false },
+            title = { Text(stringResource(R.string.notif_battery_title)) },
+            text = { Text(stringResource(R.string.notif_battery_message)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showOnboardingBatteryDialog = false
+                    BatteryOptimizationHelper.openExemptionFlow(context)
+                }) {
+                    Text(stringResource(R.string.notif_battery_enable_action))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showOnboardingBatteryDialog = false }) {
+                    Text(stringResource(R.string.common_not_now))
+                }
+            },
+        )
     }
 
     actionMenuChatPubkey?.let { pubkey ->
@@ -2424,5 +2546,56 @@ private fun MessageRequestsBannerRow(
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSecondaryContainer,
         )
+    }
+}
+
+@Composable
+private fun BatteryOptimizationBanner(
+    onEnable: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, top = 4.dp, end = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Default.BatteryAlert,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = stringResource(R.string.conv_battery_banner_text),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onEnable) {
+                Text(stringResource(R.string.notif_battery_enable_action))
+            }
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.size(36.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = stringResource(R.string.common_close),
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
     }
 }

@@ -856,8 +856,20 @@
     <string name="call_error_signal_not_delivered">Segnale non recapitato: %1$s</string>
     <!-- ── Batteria in background (dialogo di sistema) ───────────────────── -->
     <string name="notif_battery_title">Ricezione messaggi in background</string>
-    <string name="notif_battery_message">Per ricevere i messaggi anche quando l’app è in background, Flectos deve essere esente dall’ottimizzazione batteria.\n\nNella schermata successiva, seleziona “Non ottimizzare” per garantire la ricezione continua.</string>
-    <string name="common_continue">Continua</string>
+    <string name="notif_battery_message">Le notifiche dirette funzionano senza i servizi Google: escludi Flectos dall’ottimizzazione batteria per continuare a ricevere i messaggi in background.</string>
+    <string name="notif_battery_message_play_settings">Le notifiche dirette mantengono attiva una connessione in background. Apri le impostazioni di ottimizzazione batteria e imposta Flectos su «Senza restrizioni» per evitare che Android la interrompa.</string>
+    <string name="notif_battery_enable_action">Attiva</string>
+    <string name="conv_battery_banner_text">Disattiva l’ottimizzazione batteria per notifiche dirette affidabili.</string>
+    <string name="settings_notif_battery_title">Ottimizzazione batteria attiva</string>
+    <string name="settings_notif_battery_desc_direct">Android può interrompere la connessione diretta in background. Escludi Flectos dall’ottimizzazione batteria per ricevere i messaggi in modo affidabile.</string>
+    <string name="settings_notif_battery_desc_play">Android può interrompere la connessione diretta in background. Apri le impostazioni batteria di sistema e imposta Flectos su «Senza restrizioni».</string>
+    <string name="settings_notif_battery_open_settings">Apri impostazioni batteria</string>
+    <string name="settings_notif_direct_oem_title">Restrizioni in background su questo dispositivo</string>
+    <string name="settings_notif_direct_oem_xiaomi">Su Xiaomi, Redmi e POCO (MIUI/HyperOS), attiva anche «Avvio automatico» per Flectos e imposta il risparmio energetico su «Nessuna restrizione» per evitare che la connessione diretta venga chiusa.</string>
+    <string name="settings_notif_direct_oem_samsung">Su dispositivi Samsung (One UI), imposta la batteria su «Senza restrizioni» e assicurati che Flectos non sia tra le «App in sospensione» o in «Sospensione avanzata».</string>
+    <string name="settings_notif_direct_oem_oppo">Su dispositivi OPPO, Realme e OnePlus, attiva «Consenti attività in background» e «Consenti avvio automatico» per Flectos affinché la connessione diretta resti attiva.</string>
+    <string name="settings_notif_direct_oem_huawei">Su dispositivi Huawei e Honor, apri «Avvio app» per Flectos, imposta la gestione manuale e consenti avvio automatico, avvio secondario ed esecuzione in background.</string>
+    <string name="settings_notif_direct_oem_vivo">Su dispositivi vivo e iQOO, consenti l’avvio automatico e l’esecuzione in background per Flectos affinché il sistema non chiuda la connessione diretta.</string>
     <string name="common_not_now">Non ora</string>
     <string name="clip_label_invite">Link di invito</string>
     <string name="clip_label_relay_log">Registro dei relay</string>

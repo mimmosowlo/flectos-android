@@ -64,4 +64,28 @@ class BackgroundStartTest {
         assertEquals("miui.intent.action.APP_PERM_EDITOR", intent.action)
         assertEquals("com.flectos.app", intent.getStringExtra("extra_pkgname"))
     }
+
+    @Test
+    fun `directOemOf classifica anche Samsung e i sotto-marchi`() {
+        assertEquals(BackgroundStart.DirectOem.XIAOMI, BackgroundStart.directOemOf("Xiaomi", "Redmi"))
+        assertEquals(BackgroundStart.DirectOem.XIAOMI, BackgroundStart.directOemOf("unknown", "POCO"))
+        assertEquals(BackgroundStart.DirectOem.SAMSUNG, BackgroundStart.directOemOf("samsung"))
+        assertEquals(BackgroundStart.DirectOem.OPPO_FAMILY, BackgroundStart.directOemOf("OPPO"))
+        assertEquals(BackgroundStart.DirectOem.OPPO_FAMILY, BackgroundStart.directOemOf("realme"))
+        assertEquals(BackgroundStart.DirectOem.OPPO_FAMILY, BackgroundStart.directOemOf("OnePlus"))
+        assertEquals(BackgroundStart.DirectOem.HUAWEI, BackgroundStart.directOemOf("HONOR"))
+        assertEquals(BackgroundStart.DirectOem.VIVO, BackgroundStart.directOemOf("vivo", "iQOO"))
+        assertEquals(BackgroundStart.DirectOem.OTHER, BackgroundStart.directOemOf("Google", "google"))
+    }
+
+    @Test
+    fun `avviso OEM per DIRECT compare solo in modalita DIRECT e sui produttori noti`() {
+        assertTrue(BackgroundStart.shouldShowDirectOemWarning(PushMode.DIRECT, BackgroundStart.DirectOem.XIAOMI))
+        assertTrue(BackgroundStart.shouldShowDirectOemWarning(PushMode.DIRECT, BackgroundStart.DirectOem.SAMSUNG))
+        assertTrue(BackgroundStart.shouldShowDirectOemWarning(PushMode.DIRECT, BackgroundStart.DirectOem.OPPO_FAMILY))
+        assertFalse(BackgroundStart.shouldShowDirectOemWarning(PushMode.DIRECT, BackgroundStart.DirectOem.OTHER))
+        assertFalse(BackgroundStart.shouldShowDirectOemWarning(PushMode.GOOGLE, BackgroundStart.DirectOem.SAMSUNG))
+        assertFalse(BackgroundStart.shouldShowDirectOemWarning(PushMode.UNIFIED_PUSH, BackgroundStart.DirectOem.XIAOMI))
+        assertFalse(BackgroundStart.shouldShowDirectOemWarning(PushMode.OFF, BackgroundStart.DirectOem.OPPO_FAMILY))
+    }
 }

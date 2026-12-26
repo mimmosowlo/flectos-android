@@ -69,7 +69,18 @@ class ConversationViewModel @Inject constructor(
     private val blockRepository: com.flectos.data.repository.BlockRepository,
     private val draftRepository: com.flectos.data.repository.DraftRepository,
     private val callHistoryDao: com.flectos.data.local.CallHistoryDao,
+    private val pushSettings: com.flectos.data.push.PushSettings,
+    private val batteryOptimizationMonitor: com.flectos.data.push.BatteryOptimizationMonitor,
 ) : ViewModel() {
+
+    val pushMode: StateFlow<com.flectos.data.push.PushMode> = pushSettings.mode
+    val isIgnoringBatteryOptimizations: StateFlow<Boolean> = batteryOptimizationMonitor.isIgnoring
+    val batteryBannerDismissed: StateFlow<Boolean> = pushSettings.batteryBannerDismissed
+    val onboardingPromptCompleted: StateFlow<Boolean> = pushSettings.onboardingPromptCompleted
+
+    fun refreshBatteryOptimization() = batteryOptimizationMonitor.refresh()
+    fun dismissBatteryBanner() = pushSettings.setBatteryBannerDismissed(true)
+    fun markOnboardingPromptCompleted() = pushSettings.markOnboardingPromptCompleted()
 
     private val _conversations = MutableStateFlow<List<ConversationItem>>(emptyList())
     val conversations: StateFlow<List<ConversationItem>> = _conversations
