@@ -1,0 +1,2 @@
+- Android Auto support for messaging notifications (voice readout, voice reply, and mark as read, respecting notification privacy settings).
+- Flavor-specific notification defaults (Google on Play/directPlay, Direct on FOSS/directFoss) with one-time migration, battery banner, and OEM guidance.

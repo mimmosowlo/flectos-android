@@ -1,0 +1,2 @@
+- Compatibilità Android Auto per le notifiche dei messaggi (lettura vocale, risposta vocale e segna come letto, nel rispetto delle impostazioni privacy).
+- Modalità notifiche predefinite per variante (Google su Play/directPlay, diretta su FOSS/directFoss) con migrazione automatica, banner batteria e guida OEM.

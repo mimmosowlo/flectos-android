@@ -15,9 +15,9 @@ Repo: https://github.com/mimmosowlo/flectos-android.git
 Binaries: https://github.com/mimmosowlo/flectos-android/releases/download/v%v/flectos-v%v-foss.apk
 
 Builds:
-  - versionName: 0.1.6.a
-    versionCode: 10601
-    commit: v0.1.6.a
+  - versionName: 0.1.6.b
+    versionCode: 10602
+    commit: v0.1.6.b
     subdir: app
     gradle:
       - foss
@@ -33,6 +33,8 @@ Builds:
 # - Flavor `foss` contains zero Google Play Services / Firebase dependencies (UnifiedPush only).
 # - `dependenciesInfo { includeInApk = false; includeInBundle = false }` is enabled in app/build.gradle.kts.
 # - `app/build.gradle.kts` skips applying `com.google.gms.google-services` on FOSS-only Gradle tasks.
+# - `com.google.android.gms.car.application` (`@xml/automotive_app_desc`) is passive XML metadata
+#   for Android Auto messaging notifications (`<uses name="notification" />`), with zero proprietary Google SDKs.
 # - Prebuilt native libraries pinned via SHA-256 in gradle/verification-metadata.xml:
 #   io.github.webrtc-sdk:android and net.zetetic:sqlcipher-android.
 # - Verify `prebuild` sed lines on the first real `fdroid build` run (especially if root build.gradle.kts changes).
@@ -40,5 +42,5 @@ Builds:
 AutoUpdateMode: Version
 UpdateCheckMode: Tags
 UpdateCheckData: '^v[0-9]+\.[0-9]+\.[0-9]+\.[a-z]$'
-CurrentVersion: 0.1.6.a
-CurrentVersionCode: 10601
+CurrentVersion: 0.1.6.b
+CurrentVersionCode: 10602
