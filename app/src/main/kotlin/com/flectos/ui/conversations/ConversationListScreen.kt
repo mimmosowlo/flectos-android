@@ -472,6 +472,7 @@ fun ConversationListScreen(
                 )
             ) {
                 BatteryOptimizationBanner(
+                    canRequestDirectExemption = BatteryOptimizationHelper.canRequestDirectExemption(),
                     onEnable = { BatteryOptimizationHelper.openExemptionFlow(context) },
                     onDismiss = { viewModel.dismissBatteryBanner() },
                 )
@@ -2551,6 +2552,7 @@ private fun MessageRequestsBannerRow(
 
 @Composable
 private fun BatteryOptimizationBanner(
+    canRequestDirectExemption: Boolean,
     onEnable: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -2583,7 +2585,12 @@ private fun BatteryOptimizationBanner(
                 modifier = Modifier.weight(1f),
             )
             TextButton(onClick = onEnable) {
-                Text(stringResource(R.string.notif_battery_enable_action))
+                Text(
+                    stringResource(
+                        if (canRequestDirectExemption) R.string.notif_battery_enable_action
+                        else R.string.nav_settings
+                    )
+                )
             }
             IconButton(
                 onClick = onDismiss,

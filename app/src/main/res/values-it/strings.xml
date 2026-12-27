@@ -858,7 +858,7 @@
     <string name="notif_battery_title">Ricezione messaggi in background</string>
     <string name="notif_battery_message">Le notifiche dirette funzionano senza i servizi Google: escludi Flectos dall’ottimizzazione batteria per continuare a ricevere i messaggi in background.</string>
     <string name="notif_battery_message_play_settings">Le notifiche dirette mantengono attiva una connessione in background. Apri le impostazioni di ottimizzazione batteria e imposta Flectos su «Senza restrizioni» per evitare che Android la interrompa.</string>
-    <string name="notif_battery_enable_action">Attiva</string>
+    <string name="notif_battery_enable_action">Consenti</string>
     <string name="conv_battery_banner_text">Disattiva l’ottimizzazione batteria per notifiche dirette affidabili.</string>
     <string name="settings_notif_battery_title">Ottimizzazione batteria attiva</string>
     <string name="settings_notif_battery_desc_direct">Android può interrompere la connessione diretta in background. Escludi Flectos dall’ottimizzazione batteria per ricevere i messaggi in modo affidabile.</string>
