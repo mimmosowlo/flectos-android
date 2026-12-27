@@ -59,4 +59,20 @@ class PublicRelayUrlTest {
         val pub = arrayOf(InetAddress.getByName("1.1.1.1"))
         assertTrue(PublicRelayUrl.resolvesToPublicIp("wss://relay.example") { pub })
     }
+
+    @Test
+    fun `PublicIpDns rifiuta host locali e IP privati ma consente IP pubblici`() {
+        val blocked = listOf("localhost", "relay.localhost", "nas.local", "127.0.0.1", "192.168.1.10", "::1")
+        for (host in blocked) {
+            val threw = try {
+                PublicIpDns.lookup(host)
+                false
+            } catch (_: java.net.UnknownHostException) {
+                true
+            }
+            assertTrue("PublicIpDns doveva rifiutare $host", threw)
+        }
+        val allowed = PublicIpDns.lookup("1.1.1.1")
+        assertTrue(allowed.isNotEmpty() && allowed.all { PublicRelayUrl.isPublicAddress(it) })
+    }
 }
