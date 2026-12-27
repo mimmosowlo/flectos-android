@@ -1409,9 +1409,14 @@ class NostrWebSocketClient @Inject constructor(
             .associate { it.key to it.value.filter }
 
     fun unsubscribe(subscriptionId: String) {
-        activeSubscriptions.remove(subscriptionId)
+        val removed = activeSubscriptions.remove(subscriptionId)
+        val targets = if (removed != null) {
+            relayDestinatari(removed.ambito, userRelays, extraRelays, DISCOVERY_RELAYS)
+        } else {
+            userRelays + extraRelays
+        }
         val msg = gson.toJson(listOf("CLOSE", subscriptionId))
-        connections.values.forEach { it.send(msg) }
+        targets.forEach { url -> connections[url]?.send(msg) }
     }
 
     private fun addRelay(url: String) {
@@ -1439,6 +1444,7 @@ class NostrWebSocketClient @Inject constructor(
             // ri-serve alla REQ successiva), a differenza dei gift-wrap su events.
             onRawEvent = { event -> _rawEvents.tryEmit(event) },
             onAuthChallenge = { challenge, relayUrl ->
+                if (relayUrl !in userRelays && relayUrl !in extraRelays) return@onAuthChallenge
                 authHandler?.invoke(challenge, relayUrl)
             },
             getActiveSubscriptions = { sottoscrizioniPerRelay(url) },
