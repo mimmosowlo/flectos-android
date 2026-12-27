@@ -60,6 +60,7 @@ class MessageRepository @Inject constructor(
     // Lazy per evitare dipendenza circolare (GroupRepository → MessageRepository transitivo via Nip17)
     private val groupRepository: dagger.Lazy<GroupRepository>,
     private val callHistorySync: dagger.Lazy<CallHistorySyncRepository>,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val gson = Gson()
@@ -175,8 +176,21 @@ class MessageRepository @Inject constructor(
             }
         }
         messageDao.deleteMessage(messageId)
+        deleteDecryptedMediaFiles(listOf(messageId))
         // Eliminato prima che partisse: non deve partire piu'.
         outboxDao.delete(messageId)
+    }
+
+    private fun deleteDecryptedMediaFiles(ids: List<String>) {
+        if (ids.isEmpty()) return
+        val dir = java.io.File(context.cacheDir, com.flectos.util.cacheDecifrate().first())
+        if (!dir.exists()) return
+        val prefixes = ids.map { "$it." }.toSet()
+        dir.listFiles()?.forEach { f ->
+            if (prefixes.any { f.name.startsWith(it) } || f.name in ids) {
+                runCatching { f.delete() }
+            }
+        }
     }
 
     /** True se QUESTA identità ha eliminato in locale il messaggio con questo id. */
@@ -371,7 +385,12 @@ class MessageRepository @Inject constructor(
     }
 
     /** NIP-40: rimuove i messaggi effimeri scaduti. */
-    suspend fun purgeExpired() = messageDao.deleteExpired(System.currentTimeMillis() / 1000)
+    suspend fun purgeExpired() {
+        val now = System.currentTimeMillis() / 1000
+        val expiredIds = messageDao.getExpiredIds(now)
+        deleteDecryptedMediaFiles(expiredIds)
+        messageDao.deleteExpired(now)
+    }
 
     suspend fun subscribeToMessages(publicKey: String) {
         purgeExpired()

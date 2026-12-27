@@ -116,6 +116,7 @@ class BackupRepository @Inject constructor(
         // riflessa dell'envelope (le entity Room — già kept in proguard — sono
         // serializzate da Gson coi loro nomi campo, che SONO i nomi canonici).
         val createdAt = System.currentTimeMillis() / 1000
+        messageDao.deleteExpired(createdAt)
         val tables = JsonObject()
         tables.add("messages", gson.toJsonTree(messageDao.getAll()))
         tables.add("contacts", gson.toJsonTree(contactDao.getAll()))
