@@ -22,6 +22,13 @@ class Nip96Uploader @Inject constructor(
     private val nip17: Nip17
 ) {
     private val gson = GsonBuilder().disableHtmlEscaping().create()
+    private val safeClient: OkHttpClient by lazy {
+        okHttpClient.newBuilder()
+            .dns(PublicIpDns)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+    }
 
     companion object {
         const val SERVER = "https://nostr.build/api/v2/upload/files"
@@ -51,7 +58,7 @@ class Nip96Uploader @Inject constructor(
                 .post(multipart)
                 .build()
 
-            okHttpClient.newCall(request).execute().use { response ->
+            safeClient.newCall(request).execute().use { response ->
                 val rawBody = response.body.source().let { src ->
                     src.request(MAX_RESPONSE_BYTES + 1)
                     if (src.buffer.size > MAX_RESPONSE_BYTES) {

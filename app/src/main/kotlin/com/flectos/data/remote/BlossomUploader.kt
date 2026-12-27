@@ -63,6 +63,13 @@ class BlossomUploader @Inject constructor(
     private val mediaCrypto: MediaCrypto
 ) {
     private val gson = GsonBuilder().disableHtmlEscaping().create()
+    private val safeClient: OkHttpClient by lazy {
+        okHttpClient.newBuilder()
+            .dns(PublicIpDns)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+    }
 
     companion object {
         // Allineato a RelayRepository.DEFAULT_BLOSSOM_SERVER e al sito: il Blossom di
@@ -106,7 +113,7 @@ class BlossomUploader @Inject constructor(
             // è il guasto più ritentabile di tutti, e va distinto da un rifiuto
             // del server. Un `IOException` grezzo lo confonderebbe con il resto.
             val response = try {
-                okHttpClient.newCall(request).execute()
+                safeClient.newCall(request).execute()
             } catch (e: IOException) {
                 throw BlossomUploadException(e.message ?: "rete non raggiungibile", status = null)
             }
@@ -147,7 +154,7 @@ class BlossomUploader @Inject constructor(
             .header("Authorization", "Nostr $authB64")
             .delete()
             .build()
-        runCatching { okHttpClient.newCall(request).execute().use { it.isSuccessful || it.code == 404 } }
+        runCatching { safeClient.newCall(request).execute().use { it.isSuccessful || it.code == 404 } }
             .getOrDefault(false)
     }
 
@@ -197,7 +204,7 @@ class BlossomUploader @Inject constructor(
             .header("Referrer-Policy", "no-referrer")
             .get()
             .build()
-        val response = okHttpClient.newCall(request).execute()
+        val response = safeClient.newCall(request).execute()
         response.use { r ->
             if (r.code == 404 || r.code == 410) throw MediaNotFoundException(r.code)
             if (!r.isSuccessful) throw Exception("Media download failed: ${r.code}")
@@ -233,7 +240,7 @@ class BlossomUploader @Inject constructor(
      */
     suspend fun checkExists(url: String): MediaAvailability = withContext(Dispatchers.IO) {
         if (!isValidUrl(url)) return@withContext MediaAvailability.MISSING
-        val probeClient = okHttpClient.newBuilder()
+        val probeClient = safeClient.newBuilder()
             .callTimeout(4, TimeUnit.SECONDS)
             .build()
         val request = Request.Builder()

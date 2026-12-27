@@ -16,6 +16,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.*
@@ -32,6 +34,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
 import com.flectos.R
 import com.flectos.data.local.entities.MessageEntity
 import com.flectos.data.remote.MediaAvailability
@@ -102,8 +106,12 @@ internal suspend fun filterAvailableConversationMedia(
     concurrency: Int = 6,
     checkExists: suspend (String) -> MediaAvailability,
 ): List<MessageEntity> = coroutineScope {
-    val urls = messages.mapNotNull { it.mediaUrl?.trim()?.takeIf(String::isNotEmpty) }.distinct()
-    if (urls.isEmpty()) return@coroutineScope emptyList()
+    // Privacy: probe HEAD zero-consent solo sui propri allegati (isOwn).
+    val urls = messages
+        .filter { it.isOwn }
+        .mapNotNull { it.mediaUrl?.trim()?.takeIf(String::isNotEmpty) }
+        .distinct()
+    if (urls.isEmpty()) return@coroutineScope messages.filter { !it.mediaUrl.isNullOrBlank() }
     val gate = Semaphore(concurrency.coerceAtLeast(1))
     val results = urls.map { url ->
         async {
@@ -112,7 +120,7 @@ internal suspend fun filterAvailableConversationMedia(
     }.awaitAll().toMap()
     messages.filter { msg ->
         val url = msg.mediaUrl?.trim() ?: return@filter false
-        results[url] != MediaAvailability.MISSING
+        !msg.isOwn || results[url] != MediaAvailability.MISSING
     }
 }
 
@@ -266,7 +274,7 @@ internal fun ChatMediaGallerySheet(
                                                         message = msg,
                                                         model = msg.mediaUrl,
                                                         bytes = null,
-                                                        disableDiskCache = false,
+                                                        disableDiskCache = true,
                                                     )
                                                 }
                                                 else -> {
@@ -392,10 +400,12 @@ private fun PhotoGalleryTile(
     onClick: (ByteArray?) -> Unit,
 ) {
     var failed by remember(message.id) { mutableStateOf(false) }
+    var consented by remember(message.id) { mutableStateOf(message.isOwn || cachedBytes != null) }
     val isEncrypted = message.mediaKey != null && message.mediaNonce != null
+    val context = LocalContext.current
 
-    LaunchedEffect(message.id, cachedBytes) {
-        if (cachedBytes != null || !isEncrypted) return@LaunchedEffect
+    LaunchedEffect(message.id, cachedBytes, consented) {
+        if (!consented || cachedBytes != null || !isEncrypted) return@LaunchedEffect
         val result = runCatching { decryptMedia(message) }
         result.onSuccess { bytes ->
             onDecoded(bytes)
@@ -413,10 +423,19 @@ private fun PhotoGalleryTile(
             .aspectRatio(1f)
             .clip(RoundedCornerShape(10.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable { onClick(cachedBytes) },
+            .clickable {
+                if (!consented) consented = true else onClick(cachedBytes)
+            },
         contentAlignment = Alignment.Center,
     ) {
         when {
+            !consented -> {
+                Icon(
+                    imageVector = if (isEncrypted) Icons.Default.Lock else Icons.Default.Image,
+                    contentDescription = stringResource(R.string.chat_load_image),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             cachedBytes != null -> {
                 AsyncImage(
                     model = cachedBytes,
@@ -426,8 +445,14 @@ private fun PhotoGalleryTile(
                 )
             }
             !isEncrypted && !message.mediaUrl.isNullOrBlank() -> {
+                val request = remember(message.mediaUrl) {
+                    ImageRequest.Builder(context)
+                        .data(message.mediaUrl)
+                        .diskCachePolicy(CachePolicy.DISABLED)
+                        .build()
+                }
                 AsyncImage(
-                    model = message.mediaUrl,
+                    model = request,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),

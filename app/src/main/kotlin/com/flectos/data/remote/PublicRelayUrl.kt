@@ -140,3 +140,24 @@ object PublicRelayUrl {
         return host.all { it.isDigit() || it == '.' } || host.startsWith("0x")
     }
 }
+
+/**
+ * DNS OkHttp che rifiuta loopback, RFC1918, link-local, CGNAT e ULA IPv6 per
+ * proteggere fetch HTTP verso URL remoti non fidati (Blossom, NIP-96, NIP-05).
+ */
+object PublicIpDns : okhttp3.Dns {
+    override fun lookup(hostname: String): List<InetAddress> {
+        val clean = hostname.trim().trimEnd('.').lowercase()
+        if (clean.isEmpty() || clean == "localhost" ||
+            clean.endsWith(".localhost") || clean.endsWith(".local") ||
+            clean.endsWith(".internal") || clean.endsWith(".home.arpa")
+        ) {
+            throw java.net.UnknownHostException("Blocked non-public host")
+        }
+        val addrs = okhttp3.Dns.SYSTEM.lookup(hostname)
+        if (addrs.isEmpty() || addrs.any { !PublicRelayUrl.isPublicAddress(it) }) {
+            throw java.net.UnknownHostException("Host resolves to non-public IP")
+        }
+        return addrs
+    }
+}

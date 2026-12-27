@@ -28,9 +28,14 @@ private const val TIMEOUT_SECONDS = 5L
  * non vogliamo che un server NIP-05 lento blocchi il pool principale.
  */
 @Singleton
-class Nip05Verifier @Inject constructor() {
+class Nip05Verifier internal constructor(
+    dns: okhttp3.Dns = PublicIpDns,
+) {
+    @Inject
+    constructor() : this(PublicIpDns)
 
     private val client = OkHttpClient.Builder()
+        .dns(dns)
         .callTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .connectTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .readTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
