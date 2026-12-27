@@ -77,14 +77,18 @@ object CrashLog {
                 out += riga
                 continue
             }
-            val i = riga.indexOf(": ")
+            val indent = riga.takeWhile { it == ' ' || it == '\t' }
+            val linePrefix = when {
+                trimmed.startsWith("Caused by: ") -> "Caused by: "
+                trimmed.startsWith("Suppressed: ") -> "Suppressed: "
+                else -> ""
+            }
+            val rest = trimmed.removePrefix(linePrefix)
+            val i = rest.indexOf(": ")
             if (i >= 0) {
-                val testa = riga.substring(0, i)
-                val normalizedHead = testa.trimStart()
-                    .removePrefix("Caused by: ")
-                    .removePrefix("Suppressed: ")
-                if (normalizedHead.contains('.') && !normalizedHead.contains(' ')) {
-                    out += "$testa: [messaggio omesso]"
+                val cls = rest.substring(0, i)
+                if (cls.contains('.') && !cls.contains(' ')) {
+                    out += "$indent$linePrefix$cls: [messaggio omesso]"
                     insideExceptionMessage = true
                     continue
                 }
