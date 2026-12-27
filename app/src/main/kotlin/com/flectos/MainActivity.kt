@@ -127,6 +127,8 @@ class MainActivity : AppCompatActivity() {
      */
     private fun bloccaEAzzeraCache() {
         _isLocked.value = true
+        appState.isAppLocked = true
+        notificationHelper.cancelActiveMessageNotifications()
         lifecycleScope.launch(Dispatchers.IO) { svuotaCacheDecifrata(applicationContext) }
     }
 
@@ -238,12 +240,16 @@ class MainActivity : AppCompatActivity() {
                 }
                 withContext(Dispatchers.Main) {
                     _isLocked.value = false
+                    appState.isAppLocked = false
+                    appState.backgroundedAtElapsedMs = 0L
                     _dbUnreadable.value = false
                     startRelays()
                 }
             }
         } else {
             _isLocked.value = false
+            appState.isAppLocked = false
+            appState.backgroundedAtElapsedMs = 0L
             // Risveglia subito i relay dopo uno sblocco biometrico a processo già caldo,
             // così eventuali messaggi arrivati durante il blocco compaiono senza attese.
             relaySession.wakeForPush()
@@ -768,7 +774,7 @@ class MainActivity : AppCompatActivity() {
         // DatabaseHolder.get(), che lancia se il DB non e' ancora aperto (primo
         // onResume prima dello sblocco). Un successivo onResume (post-sblocco) lo
         // fa partire quando isReady() e' true.
-        if (databaseHolder.isReady()) {
+        if (databaseHolder.isReady() && !_isLocked.value) {
             lifecycleScope.launch { backupAuto.get().onAppOpen() }
         }
     }
@@ -808,6 +814,7 @@ class MainActivity : AppCompatActivity() {
     private fun chiudiCronometroBlocco() {
         valutaBlocco()
         backgroundedAt = 0L
+        appState.backgroundedAtElapsedMs = 0L
     }
 
     /**
@@ -838,7 +845,10 @@ class MainActivity : AppCompatActivity() {
         appState.isForeground = false
         // Un cronometro già aperto non si riscrive: se eravamo sopra il blocco del
         // telefono per una chiamata, il tempo conta da quando l'utente era uscito.
-        if (backgroundedAt == 0L) backgroundedAt = android.os.SystemClock.elapsedRealtime()
+        if (backgroundedAt == 0L) {
+            backgroundedAt = android.os.SystemClock.elapsedRealtime()
+            appState.backgroundedAtElapsedMs = backgroundedAt
+        }
         relaySession.onBackground()
     }
 

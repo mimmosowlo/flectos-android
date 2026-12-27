@@ -33,6 +33,7 @@ class NotificationHelper internal constructor(
     private var relayRepository: RelayRepository? = null
     private var keyManager: KeyManager? = null
     private var databaseHolder: DatabaseHolder? = null
+    private var appState: AppStateTracker? = null
 
     @Inject
     constructor(
@@ -41,10 +42,12 @@ class NotificationHelper internal constructor(
         relayRepository: RelayRepository,
         keyManager: KeyManager,
         databaseHolder: DatabaseHolder,
+        appState: AppStateTracker,
     ) : this(context, pushSettings) {
         this.relayRepository = relayRepository
         this.keyManager = keyManager
         this.databaseHolder = databaseHolder
+        this.appState = appState
     }
     companion object {
         const val CHANNEL_MESSAGES = "messages"
@@ -218,7 +221,7 @@ class NotificationHelper internal constructor(
         messageSenderName: String? = null,
         messageSenderKey: String? = null,
         timestampMs: Long = System.currentTimeMillis(),
-        canUseQuickActions: Boolean = databaseHolder?.isReady() == true,
+        canUseQuickActions: Boolean = databaseHolder?.isReady() == true && appState?.isAppLocked != true,
         canReply: Boolean = keyManager?.isExternalSignerLogin() != true,
     ): Notification {
         val level = pushSettings.content.value
@@ -383,6 +386,18 @@ class NotificationHelper internal constructor(
     /** Svuota la cronologia in memoria usata da MessagingStyle (es. cambio privacy). */
     fun clearHistory() {
         conversationHistory.clear()
+    }
+
+    /** Cancella solo le notifiche messaggio attive e il riepilogo, preservando servizio e chiamate. */
+    fun cancelActiveMessageNotifications() {
+        conversationHistory.clear()
+        val messageNotifs = runCatching {
+            manager.activeNotifications.filter {
+                it.notification.group == GROUP_KEY_MESSAGES
+            }
+        }.getOrNull() ?: emptyList()
+        messageNotifs.forEach { manager.cancel(it.tag, it.id) }
+        manager.cancel(SUMMARY_NOTIFICATION_ID)
     }
 
     /** Svuota la cronologia in memoria e cancella tutte le notifiche attive. */
