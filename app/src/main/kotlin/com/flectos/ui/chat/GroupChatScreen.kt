@@ -405,7 +405,7 @@ fun GroupChatScreen(
                             }
                             Box {
                                 IconButton(onClick = { showSelOverflow = true }) {
-                                    Icon(Icons.Default.MoreVert, stringResource(R.string.chat_more_options))
+                                    Icon(Icons.Default.MoreVert, stringResource(R.string.chat_more_actions))
                                 }
                                 DropdownMenu(expanded = showSelOverflow, onDismissRequest = { showSelOverflow = false }) {
                                     if (!unconfirmed && !removed && selWireKey != null) {
