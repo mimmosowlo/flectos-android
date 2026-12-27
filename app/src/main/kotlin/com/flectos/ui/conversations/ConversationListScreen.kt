@@ -612,7 +612,10 @@ fun ConversationListScreen(
                 }
             }
         } else {
-            LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(bottom = 88.dp),
+            ) {
                 if (!searchActive) {
                     availableBackup?.let { ptr ->
                         item(key = "guided_backup_restore") {
@@ -896,7 +899,10 @@ fun ConversationListScreen(
             onDismissRequest = { actionMenuChatPubkey = null },
             title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     TextButton(
                         onClick = {
                             viewModel.togglePinConversation(pubkey)
@@ -1078,7 +1084,10 @@ fun ConversationListScreen(
             onDismissRequest = { actionMenuGroup = null },
             title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     TextButton(
                         onClick = {
                             viewModel.togglePinConversation(group.groupId)

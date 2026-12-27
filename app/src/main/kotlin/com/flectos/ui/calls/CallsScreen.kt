@@ -1,12 +1,14 @@
 package com.flectos.ui.calls
 
 import android.Manifest
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -88,6 +90,10 @@ fun CallsScreen(
 
     var searchActive by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    BackHandler(enabled = searchActive) {
+        searchActive = false
+        searchQuery = ""
+    }
     var activeFilter by remember { mutableIntStateOf(0) } // 0 = all, 1 = missed
     var showNewCallDialog by remember { mutableStateOf(false) }
     var pendingCall by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
@@ -241,14 +247,17 @@ fun CallsScreen(
                         Spacer(Modifier.height(12.dp))
                         Text(
                             text = stringResource(
-                                if (activeFilter == 1) R.string.calls_tab_empty_missed
-                                else R.string.calls_tab_empty_title
+                                when {
+                                    searchActive && searchQuery.isNotBlank() -> R.string.conv_no_results
+                                    activeFilter == 1 -> R.string.calls_tab_empty_missed
+                                    else -> R.string.calls_tab_empty_title
+                                }
                             ),
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
                         )
-                        if (activeFilter == 0) {
+                        if (activeFilter == 0 && !(searchActive && searchQuery.isNotBlank())) {
                             Spacer(Modifier.height(6.dp))
                             Text(
                                 text = stringResource(R.string.calls_tab_empty_body),
@@ -268,7 +277,10 @@ fun CallsScreen(
                     }
                 }
             } else {
-                LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = PaddingValues(bottom = 88.dp),
+                ) {
                     items(filteredCalls, key = { it.callId }) { call ->
                         val peer = call.peerPubkey.lowercase()
                         val isSelf = myPubkey != null && peer == myPubkey.lowercase()

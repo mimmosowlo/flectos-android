@@ -780,17 +780,17 @@ class SettingsViewModel @Inject constructor(
      * puo' riprovare con un'altra destinazione. Dopo una cancellazione quel
      * documento non e' richiedibile una seconda volta.
      */
-    fun salvaDatiAccount(uri: Uri): Boolean {
-        val stato = _datiAccount.value as? DatiAccount.DaSalvare ?: return false
-        return runCatching {
-            context.contentResolver.openOutputStream(uri)?.use { flusso ->
-                flusso.write(stato.json.toByteArray(Charsets.UTF_8))
-            } ?: error("openOutputStream returned null for $uri")
-            _datiAccount.value = DatiAccount.Fermo
-            true
-        }.getOrElse {
-            android.util.Log.w("SettingsVM", "Scrittura export fallita: ${it.message}")
-            false
+    fun salvaDatiAccount(uri: Uri) {
+        val stato = _datiAccount.value as? DatiAccount.DaSalvare ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { flusso ->
+                    flusso.write(stato.json.toByteArray(Charsets.UTF_8))
+                } ?: error("openOutputStream returned null for $uri")
+                _datiAccount.value = DatiAccount.Fermo
+            }.onFailure {
+                android.util.Log.w("SettingsVM", "Scrittura export fallita: ${it.message}")
+            }
         }
     }
 

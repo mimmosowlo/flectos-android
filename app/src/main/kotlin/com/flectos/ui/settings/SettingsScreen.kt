@@ -7,6 +7,7 @@ import android.os.PersistableBundle
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -96,7 +97,9 @@ private fun showSettingsBiometricPrompt(
     // la cornice si traduce. Vedi `ErroreUi`.
     onError: (ErroreUi) -> Unit,
 ) {
-    val activity = context as? FragmentActivity ?: run {
+    var ctx = context
+    while (ctx is ContextWrapper && ctx !is FragmentActivity) ctx = ctx.baseContext
+    val activity = ctx as? FragmentActivity ?: run {
         onError(ErroreUi(R.string.lock_bad_context))
         return
     }
@@ -270,6 +273,7 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .imePadding()
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {

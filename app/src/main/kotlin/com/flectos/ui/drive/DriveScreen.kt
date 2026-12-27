@@ -17,6 +17,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,6 +27,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -345,7 +348,10 @@ fun DriveScreen(
                             }
                         }
                     } else {
-                        LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth().weight(1f),
+                            contentPadding = PaddingValues(bottom = 88.dp),
+                        ) {
                             items(s.subfolders, key = { "d_$it" }) { name ->
                                 FolderRow(name = name, onClick = { viewModel.enterFolder(name) })
                             }
@@ -540,7 +546,7 @@ fun DriveScreen(
             onDismissRequest = { moveTarget = null },
             title = { Text(stringResource(R.string.drive_move_to)) },
             text = {
-                Column {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     folders.forEach { f ->
                         Text(
                             if (f == "/") stringResource(R.string.drive_root) else f,
@@ -580,7 +586,7 @@ fun DriveScreen(
             onDismissRequest = { bulkMoveOpen = false },
             title = { Text(stringResource(R.string.drive_move_selected_to)) },
             text = {
-                Column {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     folders.forEach { f ->
                         Text(
                             if (f == "/") stringResource(R.string.drive_root) else f,

@@ -2,13 +2,17 @@ package com.flectos.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -53,7 +57,7 @@ fun BlossomPlanModal(
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.padding(20.dp).widthIn(max = 360.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp).widthIn(max = 360.dp)) {
                 when (val s = state) {
                     is BlossomPlanState.Loading -> PurchaseLoading()
                     is BlossomPlanState.Choose -> ChoosePane(s.pricing, onBuy = { gb, period -> viewModel.purchase(gb, period) }, onDismiss = onDismiss)
@@ -67,7 +71,7 @@ fun BlossomPlanModal(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun ChoosePane(pricing: BlossomPricing, onBuy: (Int, String) -> Unit, onDismiss: () -> Unit) {
     var period by remember { mutableStateOf("1y") }
@@ -89,7 +93,7 @@ private fun ChoosePane(pricing: BlossomPricing, onBuy: (Int, String) -> Unit, on
     )
     Spacer(Modifier.height(14.dp))
 
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         FilterChip(selected = period == "1y", onClick = { period = "1y" }, label = { Text(stringResource(R.string.settings_space_yearly)) })
         FilterChip(selected = period == "1m", onClick = { period = "1m" }, label = { Text(stringResource(R.string.settings_space_monthly)) })
     }
@@ -101,7 +105,7 @@ private fun ChoosePane(pricing: BlossomPricing, onBuy: (Int, String) -> Unit, on
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
     Spacer(Modifier.height(6.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         presets.forEach { p ->
             FilterChip(selected = gb == p, onClick = { gb = p }, label = { Text("$p GB") })
         }

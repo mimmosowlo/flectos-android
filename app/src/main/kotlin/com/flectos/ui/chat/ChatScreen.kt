@@ -1381,7 +1381,7 @@ private fun MessageInputBar(
         if (replyTo != null && replyToSenderLabel != null) {
             ReplyPreviewBanner(
                 senderLabel = replyToSenderLabel,
-                previewText = replyTo.content.ifBlank { replyTo.mediaUrl ?: "" },
+                previewText = replyTo.content.ifBlank { replyTo.mediaName ?: replyTo.mediaUrl ?: "" },
                 onDismiss = onCancelReply
             )
         }

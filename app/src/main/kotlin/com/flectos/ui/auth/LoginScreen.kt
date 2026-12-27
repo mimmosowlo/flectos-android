@@ -119,6 +119,7 @@ fun LoginScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .systemBarsPadding()
             .imePadding(),
         contentAlignment = Alignment.Center
     ) {

@@ -561,6 +561,9 @@ class DriveRepository @Inject constructor(
         onProgress: (done: Int, total: Int, attesaSec: Long?) -> Unit,
     ): DriveManifest = withContext(Dispatchers.IO) {
         driveDbKey() ?: throw IllegalStateException("Il Drive richiede il login a chiave.")
+        if (fileSize < 0L || fileSize > 10L * 1024 * 1024 * 1024) {
+            throw DriveUploadException("File exceeds 10 GiB limit.", riprendibile = false)
+        }
         val impronta = DriveUploadResume.impronta(name, fileSize, lastModified)
         val total = maxOf(1, ((fileSize + CHUNK_SIZE - 1) / CHUNK_SIZE).toInt())
         // mark/reset serve a leggere la testa del file SENZA consumarla: senza,

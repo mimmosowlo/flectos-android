@@ -609,7 +609,7 @@ fun GroupChatScreen(
                             groupViewModel.saveDraft(groupId, "")
                             replyTo = null
                         },
-                        enabled = !selectionActive && !unconfirmed,
+                        enabled = !selectionActive && !unconfirmed && !uploading,
                         mentionCandidates = mentionCandidates,
                         onSendMedia = { bytes, mime, name -> groupViewModel.sendMedia(bytes, mime, name) },
                         onPickAttachments = { uris ->
@@ -1243,7 +1243,7 @@ private fun GroupMessageInputBar(
         if (replyTo != null && replyToSenderLabel != null) {
             ReplyPreviewBanner(
                 senderLabel = replyToSenderLabel,
-                previewText = replyTo.content,
+                previewText = replyTo.content.ifBlank { replyTo.mediaName ?: replyTo.mediaUrl ?: "" },
                 onDismiss = onCancelReply
             )
         }

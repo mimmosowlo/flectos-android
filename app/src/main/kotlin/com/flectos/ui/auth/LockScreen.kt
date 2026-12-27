@@ -1,6 +1,7 @@
 package com.flectos.ui.auth
 
 import android.content.Context
+import android.content.ContextWrapper
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
@@ -213,7 +214,9 @@ private fun showBiometricPrompt(
     onSuccess: (Cipher) -> Unit,
     onError: (String) -> Unit,
 ) {
-    val activity = context as? FragmentActivity ?: run {
+    var ctx = context
+    while (ctx is ContextWrapper && ctx !is FragmentActivity) ctx = ctx.baseContext
+    val activity = ctx as? FragmentActivity ?: run {
         onError(context.getString(R.string.lock_bad_context))
         return
     }
