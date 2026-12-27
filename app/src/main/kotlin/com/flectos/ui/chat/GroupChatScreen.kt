@@ -293,6 +293,9 @@ fun GroupChatScreen(
     // messaggi) il conteggio non cambia, e la bolla restava con lo spinner
     // per sempre accanto al messaggio vero (audit 2026-12-05, A-UX-4).
     LaunchedEffect(messages.size, messages.lastOrNull()?.id) { optimisticText = null }
+    LaunchedEffect(groupActionError) {
+        if (groupActionError != null) optimisticText = null
+    }
 
     LaunchedEffect(messages.lastOrNull()?.id, history.generation) {
         val lastId = messages.lastOrNull()?.id

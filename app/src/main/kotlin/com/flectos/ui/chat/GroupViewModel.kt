@@ -419,7 +419,8 @@ class GroupViewModel @Inject constructor(
             try {
                 groupRepository.sendGroupMessage(groupId, content, replyToId, groupExpiration(groupId))
             } catch (e: Exception) {
-                android.util.Log.e("GroupViewModel", "sendMessage fallito: ${e.message}")
+                android.util.Log.e("GroupViewModel", "sendMessage fallito: ${e::class.java.simpleName}")
+                _groupActionError.value = ErroreUi(R.string.chat_error_send, e.message)
             }
         }
     }
