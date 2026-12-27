@@ -103,9 +103,11 @@ object IncomingShare {
      */
     internal fun isAllowedUri(scheme: String?, authority: String?, ownPackageName: String): Boolean {
         if (!isAllowedUriScheme(scheme)) return false
-        if (!authority.isNullOrBlank() && ownPackageName.isNotBlank()) {
-            if (authority.equals(ownPackageName, ignoreCase = true) ||
-                authority.startsWith("$ownPackageName.", ignoreCase = true)
+        if (authority.isNullOrBlank()) return false
+        if (ownPackageName.isNotBlank()) {
+            val cleanAuthority = authority.substringAfterLast('@')
+            if (cleanAuthority.equals(ownPackageName, ignoreCase = true) ||
+                cleanAuthority.startsWith("$ownPackageName.", ignoreCase = true)
             ) {
                 return false
             }
