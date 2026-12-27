@@ -51,8 +51,9 @@ class IdentityChangeRepository @Inject constructor(
             emptyMap()
         }
 
+    @android.annotation.SuppressLint("ApplySharedPref")
     private fun persist(snapshot: Map<String, Map<String, PendingIdentityChange>>) {
-        runCatching { prefs.edit().putString(KEY, gson.toJson(snapshot)).apply() }
+        runCatching { prefs.edit().putString(KEY, gson.toJson(snapshot)).commit() }
             .onFailure { Log.w(TAG, "Failed to persist pending identity changes: ${it.message}") }
     }
 

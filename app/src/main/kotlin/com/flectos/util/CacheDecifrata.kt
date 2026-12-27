@@ -49,3 +49,23 @@ fun svuotaCacheDecifrata(context: Context): Int {
     }
     return rimosse
 }
+
+/**
+ * Pulisce i residui locali aggiuntivi al logout o alla cancellazione per recupero
+ * (cache HTTP immagini Coil, registrazioni vocali temporanee, ultimo crash log e
+ * marker di pulizia chiamate). NON va chiamata al semplice blocco app.
+ */
+fun svuotaResiduiLogout(context: Context) {
+    runCatching { context.cacheDir.resolve("image_cache").deleteRecursively() }
+    runCatching {
+        context.cacheDir.listFiles { _, name -> name.startsWith("voice_") && name.endsWith(".tmp") }
+            ?.forEach { it.delete() }
+    }
+    runCatching { context.filesDir.resolve("last-crash.txt").delete() }
+    runCatching { context.filesDir.resolve("relay-diag.log").delete() }
+    runCatching {
+        val prefsDir = File(context.applicationInfo.dataDir, "shared_prefs")
+        prefsDir.listFiles { _, name -> name.startsWith("flectos_calls_cleared_") && name.endsWith(".xml") }
+            ?.forEach { f -> context.deleteSharedPreferences(f.name.removeSuffix(".xml")) }
+    }
+}

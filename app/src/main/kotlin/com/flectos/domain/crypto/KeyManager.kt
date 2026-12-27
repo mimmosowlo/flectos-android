@@ -125,8 +125,9 @@ class KeyManager @Inject constructor(
     // a ogni apertura. Per nsec la DB-key si deriva e NON si persiste qui.
     fun getDriveDbKeyHex(pubkeyHex: String): String? = prefs.getString("drive_dbkey_$pubkeyHex", null)
 
+    @android.annotation.SuppressLint("ApplySharedPref")
     fun setDriveDbKeyHex(pubkeyHex: String, hex: String) {
-        prefs.edit().putString("drive_dbkey_$pubkeyHex", hex).apply()
+        prefs.edit().putString("drive_dbkey_$pubkeyHex", hex).commit()
     }
 
     fun getLoginMethod(): LoginMethod = when (prefs.getString(KEY_METHOD, null)) {
@@ -270,9 +271,12 @@ class KeyManager @Inject constructor(
      * [passphrase] deve essere i byte UTF-8 della stringa hex a 64 caratteri,
      * esattamente come restituito da [getOrCreateDbPassphrase].
      */
+    @android.annotation.SuppressLint("ApplySharedPref")
     fun restoreDbPassphrase(passphrase: ByteArray) {
         val hex = String(passphrase, Charsets.UTF_8)
-        prefs.edit().putString(KEY_DB_PASSPHRASE, hex).apply()
+        if (!prefs.edit().putString(KEY_DB_PASSPHRASE, hex).commit()) {
+            throw java.io.IOException("Failed to persist restored DB passphrase")
+        }
     }
 
     /**
@@ -315,8 +319,8 @@ class KeyManager @Inject constructor(
      * quando sul dispositivo restano altri account nel registro multi-account (A-SEC-2):
      * senza questo, cancellare la passphrase rendeva illeggibili i DB degli altri account.
      */
-    fun clearIdentityOnly() {
-        prefs.edit()
+    fun clearIdentityOnly(pubkeyHex: String? = getPublicKeyHex()) {
+        val editor = prefs.edit()
             .remove(KEY_PRIVATE)
             .remove(KEY_PUBLIC)
             .remove(KEY_METHOD)
@@ -325,7 +329,11 @@ class KeyManager @Inject constructor(
             .remove(KEY_NIP46_BUNKER_PUBKEY)
             .remove(KEY_NIP46_RELAY_URL)
             .remove(KEY_NIP46_BUNKER_SECRET)
-            .commit()
+        if (!pubkeyHex.isNullOrBlank()) {
+            editor.remove("drive_dbkey_${pubkeyHex.lowercase()}")
+            editor.remove("drive_dbkey_$pubkeyHex")
+        }
+        editor.commit()
     }
 
     private fun generatePrivateKey(): ByteArray {

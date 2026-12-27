@@ -134,7 +134,10 @@ class SettingsViewModel @Inject constructor(
             // Come il logout (audit 2026-12-05, A-SEC-9): i media decifrati in
             // cache sono in chiaro su disco e appartengono all'identità che si
             // lascia, e le notifiche già mostrate parlano delle sue chat.
-            withContext(Dispatchers.IO) { svuotaCacheDecifrata(context) }
+            withContext(Dispatchers.IO) {
+                svuotaCacheDecifrata(context)
+                runCatching { readStatusRepository.clear() }
+            }
             notificationHelper.clearAll()
             if (accountsRepository.activate(pubkeyHex)) onSwitched()
         }
@@ -651,6 +654,7 @@ class SettingsViewModel @Inject constructor(
                     .onFailure { android.util.Log.e("SettingsVM", "Cancellazione DB '$dbNameUscente' fallita: ${it.message}") }
                 // Media E2E decifrati in cache (plaintext su disco, FL-39).
                 svuotaCacheDecifrata(context)
+                com.flectos.util.svuotaResiduiLogout(context)
                 // Metadati locali fuori dal DB (timestamp di lettura e registro squilli).
                 runCatching { readStatusRepository.clear() }
                 runCatching { ringBudgetRepository.azzeraTutto() }
@@ -680,7 +684,7 @@ class SettingsViewModel @Inject constructor(
                 // Multi-account: altri account usano la stessa passphrase SQLCipher.
                 // Cancella SOLO l'identità uscente e passa al prossimo account rimasto,
                 // così il suo DB cifrato (e l'eventuale blocco biometrico) restano intatti.
-                keyManager.clearIdentityOnly()
+                keyManager.clearIdentityOnly(pubkeyUscente)
                 plan.nextActivePubkey?.let { accountsRepository.activate(it) }
             }
 

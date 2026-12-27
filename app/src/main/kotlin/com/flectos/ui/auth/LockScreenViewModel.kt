@@ -1,6 +1,7 @@
 package com.flectos.ui.auth
 
 import com.flectos.util.svuotaCacheDecifrata
+import com.flectos.util.svuotaResiduiLogout
 import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
@@ -85,6 +86,17 @@ class LockScreenViewModel @Inject constructor(
             // file decifrati in chiaro, e non la svuotava nessuno.
             // FL-39: stessa lista del logout, una sola dichiarazione.
             svuotaCacheDecifrata(context)
+            svuotaResiduiLogout(context)
+            listOf(
+                "flectos_push",
+                "flectos_identity_changes",
+                "flectos_replaceable_sync",
+                "flectos_left_groups",
+                "flectos_declined_group_invites",
+            ).forEach { name ->
+                runCatching { context.deleteSharedPreferences(name) }
+                    .onFailure { Log.e(TAG, "preferenze '$name' non cancellate", it) }
+            }
             // Come il logout (SettingsViewModel): con chi si parla e quando si è
             // letto, chi ha chiamato e quando. Stanno in file di preferenze fuori
             // dai database, quindi cancellare i database non li toccava.
