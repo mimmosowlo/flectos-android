@@ -35,3 +35,6 @@ Thumbs.db
 # Bytecode Python degli script di verifica in scripts/.
 __pycache__/
 *.pyc
+
+# Istruzioni operative locali per agenti AI (mai committare)
+AGENTS.md
