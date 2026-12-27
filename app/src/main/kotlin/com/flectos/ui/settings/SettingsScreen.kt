@@ -1739,33 +1739,43 @@ fun SettingsScreen(
             onDismissRequest = { showCrashLog = false },
             title = { Text(stringResource(R.string.settings_crash_title)) },
             text = {
-                LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
-                    item {
-                        Text(
-                            stringResource(R.string.settings_crash_hint),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Text(lastCrash, style = MaterialTheme.typography.bodySmall)
+                Column {
+                    LazyColumn(modifier = Modifier.heightIn(max = 380.dp)) {
+                        item {
+                            Text(
+                                stringResource(R.string.settings_crash_hint),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text(lastCrash, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    ) {
+                        TextButton(onClick = {
+                            com.flectos.util.copiaSegretoNegliAppunti(
+                                context,
+                                stringResources.getString(R.string.clip_label_crash),
+                                lastCrash,
+                            )
+                            showCrashLog = false
+                        }) { Text(stringResource(R.string.settings_copy_all)) }
+                        TextButton(onClick = {
+                            com.flectos.CrashLog.clear(context)
+                            showCrashLog = false
+                        }) { Text(stringResource(R.string.settings_clear), color = MaterialTheme.colorScheme.error) }
                     }
                 }
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    com.flectos.util.copiaSegretoNegliAppunti(
-                        context,
-                        stringResources.getString(R.string.clip_label_crash),
-                        lastCrash,
-                    )
-                    showCrashLog = false
-                }) { Text(stringResource(R.string.settings_copy_all)) }
-            },
+            confirmButton = {},
             dismissButton = {
-                TextButton(onClick = {
-                    com.flectos.CrashLog.clear(context)
-                    showCrashLog = false
-                }) { Text(stringResource(R.string.settings_clear)) }
+                TextButton(onClick = { showCrashLog = false }) {
+                    Text(stringResource(R.string.common_close))
+                }
             }
         )
     }

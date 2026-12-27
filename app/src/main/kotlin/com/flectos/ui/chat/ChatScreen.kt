@@ -990,18 +990,31 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
         AlertDialog(
             onDismissRequest = { deleteDialogFor = null },
             title = { Text(stringResource(R.string.chat_delete_message)) },
-            text = { Text(stringResource(R.string.chat_delete_for_everyone_body)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    viewModel.deleteForEveryone(target)
-                    deleteDialogFor = null
-                }) { Text(stringResource(R.string.chat_delete_for_everyone), color = MaterialTheme.colorScheme.error) }
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(stringResource(R.string.chat_delete_for_everyone_body))
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(
+                        onClick = {
+                            viewModel.deleteForEveryone(target)
+                            deleteDialogFor = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(stringResource(R.string.chat_delete_for_everyone), color = MaterialTheme.colorScheme.error) }
+                    TextButton(
+                        onClick = {
+                            viewModel.deleteMessage(target.id)
+                            deleteDialogFor = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(stringResource(R.string.chat_delete_for_me)) }
+                }
             },
+            confirmButton = {},
             dismissButton = {
-                TextButton(onClick = {
-                    viewModel.deleteMessage(target.id)
-                    deleteDialogFor = null
-                }) { Text(stringResource(R.string.chat_delete_for_me)) }
+                TextButton(onClick = { deleteDialogFor = null }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
             }
         )
     }
