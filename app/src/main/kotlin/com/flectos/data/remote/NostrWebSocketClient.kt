@@ -1445,8 +1445,11 @@ class NostrWebSocketClient @Inject constructor(
             // ri-serve alla REQ successiva), a differenza dei gift-wrap su events.
             onRawEvent = { event -> _rawEvents.tryEmit(event) },
             onAuthChallenge = { challenge, relayUrl ->
-                if (relayUrl !in userRelays && relayUrl !in extraRelays) return@onAuthChallenge null
-                authHandler?.invoke(challenge, relayUrl)
+                if (relayUrl !in userRelays && relayUrl !in extraRelays) {
+                    null
+                } else {
+                    authHandler?.invoke(challenge, relayUrl)
+                }
             },
             getActiveSubscriptions = { sottoscrizioniPerRelay(url) },
             onStatusChange = { relayUrl, status ->
