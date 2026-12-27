@@ -313,9 +313,15 @@ fun ConversationListScreen(
             com.flectos.data.local.RelayRepository.sortPinnedFirst(scoped, pinnedIds) { it.contactPubkey }
         }
     }
-    val sortedGroups = remember(groups, activeGroups, archivedGroups, pinnedIds, manualUnreadIds, activeFilter, searchActive) {
+    val sortedGroups = remember(groups, activeGroups, archivedGroups, pinnedIds, manualUnreadIds, activeFilter, searchActive, searchQuery) {
         val scoped = when {
-            searchActive -> groups
+            searchActive -> {
+                if (searchQuery.isBlank()) groups
+                else groups.filter { g ->
+                    g.name.contains(searchQuery, ignoreCase = true) ||
+                        g.lastMessagePreview.contains(searchQuery, ignoreCase = true)
+                }
+            }
             activeFilter == 4 -> archivedGroups
             activeFilter == 3 -> emptyList()
             activeFilter == 1 -> activeGroups.filter { it.unreadCount > 0 || it.groupId in manualUnreadIds }
@@ -557,7 +563,7 @@ fun ConversationListScreen(
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                    } else if (searchActive && conversations.isNotEmpty()) {
+                    } else if (searchActive && (conversations.isNotEmpty() || groups.isNotEmpty())) {
                         Text("🔍", fontSize = 40.sp)
                         Spacer(Modifier.height(16.dp))
                         Text(stringResource(R.string.conv_no_results), style = MaterialTheme.typography.titleMedium,
@@ -657,10 +663,10 @@ fun ConversationListScreen(
                         )
                     }
                 }
-                if (!searchActive && activeFilter == 0 && requestConversations.isNotEmpty()) {
+                if (!searchActive && activeFilter == 0 && activeRequests.isNotEmpty()) {
                     item(key = "requests_banner") {
                         MessageRequestsBannerRow(
-                            count = requestConversations.size,
+                            count = activeRequests.size,
                             onClick = { activeFilter = 3 },
                         )
                         HorizontalDivider(
@@ -669,7 +675,7 @@ fun ConversationListScreen(
                         )
                     }
                 }
-                if (!searchActive && activeFilter == 3 && requestConversations.isNotEmpty()) {
+                if (!searchActive && activeFilter == 3 && activeRequests.isNotEmpty()) {
                     item(key = "requests_hint") {
                         Text(
                             text = stringResource(R.string.conv_requests_list_hint),
@@ -820,7 +826,7 @@ fun ConversationListScreen(
                 }
 
                 // Sezione gruppi
-                if (sortedGroups.isNotEmpty() && !searchActive) {
+                if (sortedGroups.isNotEmpty()) {
                     item(key = "groups_header") {
                         Text(
                             stringResource(R.string.conv_groups_header),
