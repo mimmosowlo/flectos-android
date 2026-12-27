@@ -30,6 +30,7 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
 private class InteractiveFakeRelay(
@@ -227,6 +228,18 @@ class NostrLiveReceptionRecoveryTest {
         return null
     }
 
+    private fun awaitCondition(timeoutMs: Long = 5_000L, predicate: () -> Boolean): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (predicate()) return true
+            Thread.sleep(20)
+        }
+        return predicate()
+    }
+
+    private fun readBoolField(target: Any, name: String): Boolean =
+        target.javaClass.getDeclaredField(name).apply { isAccessible = true }.getBoolean(target)
+
     @Test
     fun `isRetryableClosedReason rejects permanent errors and allows transient reasons`() {
         assertTrue(isRetryableClosedReason(""))
@@ -250,9 +263,9 @@ class NostrLiveReceptionRecoveryTest {
         val filter = mapOf("kinds" to listOf(1059), "#p" to listOf("a".repeat(64)), "since" to 0L)
         val reqCount = AtomicInteger(0)
         val reqTimes = Collections.synchronizedList(mutableListOf<Long>())
-        val sendRef = arrayOfNulls<(String) -> Unit>(1)
+        val sendRef = AtomicReference<((String) -> Unit)?>(null)
         val r = InteractiveFakeRelay { text, send ->
-            sendRef[0] = send
+            sendRef.set(send)
             val arr = JsonParser.parseString(text).asJsonArray
             if (arr[0].asString == "REQ" && arr[1].asString == subId) {
                 val n = reqCount.incrementAndGet()
@@ -301,9 +314,10 @@ class NostrLiveReceptionRecoveryTest {
         assertTrue("expected exponential backoff (d1=$d1, d3=$d3)", d3 > d1)
 
         // EOSE resets the retry counter so a subsequent transient CLOSED can retry again.
-        sendRef[0]?.invoke("""["EOSE","$subId"]""")
+        val send = requireNotNull(sendRef.get()) { "fake relay send handle missing" }
+        send("""["EOSE","$subId"]""")
         Thread.sleep(80L)
-        sendRef[0]?.invoke("""["CLOSED","$subId","error: restarted again"]""")
+        send("""["CLOSED","$subId","error: restarted again"]""")
         val resetDeadline = System.currentTimeMillis() + 3_000L
         while (reqCount.get() < 5 && System.currentTimeMillis() < resetDeadline) Thread.sleep(20)
         assertEquals("EOSE should reset CLOSED retry counter", 5, reqCount.get())
@@ -418,10 +432,10 @@ class NostrLiveReceptionRecoveryTest {
         val subId = "dm-inbox-authrelay"
         val baseFilter = mapOf("kinds" to listOf(1059), "#p" to listOf("c".repeat(64)), "since" to 0L)
         val refreshFilter = mapOf("kinds" to listOf(1059), "#p" to listOf("c".repeat(64)), "since" to 123_456L)
-        val sendRef = arrayOfNulls<(String) -> Unit>(1)
+        val sendRef = AtomicReference<((String) -> Unit)?>(null)
         val authedCount = AtomicInteger(0)
         val r = InteractiveFakeRelay { text, send ->
-            sendRef[0] = send
+            sendRef.set(send)
             val arr = JsonParser.parseString(text).asJsonArray
             when (arr[0].asString) {
                 "AUTH" -> {
@@ -463,18 +477,28 @@ class NostrLiveReceptionRecoveryTest {
         assertEquals(1, r.attempts.poll(5, TimeUnit.SECONDS))
         awaitStatus(statuses, RelayStatus.CONNECTED)
 
+        // Wait for the initial REQ to reach the fake relay so sendRef is guaranteed initialized.
+        assertNotNull("initial REQ must reach fake relay", pollReq(r.receivedTexts, subId))
+        assertTrue("fake relay send handle missing", awaitCondition { sendRef.get() != null })
+        val send = sendRef.get()!!
+
         // Learn authRequiredForReads = true via CLOSED auth-required (remains true permanently).
-        sendRef[0]?.invoke("""["CLOSED","$subId","auth-required: login first"]""")
-        Thread.sleep(100L)
+        send("""["CLOSED","$subId","auth-required: login first"]""")
+        assertTrue(
+            "client must learn authRequiredForReads",
+            awaitCondition { readBoolField(conn, "authRequiredForReads") },
+        )
 
         // Before AUTH OK on this socket, refresh MUST be skipped.
         assertFalse("refresh must wait for AUTH OK", conn.refreshSubscription(subId, refreshFilter))
 
         // Trigger AUTH challenge -> client signs -> fake relay replies OK -> authenticated = true.
-        sendRef[0]?.invoke("""["AUTH","challenge-1"]""")
-        val postAuthDeadline = System.currentTimeMillis() + 5_000L
-        while (authedCount.get() < 1 && System.currentTimeMillis() < postAuthDeadline) Thread.sleep(20)
-        Thread.sleep(150L)
+        send("""["AUTH","challenge-1"]""")
+        assertTrue("fake relay must receive AUTH", awaitCondition { authedCount.get() >= 1 })
+        assertTrue(
+            "client must mark socket authenticated",
+            awaitCondition { readBoolField(conn, "authenticated") },
+        )
 
         // Even though authRequiredForReads stays true, refresh MUST now succeed.
         assertTrue("refresh must work after AUTH OK", conn.refreshSubscription(subId, refreshFilter))

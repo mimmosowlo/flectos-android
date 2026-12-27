@@ -278,7 +278,7 @@ jobs:
           # "latest" cambierebbe da solo sotto una pipeline che nessuno esegue in
           # locale. Con la versione scritta, il comando e la verifica nel README
           # descrivono lo stesso binario.
-          cosign-release: 'v3.1.3'
+          cosign-release: 'v3.1.5'
 
       - name: Firma il checksum (Sigstore keyless)
         env:
