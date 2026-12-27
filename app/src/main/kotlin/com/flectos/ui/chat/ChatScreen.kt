@@ -167,6 +167,8 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     var showProfile by remember { mutableStateOf(false) }
     var reactingTo by remember { mutableStateOf<MessageEntity?>(null) }
     var deleteDialogFor by remember { mutableStateOf<MessageEntity?>(null) }
+    var deleteLocalDialogFor by remember { mutableStateOf<MessageEntity?>(null) }
+    var showBlockDeleteConfirm by remember { mutableStateOf(false) }
     var showTimerMenu by remember { mutableStateOf(false) }
 
     // Purge periodico dei messaggi effimeri scaduti mentre la chat è aperta.
@@ -368,7 +370,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                                 if (singleSelected.isOwn && singleSelected.rumorId != null) {
                                     deleteDialogFor = singleSelected
                                 } else {
-                                    viewModel.deleteMessage(singleSelected.id)
+                                    deleteLocalDialogFor = singleSelected
                                 }
                                 selectedMessageIds = emptySet()
                             }) {
@@ -647,7 +649,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                 if (isMessageRequest && !selectionActive) {
                     MessageRequestBanner(
                         onAccept = viewModel::acceptMessageRequest,
-                        onBlockAndDelete = { viewModel.blockAndDeleteRequest(onBack) },
+                        onBlockAndDelete = { showBlockDeleteConfirm = true },
                     )
                 }
                 MessageInputBar(
@@ -1045,6 +1047,48 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                     Text(stringResource(R.string.common_cancel))
                 }
             }
+        )
+    }
+
+    deleteLocalDialogFor?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteLocalDialogFor = null },
+            title = { Text(stringResource(R.string.chat_delete_message)) },
+            text = { Text(stringResource(R.string.confirm_delete_message_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteMessage(target.id)
+                    deleteLocalDialogFor = null
+                }) {
+                    Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteLocalDialogFor = null }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
+        )
+    }
+
+    if (showBlockDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showBlockDeleteConfirm = false },
+            title = { Text(stringResource(R.string.confirm_block_delete_title)) },
+            text = { Text(stringResource(R.string.confirm_block_delete_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showBlockDeleteConfirm = false
+                    viewModel.blockAndDeleteRequest(onBack)
+                }) {
+                    Text(stringResource(R.string.chat_request_block_delete), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBlockDeleteConfirm = false }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
         )
     }
 }

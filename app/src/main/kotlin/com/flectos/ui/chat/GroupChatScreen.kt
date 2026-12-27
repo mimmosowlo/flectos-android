@@ -218,6 +218,7 @@ fun GroupChatScreen(
     val youLabel = stringResource(R.string.chat_you)
     var reactingTo by remember { mutableStateOf<MessageEntity?>(null) }
     var deleteDialogFor by remember { mutableStateOf<MessageEntity?>(null) }
+    var deleteLocalDialogFor by remember { mutableStateOf<MessageEntity?>(null) }
 
     // Identificatore di un messaggio SUL FILO, non in locale: Tipo A → rumorId,
     // Tipo B → id del kind:1060. Usato da reazioni e risposte, che devono puntare a
@@ -394,7 +395,7 @@ fun GroupChatScreen(
                             IconButton(onClick = {
                                 val canDeleteForAll = !unconfirmed && !removed && singleSelected.isOwn && wireKey(singleSelected) != null
                                 if (canDeleteForAll) deleteDialogFor = singleSelected
-                                else groupViewModel.deleteMessage(singleSelected.id)
+                                else deleteLocalDialogFor = singleSelected
                                 selectedMessageIds = emptySet()
                             }) {
                                 Icon(
@@ -975,6 +976,27 @@ fun GroupChatScreen(
             trace = groupViewModel.deliveryTraceFor(target.id, traces),
             isOwn = target.isOwn,
             onDismiss = { deliveryFor = null },
+        )
+    }
+
+    deleteLocalDialogFor?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteLocalDialogFor = null },
+            title = { Text(stringResource(R.string.chat_delete_message)) },
+            text = { Text(stringResource(R.string.confirm_delete_message_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    groupViewModel.deleteMessage(target.id)
+                    deleteLocalDialogFor = null
+                }) {
+                    Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteLocalDialogFor = null }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
         )
     }
 }

@@ -91,6 +91,7 @@ fun ProfileDialog(
     val qrPayload = SafetyNumber.qrPayload(selfPubkey, pubkey)
     var showQr by remember { mutableStateOf(false) }
     var showScanner by remember { mutableStateOf(false) }
+    var showBlockConfirm by remember { mutableStateOf(false) }
     var qrVerdict by remember { mutableStateOf<SafetyNumber.QrVerdict?>(null) }
     val seStesso = selfPubkey != null && selfPubkey.equals(pubkey, ignoreCase = true)
     val about = profile?.about?.takeIf { it.isNotBlank() }
@@ -301,7 +302,13 @@ fun ProfileDialog(
                 }
                 if (onToggleBlock != null) {
                     Spacer(Modifier.height(4.dp))
-                    TextButton(onClick = onToggleBlock, modifier = Modifier.fillMaxWidth()) {
+                    TextButton(
+                        onClick = {
+                            if (isBlocked) onToggleBlock()
+                            else showBlockConfirm = true
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
                         Text(
                             if (isBlocked) stringResource(R.string.profile_unblock_user)
                             else stringResource(R.string.profile_block_user),
@@ -313,6 +320,27 @@ fun ProfileDialog(
             }
         }
     )
+
+    if (showBlockConfirm && onToggleBlock != null && !isBlocked) {
+        AlertDialog(
+            onDismissRequest = { showBlockConfirm = false },
+            title = { Text(stringResource(R.string.confirm_block_user_title)) },
+            text = { Text(stringResource(R.string.confirm_block_user_body, name)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showBlockConfirm = false
+                    onToggleBlock()
+                }) {
+                    Text(stringResource(R.string.profile_block_user), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBlockConfirm = false }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
+        )
+    }
 
     if (showScanner && !seStesso && onToggleVerified != null) {
         QrScanDialog(

@@ -231,6 +231,7 @@ fun SettingsScreen(
     // Id di risorsa, non frase: vedi `LoginUiState.Error`.
     var inputError by remember { mutableStateOf<Int?>(null) }
     var showLogoutDialog by remember { mutableStateOf(false) }
+    var showResetRelaysConfirm by remember { mutableStateOf(false) }
     // Descrittore, non frase: vedi `ErroreUi`.
     var biometricOpError by remember { mutableStateOf<ErroreUi?>(null) }
     val context = LocalContext.current
@@ -615,7 +616,7 @@ fun SettingsScreen(
                             modifier = Modifier.weight(1f)
                         ) { Text(stringResource(R.string.contacts_add)) }
                         OutlinedButton(
-                            onClick = { viewModel.resetRelays() },
+                            onClick = { showResetRelaysConfirm = true },
                             modifier = Modifier.weight(1f)
                         ) { Text(stringResource(R.string.settings_reset)) }
                     }
@@ -1867,6 +1868,27 @@ fun SettingsScreen(
         StorageCleanupModal(
             onDismiss = { showStorageCleanupModal = false },
             onChanged = { viewModel.refreshStorage() },
+        )
+    }
+
+    if (showResetRelaysConfirm) {
+        AlertDialog(
+            onDismissRequest = { showResetRelaysConfirm = false },
+            title = { Text(stringResource(R.string.confirm_reset_relays_title)) },
+            text = { Text(stringResource(R.string.confirm_reset_relays_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showResetRelaysConfirm = false
+                    viewModel.resetRelays()
+                }) {
+                    Text(stringResource(R.string.settings_reset), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetRelaysConfirm = false }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
         )
     }
 
