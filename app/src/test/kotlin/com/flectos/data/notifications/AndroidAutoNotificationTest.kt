@@ -1,12 +1,15 @@
 package com.flectos.data.notifications
 
 import android.app.Notification
+import android.app.NotificationManager
 import android.content.Context
 import androidx.core.app.NotificationCompat
 import com.flectos.R
 import com.flectos.data.push.NotificationContent
 import com.flectos.data.push.PushSettings
 import java.io.File
+import kotlin.math.absoluteValue
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -237,5 +240,114 @@ class AndroidAutoNotificationTest {
             "automotive_app_desc.xml deve dichiarare <uses name=\"notification\" />",
             desc.readText().contains("<uses name=\"notification\""),
         )
+    }
+
+    @Test
+    fun `swipe di una notifica svuota la cronologia MessagingStyle al messaggio successivo`() {
+        val settings = PushSettings(context).apply { setContent(NotificationContent.NAME_AND_TEXT) }
+        val helper = NotificationHelper(context, settings)
+        helper.ensureChannels()
+        val manager = context.getSystemService(NotificationManager::class.java)
+
+        helper.showMessageNotification(dmPubkey, "Alice", preview = "Msg 1", timestampMs = 1000L)
+        helper.showMessageNotification(dmPubkey, "Alice", preview = "Msg 2", timestampMs = 2000L)
+
+        val beforeDismiss = manager.activeNotifications.firstOrNull { it.tag == dmPubkey }?.notification
+        assertNotNull(beforeDismiss)
+        val beforeStyle = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(beforeDismiss!!)!!
+        assertEquals(listOf("Msg 1", "Msg 2"), beforeStyle.messages.map { it.text.toString() })
+
+        // Simula lo swipe utente senza passare da helper.cancelMessageNotification.
+        manager.cancel(dmPubkey, dmPubkey.hashCode().absoluteValue)
+
+        helper.showMessageNotification(dmPubkey, "Alice", preview = "Msg 3", timestampMs = 3000L)
+        val afterDismiss = manager.activeNotifications.firstOrNull { it.tag == dmPubkey }?.notification
+        assertNotNull(afterDismiss)
+        val afterStyle = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(afterDismiss!!)!!
+        assertEquals(listOf("Msg 3"), afterStyle.messages.map { it.text.toString() })
+    }
+
+    @Test
+    fun `executeNotificationAction apre DB a freddo e rispetta blocco biometrico`() = runBlocking {
+        // Risposta DM a processo freddo con biometria spenta.
+        var relayConnected = false
+        var dmSent: String? = null
+        var groupSent: String? = null
+        var dmRead = false
+        var groupRead = false
+        var cancelled = false
+
+        val coldReply = executeNotificationAction(
+            isPubkey = true,
+            replyText = "Ok arrivo",
+            openDbIfAllowed = { true },
+            ensureRelayConnected = { relayConnected = true },
+            sendDm = { dmSent = it },
+            sendGroup = { groupSent = it },
+            markDmRead = { dmRead = true },
+            markGroupRead = { groupRead = true },
+            cancelNotification = { cancelled = true },
+        )
+        assertTrue(coldReply)
+        assertTrue(relayConnected)
+        assertEquals("Ok arrivo", dmSent)
+        assertNull(groupSent)
+        assertTrue(dmRead)
+        assertFalse(groupRead)
+        assertTrue(cancelled)
+
+        // Blocco biometrico attivo: nessuna operazione eseguita.
+        relayConnected = false
+        dmSent = null
+        groupSent = null
+        dmRead = false
+        groupRead = false
+        cancelled = false
+
+        val locked = executeNotificationAction(
+            isPubkey = true,
+            replyText = "Ok arrivo",
+            openDbIfAllowed = { false },
+            ensureRelayConnected = { relayConnected = true },
+            sendDm = { dmSent = it },
+            sendGroup = { groupSent = it },
+            markDmRead = { dmRead = true },
+            markGroupRead = { groupRead = true },
+            cancelNotification = { cancelled = true },
+        )
+        assertFalse(locked)
+        assertFalse(relayConnected)
+        assertNull(dmSent)
+        assertNull(groupSent)
+        assertFalse(dmRead)
+        assertFalse(groupRead)
+        assertFalse(cancelled)
+
+        // ACTION_MARK_READ su gruppo: nessun collegamento relay ne' invio.
+        relayConnected = false
+        dmSent = null
+        groupSent = null
+        dmRead = false
+        groupRead = false
+        cancelled = false
+
+        val markReadGroup = executeNotificationAction(
+            isPubkey = false,
+            replyText = null,
+            openDbIfAllowed = { true },
+            ensureRelayConnected = { relayConnected = true },
+            sendDm = { dmSent = it },
+            sendGroup = { groupSent = it },
+            markDmRead = { dmRead = true },
+            markGroupRead = { groupRead = true },
+            cancelNotification = { cancelled = true },
+        )
+        assertTrue(markReadGroup)
+        assertFalse(relayConnected)
+        assertNull(dmSent)
+        assertNull(groupSent)
+        assertFalse(dmRead)
+        assertTrue(groupRead)
+        assertTrue(cancelled)
     }
 }

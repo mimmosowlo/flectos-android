@@ -16,6 +16,12 @@ object NotificationDefaultsPolicy {
         return if (parsed == PushMode.GOOGLE && !hasFcm) PushMode.DIRECT else parsed
     }
 
+    fun shouldFallbackFromGoogleOnAppStart(
+        mode: PushMode,
+        result: PushSyncResult,
+    ): Boolean = mode == PushMode.GOOGLE &&
+        (result == PushSyncResult.NOT_AVAILABLE || result == PushSyncResult.SERVER_NOT_CONFIGURED)
+
     data class MigrationDecision(
         val shouldRun: Boolean,
         val isUpgrade: Boolean,

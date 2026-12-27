@@ -189,6 +189,7 @@ class NotificationHelper internal constructor(
             return
         }
 
+        pruneDismissedHistory()
         val notification = buildMessageNotification(
             conversationId = conversationId,
             senderName = senderName,
@@ -363,6 +364,20 @@ class NotificationHelper internal constructor(
         conversationHistory.remove(conversationId)
         manager.cancel(conversationId, conversationId.hashCode().absoluteValue)
         updateMessageSummary()
+    }
+
+    /** Rimuove dalla cronologia in memoria le chat la cui notifica non e' piu' attiva (es. swipe). */
+    internal fun pruneDismissedHistory() {
+        val activeTags = runCatching {
+            manager.activeNotifications
+                .filter {
+                    it.notification.group == GROUP_KEY_MESSAGES &&
+                        (it.notification.flags and Notification.FLAG_GROUP_SUMMARY) == 0
+                }
+                .mapNotNull { it.tag }
+                .toSet()
+        }.getOrNull() ?: return
+        conversationHistory.keys.removeIf { it !in activeTags }
     }
 
     /** Svuota la cronologia in memoria usata da MessagingStyle (es. cambio privacy). */

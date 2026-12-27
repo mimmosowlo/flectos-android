@@ -302,4 +302,45 @@ class NotificationDefaultsPolicyTest {
         assertFalse(fossManifest.contains("FlectosFirebaseService"))
         assertFalse(directFossManifest.contains("FlectosFirebaseService"))
     }
+
+    @Test
+    fun `shouldFallbackFromGoogleOnAppStart attiva fallback solo per GOOGLE non disponibile o 503`() {
+        assertTrue(
+            NotificationDefaultsPolicy.shouldFallbackFromGoogleOnAppStart(
+                PushMode.GOOGLE,
+                PushSyncResult.NOT_AVAILABLE,
+            )
+        )
+        assertTrue(
+            NotificationDefaultsPolicy.shouldFallbackFromGoogleOnAppStart(
+                PushMode.GOOGLE,
+                PushSyncResult.SERVER_NOT_CONFIGURED,
+            )
+        )
+        assertFalse(
+            NotificationDefaultsPolicy.shouldFallbackFromGoogleOnAppStart(
+                PushMode.GOOGLE,
+                PushSyncResult.OK,
+            )
+        )
+        assertFalse(
+            NotificationDefaultsPolicy.shouldFallbackFromGoogleOnAppStart(
+                PushMode.GOOGLE,
+                PushSyncResult.FAILED,
+            )
+        )
+        assertFalse(
+            NotificationDefaultsPolicy.shouldFallbackFromGoogleOnAppStart(
+                PushMode.GOOGLE,
+                PushSyncResult.WAITING_DISTRIBUTOR,
+            )
+        )
+        for (mode in listOf(PushMode.DIRECT, PushMode.UNIFIED_PUSH, PushMode.OFF)) {
+            for (result in PushSyncResult.entries) {
+                assertFalse(
+                    NotificationDefaultsPolicy.shouldFallbackFromGoogleOnAppStart(mode, result)
+                )
+            }
+        }
+    }
 }

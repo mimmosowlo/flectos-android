@@ -60,6 +60,14 @@ class PushController @Inject constructor(
             UnifiedPush.register(context)
         }
         val result = registrar.sync()
+        if (NotificationDefaultsPolicy.shouldFallbackFromGoogleOnAppStart(settings.mode.value, result)) {
+            registrar.dropFcmToken()
+            settings.setMode(PushMode.DIRECT)
+            settings.setBatteryBannerDismissed(false)
+            registrar.sync()
+            NostrWebSocketService.start(context)
+            return@withLock result
+        }
         if (!settings.mode.value.keepsServiceRunning) {
             NostrWebSocketService.stop(context)
         }
