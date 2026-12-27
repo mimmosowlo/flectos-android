@@ -34,18 +34,19 @@ class Nip17SealVerificationTest {
     private val recipientPub = fixture.getAsJsonObject("destinatario")["pub"].asString
 
     private fun wrapSeal(seal: NostrEvent): NostrEvent {
-        val ephem = keys.generateEphemeralKeypair()
-        val encrypted = nip44.encrypt(gson.toJson(seal), ephem.privateKeyHex!!, recipientPub)
+        val ephemPriv = "3".repeat(64)
+        val ephemPub = keys.derivePublicKey(ephemPriv)
+        val encrypted = nip44.encrypt(gson.toJson(seal), ephemPriv, recipientPub)
         val unsigned = NostrEvent(
             id = "",
-            pubkey = ephem.publicKeyHex,
+            pubkey = ephemPub,
             createdAt = seal.createdAt,
             kind = 1059,
             tags = listOf(listOf("p", recipientPub)),
             content = encrypted,
             sig = "",
         )
-        return unsigned.copy(id = nip17.computeEventId(unsigned))
+        return unsigned.copy(id = NostrEventVerifier.computeId(unsigned))
     }
 
     @Test
