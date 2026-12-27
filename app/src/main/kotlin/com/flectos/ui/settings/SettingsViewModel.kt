@@ -385,8 +385,10 @@ class SettingsViewModel @Inject constructor(
 
     fun addRelay(url: String) {
         viewModelScope.launch {
-            relayRepository.addRelay(url)
-            wsClient.updateRelays(relays.value + url)
+            runCatching {
+                relayRepository.addRelay(url)
+                wsClient.updateRelays(relays.value + url)
+            }
         }
     }
 

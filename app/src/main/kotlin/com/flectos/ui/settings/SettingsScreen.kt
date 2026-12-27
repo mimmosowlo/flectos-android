@@ -596,7 +596,7 @@ fun SettingsScreen(
                                     // AUTH NIP-42 con la pubkey dell'utente + subscription
                                     // filters → un attaccante in rete locale identifica
                                     // l'utente e le sue conversazioni).
-                                    !url.startsWith("wss://") ->
+                                    !com.flectos.data.local.RelayRepository.isValidRelayUrl(url) ->
                                         inputError = R.string.settings_relay_url_invalid
                                     relays.contains(url) ->
                                         inputError = R.string.settings_relay_duplicate

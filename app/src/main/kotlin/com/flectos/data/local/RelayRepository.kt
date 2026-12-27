@@ -22,7 +22,7 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 // Fix SEC-8: URL relay valido = wss: + hostname + porta nel range legale.
 // Usa java.net.URI (disponibile su tutti gli API level Android) invece di URL,
 // perché URL risolve il DNS nel costruttore su alcune versioni VM.
-private fun isValidRelayUrl(url: String): Boolean {
+private fun isValidRelayUrlImpl(url: String): Boolean {
     return try {
         val uri = java.net.URI(url)
         uri.scheme == "wss" &&
@@ -38,6 +38,7 @@ class RelayRepository @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
     companion object {
+        fun isValidRelayUrl(url: String): Boolean = isValidRelayUrlImpl(url)
         // Allineata al sito (src/store/relayStore.ts). Due client Flectos devono
         // pubblicare i gift wrap sullo stesso insieme di relay: prima l'app ne aveva
         // uno che il sito considera dannoso e le mancavano i due che il sito ha in
