@@ -189,8 +189,9 @@ private fun BlobRow(blob: BlossomBlob, checked: Boolean, onToggle: () -> Unit) {
         Spacer(Modifier.width(4.dp))
         Column(Modifier.weight(1f)) {
             Text(typeLabel(blob.type), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
             Text(
-                blob.sha256.take(10) + "… · " + (if (blob.uploaded > 0) dataBlob(blob.uploaded) else "—"),
+                blob.sha256.take(10) + "… · " + (if (blob.uploaded > 0) dataBlob(blob.uploaded, locale) else "—"),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -203,8 +204,8 @@ private fun BlobRow(blob: BlossomBlob, checked: Boolean, onToggle: () -> Unit) {
 }
 
 // Formato di sistema per la lingua in uso (GLOSSARIO §4.4).
-private fun dataBlob(secondi: Long): String =
-    java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
+private fun dataBlob(secondi: Long, locale: Locale): String =
+    java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM, locale)
         .format(Date(secondi * 1000))
 
 @Composable

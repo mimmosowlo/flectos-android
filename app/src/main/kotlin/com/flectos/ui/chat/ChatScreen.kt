@@ -342,10 +342,15 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                         if (singleSelected != null) {
                             val selRumorId = singleSelected.rumorId
                             if (selRumorId != null) {
-                                IconButton(onClick = {
-                                    reactingTo = singleSelected
-                                    selectedMessageIds = emptySet()
-                                }) { Text("😊", style = MaterialTheme.typography.titleMedium) }
+                                val reactLabel = stringResource(R.string.chat_react)
+                                IconButton(
+                                    onClick = {
+                                        reactingTo = singleSelected
+                                        selectedMessageIds = emptySet()
+                                    },
+                                    modifier = Modifier.semantics { contentDescription = reactLabel },
+                                ) { Text("😊", style = MaterialTheme.typography.titleMedium) }
+                            }
                             IconButton(onClick = {
                                 val textToCopy = singleSelected.content.ifBlank {
                                     singleSelected.mediaUrl ?: ""
@@ -498,7 +503,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                                                 Icon(
                                                     Icons.Default.PriorityHigh,
                                                     contentDescription = stringResource(R.string.profile_identity_changed_badge),
-                                                    tint = Color.White,
+                                                    tint = Color(0xFF1F1600),
                                                     modifier = Modifier.size(14.dp),
                                                 )
                                             }
@@ -1404,6 +1409,7 @@ private fun MessageInputBar(
                     tint = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
                            else MaterialTheme.colorScheme.outline)
             }
+            val locationLabel = stringResource(R.string.location_share)
             IconButton(
                 onClick = {
                     if (LocationProvider.hasPermission(context)) showLocationSheet = true
@@ -1413,7 +1419,9 @@ private fun MessageInputBar(
                     ))
                 },
                 enabled = enabled,
-                modifier = Modifier.size(40.dp)
+                modifier = Modifier
+                    .size(40.dp)
+                    .semantics { contentDescription = locationLabel }
             ) {
                 Text("📍")
             }
@@ -1516,15 +1524,27 @@ private fun Nip05Line(nip05: String, verified: Boolean?) {
             true -> Text("✓", style = MaterialTheme.typography.labelSmall, color = color)
             false -> Text("✕", style = MaterialTheme.typography.labelSmall, color = color)
             null -> {
-                val nip05Pulse = rememberInfiniteTransition(label = "nip05_pulse")
-                val nip05Alpha by nip05Pulse.animateFloat(
-                    initialValue = 0.3f, targetValue = 1f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(600, easing = FastOutSlowInEasing),
-                        repeatMode = RepeatMode.Reverse
-                    ),
-                    label = "nip05_alpha"
-                )
+                val context = LocalContext.current
+                val reducedMotion = remember(context) {
+                    android.provider.Settings.Global.getFloat(
+                        context.contentResolver,
+                        android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+                        1f,
+                    ) == 0f
+                }
+                val nip05Alpha = if (reducedMotion) {
+                    0.7f
+                } else {
+                    val nip05Pulse = rememberInfiniteTransition(label = "nip05_pulse")
+                    nip05Pulse.animateFloat(
+                        initialValue = 0.3f, targetValue = 1f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(600, easing = FastOutSlowInEasing),
+                            repeatMode = RepeatMode.Reverse
+                        ),
+                        label = "nip05_alpha"
+                    ).value
+                }
                 Text("…", style = MaterialTheme.typography.labelSmall, color = color.copy(alpha = nip05Alpha))
             }
         }

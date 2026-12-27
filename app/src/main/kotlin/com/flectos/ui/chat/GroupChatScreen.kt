@@ -372,10 +372,14 @@ fun GroupChatScreen(
                             val selWireKey = wireKey(singleSelected)
                             var showSelOverflow by remember(singleSelected.id) { mutableStateOf(false) }
                             if (!unconfirmed && !removed && selWireKey != null) {
-                                IconButton(onClick = {
-                                    reactingTo = singleSelected
-                                    selectedMessageIds = emptySet()
-                                }) { Text("😊", style = MaterialTheme.typography.titleMedium) }
+                                val reactLabel = stringResource(R.string.chat_react)
+                                IconButton(
+                                    onClick = {
+                                        reactingTo = singleSelected
+                                        selectedMessageIds = emptySet()
+                                    },
+                                    modifier = Modifier.semantics { contentDescription = reactLabel },
+                                ) { Text("😊", style = MaterialTheme.typography.titleMedium) }
                             }
                             IconButton(onClick = {
                                 replyTo = singleSelected

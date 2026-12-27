@@ -332,32 +332,40 @@ private fun MinimizedCallBar(
             }
             IconButton(
                 onClick = { vm.toggleMic() },
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(if (state.micMuted) Color.White else Color.White.copy(alpha = 0.2f)),
             ) {
-                Icon(
-                    imageVector = if (state.micMuted) Icons.Default.MicOff else Icons.Default.Mic,
-                    contentDescription = if (state.micMuted) stringResource(R.string.call_mic_unmute)
-                    else stringResource(R.string.call_mic_mute),
-                    tint = if (state.micMuted) Color(0xFF111827) else Color.White,
-                    modifier = Modifier.size(18.dp),
-                )
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(if (state.micMuted) Color.White else Color.White.copy(alpha = 0.2f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (state.micMuted) Icons.Default.MicOff else Icons.Default.Mic,
+                        contentDescription = if (state.micMuted) stringResource(R.string.call_mic_unmute)
+                        else stringResource(R.string.call_mic_mute),
+                        tint = if (state.micMuted) Color(0xFF111827) else Color.White,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
             IconButton(
                 onClick = { vm.hangup() },
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFFDC2626)),
             ) {
-                Icon(
-                    imageVector = Icons.Default.CallEnd,
-                    contentDescription = stringResource(R.string.call_hangup),
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp),
-                )
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFDC2626)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CallEnd,
+                        contentDescription = stringResource(R.string.call_hangup),
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
         }
     }

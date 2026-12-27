@@ -1720,15 +1720,27 @@ fun RelayStatusBar(statuses: Map<String, RelayStatus>) {
         else    -> Color(0xFFFACC15)
     }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "relay_pulse")
-    val pulseAlpha by infiniteTransition.animateFloat(
-        initialValue = 1f, targetValue = if (allOk) 1f else 0.3f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "relay_alpha"
-    )
+    val context = LocalContext.current
+    val reducedMotion = remember(context) {
+        android.provider.Settings.Global.getFloat(
+            context.contentResolver,
+            android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+            1f,
+        ) == 0f
+    }
+    val pulseAlpha = if (reducedMotion || allOk) {
+        1f
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "relay_pulse")
+        infiniteTransition.animateFloat(
+            initialValue = 1f, targetValue = 0.3f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(800, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "relay_alpha"
+        ).value
+    }
 
     var expanded by remember { mutableStateOf(false) }
 
@@ -2429,11 +2441,12 @@ private fun GuidedBackupRestoreCard(
     onRestore: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val dateStr = remember(createdAtSec) {
+    val locale = LocalConfiguration.current.locales[0]
+    val dateStr = remember(createdAtSec, locale) {
         java.text.DateFormat.getDateTimeInstance(
             java.text.DateFormat.MEDIUM,
             java.text.DateFormat.SHORT,
-            Locale.getDefault(),
+            locale,
         ).format(Date(createdAtSec * 1000L))
     }
     Card(

@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -124,8 +125,8 @@ internal suspend fun filterAvailableConversationMedia(
     }
 }
 
-private fun formatMediaTimestamp(sec: Long): String =
-    DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(sec * 1000L))
+private fun formatMediaTimestamp(sec: Long, locale: java.util.Locale): String =
+    DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, locale).format(Date(sec * 1000L))
 
 private data class GalleryPhotoPreview(
     val message: MessageEntity,
@@ -304,7 +305,7 @@ internal fun ChatMediaGallerySheet(
                                             if (msg.mediaType == "audio") R.string.chat_gallery_audio_item
                                             else R.string.chat_gallery_video_item
                                         ),
-                                        subtitle = formatMediaTimestamp(msg.createdAt),
+                                        subtitle = formatMediaTimestamp(msg.createdAt, LocalConfiguration.current.locales[0]),
                                         onClick = {
                                             onDismiss()
                                             onJumpToMessage(msg.id)
@@ -336,7 +337,7 @@ internal fun ChatMediaGallerySheet(
                                                 append(SafeMime.formatSize(it))
                                                 append(" · ")
                                             }
-                                            append(formatMediaTimestamp(msg.createdAt))
+                                            append(formatMediaTimestamp(msg.createdAt, LocalConfiguration.current.locales[0]))
                                         },
                                         onClick = {
                                             onDismiss()

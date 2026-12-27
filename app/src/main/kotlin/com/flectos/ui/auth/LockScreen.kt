@@ -197,7 +197,8 @@ fun LockScreen(
                 Button(
                     onClick = { confermaCancellazione = true },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
                     ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
