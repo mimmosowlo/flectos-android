@@ -79,10 +79,18 @@ class ProfileEditViewModel @Inject constructor(
         viewModelScope.launch {
             _uploading.value = field; _error.value = null
             try {
-                val url = nip96.upload(bytes, mimeType, fileName, relayRepository.uploadServer.first())
+                val prepared = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    com.flectos.util.ImageCompressor.prepareForUpload(
+                        bytes = bytes,
+                        mimeType = mimeType,
+                        compress = false,
+                        stripMetadata = true,
+                    )
+                }
+                val url = nip96.upload(prepared.bytes, prepared.mimeType, fileName, relayRepository.uploadServer.first())
                 setField(field, url)
-                if (field == "picture") _localPicture.value = bytes
-                else if (field == "banner") _localBanner.value = bytes
+                if (field == "picture") _localPicture.value = prepared.bytes
+                else if (field == "banner") _localBanner.value = prepared.bytes
             } catch (e: Exception) {
                 _error.value = ErroreUi(R.string.profile_error_upload)
             } finally {

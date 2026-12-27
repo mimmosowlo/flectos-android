@@ -601,8 +601,16 @@ class GroupViewModel @Inject constructor(
         viewModelScope.launch {
             _uploadingPicture.value = true
             try {
+                val prepared = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    com.flectos.util.ImageCompressor.prepareForUpload(
+                        bytes = bytes,
+                        mimeType = mimeType,
+                        compress = false,
+                        stripMetadata = true,
+                    )
+                }
                 val serverUrl = relayRepository.uploadServer.first()
-                onResult(nip96.upload(bytes, mimeType, fileName, serverUrl))
+                onResult(nip96.upload(prepared.bytes, prepared.mimeType, fileName, serverUrl))
             } catch (e: Exception) {
                 android.util.Log.e("GroupViewModel", "upload foto fallito: ${e.message}")
                 onResult(null)
