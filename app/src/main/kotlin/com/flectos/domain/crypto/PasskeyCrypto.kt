@@ -132,7 +132,9 @@ object PasskeyCrypto {
         val salt = if (versionOf(blob) < BLOB_VERSION_CURRENT) {
             ByteArray(0)
         } else {
-            runCatching { b64Decode(blob.kdfSalt.orEmpty()) }.getOrElse { ByteArray(0) }
+            val decoded = runCatching { b64Decode(blob.kdfSalt.orEmpty()) }.getOrNull()
+            require(decoded != null && decoded.size == 32) { "malformed kdfSalt" }
+            decoded
         }
         val iv = b64Decode(blob.iv)
         val ct = b64Decode(blob.ct)

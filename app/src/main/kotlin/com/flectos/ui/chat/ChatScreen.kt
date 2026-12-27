@@ -365,7 +365,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                                 val textToCopy = singleSelected.content.ifBlank {
                                     singleSelected.mediaUrl ?: ""
                                 }
-                                copySensitiveText(scope, clipboard, textToCopy)
+                                copySensitiveText(context, textToCopy)
                                 selectedMessageIds = emptySet()
                             }) { Icon(Icons.Default.ContentCopy, stringResource(R.string.common_copy)) }
 
@@ -401,7 +401,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                                     selectedMessages.map { it.content to it.mediaUrl },
                                 )
                                 if (textToCopy.isNotEmpty()) {
-                                    copySensitiveText(scope, clipboard, textToCopy)
+                                    copySensitiveText(context, textToCopy)
                                 }
                                 selectedMessageIds = emptySet()
                             }) { Icon(Icons.Default.ContentCopy, stringResource(R.string.common_copy)) }
@@ -1169,7 +1169,11 @@ private fun MessageBubble(
                                     else MaterialTheme.colorScheme.surfaceVariant,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { runCatching { uriHandler.openUri(url) } }
+                                .clickable {
+                                    if (url.startsWith("https://")) {
+                                        runCatching { uriHandler.openUri(url) }
+                                    }
+                                }
                                 .padding(bottom = 4.dp)
                         ) {
                             Row(

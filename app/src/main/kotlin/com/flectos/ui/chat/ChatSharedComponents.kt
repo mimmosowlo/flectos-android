@@ -290,16 +290,11 @@ internal fun formatMessageTime(epochSeconds: Long): String {
 }
 
 internal fun copySensitiveText(
-    scope: CoroutineScope,
-    clipboard: Clipboard,
+    context: android.content.Context,
     text: String,
+    label: String = "flectos",
 ) {
-    // Auto-clear clipboard dopo 30s per ridurre l'esposizione a listener esterni.
-    scope.launch {
-        clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("flectos", text)))
-        delay(30_000)
-        clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("", "")))
-    }
+    com.flectos.util.copiaSegretoNegliAppunti(context, label, text)
 }
 
 @Composable

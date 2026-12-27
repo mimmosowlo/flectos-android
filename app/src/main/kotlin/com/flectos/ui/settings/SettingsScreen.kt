@@ -1753,22 +1753,11 @@ fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    // Marcato sensibile e auto-cancellato, come la nsec in
-                    // LoginScreen: e' un diagnostico di un'app di messaggistica
-                    // cifrata, non un testo qualsiasi, e restava negli appunti a
-                    // disposizione di chiunque li legga.
-                    val clip = ClipData.newPlainText(stringResources.getString(R.string.clip_label_crash), lastCrash).apply {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            description.extras = PersistableBundle().apply {
-                                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
-                            }
-                        }
-                    }
-                    clipboard.setPrimaryClip(clip)
-                    scope.launch {
-                        delay(30_000)
-                        clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
-                    }
+                    com.flectos.util.copiaSegretoNegliAppunti(
+                        context,
+                        stringResources.getString(R.string.clip_label_crash),
+                        lastCrash,
+                    )
                     showCrashLog = false
                 }) { Text(stringResource(R.string.settings_copy_all)) }
             },

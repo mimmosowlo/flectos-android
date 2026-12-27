@@ -389,7 +389,7 @@ fun GroupChatScreen(
                             }
                             if (singleSelected.content.isNotBlank()) {
                                 IconButton(onClick = {
-                                    copySensitiveText(scope, clipboard, singleSelected.content)
+                                    copySensitiveText(shareContext, singleSelected.content)
                                     selectedMessageIds = emptySet()
                                 }) { Icon(Icons.Default.ContentCopy, stringResource(R.string.common_copy)) }
                             }
@@ -425,7 +425,7 @@ fun GroupChatScreen(
                                     selectedMessages.map { it.content to it.mediaUrl },
                                 )
                                 if (textToCopy.isNotEmpty()) {
-                                    copySensitiveText(scope, clipboard, textToCopy)
+                                    copySensitiveText(shareContext, textToCopy)
                                 }
                                 selectedMessageIds = emptySet()
                             }) { Icon(Icons.Default.ContentCopy, stringResource(R.string.common_copy)) }

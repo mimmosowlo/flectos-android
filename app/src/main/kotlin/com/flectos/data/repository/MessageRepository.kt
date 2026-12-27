@@ -780,7 +780,7 @@ class MessageRepository @Inject constructor(
     private fun detectMediaFromContent(content: String): Pair<String, String>? {
         val url = content.trim()
         if (url.contains(' ') || url.contains('\n')) return null
-        if (!url.startsWith("https://") && !url.startsWith("http://")) return null
+        if (!url.startsWith("https://")) return null
         // Usa solo il path prima di '?' e '#' per non fallire con query string (es. ?nocache=1)
         val path = url.substringBefore('?').substringBefore('#').lowercase()
         val type = when {
