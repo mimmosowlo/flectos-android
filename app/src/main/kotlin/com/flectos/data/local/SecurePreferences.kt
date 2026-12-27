@@ -43,7 +43,7 @@ class SecurePreferences(
             // Chiave Keystore persa o valore manomesso/corrotto: degradiamo a null.
             // KeyManager interpreta "presente ma non decifrabile" come stato inutilizzabile
             // e forza un reset/re-login, invece di propagare un crash.
-            Log.e(TAG, "Decrypt fallito per '$key'", e)
+            Log.e(TAG, "Decrypt fallito per voce cifrata", e)
             null
         }
     }

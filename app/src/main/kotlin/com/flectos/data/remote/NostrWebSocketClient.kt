@@ -649,7 +649,7 @@ class NostrRelayConnection(
                 }
             }
         } catch (e: Exception) {
-            Log.e(TAG, "[$url] Parse fallito: ${e.message}")
+            Log.e(TAG, "Parse fallito su frame relay (${e::class.java.simpleName})")
         }
     }
 
@@ -1092,17 +1092,18 @@ class NostrWebSocketClient @Inject constructor(
     }
 
     fun logRelay(url: String, msg: String) {
+        val (safeUrl, safeMsg) = redactRelayLog(url, msg)
         synchronized(logBuf) {
-            logBuf.addLast(RelayLogEntry(System.currentTimeMillis(), url, msg))
+            logBuf.addLast(RelayLogEntry(System.currentTimeMillis(), safeUrl, safeMsg))
             while (logBuf.size > RELAY_LOG_CAP) logBuf.removeFirst()
             _relayLog.value = logBuf.toList()
         }
-        val urgent = msg.startsWith("CLOSED") ||
-            msg.startsWith("FALLITA:") ||
-            msg.startsWith("AUTH") ||
-            msg.startsWith("handshake") ||
-            msg.startsWith("stuck") ||
-            msg.startsWith("giftwrap")
+        val urgent = safeMsg.startsWith("CLOSED") ||
+            safeMsg.startsWith("FALLITA:") ||
+            safeMsg.startsWith("AUTH") ||
+            safeMsg.startsWith("handshake") ||
+            safeMsg.startsWith("stuck") ||
+            safeMsg.startsWith("giftwrap")
         scheduleLogFlush(immediate = urgent)
     }
 
@@ -1444,7 +1445,7 @@ class NostrWebSocketClient @Inject constructor(
             // ri-serve alla REQ successiva), a differenza dei gift-wrap su events.
             onRawEvent = { event -> _rawEvents.tryEmit(event) },
             onAuthChallenge = { challenge, relayUrl ->
-                if (relayUrl !in userRelays && relayUrl !in extraRelays) return@onAuthChallenge
+                if (relayUrl !in userRelays && relayUrl !in extraRelays) return@onAuthChallenge null
                 authHandler?.invoke(challenge, relayUrl)
             },
             getActiveSubscriptions = { sottoscrizioniPerRelay(url) },

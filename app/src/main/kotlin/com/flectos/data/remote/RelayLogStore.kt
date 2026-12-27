@@ -7,7 +7,7 @@ internal const val RELAY_LOG_DISK_CAP = 200
 private const val RELAY_LOG_FILE = "relay-diag.log"
 
 private val INBOX_PUBKEY_PATH = Regex("/[0-9a-fA-F]{64}")
-private val SUB_HEX_SUFFIX = Regex("\\b(dm-inbox|call-history|call|mute|contacts|nicknames)-[0-9a-fA-F]{8,}\\b")
+private val SUB_HEX_SUFFIX = Regex("\\b(dm-inbox|call-history|call|mute|contacts|nicknames|group-msgs|drive-[^-\\s]+)-[0-9a-fA-F]{8,}\\b")
 
 /**
  * Redacts personal identifiers (inbox pubkey paths and subscription hex suffixes)

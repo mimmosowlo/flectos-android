@@ -67,17 +67,32 @@ object CrashLog {
      *
      * Le righe di stack (`\tat pkg.Classe.metodo(File.kt:42)`) restano intatte.
      */
-    internal fun redigi(testo: String): String = testo.lineSequence().joinToString("\n") { riga ->
-        if (riga.trimStart().startsWith("at ")) return@joinToString riga
-        // Forma tipica: "java.lang.IllegalStateException: <messaggio>" oppure
-        // "Caused by: com.x.Y: <messaggio>".
-        val i = riga.indexOf(": ")
-        if (i < 0) return@joinToString riga
-        val testa = riga.substring(0, i)
-        // Solo se la testa somiglia a un nome di classe pienamente qualificato:
-        // così non si mutila la riga di intestazione (data, thread, versione).
-        if (!testa.trimStart().removePrefix("Caused by: ").contains('.')) return@joinToString riga
-        "$testa: [messaggio omesso]"
+    internal fun redigi(testo: String): String {
+        val out = mutableListOf<String>()
+        var insideExceptionMessage = false
+        for (riga in testo.lineSequence()) {
+            val trimmed = riga.trimStart()
+            if (trimmed.startsWith("at ") || (trimmed.startsWith("... ") && trimmed.endsWith(" more"))) {
+                insideExceptionMessage = false
+                out += riga
+                continue
+            }
+            val i = riga.indexOf(": ")
+            if (i >= 0) {
+                val testa = riga.substring(0, i)
+                val normalizedHead = testa.trimStart()
+                    .removePrefix("Caused by: ")
+                    .removePrefix("Suppressed: ")
+                if (normalizedHead.contains('.') && !normalizedHead.contains(' ')) {
+                    out += "$testa: [messaggio omesso]"
+                    insideExceptionMessage = true
+                    continue
+                }
+            }
+            if (insideExceptionMessage) continue
+            out += riga
+        }
+        return out.joinToString("\n")
     }
 
     private fun write(context: Context, thread: Thread, error: Throwable) {
