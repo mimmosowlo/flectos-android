@@ -317,10 +317,7 @@ fun ConversationListScreen(
         val scoped = when {
             searchActive -> {
                 if (searchQuery.isBlank()) groups
-                else groups.filter { g ->
-                    g.name.contains(searchQuery, ignoreCase = true) ||
-                        g.lastMessagePreview.contains(searchQuery, ignoreCase = true)
-                }
+                else groups.filter { g -> g.name.contains(searchQuery, ignoreCase = true) }
             }
             activeFilter == 4 -> archivedGroups
             activeFilter == 3 -> emptyList()
