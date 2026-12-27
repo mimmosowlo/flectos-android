@@ -383,10 +383,12 @@ internal fun VoiceRecorderButton(
     enabled: Boolean,
     onRecordingComplete: (ByteArray, String, String) -> Unit,
     onFailure: (ErroreUi) -> Unit,
+    onRecordingChange: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var isRecording by remember { mutableStateOf(false) }
+    LaunchedEffect(isRecording) { onRecordingChange(isRecording) }
     var isPaused by remember { mutableStateOf(false) }
     val recorderRef = remember { mutableStateOf<MediaRecorder?>(null) }
     val tempFile = remember { mutableStateOf<File?>(null) }
@@ -412,6 +414,7 @@ internal fun VoiceRecorderButton(
             recorderRef.value = null
             isRecording = false
             isPaused = false
+            onRecordingChange(false)
             tempFile.value?.delete()
             tempFile.value = null
         }

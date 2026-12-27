@@ -346,21 +346,6 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                                     reactingTo = singleSelected
                                     selectedMessageIds = emptySet()
                                 }) { Text("😊", style = MaterialTheme.typography.titleMedium) }
-                                val selPinned = selRumorId in pinnedTargetIds
-                                IconButton(onClick = {
-                                    viewModel.togglePin(selRumorId, desiredPinned = !selPinned)
-                                    selectedMessageIds = emptySet()
-                                }) {
-                                    Icon(
-                                        Icons.Default.PushPin,
-                                        contentDescription = stringResource(
-                                            if (selPinned) R.string.chat_unpin_message else R.string.chat_pin_message
-                                        ),
-                                        tint = if (selPinned) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.onPrimaryContainer,
-                                    )
-                                }
-                            }
                             IconButton(onClick = {
                                 val textToCopy = singleSelected.content.ifBlank {
                                     singleSelected.mediaUrl ?: ""
@@ -370,19 +355,9 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                             }) { Icon(Icons.Default.ContentCopy, stringResource(R.string.common_copy)) }
 
                             IconButton(onClick = {
-                                forwardMessages = listOf(singleSelected)
-                                selectedMessageIds = emptySet()
-                            }) { Icon(Icons.AutoMirrored.Filled.Forward, stringResource(R.string.common_forward)) }
-
-                            IconButton(onClick = {
                                 viewModel.setReplyTo(singleSelected)
                                 selectedMessageIds = emptySet()
                             }) { Icon(Icons.AutoMirrored.Filled.Reply, stringResource(R.string.common_reply)) }
-
-                            IconButton(onClick = {
-                                deliveryFor = singleSelected
-                                selectedMessageIds = emptySet()
-                            }) { Icon(Icons.Default.Hub, stringResource(R.string.chat_delivery_details)) }
 
                             IconButton(onClick = {
                                 if (singleSelected.isOwn && singleSelected.rumorId != null) {
@@ -394,6 +369,55 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                             }) {
                                 Icon(Icons.Default.Delete, stringResource(R.string.common_delete),
                                     tint = MaterialTheme.colorScheme.error)
+                            }
+
+                            var showSelectionOverflow by remember(singleSelected.id) { mutableStateOf(false) }
+                            Box {
+                                IconButton(onClick = { showSelectionOverflow = true }) {
+                                    Icon(Icons.Default.MoreVert, stringResource(R.string.chat_more_actions))
+                                }
+                                DropdownMenu(
+                                    expanded = showSelectionOverflow,
+                                    onDismissRequest = { showSelectionOverflow = false },
+                                ) {
+                                    if (selRumorId != null) {
+                                        val selPinned = selRumorId in pinnedTargetIds
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    stringResource(
+                                                        if (selPinned) R.string.chat_unpin_message
+                                                        else R.string.chat_pin_message
+                                                    )
+                                                )
+                                            },
+                                            leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null) },
+                                            onClick = {
+                                                showSelectionOverflow = false
+                                                viewModel.togglePin(selRumorId, desiredPinned = !selPinned)
+                                                selectedMessageIds = emptySet()
+                                            },
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.common_forward)) },
+                                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.Forward, contentDescription = null) },
+                                        onClick = {
+                                            showSelectionOverflow = false
+                                            forwardMessages = listOf(singleSelected)
+                                            selectedMessageIds = emptySet()
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.chat_delivery_details)) },
+                                        leadingIcon = { Icon(Icons.Default.Hub, contentDescription = null) },
+                                        onClick = {
+                                            showSelectionOverflow = false
+                                            deliveryFor = singleSelected
+                                            selectedMessageIds = emptySet()
+                                        },
+                                    )
+                                }
                             }
                         } else {
                             IconButton(onClick = {
@@ -1339,6 +1363,8 @@ private fun MessageInputBar(
 
     val openAttachmentPicker = rememberMultiAttachmentPicker(onPickAttachments)
 
+    var isRecording by remember { mutableStateOf(false) }
+
     var showLocationSheet by remember { mutableStateOf(false) }
     val locationPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -1368,6 +1394,7 @@ private fun MessageInputBar(
                 .padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.Bottom
         ) {
+            if (!isRecording) {
             IconButton(
                 onClick = openAttachmentPicker,
                 enabled = enabled,
@@ -1408,13 +1435,16 @@ private fun MessageInputBar(
                 ),
             )
             Spacer(Modifier.width(4.dp))
+            }
             VoiceRecorderButton(
                 enabled = enabled,
                 onFailure = onAttachmentError,
+                onRecordingChange = { isRecording = it },
                 onRecordingComplete = { bytes, mimeType, fileName ->
                     onSendMedia(bytes, mimeType, fileName)
                 }
             )
+            if (!isRecording) {
             Spacer(Modifier.width(4.dp))
             if (sending || uploading) {
                 Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
@@ -1448,6 +1478,7 @@ private fun MessageInputBar(
                                else MaterialTheme.colorScheme.outline
                     )
                 }
+            }
             }
         }
         } // Surface

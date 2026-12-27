@@ -370,46 +370,23 @@ fun GroupChatScreen(
                     actions = {
                         if (singleSelected != null) {
                             val selWireKey = wireKey(singleSelected)
+                            var showSelOverflow by remember(singleSelected.id) { mutableStateOf(false) }
                             if (!unconfirmed && !removed && selWireKey != null) {
                                 IconButton(onClick = {
                                     reactingTo = singleSelected
                                     selectedMessageIds = emptySet()
                                 }) { Text("😊", style = MaterialTheme.typography.titleMedium) }
-                                val selPinned = selWireKey in pinnedTargetIds
-                                IconButton(onClick = {
-                                    groupViewModel.togglePin(selWireKey, desiredPinned = !selPinned)
-                                    selectedMessageIds = emptySet()
-                                }) {
-                                    Icon(
-                                        Icons.Default.PushPin,
-                                        contentDescription = stringResource(
-                                            if (selPinned) R.string.chat_unpin_message else R.string.chat_pin_message
-                                        ),
-                                        tint = if (selPinned) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.onPrimaryContainer,
-                                    )
-                                }
                             }
+                            IconButton(onClick = {
+                                replyTo = singleSelected
+                                selectedMessageIds = emptySet()
+                            }) { Icon(Icons.AutoMirrored.Filled.Reply, stringResource(R.string.common_reply)) }
                             if (singleSelected.content.isNotBlank()) {
                                 IconButton(onClick = {
                                     copySensitiveText(shareContext, singleSelected.content)
                                     selectedMessageIds = emptySet()
                                 }) { Icon(Icons.Default.ContentCopy, stringResource(R.string.common_copy)) }
                             }
-                            if (singleSelected.content.isNotBlank() || singleSelected.mediaUrl != null) {
-                                IconButton(onClick = {
-                                    forwardMessages = listOf(singleSelected)
-                                    selectedMessageIds = emptySet()
-                                }) { Icon(Icons.AutoMirrored.Filled.Forward, stringResource(R.string.common_forward)) }
-                            }
-                            IconButton(onClick = {
-                                replyTo = singleSelected
-                                selectedMessageIds = emptySet()
-                            }) { Icon(Icons.AutoMirrored.Filled.Reply, stringResource(R.string.common_reply)) }
-                            IconButton(onClick = {
-                                deliveryFor = singleSelected
-                                selectedMessageIds = emptySet()
-                            }) { Icon(Icons.Default.Hub, stringResource(R.string.chat_delivery_details)) }
                             IconButton(onClick = {
                                 val canDeleteForAll = !unconfirmed && !removed && singleSelected.isOwn && wireKey(singleSelected) != null
                                 if (canDeleteForAll) deleteDialogFor = singleSelected
@@ -421,6 +398,45 @@ fun GroupChatScreen(
                                     stringResource(R.string.common_delete),
                                     tint = MaterialTheme.colorScheme.error
                                 )
+                            }
+                            Box {
+                                IconButton(onClick = { showSelOverflow = true }) {
+                                    Icon(Icons.Default.MoreVert, stringResource(R.string.chat_more_options))
+                                }
+                                DropdownMenu(expanded = showSelOverflow, onDismissRequest = { showSelOverflow = false }) {
+                                    if (!unconfirmed && !removed && selWireKey != null) {
+                                        val selPinned = selWireKey in pinnedTargetIds
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(if (selPinned) R.string.chat_unpin_message else R.string.chat_pin_message)) },
+                                            leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null) },
+                                            onClick = {
+                                                showSelOverflow = false
+                                                groupViewModel.togglePin(selWireKey, desiredPinned = !selPinned)
+                                                selectedMessageIds = emptySet()
+                                            },
+                                        )
+                                    }
+                                    if (singleSelected.content.isNotBlank() || singleSelected.mediaUrl != null) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.common_forward)) },
+                                            leadingIcon = { Icon(Icons.AutoMirrored.Filled.Forward, contentDescription = null) },
+                                            onClick = {
+                                                showSelOverflow = false
+                                                forwardMessages = listOf(singleSelected)
+                                                selectedMessageIds = emptySet()
+                                            },
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.chat_delivery_details)) },
+                                        leadingIcon = { Icon(Icons.Default.Hub, contentDescription = null) },
+                                        onClick = {
+                                            showSelOverflow = false
+                                            deliveryFor = singleSelected
+                                            selectedMessageIds = emptySet()
+                                        },
+                                    )
+                                }
                             }
                         } else {
                             IconButton(onClick = {
@@ -1155,6 +1171,7 @@ private fun GroupMessageInputBar(
     val keyboardController = LocalSoftwareKeyboardController.current
     val openAttachmentPicker = rememberMultiAttachmentPicker(onPickAttachments)
     var showLocationSheet by remember { mutableStateOf(false) }
+    var isRecording by remember { mutableStateOf(false) }
     val locationPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { grants -> if (grants.values.any { it }) showLocationSheet = true }
@@ -1237,64 +1254,70 @@ private fun GroupMessageInputBar(
                     .navigationBarsPadding()
                     .imePadding()
                     .padding(horizontal = 8.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.Bottom
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = if (isRecording) Arrangement.End else Arrangement.Start,
             ) {
-                IconButton(
-                    onClick = openAttachmentPicker,
-                    enabled = enabled,
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Icon(Icons.Default.AttachFile, stringResource(R.string.chat_attach_file),
-                        tint = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
-                               else MaterialTheme.colorScheme.outline)
+                if (!isRecording) {
+                    IconButton(
+                        onClick = openAttachmentPicker,
+                        enabled = enabled,
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(Icons.Default.AttachFile, stringResource(R.string.chat_attach_file),
+                            tint = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
+                                   else MaterialTheme.colorScheme.outline)
+                    }
+                    val locationLabel = stringResource(R.string.location_share)
+                    IconButton(
+                        onClick = {
+                            if (LocationProvider.hasPermission(context)) showLocationSheet = true
+                            else locationPermLauncher.launch(
+                                arrayOf(
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                                ),
+                            )
+                        },
+                        enabled = enabled,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .semantics { contentDescription = locationLabel }
+                    ) {
+                        Text("📍")
+                    }
+                    ChatComposerField(
+                        value = textFieldValue,
+                        onValueChange = { next ->
+                            textFieldValue = next
+                            onTextChange(next.text)
+                        },
+                        modifier = Modifier.weight(1f).focusRequester(focusRequester),
+                        enabled = enabled,
+                    )
+                    Spacer(Modifier.width(4.dp))
                 }
-                val locationLabel = stringResource(R.string.location_share)
-                IconButton(
-                    onClick = {
-                        if (LocationProvider.hasPermission(context)) showLocationSheet = true
-                        else locationPermLauncher.launch(
-                            arrayOf(
-                                Manifest.permission.ACCESS_FINE_LOCATION,
-                                Manifest.permission.ACCESS_COARSE_LOCATION,
-                            ),
-                        )
-                    },
-                    enabled = enabled,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .semantics { contentDescription = locationLabel }
-                ) {
-                    Text("📍")
-                }
-                ChatComposerField(
-                    value = textFieldValue,
-                    onValueChange = { next ->
-                        textFieldValue = next
-                        onTextChange(next.text)
-                    },
-                    modifier = Modifier.weight(1f).focusRequester(focusRequester),
-                    enabled = enabled,
-                )
-                Spacer(Modifier.width(4.dp))
                 VoiceRecorderButton(
                     enabled = enabled,
                     onFailure = onAttachmentError,
+                    onRecordingChange = { isRecording = it },
                     onRecordingComplete = { bytes, mimeType, fileName ->
                         onSendMedia(bytes, mimeType, fileName)
                     },
                 )
-                Spacer(Modifier.width(4.dp))
-                FilledIconButton(
-                    onClick = {
-                        onSend()
-                        // FilledIconButton è focusable: toccarlo ruba il focus IME al
-                        // campo di testo e chiude la tastiera. Lo si riporta sul campo.
-                        focusRequester.requestFocus()
-                        keyboardController?.show()
-                    },
-                    enabled = text.isNotBlank() && enabled
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.common_send))
+                if (!isRecording) {
+                    Spacer(Modifier.width(4.dp))
+                    FilledIconButton(
+                        onClick = {
+                            onSend()
+                            // FilledIconButton è focusable: toccarlo ruba il focus IME al
+                            // campo di testo e chiude la tastiera. Lo si riporta sul campo.
+                            focusRequester.requestFocus()
+                            keyboardController?.show()
+                        },
+                        enabled = text.isNotBlank() && enabled
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.common_send))
+                    }
                 }
             }
         }
