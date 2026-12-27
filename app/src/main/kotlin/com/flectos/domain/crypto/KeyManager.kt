@@ -182,16 +182,31 @@ class KeyManager @Inject constructor(
     fun getNip46RelayUrl(): String?     = prefs.getString(KEY_NIP46_RELAY_URL, null)
     fun getNip46BunkerSecret(): String? = prefs.getString(KEY_NIP46_BUNKER_SECRET, null)
 
-    fun generateAndSave(): KeyPair {
+    /**
+     * Genera una coppia di chiavi solo in memoria senza persisterla (UX-17):
+     * la scrittura su disco avviene solo dopo la conferma di backup dell'utente.
+     */
+    fun generateEphemeral(): KeyPair {
         val privBytes = generatePrivateKey()
         val privHex   = privBytes.toHex()
         val pubHex    = derivePublicKey(privBytes)
+        return KeyPair(publicKeyHex = pubHex, privateKeyHex = privHex)
+    }
+
+    /** Persiste in modo sincrono una coppia di chiavi generata da [generateEphemeral]. */
+    fun saveGeneratedKeyPair(kp: KeyPair) {
+        val privHex = kp.privateKeyHex ?: error("Chiave privata mancante")
         prefs.edit()
             .putString(KEY_PRIVATE, privHex)
-            .putString(KEY_PUBLIC, pubHex)
+            .putString(KEY_PUBLIC, kp.publicKeyHex)
             .putString(KEY_METHOD, "GENERATED")
             .commitOrThrow()
-        return KeyPair(publicKeyHex = pubHex, privateKeyHex = privHex)
+    }
+
+    fun generateAndSave(): KeyPair {
+        val kp = generateEphemeral()
+        saveGeneratedKeyPair(kp)
+        return kp
     }
 
     fun importPrivateKey(input: String): KeyPair {
