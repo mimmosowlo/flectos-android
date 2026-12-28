@@ -33,12 +33,24 @@ private fun isValidRelayUrlImpl(url: String): Boolean {
     }
 }
 
+private fun isValidUploadServerUrlImpl(url: String): Boolean {
+    return try {
+        val uri = java.net.URI(url)
+        uri.scheme == "https" &&
+            !uri.host.isNullOrEmpty() &&
+            (uri.port == -1 || uri.port in 1..65534)
+    } catch (_: Exception) {
+        false
+    }
+}
+
 @Singleton
 class RelayRepository @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
     companion object {
         fun isValidRelayUrl(url: String): Boolean = isValidRelayUrlImpl(url)
+        fun isValidUploadServerUrl(url: String): Boolean = isValidUploadServerUrlImpl(url)
         // Allineata al sito (src/store/relayStore.ts). Due client Flectos devono
         // pubblicare i gift wrap sullo stesso insieme di relay: prima l'app ne aveva
         // uno che il sito considera dannoso e le mancavano i due che il sito ha in

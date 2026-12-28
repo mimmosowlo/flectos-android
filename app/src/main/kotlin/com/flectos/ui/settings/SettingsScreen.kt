@@ -982,7 +982,7 @@ fun SettingsScreen(
                         Button(
                             onClick = {
                                 val url = serverInput.trim()
-                                if (!url.startsWith("https://")) {
+                                if (!com.flectos.data.local.RelayRepository.isValidUploadServerUrl(url)) {
                                     serverError = R.string.settings_media_url_invalid
                                 } else {
                                     viewModel.setUploadServer(url)
