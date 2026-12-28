@@ -27,7 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -308,7 +308,7 @@ internal fun ChatMediaGallerySheet(
                                             if (msg.mediaType == "audio") R.string.chat_gallery_audio_item
                                             else R.string.chat_gallery_video_item
                                         ),
-                                        subtitle = formatMediaTimestamp(msg.createdAt, LocalConfiguration.current.locales[0] ?: java.util.Locale.getDefault()),
+                                        subtitle = formatMediaTimestamp(msg.createdAt, LocalLocale.current.platformLocale),
                                         onClick = {
                                             onDismiss()
                                             onJumpToMessage(msg.id)
@@ -340,7 +340,7 @@ internal fun ChatMediaGallerySheet(
                                                 append(SafeMime.formatSize(it))
                                                 append(" · ")
                                             }
-                                            append(formatMediaTimestamp(msg.createdAt, LocalConfiguration.current.locales[0] ?: java.util.Locale.getDefault()))
+                                            append(formatMediaTimestamp(msg.createdAt, LocalLocale.current.platformLocale))
                                         },
                                         onClick = {
                                             onDismiss()

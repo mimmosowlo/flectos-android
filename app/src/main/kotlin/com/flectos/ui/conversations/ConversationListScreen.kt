@@ -72,7 +72,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -2306,7 +2306,7 @@ private fun avatarColor(pubkey: String): Color {
  */
 @Composable
 internal fun formatTimestamp(epochSeconds: Long): String {
-    val locale = LocalConfiguration.current.locales[0] ?: java.util.Locale.getDefault()
+    val locale = LocalLocale.current.platformLocale
     val diff = System.currentTimeMillis() / 1000 - epochSeconds
     return when {
         diff < 60 -> stringResource(R.string.conv_now)
@@ -2441,7 +2441,7 @@ private fun GuidedBackupRestoreCard(
     onRestore: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val locale = LocalConfiguration.current.locales[0] ?: java.util.Locale.getDefault()
+    val locale = LocalLocale.current.platformLocale
     val dateStr = remember(createdAtSec, locale) {
         java.text.DateFormat.getDateTimeInstance(
             java.text.DateFormat.MEDIUM,
