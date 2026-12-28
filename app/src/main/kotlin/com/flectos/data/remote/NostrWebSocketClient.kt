@@ -471,7 +471,7 @@ class NostrRelayConnection(
                 // "auth-required" a ogni riconnessione, per poi ri-emetterle
                 // identiche dopo l'AUTH. Qui aspettiamo direttamente l'AUTH.
                 subsEmitted = false
-                if (authRequiredForReads) {
+                if (authRequiredForReads && isUserRelay(url)) {
                     onLog("subscription rimandate all'AUTH (il relay le rifiuta senza)")
                     // L'inbox emette una sola challenge AUTH all'apertura: se non
                     // arriva o non si conclude entro il timeout, ricicliamo la
@@ -673,6 +673,10 @@ class NostrRelayConnection(
     }
 
     private suspend fun handleAuth(challenge: String) {
+        if (!isUserRelay(url)) {
+            Log.d(TAG, "[$url] AUTH challenge ignorato (relay di scoperta)")
+            return
+        }
         val gen = socketGen
         Log.d(TAG, "[$url] AUTH challenge ricevuto: $challenge")
         onLog("AUTH challenge ricevuto, firmo…")
@@ -699,7 +703,7 @@ class NostrRelayConnection(
     }
 
     private fun handleClosed(subId: String, reason: String) {
-        if (reason.startsWith("auth-required", ignoreCase = true)) {
+        if (reason.startsWith("auth-required", ignoreCase = true) && isUserRelay(url)) {
             authRequiredForReads = true
         }
         onLog("CLOSED sub=$subId motivo='${reason.take(80)}'")
@@ -1413,6 +1417,7 @@ class NostrWebSocketClient @Inject constructor(
         val removed = activeSubscriptions.remove(subscriptionId)
         val targets = if (removed != null) {
             relayDestinatari(removed.ambito, userRelays, extraRelays, DISCOVERY_RELAYS)
+                .filter { url -> url !in extraRelays || sottoscrizioneAmmessaPerInbox(removed.filter) }
         } else {
             userRelays + extraRelays
         }

@@ -254,4 +254,29 @@ class AmbitoSottoscrizioniTest {
             assertTrue("manca settings_relays_discovery_note in $lingua", xml.contains("settings_relays_discovery_note"))
         }
     }
+
+    @Test
+    fun `relay di scoperta ignorano AUTH e CLOSED auth-required e unsubscribe filtra inbox [PRIV-06]`() {
+        val sorgente = client()
+        val handleAuthStart = sorgente.indexOf("private suspend fun handleAuth(challenge: String)")
+        val handleAuthBody = sorgente.substring(handleAuthStart, sorgente.indexOf("private fun handleClosed(", handleAuthStart))
+        val guardIdx = handleAuthBody.indexOf("if (!isUserRelay(url))")
+        val challengeIdx = handleAuthBody.indexOf("onAuthChallenge(")
+        assertTrue("handleAuth deve scartare subito i relay di scoperta", guardIdx in 0 until challengeIdx)
+
+        assertTrue(
+            "handleClosed non limita authRequiredForReads ai soli user relay",
+            sorgente.contains("reason.startsWith(\"auth-required\", ignoreCase = true) && isUserRelay(url)"),
+        )
+        assertTrue(
+            "onOpen non limita authRequiredForReads ai soli user relay",
+            sorgente.contains("if (authRequiredForReads && isUserRelay(url))"),
+        )
+        val unsubStart = sorgente.indexOf("fun unsubscribe(subscriptionId: String)")
+        val unsubBody = sorgente.substring(unsubStart, sorgente.indexOf("private fun addRelay(", unsubStart))
+        assertTrue(
+            "unsubscribe deve filtrare i CLOSE verso extraRelays con sottoscrizioneAmmessaPerInbox",
+            unsubBody.contains("url !in extraRelays || sottoscrizioneAmmessaPerInbox(removed.filter)"),
+        )
+    }
 }
