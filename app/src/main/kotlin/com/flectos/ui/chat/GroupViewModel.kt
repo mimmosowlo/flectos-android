@@ -610,6 +610,11 @@ class GroupViewModel @Inject constructor(
                         stripMetadata = true,
                     )
                 }
+                if (!com.flectos.util.isSafeForPublicImageUpload(mimeType, prepared)) {
+                    android.util.Log.w("GroupViewModel", "upload foto bloccato: metadati non rimossi o SVG")
+                    onResult(null)
+                    return@launch
+                }
                 val serverUrl = relayRepository.uploadServer.first()
                 val uploadName = if (
                     prepared.mimeType == "image/jpeg" &&

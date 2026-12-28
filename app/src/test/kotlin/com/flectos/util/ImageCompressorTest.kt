@@ -225,4 +225,22 @@ class ImageCompressorTest {
         assertArrayEquals(rawJpeg, intact.bytes)
         assertTrue(containsAscii(intact.bytes, "GPS_SECRET_COORD"))
     }
+
+    @Test
+    fun `isSafeForPublicImageUpload blocks SVG, non-images, and unstripped rasters while allowing GIF PRIV-07`() {
+        val raw = byteArrayOf(1, 2, 3)
+        val unstrippedJpeg = ImageCompressor.CompressedImage(raw, "image/jpeg", compressed = false, metadataStripped = false)
+        val strippedJpeg = ImageCompressor.CompressedImage(raw, "image/jpeg", compressed = false, metadataStripped = true)
+        val gif = ImageCompressor.CompressedImage(raw, "image/gif", compressed = false, metadataStripped = false)
+        val svg = ImageCompressor.CompressedImage(raw, "image/svg+xml", compressed = false, metadataStripped = true)
+        val nonImg = ImageCompressor.CompressedImage(raw, "application/octet-stream", compressed = false, metadataStripped = true)
+
+        assertFalse(isSafeForPublicImageUpload("image/jpeg", unstrippedJpeg))
+        assertTrue(isSafeForPublicImageUpload("image/jpeg", strippedJpeg))
+        assertTrue(isSafeForPublicImageUpload("IMAGE/GIF", gif))
+        assertFalse(isSafeForPublicImageUpload("image/svg+xml", svg))
+        assertFalse(isSafeForPublicImageUpload("image/png", svg))
+        assertFalse(isSafeForPublicImageUpload("application/octet-stream", nonImg))
+        assertFalse(isSafeForPublicImageUpload("image/heic", unstrippedJpeg.copy(mimeType = "image/heic")))
+    }
 }

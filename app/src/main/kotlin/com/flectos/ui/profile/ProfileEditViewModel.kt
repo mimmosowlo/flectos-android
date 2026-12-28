@@ -87,6 +87,10 @@ class ProfileEditViewModel @Inject constructor(
                         stripMetadata = true,
                     )
                 }
+                if (!com.flectos.util.isSafeForPublicImageUpload(mimeType, prepared)) {
+                    _error.value = ErroreUi(R.string.profile_error_upload)
+                    return@launch
+                }
                 val uploadName = if (
                     prepared.mimeType == "image/jpeg" &&
                     !fileName.endsWith(".jpg", ignoreCase = true) &&
