@@ -8,6 +8,8 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.flectos.data.repository.AccountsRepository
+import com.flectos.domain.crypto.KeyManager
 import com.flectos.domain.crypto.KeystoreSecretCrypto
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
@@ -17,7 +19,7 @@ import javax.inject.Singleton
 
 private const val TAG = "ReadStatus"
 
-private val Context.readStatusDataStore: DataStore<Preferences>
+internal val Context.readStatusDataStore: DataStore<Preferences>
         by preferencesDataStore(name = "flectos_read_status")
 
 /**
@@ -25,32 +27,51 @@ private val Context.readStatusDataStore: DataStore<Preferences>
  * conversazione. Usato da ConversationViewModel per calcolare i messaggi
  * non letti e da ChatViewModel per aggiornare il timestamp all'apertura.
  *
- * ── Perché è cifrato ────────────────────────────────────────────────────────
- *
- * Il contenuto è `pubkey1:ts1|pubkey2:ts2|…`: cioè CON CHI si parla e QUANDO si
- * è letto l'ultima volta. Il grafo sociale più i tempi di lettura — esattamente
- * i metadati che il resto del prodotto spende molta fatica a non far uscire —
- * stavano in chiaro in un file DataStore, mentre ogni store confrontabile
- * (LeftGroupsRepository, AccountsRepository, ReplaceableSyncStore,
- * DeclinedGroupInvitesStore) passa da SecurePreferences. E `allowBackup="false"`
- * era stato messo proprio per impedire l'estrazione offline.
- *
- * Il blob viaggia cifrato AES-256-GCM sotto la chiave Keystore condivisa; resta
- * su DataStore perché l'API reattiva (`Flow`) serve alla UI e cambiarla
- * significherebbe toccare i ViewModel senza motivo. Un valore vecchio in chiaro
- * viene letto una volta sola e riscritto cifrato alla prima modifica.
+ * Le chiavi sono isolate per `pubkey` attiva così lo switch multi-account non
+ * espone il grafo sociale dell'altro account e non azzera i badge «già letto»
+ * degli account salvati ([PRIV-08]). Le vecchie chiavi globali vengono lette
+ * una sola volta (e migrate alla prima scrittura) solo per l'account legacy.
  */
 @Singleton
-class ReadStatusRepository @Inject constructor(
-    @ApplicationContext private val context: Context,
+class ReadStatusRepository internal constructor(
+    private val context: Context,
     private val keystoreCrypto: KeystoreSecretCrypto,
+    private val ownerProvider: () -> String?,
+    private val canInheritLegacy: (String) -> Boolean,
 ) {
+    @Inject
+    constructor(
+        @ApplicationContext context: Context,
+        keystoreCrypto: KeystoreSecretCrypto,
+        keyManager: KeyManager,
+        accountsRepository: AccountsRepository,
+    ) : this(
+        context = context,
+        keystoreCrypto = keystoreCrypto,
+        ownerProvider = { keyManager.getPublicKeyHex()?.lowercase() },
+        canInheritLegacy = { owner ->
+            val acc = accountsRepository.get(owner)
+            acc?.dbName == AccountsRepository.LEGACY_DB_NAME ||
+                (acc == null && accountsRepository.count() <= 1)
+        },
+    )
+
     companion object {
-        private val KEY = stringPreferencesKey("read_timestamps")
-        private val CALLS_TAB_SEEN_KEY = stringPreferencesKey("calls_tab_seen_at")
+        private val LEGACY_KEY = stringPreferencesKey("read_timestamps")
+        private val LEGACY_CALLS_TAB_SEEN_KEY = stringPreferencesKey("calls_tab_seen_at")
         /** Marcatore del formato cifrato: distingue i valori nuovi dai vecchi in chiaro. */
         private const val ENC_PREFIX = "enc:"
+
+        private fun readKeyFor(owner: String) = stringPreferencesKey("read_timestamps_${owner.lowercase()}")
+        private fun callsSeenKeyFor(owner: String) = stringPreferencesKey("calls_tab_seen_at_${owner.lowercase()}")
     }
+
+    private fun rawForOwner(
+        prefs: Preferences,
+        scopedKey: Preferences.Key<String>,
+        legacyKey: Preferences.Key<String>,
+        owner: String,
+    ): String? = prefs[scopedKey] ?: if (canInheritLegacy(owner)) prefs[legacyKey] else null
 
     private fun parse(raw: String?): Map<String, Long> {
         val testo = decodifica(raw) ?: return emptyMap()
@@ -90,21 +111,29 @@ class ReadStatusRepository @Inject constructor(
     }
 
     fun getAllLastRead(): Flow<Map<String, Long>> =
-        context.readStatusDataStore.data.map { prefs -> parse(prefs[KEY]) }
+        context.readStatusDataStore.data.map { prefs ->
+            val owner = ownerProvider() ?: return@map emptyMap()
+            parse(rawForOwner(prefs, readKeyFor(owner), LEGACY_KEY, owner))
+        }
 
     fun observeCallsTabSeenAt(): Flow<Long> =
         context.readStatusDataStore.data.map { prefs ->
-            decodifica(prefs[CALLS_TAB_SEEN_KEY])?.toLongOrNull() ?: 0L
+            val owner = ownerProvider() ?: return@map 0L
+            decodifica(rawForOwner(prefs, callsSeenKeyFor(owner), LEGACY_CALLS_TAB_SEEN_KEY, owner))?.toLongOrNull() ?: 0L
         }
 
     suspend fun markCallsTabSeen(timestampSec: Long = System.currentTimeMillis() / 1000L) {
+        val owner = ownerProvider() ?: return
+        val scopedKey = callsSeenKeyFor(owner)
+        val migrateLegacy = canInheritLegacy(owner)
         context.readStatusDataStore.edit { prefs ->
-            val prev = decodifica(prefs[CALLS_TAB_SEEN_KEY])?.toLongOrNull() ?: 0L
+            val prev = decodifica(rawForOwner(prefs, scopedKey, LEGACY_CALLS_TAB_SEEN_KEY, owner))?.toLongOrNull() ?: 0L
             if (timestampSec > prev) {
-                prefs[CALLS_TAB_SEEN_KEY] = ENC_PREFIX + Base64.encodeToString(
+                prefs[scopedKey] = ENC_PREFIX + Base64.encodeToString(
                     keystoreCrypto.encrypt(timestampSec.toString().toByteArray(Charsets.UTF_8)),
                     Base64.NO_WRAP,
                 )
+                if (migrateLegacy) prefs.remove(LEGACY_CALLS_TAB_SEEN_KEY)
             }
         }
     }
@@ -119,25 +148,42 @@ class ReadStatusRepository @Inject constructor(
      * Non retrocede mai rispetto a una lettura più recente già registrata.
      */
     suspend fun markAsReadAt(pubkey: String, timestampSec: Long) {
+        val owner = ownerProvider() ?: return
+        val scopedKey = readKeyFor(owner)
+        val migrateLegacy = canInheritLegacy(owner)
         context.readStatusDataStore.edit { prefs ->
-            val current = parse(prefs[KEY]).toMutableMap()
+            val current = parse(rawForOwner(prefs, scopedKey, LEGACY_KEY, owner)).toMutableMap()
             val prev = current[pubkey] ?: 0L
             if (timestampSec > prev) {
                 current[pubkey] = timestampSec
-                prefs[KEY] = serialize(current)
+                prefs[scopedKey] = serialize(current)
+                if (migrateLegacy) prefs.remove(LEGACY_KEY)
             }
         }
     }
 
     /**
-     * Azzera i timestamp di lettura. Da chiamare al logout: sono il grafo sociale
-     * dell'identità che se ne va, e sopravvivevano a tutto — anche al passaggio a
-     * un'altra identità sullo stesso dispositivo.
+     * Azzera solo i timestamp di lettura dell'account indicato, lasciando intatti
+     * quelli degli altri account presenti sul dispositivo ([PRIV-08]).
+     */
+    suspend fun clearOwner(pubkeyHex: String) {
+        val owner = pubkeyHex.lowercase()
+        context.readStatusDataStore.edit { prefs ->
+            prefs.remove(readKeyFor(owner))
+            prefs.remove(callsSeenKeyFor(owner))
+            if (canInheritLegacy(owner)) {
+                prefs.remove(LEGACY_KEY)
+                prefs.remove(LEGACY_CALLS_TAB_SEEN_KEY)
+            }
+        }
+    }
+
+    /**
+     * Azzera TUTTI i timestamp di lettura (logout ultimo account o wipe di recupero).
      */
     suspend fun clear() {
         context.readStatusDataStore.edit { prefs ->
-            prefs.remove(KEY)
-            prefs.remove(CALLS_TAB_SEEN_KEY)
+            prefs.clear()
         }
     }
 }

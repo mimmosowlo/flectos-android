@@ -136,7 +136,6 @@ class SettingsViewModel @Inject constructor(
             // lascia, e le notifiche già mostrate parlano delle sue chat.
             withContext(Dispatchers.IO) {
                 svuotaCacheDecifrata(context)
-                runCatching { readStatusRepository.clear() }
                 if (accountsRepository.activate(pubkeyHex)) {
                     withContext(Dispatchers.Main) { onSwitched() }
                 }
@@ -681,7 +680,11 @@ class SettingsViewModel @Inject constructor(
                     onlyPubkeyHex = if (computed.wipeSharedPassphrase) null else pubkeyUscente,
                 )
                 // Metadati locali fuori dal DB (timestamp di lettura e registro squilli).
-                runCatching { readStatusRepository.clear() }
+                if (computed.wipeSharedPassphrase) {
+                    runCatching { readStatusRepository.clear() }
+                } else {
+                    pubkeyUscente?.let { runCatching { readStatusRepository.clearOwner(it) } }
+                }
                 runCatching { ringBudgetRepository.azzeraTutto() }
                 pubkeyUscente?.let { runCatching { identityChangeRepository.clearOwner(it) } }
                 if (computed.wipeSharedPassphrase) {
