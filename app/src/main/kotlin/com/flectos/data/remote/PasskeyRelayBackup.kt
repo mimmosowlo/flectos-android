@@ -53,10 +53,7 @@ class PasskeyRelayBackup @Inject constructor(
 
     private suspend fun targetRelays(): List<String> {
         val saved = runCatching { relayRepository.relays.first() }.getOrElse { emptyList() }
-        return (saved + RelayRepository.DEFAULT_RELAYS)
-            .map { it.trim() }
-            .filter { it.startsWith("wss://") }
-            .distinct()
+        return resolvePasskeyBackupRelays(saved)
     }
 
     /**
@@ -226,4 +223,17 @@ class PasskeyRelayBackup @Inject constructor(
         if (!hasDTag) return false
         return NostrEventVerifier.verifyFully(event)
     }
+}
+
+/**
+ * Usa i relay configurati dall'utente; ricorre ai relay di default solo quando la
+ * lista locale e' vuota (login passkey a freddo su un dispositivo nuovo, PRIV-13).
+ */
+internal fun resolvePasskeyBackupRelays(
+    saved: List<String>,
+    defaults: List<String> = RelayRepository.DEFAULT_RELAYS,
+): List<String> {
+    val cleanSaved = saved.map { it.trim() }.filter { it.startsWith("wss://") }.distinct()
+    if (cleanSaved.isNotEmpty()) return cleanSaved
+    return defaults.map { it.trim() }.filter { it.startsWith("wss://") }.distinct()
 }

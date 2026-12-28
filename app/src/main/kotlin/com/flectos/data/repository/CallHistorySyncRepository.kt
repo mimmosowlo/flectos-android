@@ -191,7 +191,6 @@ class CallHistorySyncRepository @Inject constructor(
         }.getOrNull() ?: return@withLock
 
         wsClient.publish(event)
-        wsClient.publishTo(event, RelayRepository.DEFAULT_RELAYS, skipAlreadyInPool = true)
         lastSeenRemoteCreatedAt = maxOf(lastSeenRemoteCreatedAt, event.createdAt)
         lastPublishedDigest = payload
         Log.d(TAG, "flectos/calls pubblicato (${calls.size} chiamate)")

@@ -189,19 +189,23 @@ class CallNotifier @Inject constructor(
      * traccia sui relay.
      */
     fun showMissed(peerName: String, peerPubkey: String) {
-        val n = NotificationCompat.Builder(context, CHANNEL_CALLS)
+        val n = buildMissed(peerName, peerPubkey)
+        // Id derivato dalla pubkey: due perse dallo stesso contatto si
+        // sostituiscono invece di accumularsi.
+        notifica(MISSED_BASE_ID + peerPubkey.hashCode().absoluteValue % 1000, n)
+    }
+
+    internal fun buildMissed(peerName: String, peerPubkey: String): Notification =
+        NotificationCompat.Builder(context, CHANNEL_CALLS)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(accentColor)
             .setContentTitle(context.getString(R.string.notif_call_missed))
             .setContentText(nomeVisibile(peerName))
             .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setAutoCancel(true)
             .setContentIntent(apriApp(peerPubkey))
             .build()
-        // Id derivato dalla pubkey: due perse dallo stesso contatto si
-        // sostituiscono invece di accumularsi.
-        notifica(MISSED_BASE_ID + peerPubkey.hashCode().absoluteValue % 1000, n)
-    }
 
     // ── Interni ──────────────────────────────────────────────────────────────
 

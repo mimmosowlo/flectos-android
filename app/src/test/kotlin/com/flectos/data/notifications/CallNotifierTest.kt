@@ -58,4 +58,15 @@ class CallNotifierTest {
         assertNotNull(notification.fullScreenIntent)
         assertNotNull(notification.deleteIntent)
     }
+
+    @Test
+    fun `buildMissed imposta VISIBILITY_SECRET senza alterare buildIncoming PRIV-13`() {
+        val notifier = CallNotifier(context, PushSettings(context))
+        val missed = notifier.buildMissed("Alice", "a".repeat(64))
+        assertEquals(NotificationCompat.CATEGORY_MISSED_CALL, missed.category)
+        assertEquals(Notification.VISIBILITY_SECRET, missed.visibility)
+
+        val incoming = notifier.buildIncoming("Alice", video = false, acceptToken = "tok")
+        assertEquals(Notification.VISIBILITY_PUBLIC, incoming.visibility)
+    }
 }
