@@ -17,6 +17,7 @@ import com.flectos.domain.crypto.PasskeyLoginResult
 import com.flectos.domain.crypto.PasskeyManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 sealed interface LoginUiState {
@@ -94,7 +96,7 @@ class LoginViewModel @Inject constructor(
     fun generateNewKeys() {
         viewModelScope.launch {
             _uiState.value = LoginUiState.Loading
-            runCatching { keyManager.generateAndSave() }
+            runCatching { withContext(Dispatchers.Default) { keyManager.generateEphemeral() } }
                 .onSuccess { kp ->
                     val nsec = runCatching {
                         Bech32Helper.encodeNsec(kp.privateKeyHex!!)
@@ -111,7 +113,20 @@ class LoginViewModel @Inject constructor(
     fun confirmIdentitySaved() {
         val current = _uiState.value
         if (current is LoginUiState.ShowNewIdentity) {
-            onLoginSuccess(current.keyPair)
+            viewModelScope.launch {
+                runCatching { withContext(Dispatchers.IO) { keyManager.saveGeneratedKeyPair(current.keyPair) } }
+                    .onSuccess { onLoginSuccess(current.keyPair) }
+                    .onFailure {
+                        Log.w(TAG, "salvataggio nuova identità fallito", it)
+                        _uiState.value = LoginUiState.Error(R.string.auth_error_generate_keys)
+                    }
+            }
+        }
+    }
+
+    fun cancelNewIdentity() {
+        if (_uiState.value is LoginUiState.ShowNewIdentity) {
+            _uiState.value = LoginUiState.Idle
         }
     }
 

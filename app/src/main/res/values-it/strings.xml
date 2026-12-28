@@ -965,6 +965,7 @@
     <string name="settings_data_delete_confirm">Elimina tutto</string>
     <string name="settings_data_deleted">Account eliminato. Salva la copia finale.</string>
     <string name="settings_data_save_file">Salva il file</string>
+    <string name="settings_data_save_failed">Impossibile salvare il file. Prova un’altra posizione.</string>
     <string name="settings_data_working">Attendi…</string>
 
     <!-- ══ Le pagine legali: vedi il commento in `values/strings.xml`. ═════ -->
@@ -1172,6 +1173,16 @@
     <string name="drive_search">Cerca nel Drive</string>
     <string name="drive_search_placeholder">Cerca file o cartelle…</string>
     <string name="drive_search_empty">Nessun file corrisponde a «%1$s»</string>
+    <!-- ── Conferme azioni distruttive [UX-17] ──────────────────────────── -->
+    <string name="confirm_delete_message_body">Questo messaggio sarà rimosso solo da questo dispositivo.</string>
+    <string name="confirm_block_delete_title">Bloccare ed eliminare la richiesta?</string>
+    <string name="confirm_block_delete_body">Blocca il mittente ed elimina questa conversazione dal dispositivo.</string>
+    <string name="confirm_block_user_title">Bloccare l’utente?</string>
+    <string name="confirm_block_user_body">Non riceverai più messaggi da %1$s.</string>
+    <string name="confirm_cleanup_title">Eliminare i blob orfani?</string>
+    <string name="confirm_cleanup_body">Eliminare definitivamente %1$d blob (%2$s) dallo storage?</string>
+    <string name="confirm_reset_relays_title">Ripristinare i relay predefiniti?</string>
+    <string name="confirm_reset_relays_body">Sostituisce la lista attuale dei relay personalizzati con quelli predefiniti di Flectos.</string>
 </resources>
 
 

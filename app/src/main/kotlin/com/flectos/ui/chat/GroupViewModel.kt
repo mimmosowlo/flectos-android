@@ -419,7 +419,8 @@ class GroupViewModel @Inject constructor(
             try {
                 groupRepository.sendGroupMessage(groupId, content, replyToId, groupExpiration(groupId))
             } catch (e: Exception) {
-                android.util.Log.e("GroupViewModel", "sendMessage fallito: ${e.message}")
+                android.util.Log.e("GroupViewModel", "sendMessage fallito: ${e::class.java.simpleName}")
+                _groupActionError.value = ErroreUi(R.string.chat_error_send, e.message)
             }
         }
     }
@@ -601,8 +602,30 @@ class GroupViewModel @Inject constructor(
         viewModelScope.launch {
             _uploadingPicture.value = true
             try {
+                val prepared = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    com.flectos.util.ImageCompressor.prepareForUpload(
+                        bytes = bytes,
+                        mimeType = mimeType,
+                        compress = false,
+                        stripMetadata = true,
+                    )
+                }
+                if (!com.flectos.util.isSafeForPublicImageUpload(mimeType, prepared)) {
+                    android.util.Log.w("GroupViewModel", "upload foto bloccato: metadati non rimossi o SVG")
+                    onResult(null)
+                    return@launch
+                }
                 val serverUrl = relayRepository.uploadServer.first()
-                onResult(nip96.upload(bytes, mimeType, fileName, serverUrl))
+                val uploadName = if (
+                    prepared.mimeType == "image/jpeg" &&
+                    !fileName.endsWith(".jpg", ignoreCase = true) &&
+                    !fileName.endsWith(".jpeg", ignoreCase = true)
+                ) {
+                    fileName.substringBeforeLast('.', fileName) + ".jpg"
+                } else {
+                    fileName
+                }
+                onResult(nip96.upload(prepared.bytes, prepared.mimeType, uploadName, serverUrl))
             } catch (e: Exception) {
                 android.util.Log.e("GroupViewModel", "upload foto fallito: ${e.message}")
                 onResult(null)

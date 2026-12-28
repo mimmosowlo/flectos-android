@@ -116,10 +116,10 @@ fun HomeShell(
                                         }
                                     }
                                 ) {
-                                    Icon(if (selected) t.filled else t.outlined, etichetta)
+                                    Icon(if (selected) t.filled else t.outlined, contentDescription = null)
                                 }
                             } else {
-                                Icon(if (selected) t.filled else t.outlined, etichetta)
+                                Icon(if (selected) t.filled else t.outlined, contentDescription = null)
                             }
                         },
                         label = { Text(etichetta) },

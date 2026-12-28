@@ -49,3 +49,62 @@ fun svuotaCacheDecifrata(context: Context): Int {
     }
     return rimosse
 }
+
+/** Chiave file sicura condivisa fra scrittura e cancellazione della cache `enc_media`. */
+fun encryptedMediaCacheKey(id: String): String =
+    id.filter { it.isLetterOrDigit() }.take(40)
+
+/**
+ * Elimina dalla cache `enc_media` i file decifrati corrispondenti agli ID passati
+ * (usando la stessa normalizzazione di `writeEncryptedMediaCache` [PRIV-09]).
+ */
+fun eliminaMediaDecifrati(context: Context, ids: Collection<String>) {
+    if (ids.isEmpty()) return
+    val dir = File(context.cacheDir, cacheDecifrate().first())
+    if (!dir.exists()) return
+    val prefixes = ids.mapNotNull { id ->
+        val safeId = encryptedMediaCacheKey(id)
+        if (safeId.isEmpty()) null else "$safeId."
+    }.toSet()
+    if (prefixes.isEmpty()) return
+    dir.listFiles()?.forEach { f ->
+        if (prefixes.any { f.name.startsWith(it) }) {
+            runCatching { f.delete() }
+        }
+    }
+}
+
+/**
+ * Pulisce i residui locali aggiuntivi al logout o alla cancellazione per recupero
+ * (cache HTTP immagini Coil 2/3, registrazioni vocali temporanee, ultimo crash log e
+ * marker di pulizia chiamate). NON va chiamata al semplice blocco app.
+ *
+ * Se [onlyPubkeyHex] è valorizzato (logout multi-account in cui altri account
+ * restano sul dispositivo), cancella solo il marker `flectos_calls_cleared_*`
+ * dell'account uscente, preservando quelli degli altri account [PRIV-08].
+ */
+fun svuotaResiduiLogout(context: Context, onlyPubkeyHex: String? = null) {
+    runCatching { coil3.SingletonImageLoader.get(context).diskCache?.clear() }
+    runCatching { context.cacheDir.resolve("coil3_disk_cache").deleteRecursively() }
+    runCatching { context.cacheDir.resolve("image_cache").deleteRecursively() }
+    runCatching {
+        context.cacheDir.listFiles { _, name -> name.startsWith("voice_") && name.endsWith(".tmp") }
+            ?.forEach { it.delete() }
+    }
+    runCatching { context.filesDir.resolve("last-crash.txt").delete() }
+    runCatching { context.filesDir.resolve("relay-diag.log").delete() }
+    runCatching {
+        val prefsDir = File(context.applicationInfo.dataDir, "shared_prefs")
+        val targetPrefixes = onlyPubkeyHex?.takeIf { it.isNotBlank() }?.let {
+            val id = it.take(16).lowercase()
+            setOf("flectos_calls_cleared_$id", "flectos_calls_cleared_enc_$id")
+        }
+        prefsDir.listFiles { _, name -> name.startsWith("flectos_calls_cleared_") && name.endsWith(".xml") }
+            ?.forEach { f ->
+                val prefName = f.name.removeSuffix(".xml")
+                if (targetPrefixes == null || prefName in targetPrefixes) {
+                    context.deleteSharedPreferences(prefName)
+                }
+            }
+    }
+}

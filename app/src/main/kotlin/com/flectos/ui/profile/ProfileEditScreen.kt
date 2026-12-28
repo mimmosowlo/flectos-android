@@ -64,7 +64,7 @@ fun ProfileEditScreen(onBack: () -> Unit, viewModel: ProfileEditViewModel = hilt
                     ) }
                 },
                 actions = {
-                    TextButton(onClick = { viewModel.save() }, enabled = !saving && !loading) {
+                    TextButton(onClick = { viewModel.save() }, enabled = !saving && !loading && uploading == null) {
                         Text(
                             if (saving) stringResource(R.string.profile_saving)
                             else stringResource(R.string.common_save)

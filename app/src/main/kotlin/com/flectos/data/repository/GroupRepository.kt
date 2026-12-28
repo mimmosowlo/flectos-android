@@ -2,7 +2,10 @@ package com.flectos.data.repository
 
 import com.flectos.domain.contact.ContactInput
 import com.flectos.domain.contact.ContactInputParser
+import android.content.Context
 import android.util.Log
+import com.flectos.util.eliminaMediaDecifrati
+import dagger.hilt.android.qualifiers.ApplicationContext
 import com.flectos.data.local.GroupDao
 import com.flectos.data.local.MessageDao
 import com.flectos.data.local.SavedContactDao
@@ -56,6 +59,7 @@ private const val TAG = "GroupRepo"
 
 @Singleton
 class GroupRepository @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val wsClient: NostrWebSocketClient,
     private val groupDao: GroupDao,
     private val messageDao: MessageDao,
@@ -124,6 +128,7 @@ class GroupRepository @Inject constructor(
             }
         }
         messageDao.deleteMessage(messageId)
+        eliminaMediaDecifrati(context, listOf(messageId))
         // Eliminato prima che partisse: non deve partire piu'.
         outboxDao.delete(messageId)
     }
@@ -392,6 +397,7 @@ class GroupRepository @Inject constructor(
                 val target = messageDao.findById(ctrl.target)
                 if (target != null && target.senderPubkey == event.pubkey) {
                     messageDao.deleteMessage(target.id)
+                    eliminaMediaDecifrati(context, listOf(target.id))
                 }
                 deletedMessageDao.upsert(DeletedMessageEntity(ctrl.target, event.pubkey))
             } else if (ctrl.ctrl == "pin" && ctrl.pinned != null) {
@@ -1260,6 +1266,7 @@ class GroupRepository @Inject constructor(
             )
             deletedMessageDao.upsert(DeletedMessageEntity(targetId, myPubkey))
             messageDao.deleteMessage(targetMessageId)
+            eliminaMediaDecifrati(context, listOf(targetMessageId))
             routeGroupGiftWraps(wraps, ::routeToRecipient)
         } else {
             val key = groupDao.getCurrentGroupKey(groupId) ?: error("Nessuna group key")
@@ -1267,6 +1274,7 @@ class GroupRepository @Inject constructor(
             val event = groupCrypto.buildAndSignGroupEvent(envelope, groupId, key.keyHex, key.keyVersion)
             deletedMessageDao.upsert(DeletedMessageEntity(targetId, myPubkey))
             messageDao.deleteMessage(targetMessageId)
+            eliminaMediaDecifrati(context, listOf(targetMessageId))
             wsClient.publish(event)
         }
     }

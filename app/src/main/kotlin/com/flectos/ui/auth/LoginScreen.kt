@@ -7,6 +7,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -109,7 +110,8 @@ fun LoginScreen(
         NewIdentityBackupScreen(
             nsec = state.nsec,
             context = context,
-            onConfirm = { viewModel.confirmIdentitySaved() }
+            onConfirm = { viewModel.confirmIdentitySaved() },
+            onBack = { viewModel.cancelNewIdentity() },
         )
         return
     }
@@ -119,6 +121,7 @@ fun LoginScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .systemBarsPadding()
             .imePadding(),
         contentAlignment = Alignment.Center
     ) {
@@ -468,8 +471,10 @@ private fun generateQrBitmap(content: String, size: Int): Bitmap? = runCatching 
 private fun NewIdentityBackupScreen(
     nsec: String,
     context: Context,
-    onConfirm: () -> Unit
+    onConfirm: () -> Unit,
+    onBack: () -> Unit,
 ) {
+    BackHandler(onBack = onBack)
     var copied by remember { mutableStateOf(false) }
     var confirmed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()

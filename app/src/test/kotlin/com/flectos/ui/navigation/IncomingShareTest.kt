@@ -36,6 +36,10 @@ class IncomingShareTest {
         assertFalse(IncomingShare.isAllowedUri("content", "com.flectos.fileprovider", pkg))
         assertFalse(IncomingShare.isAllowedUri("content", "COM.FLECTOS.FILEPROVIDER", pkg))
         assertFalse(IncomingShare.isAllowedUri("content", "com.flectos.debug.fileprovider", "com.flectos.debug"))
+        assertFalse(IncomingShare.isAllowedUri("content", "0@com.flectos.fileprovider", pkg))
+        assertFalse(IncomingShare.isAllowedUri("content", "10@COM.FLECTOS.FILEPROVIDER", pkg))
+        assertFalse(IncomingShare.isAllowedUri("content", "", pkg))
+        assertFalse(IncomingShare.isAllowedUri("content", null, pkg))
     }
 
     @Test

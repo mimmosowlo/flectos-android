@@ -14,7 +14,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
@@ -63,10 +66,11 @@ fun StorageCleanupModal(
 
     var sort by remember { mutableStateOf(SortMode.SIZE) }
     val selected = remember { mutableStateListOf<String>() }
+    var pendingDeleteBlobs by remember { mutableStateOf<List<BlossomBlob>?>(null) }
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.padding(20.dp).widthIn(max = 400.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp).widthIn(max = 400.dp)) {
                 Text(
                     stringResource(R.string.settings_storage_free),
                     style = MaterialTheme.typography.titleLarge,
@@ -134,7 +138,7 @@ fun StorageCleanupModal(
                             val selBlobs = s.orphans.filter { it.sha256 in selected }
                             val selSize = selBlobs.sumOf { it.size }
                             Button(
-                                onClick = { viewModel.deleteBlobs(selBlobs) { selected.clear(); onChanged() } },
+                                onClick = { pendingDeleteBlobs = selBlobs },
                                 enabled = !busy && selBlobs.isNotEmpty(),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
@@ -152,7 +156,7 @@ fun StorageCleanupModal(
                             }
                             Spacer(Modifier.height(6.dp))
                             OutlinedButton(
-                                onClick = { viewModel.deleteBlobs(s.orphans) { selected.clear(); onChanged() } },
+                                onClick = { pendingDeleteBlobs = s.orphans },
                                 enabled = !busy,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
@@ -175,6 +179,28 @@ fun StorageCleanupModal(
             }
         }
     }
+
+    pendingDeleteBlobs?.let { targets ->
+        val totalBytes = targets.sumOf { it.size }
+        AlertDialog(
+            onDismissRequest = { pendingDeleteBlobs = null },
+            title = { Text(stringResource(R.string.confirm_cleanup_title)) },
+            text = { Text(stringResource(R.string.confirm_cleanup_body, targets.size, fmtBytes(totalBytes))) },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingDeleteBlobs = null
+                    viewModel.deleteBlobs(targets) { selected.clear(); onChanged() }
+                }) {
+                    Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteBlobs = null }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
+        )
+    }
 }
 
 @Composable
@@ -187,8 +213,9 @@ private fun BlobRow(blob: BlossomBlob, checked: Boolean, onToggle: () -> Unit) {
         Spacer(Modifier.width(4.dp))
         Column(Modifier.weight(1f)) {
             Text(typeLabel(blob.type), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val locale = androidx.compose.ui.platform.LocalLocale.current.platformLocale
             Text(
-                blob.sha256.take(10) + "… · " + (if (blob.uploaded > 0) dataBlob(blob.uploaded) else "—"),
+                blob.sha256.take(10) + "… · " + (if (blob.uploaded > 0) dataBlob(blob.uploaded, locale) else "—"),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -201,8 +228,8 @@ private fun BlobRow(blob: BlossomBlob, checked: Boolean, onToggle: () -> Unit) {
 }
 
 // Formato di sistema per la lingua in uso (GLOSSARIO §4.4).
-private fun dataBlob(secondi: Long): String =
-    java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
+private fun dataBlob(secondi: Long, locale: Locale): String =
+    java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM, locale)
         .format(Date(secondi * 1000))
 
 @Composable

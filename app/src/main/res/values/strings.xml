@@ -1043,6 +1043,7 @@
     <string name="settings_data_delete_confirm">Delete everything</string>
     <string name="settings_data_deleted">Account deleted. Save the final copy.</string>
     <string name="settings_data_save_file">Save file</string>
+    <string name="settings_data_save_failed">Could not save the file. Try another location.</string>
     <string name="settings_data_working">Working…</string>
 
     <!-- ══ Le pagine legali ═════════════════════════════════════════════════
@@ -1253,6 +1254,17 @@
     <string name="drive_search">Search Drive</string>
     <string name="drive_search_placeholder">Search files or folders…</string>
     <string name="drive_search_empty">No files match “%1$s”</string>
+
+    <!-- ── Destructive action confirmations [UX-17] ─────────────────────── -->
+    <string name="confirm_delete_message_body">This message will be removed from this device only.</string>
+    <string name="confirm_block_delete_title">Block and delete request?</string>
+    <string name="confirm_block_delete_body">This blocks the sender and deletes this conversation from your device.</string>
+    <string name="confirm_block_user_title">Block user?</string>
+    <string name="confirm_block_user_body">You will stop receiving messages from %1$s.</string>
+    <string name="confirm_cleanup_title">Delete orphan blobs?</string>
+    <string name="confirm_cleanup_body">Permanently delete %1$d blob(s) (%2$s) from storage?</string>
+    <string name="confirm_reset_relays_title">Reset relays to defaults?</string>
+    <string name="confirm_reset_relays_body">Replace your current custom relay list with the default Flectos relays.</string>
 </resources>
 
 

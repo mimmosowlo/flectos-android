@@ -16,6 +16,7 @@ import androidx.core.app.RemoteInput
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.flectos.data.local.BiometricRepository
 import com.flectos.data.local.DatabaseHolder
 import com.flectos.data.local.RelayRepository
 import com.flectos.data.push.NotificationContent
@@ -33,6 +34,8 @@ class NotificationHelper internal constructor(
     private var relayRepository: RelayRepository? = null
     private var keyManager: KeyManager? = null
     private var databaseHolder: DatabaseHolder? = null
+    private var appState: AppStateTracker? = null
+    private var biometricRepository: BiometricRepository? = null
 
     @Inject
     constructor(
@@ -41,11 +44,18 @@ class NotificationHelper internal constructor(
         relayRepository: RelayRepository,
         keyManager: KeyManager,
         databaseHolder: DatabaseHolder,
+        appState: AppStateTracker,
+        biometricRepository: BiometricRepository,
     ) : this(context, pushSettings) {
         this.relayRepository = relayRepository
         this.keyManager = keyManager
         this.databaseHolder = databaseHolder
+        this.appState = appState
+        this.biometricRepository = biometricRepository
     }
+
+    internal fun isEffectivelyLocked(): Boolean =
+        appState?.isEffectivelyLocked(biometricEnabled = biometricRepository?.isConfiguredCached() == true) == true
     companion object {
         const val CHANNEL_MESSAGES = "messages"
         const val CHANNEL_SERVICE  = "service"
@@ -184,6 +194,10 @@ class NotificationHelper internal constructor(
         timestampMs: Long = System.currentTimeMillis(),
     ) {
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
+        if (isEffectivelyLocked()) {
+            showWakeNotification()
+            return
+        }
         val activePubkey = keyManager?.getPublicKeyHex()
         if (activePubkey != null && relayRepository?.isMutedBlocking(activePubkey, conversationId) == true) {
             return
@@ -218,7 +232,7 @@ class NotificationHelper internal constructor(
         messageSenderName: String? = null,
         messageSenderKey: String? = null,
         timestampMs: Long = System.currentTimeMillis(),
-        canUseQuickActions: Boolean = databaseHolder?.isReady() == true,
+        canUseQuickActions: Boolean = databaseHolder?.isReady() == true && !isEffectivelyLocked(),
         canReply: Boolean = keyManager?.isExternalSignerLogin() != true,
     ): Notification {
         val level = pushSettings.content.value
@@ -383,6 +397,25 @@ class NotificationHelper internal constructor(
     /** Svuota la cronologia in memoria usata da MessagingStyle (es. cambio privacy). */
     fun clearHistory() {
         conversationHistory.clear()
+    }
+
+    /**
+     * Cancella solo le notifiche messaggio attive e il riepilogo, preservando servizio e chiamate.
+     * Ritorna il numero di notifiche messaggio reali (escluso il riepilogo) rimosse.
+     */
+    fun cancelActiveMessageNotifications(): Int {
+        conversationHistory.clear()
+        val messageNotifs = runCatching {
+            manager.activeNotifications.filter {
+                it.notification.group == GROUP_KEY_MESSAGES
+            }
+        }.getOrNull() ?: emptyList()
+        val realCount = messageNotifs.count {
+            (it.notification.flags and Notification.FLAG_GROUP_SUMMARY) == 0
+        }
+        messageNotifs.forEach { manager.cancel(it.tag, it.id) }
+        manager.cancel(SUMMARY_NOTIFICATION_ID)
+        return realCount
     }
 
     /** Svuota la cronologia in memoria e cancella tutte le notifiche attive. */

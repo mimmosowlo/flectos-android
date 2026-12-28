@@ -1238,7 +1238,6 @@ class EtichetteAppuntiTest {
         "com/flectos/ui/settings/SettingsScreen.kt" to setOf("npub", "inbox"),
         // Il nome del prodotto: non si traduce, come «Nostr» e «Blossom».
         "com/flectos/ui/chat/ChatScreen.kt" to setOf("flectos"),
-        "com/flectos/ui/chat/ChatSharedComponents.kt" to setOf("flectos"),
         "com/flectos/ui/chat/GroupChatScreen.kt" to setOf("flectos"),
     )
 

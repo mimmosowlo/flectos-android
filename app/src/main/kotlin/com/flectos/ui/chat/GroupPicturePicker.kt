@@ -78,7 +78,7 @@ fun GroupPicturePicker(
             contentAlignment = Alignment.Center
         ) {
             when {
-                uploading || picker.reading -> CircularProgressIndicator(modifier = Modifier.size(24.dp), color = Color.White)
+                uploading || picker.reading -> CircularProgressIndicator(modifier = Modifier.size(24.dp), color = MaterialTheme.colorScheme.onPrimary)
                 modello != null -> AsyncImage(
                     model = modello,
                     contentDescription = stringResource(R.string.group_picture),
@@ -87,7 +87,7 @@ fun GroupPicturePicker(
                 )
                 else -> Text(
                     text = name.trim().take(1).uppercase().ifBlank { "?" },
-                    color = Color.White,
+                    color = MaterialTheme.colorScheme.onPrimary,
                     style = MaterialTheme.typography.headlineSmall
                 )
             }

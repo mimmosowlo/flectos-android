@@ -345,20 +345,23 @@ class DriveViewModel @Inject constructor(
         val cur = manifest ?: return
         viewModelScope.launch {
             _busy.value = Avanzamento(R.string.drive_sending)
-            val res = runCatching {
-                val pubkey = resolveRecipient(recipient)
-                    ?: run {
-                        onResult(false, ErroreUi(R.string.drive_invalid_recipient))
-                        return@launch
-                    }
-                val (url, m) = driveRepository.createShare(entry, cur)
-                manifest = m; publishReady()
-                val corpo = context.getString(R.string.drive_shared_file_message)
-                messageRepository.sendMessage("$corpo ${entry.name}\n$url", pubkey)
+            try {
+                val res = runCatching {
+                    val pubkey = resolveRecipient(recipient)
+                        ?: run {
+                            onResult(false, ErroreUi(R.string.drive_invalid_recipient))
+                            return@launch
+                        }
+                    val (url, m) = driveRepository.createShare(entry, cur)
+                    manifest = m; publishReady()
+                    val corpo = context.getString(R.string.drive_shared_file_message)
+                    messageRepository.sendMessage("$corpo ${entry.name}\n$url", pubkey)
+                }
+                res.onSuccess { onResult(true, null) }
+                    .onFailure { onResult(false, ErroreUi(R.string.drive_send_failed, it.message)) }
+            } finally {
+                _busy.value = null
             }
-            _busy.value = null
-            res.onSuccess { onResult(true, null) }
-                .onFailure { onResult(false, ErroreUi(R.string.drive_send_failed, it.message)) }
         }
     }
 
@@ -366,12 +369,13 @@ class DriveViewModel @Inject constructor(
     private suspend fun resolveRecipient(input: String): String? {
         val v = input.trim()
         if (v.isEmpty()) return null
+        val lower = v.lowercase()
         val hex64 = Regex("^[0-9a-fA-F]{64}$")
         return when {
-            v.startsWith("npub1") -> runCatching {
-                com.flectos.domain.crypto.Bech32.decode(v).takeIf { it.length == 64 }?.lowercase()
+            lower.startsWith("npub1") -> runCatching {
+                com.flectos.domain.crypto.Bech32.decode(lower).takeIf { it.length == 64 }?.lowercase()
             }.getOrNull()
-            v.matches(hex64) -> v.lowercase()
+            v.matches(hex64) -> lower
             v.contains('@') -> nip05Verifier.lookup(v)
             else -> null
         }

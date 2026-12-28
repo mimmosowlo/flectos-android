@@ -195,7 +195,9 @@ class ChatViewModel @Inject constructor(
 
     fun acknowledgeIdentityChange() {
         val pk = keyManager.getPublicKeyHex() ?: return
-        identityChangeRepository.acknowledge(pk, contactPubkey)
+        viewModelScope.launch(Dispatchers.IO) {
+            identityChangeRepository.acknowledge(pk, contactPubkey)
+        }
     }
 
     fun toggleBlock() {

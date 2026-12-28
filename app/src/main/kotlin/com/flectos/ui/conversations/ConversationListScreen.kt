@@ -72,7 +72,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -313,9 +313,12 @@ fun ConversationListScreen(
             com.flectos.data.local.RelayRepository.sortPinnedFirst(scoped, pinnedIds) { it.contactPubkey }
         }
     }
-    val sortedGroups = remember(groups, activeGroups, archivedGroups, pinnedIds, manualUnreadIds, activeFilter, searchActive) {
+    val sortedGroups = remember(groups, activeGroups, archivedGroups, pinnedIds, manualUnreadIds, activeFilter, searchActive, searchQuery) {
         val scoped = when {
-            searchActive -> groups
+            searchActive -> {
+                if (searchQuery.isBlank()) groups
+                else groups.filter { g -> g.name.contains(searchQuery, ignoreCase = true) }
+            }
             activeFilter == 4 -> archivedGroups
             activeFilter == 3 -> emptyList()
             activeFilter == 1 -> activeGroups.filter { it.unreadCount > 0 || it.groupId in manualUnreadIds }
@@ -437,7 +440,7 @@ fun ConversationListScreen(
         },
         contentWindowInsets = WindowInsets(0, 0, 0, 0)
     ) { padding ->
-        val hasResults = filteredConversations.isNotEmpty() || messageSearchResults.isNotEmpty() || (sortedGroups.isNotEmpty() && !searchActive) || (pendingInvites.isNotEmpty() && !searchActive && activeFilter == 0) || (activeRequests.isNotEmpty() && !searchActive && activeFilter == 0)
+        val hasResults = filteredConversations.isNotEmpty() || messageSearchResults.isNotEmpty() || sortedGroups.isNotEmpty() || (pendingInvites.isNotEmpty() && !searchActive && activeFilter == 0) || (activeRequests.isNotEmpty() && !searchActive && activeFilter == 0)
         PullToRefreshBox(
             isRefreshing = isRefreshing,
             onRefresh = { viewModel.refreshRelays() },
@@ -557,7 +560,7 @@ fun ConversationListScreen(
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                    } else if (searchActive && conversations.isNotEmpty()) {
+                    } else if (searchActive && (conversations.isNotEmpty() || groups.isNotEmpty())) {
                         Text("🔍", fontSize = 40.sp)
                         Spacer(Modifier.height(16.dp))
                         Text(stringResource(R.string.conv_no_results), style = MaterialTheme.typography.titleMedium,
@@ -609,7 +612,10 @@ fun ConversationListScreen(
                 }
             }
         } else {
-            LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(bottom = 88.dp),
+            ) {
                 if (!searchActive) {
                     availableBackup?.let { ptr ->
                         item(key = "guided_backup_restore") {
@@ -657,10 +663,10 @@ fun ConversationListScreen(
                         )
                     }
                 }
-                if (!searchActive && activeFilter == 0 && requestConversations.isNotEmpty()) {
+                if (!searchActive && activeFilter == 0 && activeRequests.isNotEmpty()) {
                     item(key = "requests_banner") {
                         MessageRequestsBannerRow(
-                            count = requestConversations.size,
+                            count = activeRequests.size,
                             onClick = { activeFilter = 3 },
                         )
                         HorizontalDivider(
@@ -669,7 +675,7 @@ fun ConversationListScreen(
                         )
                     }
                 }
-                if (!searchActive && activeFilter == 3 && requestConversations.isNotEmpty()) {
+                if (!searchActive && activeFilter == 3 && activeRequests.isNotEmpty()) {
                     item(key = "requests_hint") {
                         Text(
                             text = stringResource(R.string.conv_requests_list_hint),
@@ -820,7 +826,7 @@ fun ConversationListScreen(
                 }
 
                 // Sezione gruppi
-                if (sortedGroups.isNotEmpty() && !searchActive) {
+                if (sortedGroups.isNotEmpty()) {
                     item(key = "groups_header") {
                         Text(
                             stringResource(R.string.conv_groups_header),
@@ -893,7 +899,10 @@ fun ConversationListScreen(
             onDismissRequest = { actionMenuChatPubkey = null },
             title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     TextButton(
                         onClick = {
                             viewModel.togglePinConversation(pubkey)
@@ -1075,7 +1084,10 @@ fun ConversationListScreen(
             onDismissRequest = { actionMenuGroup = null },
             title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     TextButton(
                         onClick = {
                             viewModel.togglePinConversation(group.groupId)
@@ -1708,15 +1720,27 @@ fun RelayStatusBar(statuses: Map<String, RelayStatus>) {
         else    -> Color(0xFFFACC15)
     }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "relay_pulse")
-    val pulseAlpha by infiniteTransition.animateFloat(
-        initialValue = 1f, targetValue = if (allOk) 1f else 0.3f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "relay_alpha"
-    )
+    val context = LocalContext.current
+    val reducedMotion = remember(context) {
+        android.provider.Settings.Global.getFloat(
+            context.contentResolver,
+            android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+            1f,
+        ) == 0f
+    }
+    val pulseAlpha = if (reducedMotion || allOk) {
+        1f
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "relay_pulse")
+        infiniteTransition.animateFloat(
+            initialValue = 1f, targetValue = 0.3f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(800, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "relay_alpha"
+        ).value
+    }
 
     var expanded by remember { mutableStateOf(false) }
 
@@ -2282,7 +2306,7 @@ private fun avatarColor(pubkey: String): Color {
  */
 @Composable
 internal fun formatTimestamp(epochSeconds: Long): String {
-    val locale = LocalConfiguration.current.locales[0]
+    val locale = LocalLocale.current.platformLocale
     val diff = System.currentTimeMillis() / 1000 - epochSeconds
     return when {
         diff < 60 -> stringResource(R.string.conv_now)
@@ -2417,11 +2441,12 @@ private fun GuidedBackupRestoreCard(
     onRestore: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val dateStr = remember(createdAtSec) {
+    val locale = LocalLocale.current.platformLocale
+    val dateStr = remember(createdAtSec, locale) {
         java.text.DateFormat.getDateTimeInstance(
             java.text.DateFormat.MEDIUM,
             java.text.DateFormat.SHORT,
-            Locale.getDefault(),
+            locale,
         ).format(Date(createdAtSec * 1000L))
     }
     Card(

@@ -1,6 +1,9 @@
 package com.flectos.data.backup
 
+import android.content.Context
 import android.util.Log
+import com.flectos.util.eliminaMediaDecifrati
+import dagger.hilt.android.qualifiers.ApplicationContext
 import androidx.room.withTransaction
 import com.flectos.data.local.BlockedDao
 import com.flectos.data.local.CallHistoryDao
@@ -78,6 +81,7 @@ private const val MAX_BACKUP_BYTES = 100L * 1024 * 1024
 
 @Singleton
 class BackupRepository @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val messageDao: MessageDao,
     private val contactDao: ContactDao,
     private val profileDao: ProfileDao,
@@ -116,6 +120,9 @@ class BackupRepository @Inject constructor(
         // riflessa dell'envelope (le entity Room — già kept in proguard — sono
         // serializzate da Gson coi loro nomi campo, che SONO i nomi canonici).
         val createdAt = System.currentTimeMillis() / 1000
+        val expiredIds = messageDao.getExpiredIds(createdAt)
+        messageDao.deleteExpired(createdAt)
+        if (expiredIds.isNotEmpty()) eliminaMediaDecifrati(context, expiredIds)
         val tables = JsonObject()
         tables.add("messages", gson.toJsonTree(messageDao.getAll()))
         tables.add("contacts", gson.toJsonTree(contactDao.getAll()))

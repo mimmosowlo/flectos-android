@@ -14,13 +14,14 @@ class ChatMediaGalleryTest {
         mediaType: String? = null,
         mediaUrl: String? = null,
         expiresAt: Long? = null,
+        isOwn: Boolean = false,
     ) = MessageEntity(
         id = id,
         conversationId = "peer",
         senderPubkey = "peer",
         content = "",
         createdAt = createdAt,
-        isOwn = false,
+        isOwn = isOwn,
         mediaType = mediaType,
         mediaUrl = mediaUrl,
         expiresAt = expiresAt,
@@ -57,13 +58,14 @@ class ChatMediaGalleryTest {
     }
 
     @Test
-    fun `filterAvailableConversationMedia drops only MISSING and deduplicates probes per URL`() = runBlocking {
+    fun `filterAvailableConversationMedia probes only own media and drops MISSING`() = runBlocking {
         var calls = 0
         val list = listOf(
-            msg("m1", 10, "image", "https://flectos.com/blossom/ok"),
-            msg("m2", 20, "image", "https://flectos.com/blossom/gone"),
-            msg("m3", 30, "file", "https://flectos.com/blossom/gone"),
-            msg("m4", 40, "audio", "https://flectos.com/blossom/offline"),
+            msg("m1", 10, "image", "https://flectos.com/blossom/ok", isOwn = true),
+            msg("m2", 20, "image", "https://flectos.com/blossom/gone", isOwn = true),
+            msg("m3", 30, "file", "https://flectos.com/blossom/gone", isOwn = true),
+            msg("m4", 40, "audio", "https://flectos.com/blossom/offline", isOwn = true),
+            msg("m5", 50, "image", "https://evil.example/tracker", isOwn = false),
         )
         val filtered = filterAvailableConversationMedia(list) { url ->
             calls++
@@ -73,7 +75,23 @@ class ChatMediaGalleryTest {
                 else -> MediaAvailability.EXISTS
             }
         }
-        assertEquals(listOf("m1", "m4"), filtered.map { it.id })
+        assertEquals(listOf("m1", "m4", "m5"), filtered.map { it.id })
         assertEquals(3, calls)
+    }
+
+    @Test
+    fun `filterAvailableConversationMedia makes zero probes for peer-only media and drops blanks PRIV-05`() = runBlocking {
+        var calls = 0
+        val list = listOf(
+            msg("peer1", 10, "image", "https://peer.example/a.jpg", isOwn = false),
+            msg("blank", 20, "image", "   ", isOwn = false),
+            msg("nullurl", 30, "file", null, isOwn = false),
+        )
+        val filtered = filterAvailableConversationMedia(list) {
+            calls++
+            MediaAvailability.EXISTS
+        }
+        assertEquals(listOf("peer1"), filtered.map { it.id })
+        assertEquals(0, calls)
     }
 }

@@ -899,20 +899,12 @@ class Nip17 @Inject constructor(
     }
 
     /**
-     * Fix SEC-1: verifica la firma Schnorr BIP340 del Seal.
-     *
-     * Qui NON si ricalcola l'id, ed è corretto solo perché si tratta di un seal:
-     * il suo content è ciphertext NIP-44 sotto la conversation key del mittente,
-     * quindi nessuno può sostituirlo tenendo la firma. Il `kind == 13` è parte
-     * dell'argomento, non una formalità — su un evento in chiaro lo stesso
-     * ragionamento crolla (vedi [NostrEventVerifier]).
-     *
-     * Storicamente il ricalcolo veniva evitato anche per un motivo pratico —
-     * client con serializzazione diversa producevano id diversi — che oggi non
-     * esiste più: la serializzazione canonica è scritta a mano.
+     * SEC-20: verifica completa NIP-01 + NIP-340 del Seal (`kind == 13`):
+     * oltre alla firma Schnorr sull'id dichiarato, ricalcola e confronta
+     * l'event ID canonico SHA-256 tramite [verifyEventFully].
      */
     private fun verifySeal(seal: NostrEvent): Boolean =
-        seal.kind == 13 && verifyEventSignature(seal)
+        seal.kind == 13 && verifyEventFully(seal)
 
     /**
      * Verifica la firma Schnorr BIP340 sull'id DICHIARATO, senza ricalcolarlo.

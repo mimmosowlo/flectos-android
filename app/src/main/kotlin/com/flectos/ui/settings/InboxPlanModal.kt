@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -52,7 +54,7 @@ fun InboxPlanModal(
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.padding(20.dp).widthIn(max = 360.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp).widthIn(max = 360.dp)) {
                 when (val s = state) {
                     is InboxPlanState.Loading -> PurchaseLoading()
                     is InboxPlanState.Plans -> PlansContent(s.tiers, onPick = { viewModel.purchase(it) }, onDismiss = onDismiss)

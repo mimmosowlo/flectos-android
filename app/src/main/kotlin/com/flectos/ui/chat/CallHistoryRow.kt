@@ -18,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.flectos.R
@@ -64,7 +65,8 @@ internal fun CallHistoryRow(
     val isVideo = call.media == CallRecordEntity.MEDIA_VIDEO
     val isMissedIn = call.direction == CallRecordEntity.DIR_IN && call.outcome == CallRecordEntity.OUTCOME_MISSED
     val label = callHistoryLabel(call)
-    val timeLabel = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(call.startedAt * 1000L))
+    val locale = LocalLocale.current.platformLocale
+    val timeLabel = DateFormat.getTimeInstance(DateFormat.SHORT, locale).format(Date(call.startedAt * 1000L))
     val containerColor = if (isMissedIn) {
         MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)
     } else {

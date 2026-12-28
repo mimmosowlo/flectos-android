@@ -290,16 +290,11 @@ internal fun formatMessageTime(epochSeconds: Long): String {
 }
 
 internal fun copySensitiveText(
-    scope: CoroutineScope,
-    clipboard: Clipboard,
+    context: android.content.Context,
     text: String,
+    label: String = "flectos",
 ) {
-    // Auto-clear clipboard dopo 30s per ridurre l'esposizione a listener esterni.
-    scope.launch {
-        clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("flectos", text)))
-        delay(30_000)
-        clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("", "")))
-    }
+    com.flectos.util.copiaSegretoNegliAppunti(context, label, text)
 }
 
 @Composable
@@ -388,10 +383,12 @@ internal fun VoiceRecorderButton(
     enabled: Boolean,
     onRecordingComplete: (ByteArray, String, String) -> Unit,
     onFailure: (ErroreUi) -> Unit,
+    onRecordingChange: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var isRecording by remember { mutableStateOf(false) }
+    LaunchedEffect(isRecording) { onRecordingChange(isRecording) }
     var isPaused by remember { mutableStateOf(false) }
     val recorderRef = remember { mutableStateOf<MediaRecorder?>(null) }
     val tempFile = remember { mutableStateOf<File?>(null) }
@@ -406,6 +403,7 @@ internal fun VoiceRecorderButton(
             secondi = 0
             isPaused = false
             isRecording = true
+            onRecordingChange(true)
         } catch (_: Exception) {
             onFailure(ErroreUi(R.string.chat_attachment_read_failed))
         }
@@ -417,6 +415,7 @@ internal fun VoiceRecorderButton(
             recorderRef.value = null
             isRecording = false
             isPaused = false
+            onRecordingChange(false)
             tempFile.value?.delete()
             tempFile.value = null
         }
@@ -441,6 +440,7 @@ internal fun VoiceRecorderButton(
                 recorderRef.value = null
                 isRecording = false
                 isPaused = false
+                onRecordingChange(false)
                 tempFile.value?.delete()
                 tempFile.value = null
             },
@@ -481,6 +481,7 @@ internal fun VoiceRecorderButton(
                 recorderRef.value = null
                 isRecording = false
                 isPaused = false
+                onRecordingChange(false)
                 val file = tempFile.value
                 if (file != null && file.exists() && file.length() > 0) {
                     val mimeType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) "audio/mp4" else "audio/3gpp"
@@ -514,6 +515,7 @@ internal fun VoiceRecorderButton(
                         secondi = 0
                         isPaused = false
                         isRecording = true
+                        onRecordingChange(true)
                     } catch (_: Exception) {
                         onFailure(ErroreUi(R.string.chat_attachment_read_failed))
                     }

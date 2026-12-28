@@ -1,6 +1,7 @@
 package com.flectos.ui.auth
 
 import com.flectos.util.svuotaCacheDecifrata
+import com.flectos.util.svuotaResiduiLogout
 import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
@@ -61,20 +62,15 @@ class LockScreenViewModel @Inject constructor(
         // che si sanno.
         val daCancellare = nomiDbDaCancellare(accountsRepository.list(), accountsRepository.activePubkey())
 
-        biometricRepository.setEnabled(false)
-        biometricRepository.clearEncryptedPassphrase()
-        biometricKeyManager.deleteKey()
-        keyManager.clear()
-        // Anche il registro degli account: contiene le chiavi private cifrate delle
-        // identità conosciute (per i login generated/nsec). "Cancella tutti i dati
-        // locali" le comprende: senza questo, dopo una cancellazione per recupero
-        // la nsec restava nello store cifrato del device.
-        accountsRepository.list().forEach { acc ->
-            runCatching { accountsRepository.remove(acc.pubkeyHex) }
-                .onFailure { Log.w(TAG, "registro: voce ${acc.pubkeyHex.take(8)} non rimossa", it) }
-        }
-
         withContext(Dispatchers.IO) {
+            biometricRepository.setEnabled(false)
+            biometricRepository.clearEncryptedPassphrase()
+            biometricKeyManager.deleteKey()
+            keyManager.clear()
+            accountsRepository.list().forEach { acc ->
+                runCatching { accountsRepository.remove(acc.pubkeyHex) }
+                    .onFailure { Log.w(TAG, "registro: voce ${acc.pubkeyHex.take(8)} non rimossa", it) }
+            }
             daCancellare.forEach { nome ->
                 // Un fallimento qui NON va nascosto: è un wipe che non ha cancellato.
                 runCatching { context.deleteDatabase(nome) }
@@ -85,6 +81,17 @@ class LockScreenViewModel @Inject constructor(
             // file decifrati in chiaro, e non la svuotava nessuno.
             // FL-39: stessa lista del logout, una sola dichiarazione.
             svuotaCacheDecifrata(context)
+            svuotaResiduiLogout(context)
+            listOf(
+                "flectos_push",
+                "flectos_identity_changes",
+                "flectos_replaceable_sync",
+                "flectos_left_groups",
+                "flectos_declined_group_invites",
+            ).forEach { name ->
+                runCatching { context.deleteSharedPreferences(name) }
+                    .onFailure { Log.e(TAG, "preferenze '$name' non cancellate", it) }
+            }
             // Come il logout (SettingsViewModel): con chi si parla e quando si è
             // letto, chi ha chiamato e quando. Stanno in file di preferenze fuori
             // dai database, quindi cancellare i database non li toccava.

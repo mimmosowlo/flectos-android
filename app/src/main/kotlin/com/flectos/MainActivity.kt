@@ -126,7 +126,16 @@ class MainActivity : AppCompatActivity() {
      * e un file che sparisce un istante dopo non è un rischio.
      */
     private fun bloccaEAzzeraCache() {
+        bloccaEAzzeraCache(preserveNotifications = false)
+    }
+
+    private fun bloccaEAzzeraCache(preserveNotifications: Boolean) {
         _isLocked.value = true
+        appState.isAppLocked = true
+        if (!preserveNotifications) {
+            val cancelled = notificationHelper.cancelActiveMessageNotifications()
+            if (cancelled > 0) notificationHelper.showWakeNotification()
+        }
         lifecycleScope.launch(Dispatchers.IO) { svuotaCacheDecifrata(applicationContext) }
     }
 
@@ -208,7 +217,7 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val TAG = "MainActivity"
-        private const val LOCK_AFTER_BG_MS = 5 * 60 * 1000L
+        private const val LOCK_AFTER_BG_MS = AppStateTracker.DEFAULT_LOCK_AFTER_BG_MS
         // Gli stessi veli di enableEdgeToEdge() per la navigazione a tre tasti.
         private val SCRIM_NAV_CHIARO = android.graphics.Color.argb(0xe6, 0xFF, 0xFF, 0xFF)
         private val SCRIM_NAV_SCURO = android.graphics.Color.argb(0x80, 0x1b, 0x1b, 0x1b)
@@ -238,12 +247,28 @@ class MainActivity : AppCompatActivity() {
                 }
                 withContext(Dispatchers.Main) {
                     _isLocked.value = false
+                    appState.isAppLocked = false
+                    if (appState.isForeground) {
+                        backgroundedAt = 0L
+                        appState.backgroundedAtElapsedMs = 0L
+                    } else {
+                        if (backgroundedAt == 0L) backgroundedAt = android.os.SystemClock.elapsedRealtime()
+                        appState.backgroundedAtElapsedMs = backgroundedAt
+                    }
                     _dbUnreadable.value = false
                     startRelays()
                 }
             }
         } else {
             _isLocked.value = false
+            appState.isAppLocked = false
+            if (appState.isForeground) {
+                backgroundedAt = 0L
+                appState.backgroundedAtElapsedMs = 0L
+            } else {
+                if (backgroundedAt == 0L) backgroundedAt = android.os.SystemClock.elapsedRealtime()
+                appState.backgroundedAtElapsedMs = backgroundedAt
+            }
             // Risveglia subito i relay dopo uno sblocco biometrico a processo già caldo,
             // così eventuali messaggi arrivati durante il blocco compaiono senza attese.
             relaySession.wakeForPush()
@@ -456,7 +481,10 @@ class MainActivity : AppCompatActivity() {
                     // all'utente un'azione esplicita e distruttiva — che è l'unico posto
                     // in cui una scelta del genere può stare.
                     if (biometricEnabled && hasEncryptedPass) {
-                        bloccaEAzzeraCache()
+                        val isUnlockedRecreation = savedInstanceState != null &&
+                            databaseHolder.isReady() &&
+                            !appState.isAppLocked
+                        bloccaEAzzeraCache(preserveNotifications = isUnlockedRecreation)
                     } else {
                         if (biometricEnabled) {
                             // Setup davvero incompleto: la biometrica risulta attiva ma la
@@ -768,7 +796,7 @@ class MainActivity : AppCompatActivity() {
         // DatabaseHolder.get(), che lancia se il DB non e' ancora aperto (primo
         // onResume prima dello sblocco). Un successivo onResume (post-sblocco) lo
         // fa partire quando isReady() e' true.
-        if (databaseHolder.isReady()) {
+        if (databaseHolder.isReady() && !_isLocked.value) {
             lifecycleScope.launch { backupAuto.get().onAppOpen() }
         }
     }
@@ -808,6 +836,7 @@ class MainActivity : AppCompatActivity() {
     private fun chiudiCronometroBlocco() {
         valutaBlocco()
         backgroundedAt = 0L
+        appState.backgroundedAtElapsedMs = 0L
     }
 
     /**
@@ -838,7 +867,10 @@ class MainActivity : AppCompatActivity() {
         appState.isForeground = false
         // Un cronometro già aperto non si riscrive: se eravamo sopra il blocco del
         // telefono per una chiamata, il tempo conta da quando l'utente era uscito.
-        if (backgroundedAt == 0L) backgroundedAt = android.os.SystemClock.elapsedRealtime()
+        if (backgroundedAt == 0L) {
+            backgroundedAt = android.os.SystemClock.elapsedRealtime()
+            appState.backgroundedAtElapsedMs = backgroundedAt
+        }
         relaySession.onBackground()
     }
 

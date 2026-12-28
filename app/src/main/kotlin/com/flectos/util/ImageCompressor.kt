@@ -224,3 +224,20 @@ object ImageCompressor {
         quality = quality,
     )
 }
+
+/**
+ * Gate fail-closed per upload pubblici (avatar profilo e foto gruppo, PRIV-07):
+ * rifiuta `image/svg+xml` e MIME non immagine, richiede `metadataStripped = true`
+ * per i formati raster soggetti a pulizia EXIF/GPS e lascia passare `image/gif`.
+ */
+internal fun isSafeForPublicImageUpload(
+    originalMime: String,
+    prepared: ImageCompressor.CompressedImage,
+): Boolean {
+    val normOrig = originalMime.trim().lowercase()
+    val normPrepared = prepared.mimeType.trim().lowercase()
+    if (!normOrig.startsWith("image/") || !normPrepared.startsWith("image/")) return false
+    if (normOrig == "image/svg+xml" || normPrepared == "image/svg+xml") return false
+    if (normOrig == "image/gif") return true
+    return prepared.metadataStripped
+}

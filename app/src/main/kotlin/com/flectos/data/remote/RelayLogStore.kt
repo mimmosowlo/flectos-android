@@ -7,7 +7,8 @@ internal const val RELAY_LOG_DISK_CAP = 200
 private const val RELAY_LOG_FILE = "relay-diag.log"
 
 private val INBOX_PUBKEY_PATH = Regex("/[0-9a-fA-F]{64}")
-private val SUB_HEX_SUFFIX = Regex("\\b(dm-inbox|call-history|call|mute|contacts|nicknames)-[0-9a-fA-F]{8,}\\b")
+private val SUB_HEX_SUFFIX = Regex("\\b(dm-inbox|dm-profiles|call-history|call|mute|contacts|nicknames|group-msgs|backup-ptr|nip65-prof|drive-[^-\\s]+)-[0-9a-fA-F]{8,}\\b")
+private val DRIVE_NUMERIC_SUB = Regex("\\b(drive)--?\\d+\\b")
 
 /**
  * Redacts personal identifiers (inbox pubkey paths and subscription hex suffixes)
@@ -26,6 +27,7 @@ internal fun redactRelayLog(url: String, msg: String): Pair<String, String> {
         .replace('\r', ' ')
         .replace('\t', ' ')
         .replace(SUB_HEX_SUFFIX) { m -> "${m.groupValues[1]}-<redacted>" }
+        .replace(DRIVE_NUMERIC_SUB) { m -> "${m.groupValues[1]}-<redacted>" }
         .trim()
     return cleanUrl to cleanMsg
 }
@@ -49,7 +51,8 @@ class RelayLogStore internal constructor(
                     val parts = line.split('\t', limit = 3)
                     if (parts.size != 3) return@mapNotNull null
                     val ts = parts[0].toLongOrNull() ?: return@mapNotNull null
-                    RelayLogEntry(ts, parts[1], parts[2])
+                    val (u, m) = redactRelayLog(parts[1], parts[2])
+                    RelayLogEntry(ts, u, m)
                 }
                 .takeLast(cap)
         }.getOrDefault(emptyList())

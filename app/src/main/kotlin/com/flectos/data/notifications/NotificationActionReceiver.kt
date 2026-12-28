@@ -85,6 +85,10 @@ class NotificationActionReceiver : BroadcastReceiver() {
                     markDmRead = { readStatusRepository.markAsRead(conversationId) },
                     markGroupRead = { groupDao.get().clearUnread(conversationId) },
                     cancelNotification = { notificationHelper.cancelMessageNotification(conversationId) },
+                    onLocked = {
+                        notificationHelper.cancelActiveMessageNotifications()
+                        notificationHelper.showWakeNotification()
+                    },
                 )
             } finally {
                 pending.finish()
@@ -110,8 +114,12 @@ internal suspend fun executeNotificationAction(
     markDmRead: suspend () -> Unit,
     markGroupRead: suspend () -> Unit,
     cancelNotification: () -> Unit,
+    onLocked: () -> Unit = {},
 ): Boolean {
-    if (!openDbIfAllowed()) return false
+    if (!openDbIfAllowed()) {
+        onLocked()
+        return false
+    }
     if (replyText != null) {
         ensureRelayConnected()
         if (isPubkey) {

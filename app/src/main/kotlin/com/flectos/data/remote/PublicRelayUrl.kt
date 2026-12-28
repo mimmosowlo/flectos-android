@@ -140,3 +140,79 @@ object PublicRelayUrl {
         return host.all { it.isDigit() || it == '.' } || host.startsWith("0x")
     }
 }
+
+/**
+ * Risolve [hostname] rifiutando suffissi locali e qualsiasi indirizzo non pubblico.
+ */
+internal fun lookupPublicIps(
+    hostname: String,
+    resolver: (String) -> List<InetAddress>,
+): List<InetAddress> {
+    val clean = hostname.trim().trimEnd('.').lowercase()
+    if (clean.isEmpty() || clean == "localhost" ||
+        clean.endsWith(".localhost") || clean.endsWith(".local") ||
+        clean.endsWith(".internal") || clean.endsWith(".home.arpa")
+    ) {
+        throw java.net.UnknownHostException("Blocked non-public host")
+    }
+    val addrs = resolver(hostname)
+    if (addrs.isEmpty() || addrs.any { !PublicRelayUrl.isPublicAddress(it) }) {
+        throw java.net.UnknownHostException("Host resolves to non-public IP")
+    }
+    return addrs
+}
+
+/**
+ * DNS OkHttp che rifiuta loopback, RFC1918, link-local, CGNAT e ULA IPv6 per
+ * proteggere fetch HTTP verso URL remoti non fidati (Blossom peer, Coil, NIP-05).
+ */
+object PublicIpDns : okhttp3.Dns {
+    override fun lookup(hostname: String): List<InetAddress> =
+        lookupPublicIps(hostname) { okhttp3.Dns.SYSTEM.lookup(it) }
+}
+
+/**
+ * Segue redirect HTTP sicuri (max [maxRedirects] hop) solo per GET/HEAD e solo
+ * verso URL HTTPS, rimuovendo Authorization/Cookie e forzando no-referrer.
+ * Combinato con [PublicIpDns] sul client, valida l'IP pubblico a ogni hop.
+ */
+class HttpsSafeRedirectInterceptor(
+    private val maxRedirects: Int = 3,
+) : okhttp3.Interceptor {
+
+    override fun intercept(chain: okhttp3.Interceptor.Chain): okhttp3.Response {
+        var currentRequest = chain.request()
+        var response = chain.proceed(currentRequest)
+        if (currentRequest.method != "GET" && currentRequest.method != "HEAD") {
+            return response
+        }
+        var hops = 0
+        while (response.code in REDIRECT_CODES) {
+            val location = response.header("Location")?.trim()
+            if (location.isNullOrEmpty()) return response
+            hops++
+            if (hops > maxRedirects) {
+                response.close()
+                throw java.io.IOException("Too many redirects")
+            }
+            val nextUrl = currentRequest.url.resolve(location)
+            if (nextUrl == null || !nextUrl.isHttps) {
+                response.close()
+                throw java.io.IOException("Blocked non-HTTPS redirect")
+            }
+            response.close()
+            currentRequest = currentRequest.newBuilder()
+                .url(nextUrl)
+                .removeHeader("Authorization")
+                .removeHeader("Cookie")
+                .header("Referrer-Policy", "no-referrer")
+                .build()
+            response = chain.proceed(currentRequest)
+        }
+        return response
+    }
+
+    private companion object {
+        val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
+    }
+}

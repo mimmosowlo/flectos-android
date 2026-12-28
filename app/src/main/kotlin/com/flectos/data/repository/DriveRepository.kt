@@ -560,22 +560,30 @@ class DriveRepository @Inject constructor(
         lastModified: Long = 0L,
         onProgress: (done: Int, total: Int, attesaSec: Long?) -> Unit,
     ): DriveManifest = withContext(Dispatchers.IO) {
-        driveDbKey() ?: throw IllegalStateException("Il Drive richiede il login a chiave.")
-        val impronta = DriveUploadResume.impronta(name, fileSize, lastModified)
-        val total = maxOf(1, ((fileSize + CHUNK_SIZE - 1) / CHUNK_SIZE).toInt())
-        // mark/reset serve a leggere la testa del file SENZA consumarla: senza,
-        // verificare l'impronta sposterebbe lo stream e il primo chunk perderebbe
-        // i primi 64 KiB. Non tutti gli stream di ContentResolver supportano mark:
-        // il BufferedInputStream lo aggiunge.
-        val ins = if (input.markSupported()) input else java.io.BufferedInputStream(input, DriveUploadResume.TESTA_BYTE * 2)
-
+        val ins: InputStream
         val testaSha: String
         var ripresa: UploadResume? = null
+        val impronta: String
+        val total: Int
         try {
+            driveDbKey() ?: throw IllegalStateException("Il Drive richiede il login a chiave.")
+            if (fileSize < 0L) {
+                throw DriveUploadException("Invalid file size.", riprendibile = false)
+            }
+            if (fileSize > 10L * 1024 * 1024 * 1024) {
+                throw DriveUploadException("File exceeds 10 GiB limit.", riprendibile = false)
+            }
+            impronta = DriveUploadResume.impronta(name, fileSize, lastModified)
+            total = maxOf(1, ((fileSize + CHUNK_SIZE - 1) / CHUNK_SIZE).toInt())
+            // mark/reset serve a leggere la testa del file SENZA consumarla: senza,
+            // verificare l'impronta sposterebbe lo stream e il primo chunk perderebbe
+            // i primi 64 KiB. Non tutti gli stream di ContentResolver supportano mark:
+            // il BufferedInputStream lo aggiunge.
+            ins = if (input.markSupported()) input else java.io.BufferedInputStream(input, DriveUploadResume.TESTA_BYTE * 2)
             testaSha = testaDi(ins, fileSize)
             ripresa = resumeSalvato(impronta, total, testaSha)
         } catch (e: Throwable) {
-            ins.close()
+            runCatching { input.close() }
             throw e
         }
         if (ripresa == null) resumeByFile.remove(impronta)

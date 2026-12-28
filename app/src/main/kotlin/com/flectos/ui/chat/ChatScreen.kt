@@ -1,6 +1,7 @@
 package com.flectos.ui.chat
 
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import android.Manifest
@@ -167,6 +168,8 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     var showProfile by remember { mutableStateOf(false) }
     var reactingTo by remember { mutableStateOf<MessageEntity?>(null) }
     var deleteDialogFor by remember { mutableStateOf<MessageEntity?>(null) }
+    var deleteLocalDialogFor by remember { mutableStateOf<MessageEntity?>(null) }
+    var showBlockDeleteConfirm by remember { mutableStateOf(false) }
     var showTimerMenu by remember { mutableStateOf(false) }
 
     // Purge periodico dei messaggi effimeri scaduti mentre la chat è aperta.
@@ -342,37 +345,22 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                         if (singleSelected != null) {
                             val selRumorId = singleSelected.rumorId
                             if (selRumorId != null) {
-                                IconButton(onClick = {
-                                    reactingTo = singleSelected
-                                    selectedMessageIds = emptySet()
-                                }) { Text("😊", style = MaterialTheme.typography.titleMedium) }
-                                val selPinned = selRumorId in pinnedTargetIds
-                                IconButton(onClick = {
-                                    viewModel.togglePin(selRumorId, desiredPinned = !selPinned)
-                                    selectedMessageIds = emptySet()
-                                }) {
-                                    Icon(
-                                        Icons.Default.PushPin,
-                                        contentDescription = stringResource(
-                                            if (selPinned) R.string.chat_unpin_message else R.string.chat_pin_message
-                                        ),
-                                        tint = if (selPinned) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.onPrimaryContainer,
-                                    )
-                                }
+                                val reactLabel = stringResource(R.string.chat_react)
+                                IconButton(
+                                    onClick = {
+                                        reactingTo = singleSelected
+                                        selectedMessageIds = emptySet()
+                                    },
+                                    modifier = Modifier.semantics { contentDescription = reactLabel },
+                                ) { Text("😊", modifier = Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.titleMedium) }
                             }
                             IconButton(onClick = {
                                 val textToCopy = singleSelected.content.ifBlank {
                                     singleSelected.mediaUrl ?: ""
                                 }
-                                copySensitiveText(scope, clipboard, textToCopy)
+                                copySensitiveText(context, textToCopy)
                                 selectedMessageIds = emptySet()
                             }) { Icon(Icons.Default.ContentCopy, stringResource(R.string.common_copy)) }
-
-                            IconButton(onClick = {
-                                forwardMessages = listOf(singleSelected)
-                                selectedMessageIds = emptySet()
-                            }) { Icon(Icons.AutoMirrored.Filled.Forward, stringResource(R.string.common_forward)) }
 
                             IconButton(onClick = {
                                 viewModel.setReplyTo(singleSelected)
@@ -380,20 +368,64 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                             }) { Icon(Icons.AutoMirrored.Filled.Reply, stringResource(R.string.common_reply)) }
 
                             IconButton(onClick = {
-                                deliveryFor = singleSelected
-                                selectedMessageIds = emptySet()
-                            }) { Icon(Icons.Default.Hub, stringResource(R.string.chat_delivery_details)) }
-
-                            IconButton(onClick = {
                                 if (singleSelected.isOwn && singleSelected.rumorId != null) {
                                     deleteDialogFor = singleSelected
                                 } else {
-                                    viewModel.deleteMessage(singleSelected.id)
+                                    deleteLocalDialogFor = singleSelected
                                 }
                                 selectedMessageIds = emptySet()
                             }) {
                                 Icon(Icons.Default.Delete, stringResource(R.string.common_delete),
                                     tint = MaterialTheme.colorScheme.error)
+                            }
+
+                            var showSelectionOverflow by remember(singleSelected.id) { mutableStateOf(false) }
+                            Box {
+                                IconButton(onClick = { showSelectionOverflow = true }) {
+                                    Icon(Icons.Default.MoreVert, stringResource(R.string.chat_more_actions))
+                                }
+                                DropdownMenu(
+                                    expanded = showSelectionOverflow,
+                                    onDismissRequest = { showSelectionOverflow = false },
+                                ) {
+                                    if (selRumorId != null) {
+                                        val selPinned = selRumorId in pinnedTargetIds
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    stringResource(
+                                                        if (selPinned) R.string.chat_unpin_message
+                                                        else R.string.chat_pin_message
+                                                    )
+                                                )
+                                            },
+                                            leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null) },
+                                            onClick = {
+                                                showSelectionOverflow = false
+                                                viewModel.togglePin(selRumorId, desiredPinned = !selPinned)
+                                                selectedMessageIds = emptySet()
+                                            },
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.common_forward)) },
+                                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.Forward, contentDescription = null) },
+                                        onClick = {
+                                            showSelectionOverflow = false
+                                            forwardMessages = listOf(singleSelected)
+                                            selectedMessageIds = emptySet()
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.chat_delivery_details)) },
+                                        leadingIcon = { Icon(Icons.Default.Hub, contentDescription = null) },
+                                        onClick = {
+                                            showSelectionOverflow = false
+                                            deliveryFor = singleSelected
+                                            selectedMessageIds = emptySet()
+                                        },
+                                    )
+                                }
                             }
                         } else {
                             IconButton(onClick = {
@@ -401,7 +433,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                                     selectedMessages.map { it.content to it.mediaUrl },
                                 )
                                 if (textToCopy.isNotEmpty()) {
-                                    copySensitiveText(scope, clipboard, textToCopy)
+                                    copySensitiveText(context, textToCopy)
                                 }
                                 selectedMessageIds = emptySet()
                             }) { Icon(Icons.Default.ContentCopy, stringResource(R.string.common_copy)) }
@@ -474,7 +506,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                                                 Icon(
                                                     Icons.Default.PriorityHigh,
                                                     contentDescription = stringResource(R.string.profile_identity_changed_badge),
-                                                    tint = Color.White,
+                                                    tint = Color(0xFF1F1600),
                                                     modifier = Modifier.size(14.dp),
                                                 )
                                             }
@@ -618,7 +650,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                 if (isMessageRequest && !selectionActive) {
                     MessageRequestBanner(
                         onAccept = viewModel::acceptMessageRequest,
-                        onBlockAndDelete = { viewModel.blockAndDeleteRequest(onBack) },
+                        onBlockAndDelete = { showBlockDeleteConfirm = true },
                     )
                 }
                 MessageInputBar(
@@ -990,19 +1022,74 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
         AlertDialog(
             onDismissRequest = { deleteDialogFor = null },
             title = { Text(stringResource(R.string.chat_delete_message)) },
-            text = { Text(stringResource(R.string.chat_delete_for_everyone_body)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(stringResource(R.string.chat_delete_for_everyone_body))
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(
+                        onClick = {
+                            viewModel.deleteForEveryone(target)
+                            deleteDialogFor = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(stringResource(R.string.chat_delete_for_everyone), color = MaterialTheme.colorScheme.error) }
+                    TextButton(
+                        onClick = {
+                            viewModel.deleteMessage(target.id)
+                            deleteDialogFor = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(stringResource(R.string.chat_delete_for_me)) }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { deleteDialogFor = null }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            }
+        )
+    }
+
+    deleteLocalDialogFor?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteLocalDialogFor = null },
+            title = { Text(stringResource(R.string.chat_delete_message)) },
+            text = { Text(stringResource(R.string.confirm_delete_message_body)) },
             confirmButton = {
                 TextButton(onClick = {
-                    viewModel.deleteForEveryone(target)
-                    deleteDialogFor = null
-                }) { Text(stringResource(R.string.chat_delete_for_everyone), color = MaterialTheme.colorScheme.error) }
+                    viewModel.deleteMessage(target.id)
+                    deleteLocalDialogFor = null
+                }) {
+                    Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error)
+                }
             },
             dismissButton = {
+                TextButton(onClick = { deleteLocalDialogFor = null }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
+        )
+    }
+
+    if (showBlockDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showBlockDeleteConfirm = false },
+            title = { Text(stringResource(R.string.confirm_block_delete_title)) },
+            text = { Text(stringResource(R.string.confirm_block_delete_body)) },
+            confirmButton = {
                 TextButton(onClick = {
-                    viewModel.deleteMessage(target.id)
-                    deleteDialogFor = null
-                }) { Text(stringResource(R.string.chat_delete_for_me)) }
-            }
+                    showBlockDeleteConfirm = false
+                    viewModel.blockAndDeleteRequest(onBack)
+                }) {
+                    Text(stringResource(R.string.chat_request_block_delete), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBlockDeleteConfirm = false }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
         )
     }
 }
@@ -1169,7 +1256,11 @@ private fun MessageBubble(
                                     else MaterialTheme.colorScheme.surfaceVariant,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { runCatching { uriHandler.openUri(url) } }
+                                .clickable {
+                                    if (url.startsWith("https://")) {
+                                        runCatching { uriHandler.openUri(url) }
+                                    }
+                                }
                                 .padding(bottom = 4.dp)
                         ) {
                             Row(
@@ -1322,6 +1413,8 @@ private fun MessageInputBar(
 
     val openAttachmentPicker = rememberMultiAttachmentPicker(onPickAttachments)
 
+    var isRecording by remember { mutableStateOf(false) }
+
     var showLocationSheet by remember { mutableStateOf(false) }
     val locationPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -1338,7 +1431,7 @@ private fun MessageInputBar(
         if (replyTo != null && replyToSenderLabel != null) {
             ReplyPreviewBanner(
                 senderLabel = replyToSenderLabel,
-                previewText = replyTo.content.ifBlank { replyTo.mediaUrl ?: "" },
+                previewText = replyTo.content.ifBlank { replyTo.mediaName ?: replyTo.mediaUrl ?: "" },
                 onDismiss = onCancelReply
             )
         }
@@ -1349,8 +1442,10 @@ private fun MessageInputBar(
                 .navigationBarsPadding()
                 .imePadding()
                 .padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.Bottom
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = if (isRecording) Arrangement.End else Arrangement.Start,
         ) {
+            if (!isRecording) {
             IconButton(
                 onClick = openAttachmentPicker,
                 enabled = enabled,
@@ -1360,6 +1455,7 @@ private fun MessageInputBar(
                     tint = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
                            else MaterialTheme.colorScheme.outline)
             }
+            val locationLabel = stringResource(R.string.location_share)
             IconButton(
                 onClick = {
                     if (LocationProvider.hasPermission(context)) showLocationSheet = true
@@ -1369,9 +1465,11 @@ private fun MessageInputBar(
                     ))
                 },
                 enabled = enabled,
-                modifier = Modifier.size(40.dp)
+                modifier = Modifier
+                    .size(40.dp)
+                    .semantics { contentDescription = locationLabel }
             ) {
-                Text("📍")
+                Text("📍", modifier = Modifier.clearAndSetSemantics {})
             }
             ChatComposerField(
                 value = text,
@@ -1391,13 +1489,16 @@ private fun MessageInputBar(
                 ),
             )
             Spacer(Modifier.width(4.dp))
+            }
             VoiceRecorderButton(
                 enabled = enabled,
                 onFailure = onAttachmentError,
+                onRecordingChange = { isRecording = it },
                 onRecordingComplete = { bytes, mimeType, fileName ->
                     onSendMedia(bytes, mimeType, fileName)
                 }
             )
+            if (!isRecording) {
             Spacer(Modifier.width(4.dp))
             if (sending || uploading) {
                 Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
@@ -1431,6 +1532,7 @@ private fun MessageInputBar(
                                else MaterialTheme.colorScheme.outline
                     )
                 }
+            }
             }
         }
         } // Surface
@@ -1468,15 +1570,27 @@ private fun Nip05Line(nip05: String, verified: Boolean?) {
             true -> Text("✓", style = MaterialTheme.typography.labelSmall, color = color)
             false -> Text("✕", style = MaterialTheme.typography.labelSmall, color = color)
             null -> {
-                val nip05Pulse = rememberInfiniteTransition(label = "nip05_pulse")
-                val nip05Alpha by nip05Pulse.animateFloat(
-                    initialValue = 0.3f, targetValue = 1f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(600, easing = FastOutSlowInEasing),
-                        repeatMode = RepeatMode.Reverse
-                    ),
-                    label = "nip05_alpha"
-                )
+                val context = LocalContext.current
+                val reducedMotion = remember(context) {
+                    android.provider.Settings.Global.getFloat(
+                        context.contentResolver,
+                        android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+                        1f,
+                    ) == 0f
+                }
+                val nip05Alpha = if (reducedMotion) {
+                    0.7f
+                } else {
+                    val nip05Pulse = rememberInfiniteTransition(label = "nip05_pulse")
+                    nip05Pulse.animateFloat(
+                        initialValue = 0.3f, targetValue = 1f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(600, easing = FastOutSlowInEasing),
+                            repeatMode = RepeatMode.Reverse
+                        ),
+                        label = "nip05_alpha"
+                    ).value
+                }
                 Text("…", style = MaterialTheme.typography.labelSmall, color = color.copy(alpha = nip05Alpha))
             }
         }

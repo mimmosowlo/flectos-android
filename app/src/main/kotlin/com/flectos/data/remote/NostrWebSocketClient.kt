@@ -384,14 +384,41 @@ class NostrRelayConnection(
         // viene comunque eliminata da updateRelays/disconnectAll.
     }
 
+    private fun requiresAuthBeforeSend(): Boolean = authRequiredForReads && isUserRelay(url)
+
+    private fun drainPendingNonReq(socket: WebSocket?): Int {
+        if (socket == null) return 0
+        var sent = 0
+        var queued = pendingMessages.poll()
+        while (queued != null) {
+            // Le REQ accodate prima dell'apertura vanno sempre scartate:
+            // restano in activeSubscriptions e sono gia' state emesse qui
+            // sopra (o rinviate all'AUTH OK). Evita doppie REQ iniziali.
+            val isReq = queued.startsWith("[\"REQ\"")
+            if (!isReq) {
+                socket.send(queued)
+                sent++
+            }
+            queued = pendingMessages.poll()
+        }
+        return sent
+    }
+
     fun send(message: String) {
-        if (isConnected) { ws?.send(message); return }
-        // Tetto alla coda di un relay irraggiungibile (audit 2026-12-05,
-        // A-SEC-10): prima cresceva senza limite finché il relay restava giù.
-        // Si perdono i più vecchi; i messaggi veri hanno comunque la loro coda
-        // di uscita persistente, che li ripubblica.
-        while (pendingMessages.size >= MAX_PENDING_MESSAGES) pendingMessages.pollFirst()
-        pendingMessages.addLast(message)
+        val readySocket = synchronized(this) {
+            if (isConnected && (!requiresAuthBeforeSend() || authenticated)) {
+                ws
+            } else {
+                // Tetto alla coda di un relay irraggiungibile (audit 2026-12-05,
+                // A-SEC-10): prima cresceva senza limite finché il relay restava giù.
+                // Si perdono i più vecchi; i messaggi veri hanno comunque la loro coda
+                // di uscita persistente, che li ripubblica.
+                while (pendingMessages.size >= MAX_PENDING_MESSAGES) pendingMessages.pollFirst()
+                pendingMessages.addLast(message)
+                null
+            }
+        }
+        readySocket?.send(message)
     }
 
     @Synchronized
@@ -471,7 +498,7 @@ class NostrRelayConnection(
                 // "auth-required" a ogni riconnessione, per poi ri-emetterle
                 // identiche dopo l'AUTH. Qui aspettiamo direttamente l'AUTH.
                 subsEmitted = false
-                if (authRequiredForReads) {
+                if (authRequiredForReads && isUserRelay(url)) {
                     onLog("subscription rimandate all'AUTH (il relay le rifiuta senza)")
                     // L'inbox emette una sola challenge AUTH all'apertura: se non
                     // arriva o non si conclude entro il timeout, ricicliamo la
@@ -488,16 +515,7 @@ class NostrRelayConnection(
                         webSocket.send(gson.toJson(listOf("REQ", subId, filter)))
                     }
                     if (subs.isNotEmpty()) subsEmitted = true
-                }
-
-                var queued = pendingMessages.poll()
-                while (queued != null) {
-                    // Le REQ accodate prima dell'apertura vanno sempre scartate:
-                    // restano in activeSubscriptions e sono gia' state emesse qui
-                    // sopra (o rinviate all'AUTH OK). Evita doppie REQ iniziali.
-                    val isReq = queued.startsWith("[\"REQ\"")
-                    if (!isReq) webSocket.send(queued)
-                    queued = pendingMessages.poll()
+                    drainPendingNonReq(webSocket)
                 }
             }
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -649,7 +667,7 @@ class NostrRelayConnection(
                 }
             }
         } catch (e: Exception) {
-            Log.e(TAG, "[$url] Parse fallito: ${e.message}")
+            Log.e(TAG, "Parse fallito su frame relay (${e::class.java.simpleName})")
         }
     }
 
@@ -673,6 +691,10 @@ class NostrRelayConnection(
     }
 
     private suspend fun handleAuth(challenge: String) {
+        if (!isUserRelay(url)) {
+            Log.d(TAG, "[$url] AUTH challenge ignorato (relay di scoperta)")
+            return
+        }
         val gen = socketGen
         Log.d(TAG, "[$url] AUTH challenge ricevuto: $challenge")
         onLog("AUTH challenge ricevuto, firmo…")
@@ -699,7 +721,7 @@ class NostrRelayConnection(
     }
 
     private fun handleClosed(subId: String, reason: String) {
-        if (reason.startsWith("auth-required", ignoreCase = true)) {
+        if (reason.startsWith("auth-required", ignoreCase = true) && isUserRelay(url)) {
             authRequiredForReads = true
         }
         onLog("CLOSED sub=$subId motivo='${reason.take(80)}'")
@@ -752,9 +774,14 @@ class NostrRelayConnection(
         if (eventId in pendingAuthEventIds) {
             pendingAuthEventIds.remove(eventId)
             if (success) {
-                authenticated = true
-                consecutiveFailures = 0
+                val socket = synchronized(this@NostrRelayConnection) {
+                    if (!isConnected || intentionallyClosed) return
+                    authenticated = true
+                    consecutiveFailures = 0
+                    ws
+                }
                 val n = emitSubscriptions()
+                val flushed = drainPendingNonReq(socket)
                 if (n > 0) {
                     Log.d(TAG, "[$url] Re-subscribing $n subscription(s) post-AUTH")
                     onLog("AUTH OK → $n subscription ri-emesse")
@@ -762,6 +789,7 @@ class NostrRelayConnection(
                     Log.w(TAG, "[$url] AUTH OK ma activeSubscriptions è vuoto — sub non ancora registrata?")
                     onLog("AUTH OK ma nessuna subscription da ri-emettere")
                 }
+                if (flushed > 0) onLog("AUTH OK queued=$flushed")
             } else {
                 Log.w(TAG, "[$url] AUTH rifiutato dal relay: $message")
                 onLog("AUTH RIFIUTATA: ${message.take(80)}")
@@ -1092,17 +1120,18 @@ class NostrWebSocketClient @Inject constructor(
     }
 
     fun logRelay(url: String, msg: String) {
+        val (safeUrl, safeMsg) = redactRelayLog(url, msg)
         synchronized(logBuf) {
-            logBuf.addLast(RelayLogEntry(System.currentTimeMillis(), url, msg))
+            logBuf.addLast(RelayLogEntry(System.currentTimeMillis(), safeUrl, safeMsg))
             while (logBuf.size > RELAY_LOG_CAP) logBuf.removeFirst()
             _relayLog.value = logBuf.toList()
         }
-        val urgent = msg.startsWith("CLOSED") ||
-            msg.startsWith("FALLITA:") ||
-            msg.startsWith("AUTH") ||
-            msg.startsWith("handshake") ||
-            msg.startsWith("stuck") ||
-            msg.startsWith("giftwrap")
+        val urgent = safeMsg.startsWith("CLOSED") ||
+            safeMsg.startsWith("FALLITA:") ||
+            safeMsg.startsWith("AUTH") ||
+            safeMsg.startsWith("handshake") ||
+            safeMsg.startsWith("stuck") ||
+            safeMsg.startsWith("giftwrap")
         scheduleLogFlush(immediate = urgent)
     }
 
@@ -1409,9 +1438,15 @@ class NostrWebSocketClient @Inject constructor(
             .associate { it.key to it.value.filter }
 
     fun unsubscribe(subscriptionId: String) {
-        activeSubscriptions.remove(subscriptionId)
+        val removed = activeSubscriptions.remove(subscriptionId)
+        val targets = if (removed != null) {
+            relayDestinatari(removed.ambito, userRelays, extraRelays, DISCOVERY_RELAYS)
+                .filter { url -> url !in extraRelays || sottoscrizioneAmmessaPerInbox(removed.filter) }
+        } else {
+            userRelays + extraRelays
+        }
         val msg = gson.toJson(listOf("CLOSE", subscriptionId))
-        connections.values.forEach { it.send(msg) }
+        targets.forEach { url -> connections[url]?.send(msg) }
     }
 
     private fun addRelay(url: String) {
@@ -1439,7 +1474,11 @@ class NostrWebSocketClient @Inject constructor(
             // ri-serve alla REQ successiva), a differenza dei gift-wrap su events.
             onRawEvent = { event -> _rawEvents.tryEmit(event) },
             onAuthChallenge = { challenge, relayUrl ->
-                authHandler?.invoke(challenge, relayUrl)
+                if (relayUrl !in userRelays && relayUrl !in extraRelays) {
+                    null
+                } else {
+                    authHandler?.invoke(challenge, relayUrl)
+                }
             },
             getActiveSubscriptions = { sottoscrizioniPerRelay(url) },
             onStatusChange = { relayUrl, status ->

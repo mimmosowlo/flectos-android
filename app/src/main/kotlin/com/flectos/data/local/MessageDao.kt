@@ -62,11 +62,19 @@ interface MessageDao {
     suspend fun deleteMessage(messageId: String)
 
     // NIP-40: purge dei messaggi effimeri scaduti.
+    @Query("SELECT id FROM messages WHERE expiresAt IS NOT NULL AND expiresAt <= :now")
+    suspend fun getExpiredIds(now: Long): List<String>
+
     @Query("DELETE FROM messages WHERE expiresAt IS NOT NULL AND expiresAt <= :now")
     suspend fun deleteExpired(now: Long)
 
-    @Query("SELECT * FROM messages WHERE content LIKE '%' || :query || '%' OR (mediaName IS NOT NULL AND mediaName LIKE '%' || :query || '%') ORDER BY createdAt DESC LIMIT 50")
-    suspend fun searchMessages(query: String): List<MessageEntity>
+    @Query(
+        "SELECT * FROM messages " +
+            "WHERE (content LIKE '%' || :query || '%' OR (mediaName IS NOT NULL AND mediaName LIKE '%' || :query || '%')) " +
+            "AND (expiresAt IS NULL OR expiresAt > :nowSec) " +
+            "ORDER BY createdAt DESC LIMIT 50"
+    )
+    suspend fun searchMessages(query: String, nowSec: Long = System.currentTimeMillis() / 1000L): List<MessageEntity>
 
     @Query(
         "SELECT * FROM messages " +
@@ -81,8 +89,8 @@ interface MessageDao {
         nowSec: Long = System.currentTimeMillis() / 1000L,
     ): List<MessageEntity>
 
-    /** Messaggi con allegato media (per indicizzarli nel Drive in /allegati). */
-    @Query("SELECT * FROM messages WHERE mediaUrl IS NOT NULL ORDER BY createdAt ASC")
+    /** Messaggi con allegato media non effimero (per indicizzarli nel Drive in /allegati). */
+    @Query("SELECT * FROM messages WHERE mediaUrl IS NOT NULL AND expiresAt IS NULL ORDER BY createdAt ASC")
     suspend fun getMediaMessages(): List<MessageEntity>
 
     /**

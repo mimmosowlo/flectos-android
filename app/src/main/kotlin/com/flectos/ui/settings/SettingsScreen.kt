@@ -7,6 +7,7 @@ import android.os.PersistableBundle
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -66,6 +67,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -96,7 +99,9 @@ private fun showSettingsBiometricPrompt(
     // la cornice si traduce. Vedi `ErroreUi`.
     onError: (ErroreUi) -> Unit,
 ) {
-    val activity = context as? FragmentActivity ?: run {
+    var ctx = context
+    while (ctx is ContextWrapper && ctx !is FragmentActivity) ctx = ctx.baseContext
+    val activity = ctx as? FragmentActivity ?: run {
         onError(ErroreUi(R.string.lock_bad_context))
         return
     }
@@ -226,6 +231,7 @@ fun SettingsScreen(
     // Id di risorsa, non frase: vedi `LoginUiState.Error`.
     var inputError by remember { mutableStateOf<Int?>(null) }
     var showLogoutDialog by remember { mutableStateOf(false) }
+    var showResetRelaysConfirm by remember { mutableStateOf(false) }
     // Descrittore, non frase: vedi `ErroreUi`.
     var biometricOpError by remember { mutableStateOf<ErroreUi?>(null) }
     val context = LocalContext.current
@@ -270,6 +276,7 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .imePadding()
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -596,7 +603,7 @@ fun SettingsScreen(
                                     // AUTH NIP-42 con la pubkey dell'utente + subscription
                                     // filters → un attaccante in rete locale identifica
                                     // l'utente e le sue conversazioni).
-                                    !url.startsWith("wss://") ->
+                                    !com.flectos.data.local.RelayRepository.isValidRelayUrl(url) ->
                                         inputError = R.string.settings_relay_url_invalid
                                     relays.contains(url) ->
                                         inputError = R.string.settings_relay_duplicate
@@ -609,7 +616,7 @@ fun SettingsScreen(
                             modifier = Modifier.weight(1f)
                         ) { Text(stringResource(R.string.contacts_add)) }
                         OutlinedButton(
-                            onClick = { viewModel.resetRelays() },
+                            onClick = { showResetRelaysConfirm = true },
                             modifier = Modifier.weight(1f)
                         ) { Text(stringResource(R.string.settings_reset)) }
                     }
@@ -919,7 +926,11 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    @Suppress("OPT_IN_USAGE")
+                    androidx.compose.foundation.layout.FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         listOf(90, 180, 360, 0).forEach { days ->
                             FilterChip(
                                 selected = attachmentRetentionDays == days,
@@ -971,7 +982,7 @@ fun SettingsScreen(
                         Button(
                             onClick = {
                                 val url = serverInput.trim()
-                                if (!url.startsWith("https://")) {
+                                if (!com.flectos.data.local.RelayRepository.isValidUploadServerUrl(url)) {
                                     serverError = R.string.settings_media_url_invalid
                                 } else {
                                     viewModel.setUploadServer(url)
@@ -1689,7 +1700,8 @@ fun SettingsScreen(
                 Button(
                     onClick = { showLogoutDialog = true },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
                     ),
                     modifier = Modifier.fillMaxWidth()
                 ) { Text(stringResource(R.string.settings_sign_out)) }
@@ -1739,44 +1751,43 @@ fun SettingsScreen(
             onDismissRequest = { showCrashLog = false },
             title = { Text(stringResource(R.string.settings_crash_title)) },
             text = {
-                LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
-                    item {
-                        Text(
-                            stringResource(R.string.settings_crash_hint),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Text(lastCrash, style = MaterialTheme.typography.bodySmall)
+                Column {
+                    LazyColumn(modifier = Modifier.heightIn(max = 380.dp)) {
+                        item {
+                            Text(
+                                stringResource(R.string.settings_crash_hint),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text(lastCrash, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    ) {
+                        TextButton(onClick = {
+                            com.flectos.util.copiaSegretoNegliAppunti(
+                                context,
+                                stringResources.getString(R.string.clip_label_crash),
+                                lastCrash,
+                            )
+                            showCrashLog = false
+                        }) { Text(stringResource(R.string.settings_copy_all)) }
+                        TextButton(onClick = {
+                            com.flectos.CrashLog.clear(context)
+                            showCrashLog = false
+                        }) { Text(stringResource(R.string.settings_clear), color = MaterialTheme.colorScheme.error) }
                     }
                 }
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    // Marcato sensibile e auto-cancellato, come la nsec in
-                    // LoginScreen: e' un diagnostico di un'app di messaggistica
-                    // cifrata, non un testo qualsiasi, e restava negli appunti a
-                    // disposizione di chiunque li legga.
-                    val clip = ClipData.newPlainText(stringResources.getString(R.string.clip_label_crash), lastCrash).apply {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            description.extras = PersistableBundle().apply {
-                                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
-                            }
-                        }
-                    }
-                    clipboard.setPrimaryClip(clip)
-                    scope.launch {
-                        delay(30_000)
-                        clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
-                    }
-                    showCrashLog = false
-                }) { Text(stringResource(R.string.settings_copy_all)) }
-            },
+            confirmButton = {},
             dismissButton = {
-                TextButton(onClick = {
-                    com.flectos.CrashLog.clear(context)
-                    showCrashLog = false
-                }) { Text(stringResource(R.string.settings_clear)) }
+                TextButton(onClick = { showCrashLog = false }) {
+                    Text(stringResource(R.string.common_close))
+                }
             }
         )
     }
@@ -1857,6 +1868,27 @@ fun SettingsScreen(
         StorageCleanupModal(
             onDismiss = { showStorageCleanupModal = false },
             onChanged = { viewModel.refreshStorage() },
+        )
+    }
+
+    if (showResetRelaysConfirm) {
+        AlertDialog(
+            onDismissRequest = { showResetRelaysConfirm = false },
+            title = { Text(stringResource(R.string.confirm_reset_relays_title)) },
+            text = { Text(stringResource(R.string.confirm_reset_relays_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showResetRelaysConfirm = false
+                    viewModel.resetRelays()
+                }) {
+                    Text(stringResource(R.string.settings_reset), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetRelaysConfirm = false }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
         )
     }
 
@@ -2061,7 +2093,7 @@ private fun SettingsSectionHeader(title: String, icon: ImageVector) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
+        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp).semantics { heading() }
     ) {
         Icon(
             icon, contentDescription = null,

@@ -356,6 +356,101 @@ class NostrP1ReliabilityTest {
     }
 
     @Test
+    fun `inbox queues EVENT frames until NIP-42 AUTH OK and flushes after AUTH`() {
+        val authReceived = java.util.concurrent.atomic.AtomicBoolean(false)
+        val authReplySent = java.util.concurrent.atomic.AtomicBoolean(false)
+        val eventsBeforeAuthReply = AtomicInteger(0)
+        val receivedEvents = Collections.synchronizedList(mutableListOf<String>())
+        val r = P1FakeRelay(sendAuthChallenge = true) { _, text, send ->
+            val arr = JsonParser.parseString(text).asJsonArray
+            when (arr[0].asString) {
+                "AUTH" -> {
+                    authReceived.set(true)
+                    // Hold AUTH OK briefly so event2 is sent while isConnected == true && !authenticated.
+                    Thread.sleep(150L)
+                    authReplySent.set(true)
+                    send("""["OK","${arr[1].asJsonObject["id"].asString}",true,""]""")
+                }
+                "EVENT" -> {
+                    if (!authReplySent.get()) eventsBeforeAuthReply.incrementAndGet()
+                    receivedEvents.add(arr[1].asJsonObject["id"].asString)
+                }
+            }
+        }.also { relays.add(it) }
+
+        val event1Id = "1".repeat(64)
+        val event2Id = "2".repeat(64)
+        val event1Msg = gson.toJson(
+            listOf(
+                "EVENT",
+                NostrEvent(
+                    id = event1Id,
+                    pubkey = "b".repeat(64),
+                    createdAt = 101L,
+                    kind = 30078,
+                    tags = listOf(listOf("d", "flectos/calls")),
+                    content = "enc1",
+                    sig = "c".repeat(128),
+                ),
+            ),
+        )
+        val event2Msg = gson.toJson(
+            listOf(
+                "EVENT",
+                NostrEvent(
+                    id = event2Id,
+                    pubkey = "b".repeat(64),
+                    createdAt = 102L,
+                    kind = 30078,
+                    tags = listOf(listOf("d", "flectos/backup")),
+                    content = "enc2",
+                    sig = "d".repeat(128),
+                ),
+            ),
+        )
+
+        val conn = NostrRelayConnection(
+            url = r.url,
+            okHttpClient = httpClient,
+            scope = scope,
+            gson = gson,
+            onEvent = {},
+            onAuthChallenge = { ch, url -> fakeAuthEvent(url, ch) },
+            getActiveSubscriptions = { emptyMap() },
+            onStatusChange = { _, _ -> },
+            isDuplicate = { false },
+            isUserRelay = { true },
+            requiresAuthForReads = true,
+            authWaitBeforeSubsMs = 3_000L,
+        )
+
+        // Queued before connect.
+        conn.send(event1Msg)
+        conn.connect()
+
+        val authDeadline = System.currentTimeMillis() + 5_000L
+        while (!authReceived.get() && System.currentTimeMillis() < authDeadline) Thread.sleep(10)
+        assertTrue("expected AUTH frame from client", authReceived.get())
+        assertFalse("expected AUTH OK to still be pending", authReplySent.get())
+
+        // Sent after onOpen while socket is connected but not yet authenticated.
+        conn.send(event2Msg)
+
+        val evDeadline = System.currentTimeMillis() + 5_000L
+        while (synchronized(receivedEvents) { receivedEvents.size } < 2 && System.currentTimeMillis() < evDeadline) {
+            Thread.sleep(20)
+        }
+        assertEquals("no EVENT may be sent before AUTH OK", 0, eventsBeforeAuthReply.get())
+        assertEquals(listOf(event1Id, event2Id), synchronized(receivedEvents) { receivedEvents.toList() })
+        val frames = r.receivedTexts.toList()
+        val authIdx = frames.indexOfFirst { it.startsWith("""["AUTH"""") }
+        val ev1Idx = frames.indexOfFirst { it.contains(event1Id) }
+        val ev2Idx = frames.indexOfFirst { it.contains(event2Id) }
+        assertTrue(authIdx >= 0 && ev1Idx > authIdx && ev2Idx > authIdx)
+        conn.disconnect()
+    }
+
+    @Test
     fun `onNetworkHandover recycles an already-connected socket`() {
         val r = P1FakeRelay().also { relays.add(it) }
         val statuses = Collections.synchronizedList(mutableListOf<RelayStatus>())

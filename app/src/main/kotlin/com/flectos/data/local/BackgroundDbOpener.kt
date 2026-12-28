@@ -2,6 +2,7 @@ package com.flectos.data.local
 
 import android.content.Context
 import android.util.Log
+import com.flectos.data.notifications.AppStateTracker
 import com.flectos.data.repository.AccountsRepository
 import com.flectos.di.DatabaseModule
 import com.flectos.domain.crypto.KeyManager
@@ -26,12 +27,15 @@ class BackgroundDbOpener @Inject constructor(
     private val biometricRepository: BiometricRepository,
     private val databaseHolder: DatabaseHolder,
     private val accountsRepository: AccountsRepository,
+    private val appState: AppStateTracker,
 ) {
-    /** True se il database e' aperto all'uscita. */
+    /** True se il database e' aperto e utilizzabile (non bloccato) all'uscita. */
     suspend fun openIfAllowed(): Boolean {
+        val bioEnabled = biometricRepository.isEnabled.first() && biometricRepository.getEncryptedPassphrase() != null
+        if (appState.isEffectivelyLocked(bioEnabled)) return false
         if (databaseHolder.isReady()) return true
         if (!keyManager.hasKeys()) return false
-        if (biometricRepository.isEnabled.first() && biometricRepository.getEncryptedPassphrase() != null) return false
+        if (bioEnabled) return false
         // getDbPassphrase e NON getOrCreate: senza l'utente non si conia mai
         // niente. Se la passphrase non c'e', il database non e' nostro da aprire,
         // e coniarne una nuova lo renderebbe solo illeggibile.
