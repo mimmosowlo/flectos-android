@@ -1,0 +1,2 @@
+- Sicurezza e privacy: verifica completa degli ID NIP-17, AUTH NIP-42 prima delle scritture verso l'inbox, blocco biometrico esteso a notifiche/risposte rapide e Android Auto, rimozione metadati EXIF sugli upload pubblici, storage cifrato per i marker delle chiamate e consenso esplicito nella galleria media.
+- UX e accessibilità: conferma prima delle azioni distruttive, salvataggio nuova identità dopo conferma backup, ricerca gruppi, validazione URL server/relay e contrasto migliorato.

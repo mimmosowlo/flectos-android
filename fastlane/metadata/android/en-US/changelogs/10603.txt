@@ -1,0 +1,2 @@
+- Security & privacy: full NIP-17 seal ID verification, NIP-42 AUTH before inbox writes, biometric re-lock across notifications/quick replies and Android Auto, fail-closed EXIF stripping on public image uploads, encrypted call-cleared markers, and explicit gallery consent.
+- UX & accessibility: confirmation dialogs on destructive actions, deferred identity save until backup confirmation, group search, stricter relay/upload URL validation, and improved contrast.
