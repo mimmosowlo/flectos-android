@@ -44,7 +44,7 @@ class CrashLogTest {
     }
 
     @Test
-    fun `scarta continuazioni con at testuale o chiave puntata e non scambia URL per classe [PRIV-10]`() {
+    fun `scarta continuazioni con at testuale o chiave puntata e non scambia URL per classe PRIV-10`() {
         val raw = """
             java.lang.RuntimeException: failed
             at 12:30 secret payload

@@ -80,7 +80,7 @@ class ChatMediaGalleryTest {
     }
 
     @Test
-    fun `filterAvailableConversationMedia makes zero probes for peer-only media and drops blanks [PRIV-05]`() = runBlocking {
+    fun `filterAvailableConversationMedia makes zero probes for peer-only media and drops blanks PRIV-05`() = runBlocking {
         var calls = 0
         val list = listOf(
             msg("peer1", 10, "image", "https://peer.example/a.jpg", isOwn = false),

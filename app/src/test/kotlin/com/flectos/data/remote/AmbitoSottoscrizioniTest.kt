@@ -256,7 +256,7 @@ class AmbitoSottoscrizioniTest {
     }
 
     @Test
-    fun `relay di scoperta ignorano AUTH e CLOSED auth-required e unsubscribe filtra inbox [PRIV-06]`() {
+    fun `relay di scoperta ignorano AUTH e CLOSED auth-required e unsubscribe filtra inbox PRIV-06`() {
         val sorgente = client()
         val handleAuthStart = sorgente.indexOf("private suspend fun handleAuth(challenge: String)")
         val handleAuthBody = sorgente.substring(handleAuthStart, sorgente.indexOf("private fun handleClosed(", handleAuthStart))

@@ -53,7 +53,7 @@ class RelayLogStoreTest {
     }
 
     @Test
-    fun `redactRelayLog copre nuovi prefissi sub e load redige file preesistenti non redatti [PRIV-10]`() {
+    fun `redactRelayLog copre nuovi prefissi sub e load redige file preesistenti non redatti PRIV-10`() {
         val pub = "c".repeat(64)
         val (_, msg) = redactRelayLog(
             "wss://relay.example",
