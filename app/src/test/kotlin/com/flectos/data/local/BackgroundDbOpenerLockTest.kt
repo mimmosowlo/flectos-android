@@ -1,6 +1,8 @@
 package com.flectos.data.local
 
 import com.flectos.data.notifications.AppStateTracker
+import com.flectos.data.notifications.executeNotificationAction
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -29,5 +31,32 @@ class BackgroundDbOpenerLockTest {
         val timeout = AppStateTracker.DEFAULT_LOCK_AFTER_BG_MS
         assertFalse(state.isEffectivelyLocked(biometricEnabled = true, nowElapsedMs = 10_000L + timeout - 1L))
         assertTrue(state.isEffectivelyLocked(biometricEnabled = true, nowElapsedMs = 10_000L + timeout))
+    }
+
+    @Test
+    fun `executeNotificationAction invokes onLocked and skips side effects when DB locked`() = runBlocking {
+        var lockedCalled = false
+        var dmSent = false
+        var dmRead = false
+        var cancelled = false
+
+        val ok = executeNotificationAction(
+            isPubkey = true,
+            replyText = "hello",
+            openDbIfAllowed = { false },
+            ensureRelayConnected = {},
+            sendDm = { dmSent = true },
+            sendGroup = {},
+            markDmRead = { dmRead = true },
+            markGroupRead = {},
+            cancelNotification = { cancelled = true },
+            onLocked = { lockedCalled = true },
+        )
+
+        assertFalse(ok)
+        assertTrue(lockedCalled)
+        assertFalse(dmSent)
+        assertFalse(dmRead)
+        assertFalse(cancelled)
     }
 }

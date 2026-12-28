@@ -16,6 +16,7 @@ import androidx.core.app.RemoteInput
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.flectos.data.local.BiometricRepository
 import com.flectos.data.local.DatabaseHolder
 import com.flectos.data.local.RelayRepository
 import com.flectos.data.push.NotificationContent
@@ -34,6 +35,7 @@ class NotificationHelper internal constructor(
     private var keyManager: KeyManager? = null
     private var databaseHolder: DatabaseHolder? = null
     private var appState: AppStateTracker? = null
+    private var biometricRepository: BiometricRepository? = null
 
     @Inject
     constructor(
@@ -43,12 +45,17 @@ class NotificationHelper internal constructor(
         keyManager: KeyManager,
         databaseHolder: DatabaseHolder,
         appState: AppStateTracker,
+        biometricRepository: BiometricRepository,
     ) : this(context, pushSettings) {
         this.relayRepository = relayRepository
         this.keyManager = keyManager
         this.databaseHolder = databaseHolder
         this.appState = appState
+        this.biometricRepository = biometricRepository
     }
+
+    internal fun isEffectivelyLocked(): Boolean =
+        appState?.isEffectivelyLocked(biometricEnabled = biometricRepository?.isConfiguredCached() == true) == true
     companion object {
         const val CHANNEL_MESSAGES = "messages"
         const val CHANNEL_SERVICE  = "service"
@@ -187,6 +194,10 @@ class NotificationHelper internal constructor(
         timestampMs: Long = System.currentTimeMillis(),
     ) {
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
+        if (isEffectivelyLocked()) {
+            showWakeNotification()
+            return
+        }
         val activePubkey = keyManager?.getPublicKeyHex()
         if (activePubkey != null && relayRepository?.isMutedBlocking(activePubkey, conversationId) == true) {
             return
@@ -221,7 +232,7 @@ class NotificationHelper internal constructor(
         messageSenderName: String? = null,
         messageSenderKey: String? = null,
         timestampMs: Long = System.currentTimeMillis(),
-        canUseQuickActions: Boolean = databaseHolder?.isReady() == true && appState?.isAppLocked != true,
+        canUseQuickActions: Boolean = databaseHolder?.isReady() == true && !isEffectivelyLocked(),
         canReply: Boolean = keyManager?.isExternalSignerLogin() != true,
     ): Notification {
         val level = pushSettings.content.value

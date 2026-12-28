@@ -210,7 +210,7 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val TAG = "MainActivity"
-        private const val LOCK_AFTER_BG_MS = 5 * 60 * 1000L
+        private const val LOCK_AFTER_BG_MS = AppStateTracker.DEFAULT_LOCK_AFTER_BG_MS
         // Gli stessi veli di enableEdgeToEdge() per la navigazione a tre tasti.
         private val SCRIM_NAV_CHIARO = android.graphics.Color.argb(0xe6, 0xFF, 0xFF, 0xFF)
         private val SCRIM_NAV_SCURO = android.graphics.Color.argb(0x80, 0x1b, 0x1b, 0x1b)
@@ -241,7 +241,13 @@ class MainActivity : AppCompatActivity() {
                 withContext(Dispatchers.Main) {
                     _isLocked.value = false
                     appState.isAppLocked = false
-                    appState.backgroundedAtElapsedMs = 0L
+                    if (appState.isForeground) {
+                        backgroundedAt = 0L
+                        appState.backgroundedAtElapsedMs = 0L
+                    } else {
+                        if (backgroundedAt == 0L) backgroundedAt = android.os.SystemClock.elapsedRealtime()
+                        appState.backgroundedAtElapsedMs = backgroundedAt
+                    }
                     _dbUnreadable.value = false
                     startRelays()
                 }
@@ -249,7 +255,13 @@ class MainActivity : AppCompatActivity() {
         } else {
             _isLocked.value = false
             appState.isAppLocked = false
-            appState.backgroundedAtElapsedMs = 0L
+            if (appState.isForeground) {
+                backgroundedAt = 0L
+                appState.backgroundedAtElapsedMs = 0L
+            } else {
+                if (backgroundedAt == 0L) backgroundedAt = android.os.SystemClock.elapsedRealtime()
+                appState.backgroundedAtElapsedMs = backgroundedAt
+            }
             // Risveglia subito i relay dopo uno sblocco biometrico a processo già caldo,
             // così eventuali messaggi arrivati durante il blocco compaiono senza attese.
             relaySession.wakeForPush()

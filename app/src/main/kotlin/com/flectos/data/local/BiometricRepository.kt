@@ -28,11 +28,21 @@ class BiometricRepository @Inject constructor(
         private val KEY_ENC_IV         = stringPreferencesKey("biometric_enc_iv_b64")
     }
 
+    @Volatile private var cachedEnabled: Boolean = false
+    @Volatile private var cachedHasPassphrase: Boolean = false
+
+    fun isConfiguredCached(): Boolean = cachedEnabled && cachedHasPassphrase
+
     val isEnabled: Flow<Boolean> = context.biometricDataStore.data
-        .map { prefs -> prefs[KEY_ENABLED] ?: false }
+        .map { prefs ->
+            val enabled = prefs[KEY_ENABLED] ?: false
+            cachedEnabled = enabled
+            enabled
+        }
 
     suspend fun setEnabled(enabled: Boolean) {
         context.biometricDataStore.edit { prefs -> prefs[KEY_ENABLED] = enabled }
+        cachedEnabled = enabled
     }
 
     /** Salva la passphrase del DB cifrata con la chiave biometrica AndroidKeyStore. */
@@ -41,13 +51,16 @@ class BiometricRepository @Inject constructor(
             prefs[KEY_ENC_PASSPHRASE] = Base64.encodeToString(ciphertext, Base64.NO_WRAP)
             prefs[KEY_ENC_IV]         = Base64.encodeToString(iv, Base64.NO_WRAP)
         }
+        cachedHasPassphrase = true
     }
 
     /** Restituisce (ciphertext, iv) o null se non presenti. */
     suspend fun getEncryptedPassphrase(): Pair<ByteArray, ByteArray>? {
         val prefs = context.biometricDataStore.data.first()
-        val ct = prefs[KEY_ENC_PASSPHRASE]?.let { Base64.decode(it, Base64.NO_WRAP) } ?: return null
-        val iv = prefs[KEY_ENC_IV]?.let    { Base64.decode(it, Base64.NO_WRAP) } ?: return null
+        val ct = prefs[KEY_ENC_PASSPHRASE]?.let { Base64.decode(it, Base64.NO_WRAP) }
+        val iv = prefs[KEY_ENC_IV]?.let    { Base64.decode(it, Base64.NO_WRAP) }
+        cachedHasPassphrase = ct != null && iv != null
+        if (ct == null || iv == null) return null
         return Pair(ct, iv)
     }
 
@@ -56,5 +69,6 @@ class BiometricRepository @Inject constructor(
             prefs.remove(KEY_ENC_PASSPHRASE)
             prefs.remove(KEY_ENC_IV)
         }
+        cachedHasPassphrase = false
     }
 }
