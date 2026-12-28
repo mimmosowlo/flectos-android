@@ -1,0 +1,2 @@
+- Privacy: preferenze locali push, chiamate e impostazioni migrate su storage cifrato con rimozione automatica dei file legacy.
+- UX: riepilogo privacy esteso a notifiche e chiamate, nomi dei contatti nella lista utenti bloccati e selettore rapido contatti in Drive (Invia in chat).

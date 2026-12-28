@@ -1,0 +1,2 @@
+- Privacy: migrated local push, call, and app settings to encrypted storage with automatic legacy file cleanup.
+- UX: expanded Privacy Posture to notifications and calls, contact names in blocked users list, and clickable contact picker in Drive (Send in chat).
