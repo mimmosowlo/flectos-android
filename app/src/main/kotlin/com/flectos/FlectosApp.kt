@@ -6,7 +6,11 @@ import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import com.flectos.data.calls.CallCoordinator
+import com.flectos.data.remote.HttpsSafeRedirectInterceptor
+import com.flectos.data.remote.PublicIpDns
 import dagger.hilt.android.HiltAndroidApp
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 
 @HiltAndroidApp
@@ -41,8 +45,20 @@ class FlectosApp : Application(), SingletonImageLoader.Factory {
      * Registriamo qui il fetcher in modo esplicito: regge anche con R8/minify
      * che potrebbero rimuovere la registrazione via androidx.startup.
      */
+    private val coilHttpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .writeTimeout(10, TimeUnit.SECONDS)
+            .dns(PublicIpDns)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .addInterceptor(HttpsSafeRedirectInterceptor(maxRedirects = 3))
+            .build()
+    }
+
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
-            .components { add(OkHttpNetworkFetcherFactory()) }
+            .components { add(OkHttpNetworkFetcherFactory({ coilHttpClient })) }
             .build()
 }

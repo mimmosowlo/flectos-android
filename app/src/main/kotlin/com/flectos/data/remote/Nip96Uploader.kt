@@ -22,9 +22,10 @@ class Nip96Uploader @Inject constructor(
     private val nip17: Nip17
 ) {
     private val gson = GsonBuilder().disableHtmlEscaping().create()
-    private val safeClient: OkHttpClient by lazy {
+    // Endpoint configurato dall'utente: consente LAN/VPN mesh ma blocca i redirect
+    // per non inoltrare Authorization: Nostr ad altri host.
+    private val uploadClient: OkHttpClient by lazy {
         okHttpClient.newBuilder()
-            .dns(PublicIpDns)
             .followRedirects(false)
             .followSslRedirects(false)
             .build()
@@ -58,7 +59,7 @@ class Nip96Uploader @Inject constructor(
                 .post(multipart)
                 .build()
 
-            safeClient.newCall(request).execute().use { response ->
+            uploadClient.newCall(request).execute().use { response ->
                 val rawBody = response.body.source().let { src ->
                     src.request(MAX_RESPONSE_BYTES + 1)
                     if (src.buffer.size > MAX_RESPONSE_BYTES) {

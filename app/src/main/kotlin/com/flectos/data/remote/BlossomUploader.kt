@@ -63,11 +63,22 @@ class BlossomUploader @Inject constructor(
     private val mediaCrypto: MediaCrypto
 ) {
     private val gson = GsonBuilder().disableHtmlEscaping().create()
-    private val safeClient: OkHttpClient by lazy {
+    // Endpoint configurati manualmente dall'utente (upload/delete): consente LAN/VPN mesh,
+    // ma blocca i redirect per non inoltrare Authorization: Nostr ad altri host.
+    private val userEndpointClient: OkHttpClient by lazy {
+        okHttpClient.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+    }
+    // Fetch verso URL potenzialmente fornite da peer (download/checkExists): DNS pubblico
+    // e redirect manuali solo HTTPS (max 3 hop, validati a ogni hop da PublicIpDns).
+    private val peerClient: OkHttpClient by lazy {
         okHttpClient.newBuilder()
             .dns(PublicIpDns)
             .followRedirects(false)
             .followSslRedirects(false)
+            .addInterceptor(HttpsSafeRedirectInterceptor(maxRedirects = 3))
             .build()
     }
 
@@ -113,7 +124,7 @@ class BlossomUploader @Inject constructor(
             // è il guasto più ritentabile di tutti, e va distinto da un rifiuto
             // del server. Un `IOException` grezzo lo confonderebbe con il resto.
             val response = try {
-                safeClient.newCall(request).execute()
+                userEndpointClient.newCall(request).execute()
             } catch (e: IOException) {
                 throw BlossomUploadException(e.message ?: "rete non raggiungibile", status = null)
             }
@@ -154,7 +165,7 @@ class BlossomUploader @Inject constructor(
             .header("Authorization", "Nostr $authB64")
             .delete()
             .build()
-        runCatching { safeClient.newCall(request).execute().use { it.isSuccessful || it.code == 404 } }
+        runCatching { userEndpointClient.newCall(request).execute().use { it.isSuccessful || it.code == 404 } }
             .getOrDefault(false)
     }
 
@@ -204,7 +215,7 @@ class BlossomUploader @Inject constructor(
             .header("Referrer-Policy", "no-referrer")
             .get()
             .build()
-        val response = safeClient.newCall(request).execute()
+        val response = peerClient.newCall(request).execute()
         response.use { r ->
             if (r.code == 404 || r.code == 410) throw MediaNotFoundException(r.code)
             if (!r.isSuccessful) throw Exception("Media download failed: ${r.code}")
@@ -240,7 +251,7 @@ class BlossomUploader @Inject constructor(
      */
     suspend fun checkExists(url: String): MediaAvailability = withContext(Dispatchers.IO) {
         if (!isValidUrl(url)) return@withContext MediaAvailability.MISSING
-        val probeClient = safeClient.newBuilder()
+        val probeClient = peerClient.newBuilder()
             .callTimeout(4, TimeUnit.SECONDS)
             .build()
         val request = Request.Builder()
