@@ -62,20 +62,15 @@ class LockScreenViewModel @Inject constructor(
         // che si sanno.
         val daCancellare = nomiDbDaCancellare(accountsRepository.list(), accountsRepository.activePubkey())
 
-        biometricRepository.setEnabled(false)
-        biometricRepository.clearEncryptedPassphrase()
-        biometricKeyManager.deleteKey()
-        keyManager.clear()
-        // Anche il registro degli account: contiene le chiavi private cifrate delle
-        // identità conosciute (per i login generated/nsec). "Cancella tutti i dati
-        // locali" le comprende: senza questo, dopo una cancellazione per recupero
-        // la nsec restava nello store cifrato del device.
-        accountsRepository.list().forEach { acc ->
-            runCatching { accountsRepository.remove(acc.pubkeyHex) }
-                .onFailure { Log.w(TAG, "registro: voce ${acc.pubkeyHex.take(8)} non rimossa", it) }
-        }
-
         withContext(Dispatchers.IO) {
+            biometricRepository.setEnabled(false)
+            biometricRepository.clearEncryptedPassphrase()
+            biometricKeyManager.deleteKey()
+            keyManager.clear()
+            accountsRepository.list().forEach { acc ->
+                runCatching { accountsRepository.remove(acc.pubkeyHex) }
+                    .onFailure { Log.w(TAG, "registro: voce ${acc.pubkeyHex.take(8)} non rimossa", it) }
+            }
             daCancellare.forEach { nome ->
                 // Un fallimento qui NON va nascosto: è un wipe che non ha cancellato.
                 runCatching { context.deleteDatabase(nome) }

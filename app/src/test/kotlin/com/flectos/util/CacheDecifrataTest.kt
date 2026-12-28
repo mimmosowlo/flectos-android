@@ -65,6 +65,55 @@ class CacheDecifrataTest {
         assertEquals(1, svuotaCacheDecifrata(context))
         assertEquals(0, svuotaCacheDecifrata(context))
     }
+
+    @Test
+    fun `eliminaMediaDecifrati rimuove file 64-hex troncati e UUID senza toccare altri file`() {
+        val dir = File(context.cacheDir, "enc_media").apply { mkdirs() }
+        val hex64 = "a1b2c3d4e5".repeat(6) + "1234"
+        val uuid = "12345678-9abc-def0-1234-56789abcdef0"
+        val hexKey = encryptedMediaCacheKey(hex64)
+        val uuidKey = encryptedMediaCacheKey(uuid)
+        assertEquals(40, hexKey.length)
+        assertFalse(uuidKey.contains('-'))
+
+        val hexFile = File(dir, "$hexKey.bin").apply { writeText("hex-media") }
+        val uuidFile = File(dir, "$uuidKey.jpg").apply { writeText("uuid-media") }
+        val otherFile = File(dir, "ffffffffffffffffffffffffffffffffffffffff.bin").apply { writeText("keep") }
+
+        eliminaMediaDecifrati(context, listOf(hex64, uuid))
+
+        assertFalse("file da id 64-hex ancora presente", hexFile.exists())
+        assertFalse("file da UUID ancora presente", uuidFile.exists())
+        assertTrue("file estraneo eliminato", otherFile.exists())
+    }
+
+    @Test
+    fun `svuotaResiduiLogout pulisce cache coil e preserva marker chiamate degli altri account`() {
+        val coil3Dir = File(context.cacheDir, "coil3_disk_cache").apply { mkdirs() }
+        File(coil3Dir, "entry").writeText("img3")
+        val coil2Dir = File(context.cacheDir, "image_cache").apply { mkdirs() }
+        File(coil2Dir, "entry").writeText("img2")
+
+        val pubA = "aa".repeat(32)
+        val pubB = "bb".repeat(32)
+        val prefA = "flectos_calls_cleared_${pubA.take(16)}"
+        val prefB = "flectos_calls_cleared_${pubB.take(16)}"
+        context.getSharedPreferences(prefA, Context.MODE_PRIVATE).edit().putBoolean("k", true).commit()
+        context.getSharedPreferences(prefB, Context.MODE_PRIVATE).edit().putBoolean("k", true).commit()
+        val prefsDir = File(context.applicationInfo.dataDir, "shared_prefs")
+        assertTrue(File(prefsDir, "$prefA.xml").exists())
+        assertTrue(File(prefsDir, "$prefB.xml").exists())
+
+        svuotaResiduiLogout(context, onlyPubkeyHex = pubA)
+
+        assertFalse("coil3_disk_cache non svuotata", coil3Dir.exists())
+        assertFalse("image_cache non svuotata", coil2Dir.exists())
+        assertFalse("marker account uscente ancora presente", File(prefsDir, "$prefA.xml").exists())
+        assertTrue("marker di un altro account eliminato", File(prefsDir, "$prefB.xml").exists())
+
+        svuotaResiduiLogout(context, onlyPubkeyHex = null)
+        assertFalse("marker residuo non rimosso con wipe totale", File(prefsDir, "$prefB.xml").exists())
+    }
 }
 
 /**

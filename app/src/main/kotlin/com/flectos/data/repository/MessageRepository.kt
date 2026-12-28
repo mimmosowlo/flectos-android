@@ -182,15 +182,7 @@ class MessageRepository @Inject constructor(
     }
 
     private fun deleteDecryptedMediaFiles(ids: List<String>) {
-        if (ids.isEmpty()) return
-        val dir = java.io.File(context.cacheDir, com.flectos.util.cacheDecifrate().first())
-        if (!dir.exists()) return
-        val prefixes = ids.map { "$it." }.toSet()
-        dir.listFiles()?.forEach { f ->
-            if (prefixes.any { f.name.startsWith(it) } || f.name in ids) {
-                runCatching { f.delete() }
-            }
-        }
+        com.flectos.util.eliminaMediaDecifrati(context, ids)
     }
 
     /** True se QUESTA identità ha eliminato in locale il messaggio con questo id. */

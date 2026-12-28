@@ -137,9 +137,11 @@ class SettingsViewModel @Inject constructor(
             withContext(Dispatchers.IO) {
                 svuotaCacheDecifrata(context)
                 runCatching { readStatusRepository.clear() }
+                if (accountsRepository.activate(pubkeyHex)) {
+                    withContext(Dispatchers.Main) { onSwitched() }
+                }
             }
             notificationHelper.clearAll()
-            if (accountsRepository.activate(pubkeyHex)) onSwitched()
         }
     }
 
@@ -361,7 +363,9 @@ class SettingsViewModel @Inject constructor(
             runCatching {
                 val (ciphertext, _) = biometricRepository.getEncryptedPassphrase() ?: return@launch
                 val passphrase = authenticatedCipher.doFinal(ciphertext)
-                keyManager.restoreDbPassphrase(passphrase)
+                withContext(Dispatchers.IO) {
+                    keyManager.restoreDbPassphrase(passphrase)
+                }
                 biometricRepository.clearEncryptedPassphrase()
                 biometricRepository.setEnabled(false)
                 biometricKeyManager.deleteKey()
@@ -654,41 +658,44 @@ class SettingsViewModel @Inject constructor(
                 }
                 runCatching { context.deleteDatabase(dbNameUscente) }
                     .onFailure { android.util.Log.e("SettingsVM", "Cancellazione DB '$dbNameUscente' fallita: ${it.message}") }
-                // Media E2E decifrati in cache (plaintext su disco, FL-39).
-                svuotaCacheDecifrata(context)
-                com.flectos.util.svuotaResiduiLogout(context)
-                // Metadati locali fuori dal DB (timestamp di lettura e registro squilli).
-                runCatching { readStatusRepository.clear() }
-                runCatching { ringBudgetRepository.azzeraTutto() }
-                pubkeyUscente?.let { runCatching { identityChangeRepository.clearOwner(it) } }
             }
             // Chiudi la sessione NIP-46 prima di cancellare le chiavi.
             if (keyManager.isNip46Login()) nip46Signer.disconnect()
             // Rimuovi l'identità uscente dal registro multi-account PRIMA di decidere
-            // se esistono altri account sul dispositivo.
-            runCatching {
-                pubkeyUscente?.let {
-                    accountsRepository.remove(it)
-                    if (dbNameUscente == com.flectos.data.repository.AccountsRepository.LEGACY_DB_NAME) {
-                        accountsRepository.clearLegacyOwnerIf(it)
+            // se esistono altri account sul dispositivo e quali marker locali cancellare.
+            val plan = withContext(Dispatchers.IO) {
+                runCatching {
+                    pubkeyUscente?.let {
+                        accountsRepository.remove(it)
+                        if (dbNameUscente == com.flectos.data.repository.AccountsRepository.LEGACY_DB_NAME) {
+                            accountsRepository.clearLegacyOwnerIf(it)
+                        }
                     }
-                }
-            }.onFailure { android.util.Log.w("SettingsVM", "Rimozione account dal registro fallita: ${it.message}") }
+                }.onFailure { android.util.Log.w("SettingsVM", "Rimozione account dal registro fallita: ${it.message}") }
 
-            val plan = LogoutPolicy.plan(accountsRepository.list().map { it.pubkeyHex })
-            if (plan.wipeSharedPassphrase) {
-                // Ultimo (o unico) account: azzera anche passphrase DB e blocco biometrico.
-                biometricRepository.clearEncryptedPassphrase()
-                biometricRepository.setEnabled(false)
-                biometricKeyManager.deleteKey()
-                keyManager.clear()
-            } else {
-                // Multi-account: altri account usano la stessa passphrase SQLCipher.
-                // Cancella SOLO l'identità uscente e passa al prossimo account rimasto,
-                // così il suo DB cifrato (e l'eventuale blocco biometrico) restano intatti.
-                keyManager.clearIdentityOnly(pubkeyUscente)
-                plan.nextActivePubkey?.let { accountsRepository.activate(it) }
+                val computed = LogoutPolicy.plan(accountsRepository.list().map { it.pubkeyHex })
+                // Media E2E decifrati in cache (plaintext su disco, FL-39).
+                svuotaCacheDecifrata(context)
+                com.flectos.util.svuotaResiduiLogout(
+                    context,
+                    onlyPubkeyHex = if (computed.wipeSharedPassphrase) null else pubkeyUscente,
+                )
+                // Metadati locali fuori dal DB (timestamp di lettura e registro squilli).
+                runCatching { readStatusRepository.clear() }
+                runCatching { ringBudgetRepository.azzeraTutto() }
+                pubkeyUscente?.let { runCatching { identityChangeRepository.clearOwner(it) } }
+                if (computed.wipeSharedPassphrase) {
+                    biometricRepository.clearEncryptedPassphrase()
+                    biometricRepository.setEnabled(false)
+                    biometricKeyManager.deleteKey()
+                    keyManager.clear()
+                } else {
+                    keyManager.clearIdentityOnly(pubkeyUscente)
+                    computed.nextActivePubkey?.let { accountsRepository.activate(it) }
+                }
+                computed
             }
+            @Suppress("UNUSED_VARIABLE") val _donePlan = plan
 
             com.flectos.ui.navigation.IncomingShare.clearAll()
             NostrWebSocketService.stop(context)

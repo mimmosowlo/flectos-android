@@ -498,8 +498,8 @@ private fun FileAttachmentCard(
 // sistema non li ripulisce.
 internal fun writeEncryptedMediaCache(context: android.content.Context, id: String, bytes: ByteArray, ext: String): String? =
     try {
-        val dir = java.io.File(context.cacheDir, "enc_media").apply { mkdirs() }
-        val safeId = id.filter { it.isLetterOrDigit() }.take(40).ifEmpty { "media" }
+        val dir = java.io.File(context.cacheDir, com.flectos.util.cacheDecifrate().first()).apply { mkdirs() }
+        val safeId = com.flectos.util.encryptedMediaCacheKey(id).ifEmpty { "media" }
         val f = java.io.File(dir, "$safeId.$ext")
         f.writeBytes(bytes)
         f.absolutePath
