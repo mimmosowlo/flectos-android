@@ -1,6 +1,7 @@
 package com.flectos.ui.chat
 
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import android.Manifest
@@ -351,7 +352,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                                         selectedMessageIds = emptySet()
                                     },
                                     modifier = Modifier.semantics { contentDescription = reactLabel },
-                                ) { Text("😊", style = MaterialTheme.typography.titleMedium) }
+                                ) { Text("😊", modifier = Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.titleMedium) }
                             }
                             IconButton(onClick = {
                                 val textToCopy = singleSelected.content.ifBlank {
@@ -1441,7 +1442,8 @@ private fun MessageInputBar(
                 .navigationBarsPadding()
                 .imePadding()
                 .padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.Bottom
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = if (isRecording) Arrangement.End else Arrangement.Start,
         ) {
             if (!isRecording) {
             IconButton(
@@ -1467,7 +1469,7 @@ private fun MessageInputBar(
                     .size(40.dp)
                     .semantics { contentDescription = locationLabel }
             ) {
-                Text("📍")
+                Text("📍", modifier = Modifier.clearAndSetSemantics {})
             }
             ChatComposerField(
                 value = text,

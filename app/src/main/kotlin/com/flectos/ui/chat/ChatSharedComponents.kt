@@ -403,6 +403,7 @@ internal fun VoiceRecorderButton(
             secondi = 0
             isPaused = false
             isRecording = true
+            onRecordingChange(true)
         } catch (_: Exception) {
             onFailure(ErroreUi(R.string.chat_attachment_read_failed))
         }
@@ -439,6 +440,7 @@ internal fun VoiceRecorderButton(
                 recorderRef.value = null
                 isRecording = false
                 isPaused = false
+                onRecordingChange(false)
                 tempFile.value?.delete()
                 tempFile.value = null
             },
@@ -479,6 +481,7 @@ internal fun VoiceRecorderButton(
                 recorderRef.value = null
                 isRecording = false
                 isPaused = false
+                onRecordingChange(false)
                 val file = tempFile.value
                 if (file != null && file.exists() && file.length() > 0) {
                     val mimeType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) "audio/mp4" else "audio/3gpp"
@@ -512,6 +515,7 @@ internal fun VoiceRecorderButton(
                         secondi = 0
                         isPaused = false
                         isRecording = true
+                        onRecordingChange(true)
                     } catch (_: Exception) {
                         onFailure(ErroreUi(R.string.chat_attachment_read_failed))
                     }

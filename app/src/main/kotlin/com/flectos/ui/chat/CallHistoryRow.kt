@@ -65,7 +65,7 @@ internal fun CallHistoryRow(
     val isVideo = call.media == CallRecordEntity.MEDIA_VIDEO
     val isMissedIn = call.direction == CallRecordEntity.DIR_IN && call.outcome == CallRecordEntity.OUTCOME_MISSED
     val label = callHistoryLabel(call)
-    val locale = LocalConfiguration.current.locales[0]
+    val locale = LocalConfiguration.current.locales[0] ?: java.util.Locale.getDefault()
     val timeLabel = DateFormat.getTimeInstance(DateFormat.SHORT, locale).format(Date(call.startedAt * 1000L))
     val containerColor = if (isMissedIn) {
         MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)

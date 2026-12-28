@@ -78,4 +78,20 @@ class ChatMediaGalleryTest {
         assertEquals(listOf("m1", "m4", "m5"), filtered.map { it.id })
         assertEquals(3, calls)
     }
+
+    @Test
+    fun `filterAvailableConversationMedia makes zero probes for peer-only media and drops blanks [PRIV-05]`() = runBlocking {
+        var calls = 0
+        val list = listOf(
+            msg("peer1", 10, "image", "https://peer.example/a.jpg", isOwn = false),
+            msg("blank", 20, "image", "   ", isOwn = false),
+            msg("nullurl", 30, "file", null, isOwn = false),
+        )
+        val filtered = filterAvailableConversationMedia(list) {
+            calls++
+            MediaAvailability.EXISTS
+        }
+        assertEquals(listOf("peer1"), filtered.map { it.id })
+        assertEquals(0, calls)
+    }
 }

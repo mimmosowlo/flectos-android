@@ -965,6 +965,7 @@
     <string name="settings_data_delete_confirm">Elimina tutto</string>
     <string name="settings_data_deleted">Account eliminato. Salva la copia finale.</string>
     <string name="settings_data_save_file">Salva il file</string>
+    <string name="settings_data_save_failed">Impossibile salvare il file. Prova un’altra posizione.</string>
     <string name="settings_data_working">Attendi…</string>
 
     <!-- ══ Le pagine legali: vedi il commento in `values/strings.xml`. ═════ -->

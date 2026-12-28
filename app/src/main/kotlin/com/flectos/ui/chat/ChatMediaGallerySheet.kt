@@ -120,7 +120,7 @@ internal suspend fun filterAvailableConversationMedia(
         }
     }.awaitAll().toMap()
     messages.filter { msg ->
-        val url = msg.mediaUrl?.trim() ?: return@filter false
+        val url = msg.mediaUrl?.trim()?.takeIf(String::isNotEmpty) ?: return@filter false
         !msg.isOwn || results[url] != MediaAvailability.MISSING
     }
 }
@@ -150,6 +150,7 @@ internal fun ChatMediaGallerySheet(
     var missingIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedTab by remember { mutableIntStateOf(0) }
     val decryptedCache = remember { mutableStateMapOf<String, ByteArray>() }
+    var consentedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var previewPhoto by remember { mutableStateOf<GalleryPhotoPreview?>(null) }
 
     val saveLauncher = rememberLauncherForActivityResult(
@@ -257,6 +258,8 @@ internal fun ChatMediaGallerySheet(
                                     PhotoGalleryTile(
                                         message = msg,
                                         cachedBytes = decryptedCache[msg.id],
+                                        consented = msg.isOwn || decryptedCache.containsKey(msg.id) || msg.id in consentedIds,
+                                        onConsent = { consentedIds = consentedIds + msg.id },
                                         onDecoded = { bytes -> decryptedCache[msg.id] = bytes },
                                         onUnavailable = { id -> missingIds = missingIds + id },
                                         decryptMedia = decryptMedia,
@@ -305,7 +308,7 @@ internal fun ChatMediaGallerySheet(
                                             if (msg.mediaType == "audio") R.string.chat_gallery_audio_item
                                             else R.string.chat_gallery_video_item
                                         ),
-                                        subtitle = formatMediaTimestamp(msg.createdAt, LocalConfiguration.current.locales[0]),
+                                        subtitle = formatMediaTimestamp(msg.createdAt, LocalConfiguration.current.locales[0] ?: java.util.Locale.getDefault()),
                                         onClick = {
                                             onDismiss()
                                             onJumpToMessage(msg.id)
@@ -337,7 +340,7 @@ internal fun ChatMediaGallerySheet(
                                                 append(SafeMime.formatSize(it))
                                                 append(" · ")
                                             }
-                                            append(formatMediaTimestamp(msg.createdAt, LocalConfiguration.current.locales[0]))
+                                            append(formatMediaTimestamp(msg.createdAt, LocalConfiguration.current.locales[0] ?: java.util.Locale.getDefault()))
                                         },
                                         onClick = {
                                             onDismiss()
@@ -395,27 +398,36 @@ private fun GalleryEmptyState(message: String, modifier: Modifier = Modifier) {
 private fun PhotoGalleryTile(
     message: MessageEntity,
     cachedBytes: ByteArray?,
+    consented: Boolean,
+    onConsent: () -> Unit,
     onDecoded: (ByteArray) -> Unit,
     onUnavailable: (String) -> Unit,
     decryptMedia: suspend (MessageEntity) -> ByteArray,
     onClick: (ByteArray?) -> Unit,
 ) {
     var failed by remember(message.id) { mutableStateOf(false) }
-    var consented by remember(message.id) { mutableStateOf(message.isOwn || cachedBytes != null) }
+    var loading by remember(message.id) { mutableStateOf(false) }
+    var retryTick by remember(message.id) { mutableIntStateOf(0) }
     val isEncrypted = message.mediaKey != null && message.mediaNonce != null
     val context = LocalContext.current
 
-    LaunchedEffect(message.id, cachedBytes, consented) {
+    LaunchedEffect(message.id, cachedBytes, consented, retryTick) {
         if (!consented || cachedBytes != null || !isEncrypted) return@LaunchedEffect
-        val result = runCatching { decryptMedia(message) }
-        result.onSuccess { bytes ->
-            onDecoded(bytes)
-        }.onFailure { err ->
-            if (err is MediaNotFoundException) {
-                onUnavailable(message.id)
-            } else {
-                failed = true
+        loading = true
+        failed = false
+        try {
+            val result = runCatching { decryptMedia(message) }
+            result.onSuccess { bytes ->
+                onDecoded(bytes)
+            }.onFailure { err ->
+                if (err is MediaNotFoundException) {
+                    onUnavailable(message.id)
+                } else {
+                    failed = true
+                }
             }
+        } finally {
+            loading = false
         }
     }
 
@@ -425,7 +437,11 @@ private fun PhotoGalleryTile(
             .clip(RoundedCornerShape(10.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .clickable {
-                if (!consented) consented = true else onClick(cachedBytes)
+                when {
+                    !consented -> onConsent()
+                    failed -> retryTick++
+                    !loading -> onClick(cachedBytes)
+                }
             },
         contentAlignment = Alignment.Center,
     ) {

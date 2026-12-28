@@ -1043,6 +1043,7 @@
     <string name="settings_data_delete_confirm">Delete everything</string>
     <string name="settings_data_deleted">Account deleted. Save the final copy.</string>
     <string name="settings_data_save_file">Save file</string>
+    <string name="settings_data_save_failed">Could not save the file. Try another location.</string>
     <string name="settings_data_working">Working…</string>
 
     <!-- ══ Le pagine legali ═════════════════════════════════════════════════

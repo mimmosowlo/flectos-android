@@ -440,7 +440,7 @@ fun ConversationListScreen(
         },
         contentWindowInsets = WindowInsets(0, 0, 0, 0)
     ) { padding ->
-        val hasResults = filteredConversations.isNotEmpty() || messageSearchResults.isNotEmpty() || (sortedGroups.isNotEmpty() && !searchActive) || (pendingInvites.isNotEmpty() && !searchActive && activeFilter == 0) || (activeRequests.isNotEmpty() && !searchActive && activeFilter == 0)
+        val hasResults = filteredConversations.isNotEmpty() || messageSearchResults.isNotEmpty() || sortedGroups.isNotEmpty() || (pendingInvites.isNotEmpty() && !searchActive && activeFilter == 0) || (activeRequests.isNotEmpty() && !searchActive && activeFilter == 0)
         PullToRefreshBox(
             isRefreshing = isRefreshing,
             onRefresh = { viewModel.refreshRelays() },
@@ -2306,7 +2306,7 @@ private fun avatarColor(pubkey: String): Color {
  */
 @Composable
 internal fun formatTimestamp(epochSeconds: Long): String {
-    val locale = LocalConfiguration.current.locales[0]
+    val locale = LocalConfiguration.current.locales[0] ?: java.util.Locale.getDefault()
     val diff = System.currentTimeMillis() / 1000 - epochSeconds
     return when {
         diff < 60 -> stringResource(R.string.conv_now)
@@ -2441,7 +2441,7 @@ private fun GuidedBackupRestoreCard(
     onRestore: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val locale = LocalConfiguration.current.locales[0]
+    val locale = LocalConfiguration.current.locales[0] ?: java.util.Locale.getDefault()
     val dateStr = remember(createdAtSec, locale) {
         java.text.DateFormat.getDateTimeInstance(
             java.text.DateFormat.MEDIUM,

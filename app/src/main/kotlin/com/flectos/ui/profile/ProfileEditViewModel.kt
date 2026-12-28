@@ -87,7 +87,16 @@ class ProfileEditViewModel @Inject constructor(
                         stripMetadata = true,
                     )
                 }
-                val url = nip96.upload(prepared.bytes, prepared.mimeType, fileName, relayRepository.uploadServer.first())
+                val uploadName = if (
+                    prepared.mimeType == "image/jpeg" &&
+                    !fileName.endsWith(".jpg", ignoreCase = true) &&
+                    !fileName.endsWith(".jpeg", ignoreCase = true)
+                ) {
+                    fileName.substringBeforeLast('.', fileName) + ".jpg"
+                } else {
+                    fileName
+                }
+                val url = nip96.upload(prepared.bytes, prepared.mimeType, uploadName, relayRepository.uploadServer.first())
                 setField(field, url)
                 if (field == "picture") _localPicture.value = prepared.bytes
                 else if (field == "banner") _localBanner.value = prepared.bytes

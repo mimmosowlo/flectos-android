@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.core.*
@@ -380,7 +381,7 @@ fun GroupChatScreen(
                                         selectedMessageIds = emptySet()
                                     },
                                     modifier = Modifier.semantics { contentDescription = reactLabel },
-                                ) { Text("😊", style = MaterialTheme.typography.titleMedium) }
+                                ) { Text("😊", modifier = Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.titleMedium) }
                             }
                             IconButton(onClick = {
                                 replyTo = singleSelected
@@ -1309,7 +1310,7 @@ private fun GroupMessageInputBar(
                             .size(40.dp)
                             .semantics { contentDescription = locationLabel }
                     ) {
-                        Text("📍")
+                        Text("📍", modifier = Modifier.clearAndSetSemantics {})
                     }
                     ChatComposerField(
                         value = textFieldValue,

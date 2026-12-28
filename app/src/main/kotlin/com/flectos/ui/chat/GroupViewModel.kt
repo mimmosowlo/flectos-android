@@ -611,7 +611,16 @@ class GroupViewModel @Inject constructor(
                     )
                 }
                 val serverUrl = relayRepository.uploadServer.first()
-                onResult(nip96.upload(prepared.bytes, prepared.mimeType, fileName, serverUrl))
+                val uploadName = if (
+                    prepared.mimeType == "image/jpeg" &&
+                    !fileName.endsWith(".jpg", ignoreCase = true) &&
+                    !fileName.endsWith(".jpeg", ignoreCase = true)
+                ) {
+                    fileName.substringBeforeLast('.', fileName) + ".jpg"
+                } else {
+                    fileName
+                }
+                onResult(nip96.upload(prepared.bytes, prepared.mimeType, uploadName, serverUrl))
             } catch (e: Exception) {
                 android.util.Log.e("GroupViewModel", "upload foto fallito: ${e.message}")
                 onResult(null)

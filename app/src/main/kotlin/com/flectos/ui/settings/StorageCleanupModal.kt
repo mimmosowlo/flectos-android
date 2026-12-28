@@ -213,7 +213,7 @@ private fun BlobRow(blob: BlossomBlob, checked: Boolean, onToggle: () -> Unit) {
         Spacer(Modifier.width(4.dp))
         Column(Modifier.weight(1f)) {
             Text(typeLabel(blob.type), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+            val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0] ?: java.util.Locale.getDefault()
             Text(
                 blob.sha256.take(10) + "… · " + (if (blob.uploaded > 0) dataBlob(blob.uploaded, locale) else "—"),
                 style = MaterialTheme.typography.labelSmall,
