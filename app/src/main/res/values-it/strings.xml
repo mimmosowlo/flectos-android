@@ -518,6 +518,9 @@
     <string name="settings_posture_relay_discovery">Ricerca profili sui relay altrui</string>
     <string name="settings_posture_avatars">Avatar caricati da server esterni</string>
     <string name="settings_posture_third_party">Media pubblici su un server di terzi</string>
+    <string name="settings_posture_notification_text">Testo del messaggio nella notifica</string>
+    <string name="settings_posture_calls_anyone">Chiunque può farti squillare</string>
+    <string name="settings_posture_calls_ip">Indirizzo di rete visibile a chi chiami</string>
     <plurals name="settings_posture_exposed" tools:ignore="MissingQuantity">
         <item quantity="one">1 impostazione ti espone.</item>
         <item quantity="other">%1$d impostazioni ti espongono.</item>
@@ -592,6 +595,7 @@
     <string name="drive_send_in_chat">Invia in chat</string>
     <string name="drive_send_body">Invia “%1$s” a un contatto via messaggio cifrato (NIP-17). La chiave viaggia nel DM, non in un link pubblico.</string>
     <string name="drive_recipient_hint">npub… o nome@dominio</string>
+    <string name="drive_select_contact">Contatti</string>
     <string name="drive_sent">Inviato</string>
     <string name="drive_send_failed">Invio non riuscito</string>
     <string name="drive_sending">Invio…</string>

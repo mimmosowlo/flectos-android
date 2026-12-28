@@ -2,6 +2,7 @@ package com.flectos.domain.settings
 
 import androidx.annotation.StringRes
 import com.flectos.R
+import com.flectos.data.local.CallsAllowFrom
 
 /**
  * Quali impostazioni, COM'È CONFIGURATA ADESSO l'app, espongono qualcosa.
@@ -35,6 +36,13 @@ object PrivacyPosture {
          * chiaro, ma verso una macchina sua.
          */
         val ownHost: String,
+        val notificationsEnabled: Boolean = false,
+        val notificationShowsText: Boolean = false,
+        val callsEnabled: Boolean = false,
+        val callsAllowFrom: CallsAllowFrom = CallsAllowFrom.CONTACTS,
+        val callsForceRelay: Boolean = false,
+        val callsRelayStrangers: Boolean = true,
+        val callsRelayAvailable: Boolean? = null,
     )
 
     data class Exposure(
@@ -72,17 +80,27 @@ object PrivacyPosture {
         if (s.showConversationPreview) {
             out += Exposure("anteprima-elenco", R.string.settings_privacy_preview)
         }
+        if (s.notificationsEnabled && s.notificationShowsText) {
+            out += Exposure("notifica-testo", R.string.settings_posture_notification_text)
+        }
         if (isThirdPartyUpload(s.uploadServer, s.ownHost)) {
             out += Exposure("media-terzi", R.string.settings_posture_third_party)
         }
+        if (s.callsEnabled) {
+            if (s.callsAllowFrom == CallsAllowFrom.EVERYONE) {
+                out += Exposure("chiamate-chiunque", R.string.settings_posture_calls_anyone)
+            }
+            val protetto =
+                s.callsRelayAvailable != false && (s.callsForceRelay || s.callsRelayStrangers)
+            if (!protetto) {
+                out += Exposure("chiamate-ip", R.string.settings_posture_calls_ip)
+            }
+        }
 
-        // NOTA — voci presenti sul web e non ancora qui, da aggiungere INSIEME
-        // alla funzione corrispondente, non prima:
-        //   · testo del messaggio nella notifica
-        //   · notifiche di tutte le identità
+        // NOTA — voci presenti sul web e non applicabili/assenti qui:
+        //   · notifiche di tutte le identità (Android non ha push multi-account)
         //   · cifratura at-rest con signer esterno (su Android il DB è sempre
         //     cifrato con SQLCipher, quindi non è un'opzione e non va contata)
-        //   · le tre voci delle chiamate (chi può chiamarti, indirizzo di rete)
 
         return out
     }

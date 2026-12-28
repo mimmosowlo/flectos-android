@@ -186,6 +186,8 @@ fun SettingsScreen(
     val showConversationPreview by viewModel.showConversationPreview.collectAsState()
     val relayDiscovery by viewModel.relayDiscovery.collectAsState()
     val callSettings by viewModel.callSettings.collectAsState()
+    val pushMode by viewModel.pushMode.collectAsState()
+    val pushContent by viewModel.pushContent.collectAsState()
     val relayDisponibile by viewModel.relayDisponibile.collectAsState()
     val relaySource by viewModel.relaySource.collectAsState()
     val relayReason by viewModel.relayReason.collectAsState()
@@ -204,6 +206,13 @@ fun SettingsScreen(
             relayDiscovery = relayDiscovery,
             uploadServer = uploadServerTop,
             ownHost = PrivacyPosture.hostOf(blossomServerTop).orEmpty(),
+            notificationsEnabled = pushMode != com.flectos.data.push.PushMode.OFF,
+            notificationShowsText = pushContent == com.flectos.data.push.NotificationContent.NAME_AND_TEXT,
+            callsEnabled = callSettings.callsEnabled,
+            callsAllowFrom = callSettings.allowFrom,
+            callsForceRelay = callSettings.forceRelay,
+            callsRelayStrangers = callSettings.relayStrangers,
+            callsRelayAvailable = relayDisponibile,
         )
     )
     val syncBlocks by viewModel.syncBlocks.collectAsState()
@@ -444,11 +453,23 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            NpubUtils.npubShort(blocked.pubkey),
-                            modifier = Modifier.weight(1f),
-                            style = MaterialTheme.typography.bodyMedium
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                blocked.displayName,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            )
+                            if (blocked.displayName != blocked.shortNpub) {
+                                Text(
+                                    blocked.shortNpub,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                         TextButton(onClick = { viewModel.unblock(blocked.pubkey) }) {
                             Text(stringResource(R.string.settings_unblock))
                         }

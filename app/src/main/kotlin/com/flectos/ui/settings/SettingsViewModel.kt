@@ -25,6 +25,7 @@ import com.flectos.domain.crypto.Bech32
 import com.flectos.domain.crypto.BiometricKeyManager
 import com.flectos.domain.crypto.KeyManager
 import com.flectos.domain.crypto.Nip46SignerManager
+import com.flectos.domain.crypto.NpubUtils
 import com.flectos.domain.crypto.PasskeyEnrollResult
 import com.flectos.domain.crypto.PasskeyManager
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -34,6 +35,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -65,6 +68,8 @@ class SettingsViewModel @Inject constructor(
     private val ringBudgetRepository: com.flectos.data.repository.RingBudgetRepository,
     private val identityChangeRepository: com.flectos.data.repository.IdentityChangeRepository,
     private val blockRepository: com.flectos.data.repository.BlockRepository,
+    private val contactRepository: com.flectos.data.repository.ContactRepository,
+    private val pushSettings: com.flectos.data.push.PushSettings,
     private val muteSyncRepository: com.flectos.data.repository.MuteSyncRepository,
     private val contactSyncRepository: com.flectos.data.repository.ContactSyncRepository,
     private val nicknameSyncRepository: com.flectos.data.repository.NicknameSyncRepository,
@@ -170,10 +175,39 @@ class SettingsViewModel @Inject constructor(
     val biometricEnabled: StateFlow<Boolean> = biometricRepository.isEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
-    // Utenti bloccati (per la sezione in Impostazioni). Sblocco per pubkey.
-    val blockedUsers: StateFlow<List<com.flectos.data.local.entities.BlockedUserEntity>> =
-        blockRepository.blocked()
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val pushMode: StateFlow<com.flectos.data.push.PushMode> = pushSettings.mode
+    val pushContent: StateFlow<com.flectos.data.push.NotificationContent> = pushSettings.content
+
+    data class BlockedUserItem(
+        val pubkey: String,
+        val displayName: String,
+        val shortNpub: String,
+    )
+
+    // Utenti bloccati (per la sezione in Impostazioni), con nome/soprannome risolto.
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val blockedUsers: StateFlow<List<BlockedUserItem>> = combine(
+        blockRepository.blocked(),
+        contactRepository.getAllNicknames(),
+    ) { blockedList, nicknames ->
+        blockedList.map { it.pubkey to (nicknames[it.pubkey.lowercase()] ?: nicknames[it.pubkey]) }
+    }.flatMapLatest { pairs ->
+        val pubkeys = pairs.map { it.first }
+        if (pubkeys.isEmpty()) {
+            flowOf(emptyList())
+        } else {
+            profileRepository.getProfiles(pubkeys).map { profileList ->
+                val profileMap = profileList.associateBy { it.pubkey.lowercase() }
+                pairs.map { (pk, nick) ->
+                    BlockedUserItem(
+                        pubkey = pk,
+                        displayName = com.flectos.domain.DisplayNameResolver.resolve(nick, profileMap[pk.lowercase()], pk),
+                        shortNpub = NpubUtils.npubShort(pk),
+                    )
+                }
+            }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun unblock(pubkey: String) {
         viewModelScope.launch { blockRepository.unblock(pubkey) }

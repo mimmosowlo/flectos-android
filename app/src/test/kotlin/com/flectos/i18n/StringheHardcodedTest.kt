@@ -94,7 +94,12 @@ class StringheHardcodedTest {
         "com/flectos/data/local/entities/CallRecordEntity.kt" to setOf("video"),
         // Id interni delle esposizioni di privacy: valori di una lista, non
         // etichette. Le etichette sono `labelRes` (risorse).
-        "com/flectos/domain/settings/PrivacyPosture.kt" to setOf("anteprima-elenco"),
+        "com/flectos/domain/settings/PrivacyPosture.kt" to setOf(
+            "anteprima-elenco",
+            "notifica-testo",
+            "chiamate-chiunque",
+            "chiamate-ip",
+        ),
         // ── Drive: tipo MIME, id di archiviazione, invarianti ────────────────
         //
         // `/allegati` e' la cartella del Drive dove finiscono gli allegati chat:

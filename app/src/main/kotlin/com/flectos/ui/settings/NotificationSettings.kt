@@ -3,7 +3,9 @@ package com.flectos.ui.settings
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.AlertDialog
@@ -33,6 +36,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -263,6 +268,7 @@ fun NotificationSettingsCard(viewModel: NotificationSettingsViewModel = hiltView
                     stringResource(R.string.settings_notif_content_text),
                     stringResource(R.string.settings_notif_content_text_desc),
                     selected = content == NotificationContent.NAME_AND_TEXT,
+                    exposes = mode != PushMode.OFF && content == NotificationContent.NAME_AND_TEXT,
                 ) { viewModel.setContent(NotificationContent.NAME_AND_TEXT) }
                 ChoiceRow(
                     stringResource(R.string.settings_notif_content_name),
@@ -470,18 +476,53 @@ private fun resultMessage(result: PushSyncResult?): String? = when (result) {
 }
 
 @Composable
-private fun ChoiceRow(title: String, description: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+private fun ChoiceRow(
+    title: String,
+    description: String,
+    selected: Boolean,
+    enabled: Boolean = true,
+    exposes: Boolean = false,
+    onClick: () -> Unit,
+) {
     Row(
         Modifier
             .fillMaxWidth()
+            .then(
+                if (exposes) {
+                    Modifier
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(PostureColors.tint(), Color.Transparent)
+                            )
+                        )
+                } else Modifier
+            )
             .heightIn(min = 48.dp)
             .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (exposes) {
+            Box(
+                Modifier
+                    .width(3.dp)
+                    .heightIn(min = 48.dp)
+                    .background(PostureColors.bar())
+            )
+        }
         RadioButton(selected = selected, onClick = null, enabled = enabled)
         Column(Modifier.padding(start = 8.dp).weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                if (exposes) {
+                    Text(
+                        "  ·  " + stringResource(R.string.settings_exposes),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = PostureColors.bar(),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
             Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

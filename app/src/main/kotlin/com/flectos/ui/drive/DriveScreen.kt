@@ -22,12 +22,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -69,6 +72,7 @@ import androidx.compose.runtime.setValue
 import com.flectos.ui.navigation.IncomingShare
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -96,6 +100,7 @@ fun DriveScreen(
     val resolver = context.contentResolver
 
     val selection by viewModel.selection.collectAsState()
+    val shareContacts by viewModel.shareContacts.collectAsState()
     val selectionMode = selection.isNotEmpty()
     val searchQuery by viewModel.searchQuery.collectAsState()
     var searchActive by remember { mutableStateOf(false) }
@@ -485,22 +490,92 @@ fun DriveScreen(
     }
 
     sendTarget?.let { entry ->
-        var recipient by remember { mutableStateOf("") }
-        var sending by remember { mutableStateOf(false) }
+        var selectedContact by remember(entry.id) { mutableStateOf<DriveShareContact?>(null) }
+        var recipient by remember(entry.id) { mutableStateOf("") }
+        var sending by remember(entry.id) { mutableStateOf(false) }
+        val effectiveRecipient = selectedContact?.pubkey ?: recipient.trim()
         AlertDialog(
             onDismissRequest = { if (!sending) sendTarget = null },
             title = { Text(stringResource(R.string.drive_send_in_chat)) },
             text = {
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         stringResource(R.string.drive_send_body, entry.name),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Spacer(Modifier.size(10.dp))
+                    if (shareContacts.isNotEmpty()) {
+                        Text(
+                            stringResource(R.string.drive_select_contact),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 180.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            shareContacts.forEach { contact ->
+                                val isSelected = selectedContact?.pubkey == contact.pubkey
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(
+                                            if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                                            else Color.Transparent
+                                        )
+                                        .clickable(enabled = !sending) {
+                                            selectedContact = if (isSelected) null else contact
+                                            if (!isSelected) recipient = ""
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            contact.displayName.take(1).uppercase(),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            contact.displayName,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (contact.displayName != contact.shortNpub) {
+                                            Text(
+                                                contact.shortNpub,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     OutlinedTextField(
                         value = recipient,
-                        onValueChange = { recipient = it },
+                        onValueChange = {
+                            recipient = it
+                            if (it.isNotEmpty()) selectedContact = null
+                        },
                         singleLine = true,
                         enabled = !sending,
                         label = { Text(stringResource(R.string.drive_recipient_hint)) },
@@ -510,10 +585,10 @@ fun DriveScreen(
             },
             confirmButton = {
                 TextButton(
-                    enabled = recipient.isNotBlank() && !sending,
+                    enabled = effectiveRecipient.isNotBlank() && !sending,
                     onClick = {
                         sending = true
-                        viewModel.shareToContact(entry, recipient) { ok, errore ->
+                        viewModel.shareToContact(entry, effectiveRecipient) { ok, errore ->
                             sending = false
                             val testo = when {
                                 ok -> stringResources.getString(R.string.drive_sent)

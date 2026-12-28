@@ -12,11 +12,18 @@ import com.flectos.domain.drive.filesIn
 import com.flectos.domain.drive.normFolder
 import com.flectos.domain.drive.searchFiles
 import com.flectos.domain.drive.subfolders
+import com.flectos.domain.crypto.NpubUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.InputStream
@@ -51,10 +58,21 @@ data class PendingDriveUpload(
     val lastModified: Long = 0L,
 )
 
+data class DriveShareContact(
+    val pubkey: String,
+    val displayName: String,
+    val shortNpub: String,
+)
+
 @HiltViewModel
 class DriveViewModel @Inject constructor(
     private val driveRepository: DriveRepository,
     private val messageRepository: com.flectos.data.repository.MessageRepository,
+    private val savedContactRepository: com.flectos.data.repository.SavedContactRepository,
+    private val contactRepository: com.flectos.data.repository.ContactRepository,
+    private val profileRepository: com.flectos.data.repository.ProfileRepository,
+    private val blockRepository: com.flectos.data.repository.BlockRepository,
+    private val keyManager: com.flectos.domain.crypto.KeyManager,
     private val nip05Verifier: com.flectos.data.remote.Nip05Verifier,
     private val relayRepository: com.flectos.data.local.RelayRepository,
     // Serve a UNA cosa: comporre il corpo del DM quando si condivide un file.
@@ -92,6 +110,44 @@ class DriveViewModel @Inject constructor(
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    /** Contatti cliccabili per "Invia in chat": rubrica salvata + conversazioni recenti, esclusi bloccati e self (UX-18). */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val shareContacts: StateFlow<List<DriveShareContact>> = combine(
+        savedContactRepository.contacts(),
+        messageRepository.getConversations(),
+        contactRepository.getAllNicknames(),
+        blockRepository.blockedPubkeys(),
+    ) { saved, convs, nicknames, blocked ->
+        val myPk = keyManager.getPublicKeyHex()?.lowercase()
+        val blockedLower = blocked.map { it.lowercase() }.toSet()
+        val ordered = LinkedHashSet<String>()
+        saved.forEach { ordered.add(it.pubkey.lowercase()) }
+        convs.forEach { ordered.add(it.conversationId.lowercase()) }
+        val filtered = ordered.filter { pk ->
+            pk.length == 64 &&
+                pk.all { it in '0'..'9' || it in 'a'..'f' } &&
+                pk != myPk &&
+                pk !in blockedLower
+        }
+        filtered.map { pk -> pk to nicknames[pk] }
+    }.flatMapLatest { pairs ->
+        val pubkeys = pairs.map { it.first }
+        if (pubkeys.isEmpty()) {
+            flowOf(emptyList())
+        } else {
+            profileRepository.getProfiles(pubkeys).map { profiles ->
+                val profileMap = profiles.associateBy { it.pubkey.lowercase() }
+                pairs.map { (pk, nick) ->
+                    DriveShareContact(
+                        pubkey = pk,
+                        displayName = com.flectos.domain.DisplayNameResolver.resolve(nick, profileMap[pk], pk),
+                        shortNpub = NpubUtils.npubShort(pk),
+                    )
+                }
+            }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun setSearchQuery(query: String) {
         _searchQuery.value = query

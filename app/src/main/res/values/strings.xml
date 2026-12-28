@@ -571,6 +571,9 @@
     <string name="settings_posture_relay_discovery">Profile lookups on other people’s relays</string>
     <string name="settings_posture_avatars">Avatars loaded from external servers</string>
     <string name="settings_posture_third_party">Public media on a third-party server</string>
+    <string name="settings_posture_notification_text">Message text in notifications</string>
+    <string name="settings_posture_calls_anyone">Anyone can make your device ring</string>
+    <string name="settings_posture_calls_ip">Network address visible to the people you call</string>
     <plurals name="settings_posture_exposed">
         <item quantity="one">1 setting exposes you.</item>
         <item quantity="other">%1$d settings expose you.</item>
@@ -645,6 +648,7 @@
     <string name="drive_send_in_chat">Send in chat</string>
     <string name="drive_send_body">Send “%1$s” to a contact as an encrypted message (NIP-17). The key travels in the DM, not in a public link.</string>
     <string name="drive_recipient_hint">npub… or name@domain</string>
+    <string name="drive_select_contact">Contacts</string>
     <string name="drive_sent">Sent</string>
     <string name="drive_send_failed">Sending failed</string>
     <string name="drive_sending">Sending…</string>
