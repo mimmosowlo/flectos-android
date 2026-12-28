@@ -8,10 +8,12 @@ import com.flectos.R
 import com.flectos.data.notifications.NotificationHelper
 import com.flectos.data.remote.CodiciApi
 import com.flectos.util.Lingua
+import com.flectos.util.TestAndroidKeyStoreRule
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -42,6 +44,9 @@ import org.robolectric.annotation.Config
 // risorse che questi test caricano sono le stesse in tutte le versioni.
 @Config(sdk = [34])
 class RisorseTest {
+
+    @get:Rule
+    val keyStoreRule = TestAndroidKeyStoreRule()
 
     private val contesto: Context = RuntimeEnvironment.getApplication()
 

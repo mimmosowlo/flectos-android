@@ -6,9 +6,11 @@ import androidx.core.app.NotificationCompat
 import com.flectos.R
 import com.flectos.data.push.NotificationContent
 import com.flectos.data.push.PushSettings
+import com.flectos.util.TestAndroidKeyStoreRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -18,6 +20,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class CallNotifierTest {
+
+    @get:Rule
+    val keyStoreRule = TestAndroidKeyStoreRule()
 
     private val context: Context get() = RuntimeEnvironment.getApplication()
 

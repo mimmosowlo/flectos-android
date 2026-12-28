@@ -10,11 +10,13 @@ import com.flectos.data.push.PushSettings
 import java.io.File
 import kotlin.math.absoluteValue
 import kotlinx.coroutines.runBlocking
+import com.flectos.util.TestAndroidKeyStoreRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -24,6 +26,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class AndroidAutoNotificationTest {
+
+    @get:Rule
+    val keyStoreRule = TestAndroidKeyStoreRule()
 
     private val context: Context get() = RuntimeEnvironment.getApplication()
     private val dmPubkey = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"

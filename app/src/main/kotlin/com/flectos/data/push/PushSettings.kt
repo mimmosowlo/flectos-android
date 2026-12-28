@@ -2,13 +2,17 @@ package com.flectos.data.push
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.content.SharedPreferences
+import android.util.Log
 import com.flectos.BuildConfig
+import com.flectos.data.local.SecurePreferences
 import com.flectos.data.repository.AccountsRepository
+import com.flectos.domain.crypto.KeystoreSecretCrypto
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -48,17 +52,23 @@ data class UnifiedPushEndpoint(val url: String, val p256dh: String, val auth: St
 data class PushRegistration(val pubkey: String, val endpoint: String, val fingerprint: String)
 
 /**
- * Preferenze in SharedPreferences e non in DataStore: la modalita' va letta in
- * modo sincrono da [com.flectos.data.remote.NostrWebSocketService.start] e dai
- * receiver, dove non c'e' una coroutine. Non contengono segreti.
+ * Preferenze push cifrate via [SecurePreferences] (AES-256-GCM su AndroidKeyStore,
+ * PRIV-11) e non in DataStore: la modalita' va letta in modo sincrono da
+ * [com.flectos.data.remote.NostrWebSocketService.start] e dai receiver, dove non
+ * c'e' una coroutine. Un eventuale file legacy in chiaro `flectos_push` viene
+ * migrato una tantum e cancellato solo dopo il `commit()` cifrato.
  */
 @Singleton
 class PushSettings internal constructor(
-    private val prefs: SharedPreferences,
+    private val context: Context,
     private val hasFcm: Boolean = BuildConfig.HAS_FCM,
+    private val keystoreCrypto: KeystoreSecretCrypto = KeystoreSecretCrypto(),
 ) {
 
-    @Inject constructor(@ApplicationContext context: Context) : this(prefsOf(context), BuildConfig.HAS_FCM)
+    @Inject constructor(
+        @ApplicationContext context: Context,
+        keystoreCrypto: KeystoreSecretCrypto,
+    ) : this(context, BuildConfig.HAS_FCM, keystoreCrypto)
 
     private val _mode = MutableStateFlow(readMode())
     val mode: StateFlow<PushMode> = _mode.asStateFlow()
@@ -67,78 +77,116 @@ class PushSettings internal constructor(
     val content: StateFlow<NotificationContent> = _content.asStateFlow()
 
     private val _onboardingPromptCompleted = MutableStateFlow(
-        prefs.getBoolean(KEY_ONBOARDING_PROMPT_DONE, false)
+        readBoolean(KEY_ONBOARDING_PROMPT_DONE, false)
     )
     val onboardingPromptCompleted: StateFlow<Boolean> = _onboardingPromptCompleted.asStateFlow()
 
     private val _batteryBannerDismissed = MutableStateFlow(
-        prefs.getBoolean(KEY_BATTERY_BANNER_DISMISSED, false)
+        readBoolean(KEY_BATTERY_BANNER_DISMISSED, false)
     )
     val batteryBannerDismissed: StateFlow<Boolean> = _batteryBannerDismissed.asStateFlow()
 
     fun setMode(v: PushMode) {
-        prefs.edit().putString(KEY_MODE, v.name).apply()
+        update(commit = false) { it.put(KEY_MODE, v.name) }
         _mode.value = v
     }
 
     fun setContent(v: NotificationContent) {
-        prefs.edit().putString(KEY_CONTENT, v.name).apply()
+        update(commit = false) { it.put(KEY_CONTENT, v.name) }
         _content.value = v
     }
 
     fun markOnboardingPromptCompleted() {
-        prefs.edit().putBoolean(KEY_ONBOARDING_PROMPT_DONE, true).apply()
+        update(commit = false) { it.put(KEY_ONBOARDING_PROMPT_DONE, true) }
         _onboardingPromptCompleted.value = true
     }
 
     fun setBatteryBannerDismissed(dismissed: Boolean) {
-        prefs.edit().putBoolean(KEY_BATTERY_BANNER_DISMISSED, dismissed).apply()
+        update(commit = false) { it.put(KEY_BATTERY_BANNER_DISMISSED, dismissed) }
         _batteryBannerDismissed.value = dismissed
     }
 
     val pendingMigrationCleanupFrom: PushMode?
-        get() = prefs.getString(KEY_PENDING_MIGRATION_CLEANUP_FROM, null)?.let { raw ->
+        get() = readString(KEY_PENDING_MIGRATION_CLEANUP_FROM)?.let { raw ->
             PushMode.entries.firstOrNull { it.name == raw }
         }
 
     fun clearPendingMigrationCleanup() {
-        prefs.edit().remove(KEY_PENDING_MIGRATION_CLEANUP_FROM).apply()
+        update(commit = false) { it.remove(KEY_PENDING_MIGRATION_CLEANUP_FROM) }
     }
 
     var unifiedPushEndpoint: UnifiedPushEndpoint?
-        get() {
-            val url = prefs.getString(KEY_UP_URL, null) ?: return null
-            val p = prefs.getString(KEY_UP_P256DH, null) ?: return null
-            val a = prefs.getString(KEY_UP_AUTH, null) ?: return null
-            return UnifiedPushEndpoint(url, p, a)
+        get() = synchronized(LOCK) {
+            val json = loadSnapshotLocked(context, keystoreCrypto)
+            val url = json.optStringOrNull(KEY_UP_URL) ?: return null
+            val p = json.optStringOrNull(KEY_UP_P256DH) ?: return null
+            val a = json.optStringOrNull(KEY_UP_AUTH) ?: return null
+            UnifiedPushEndpoint(url, p, a)
         }
         set(v) {
-            prefs.edit().apply {
-                if (v == null) remove(KEY_UP_URL).remove(KEY_UP_P256DH).remove(KEY_UP_AUTH)
-                else putString(KEY_UP_URL, v.url).putString(KEY_UP_P256DH, v.p256dh).putString(KEY_UP_AUTH, v.auth)
-            }.apply()
+            update(commit = false) {
+                if (v == null) {
+                    it.remove(KEY_UP_URL)
+                    it.remove(KEY_UP_P256DH)
+                    it.remove(KEY_UP_AUTH)
+                } else {
+                    it.put(KEY_UP_URL, v.url)
+                    it.put(KEY_UP_P256DH, v.p256dh)
+                    it.put(KEY_UP_AUTH, v.auth)
+                }
+            }
         }
 
     var registration: PushRegistration?
-        get() {
-            val pk = prefs.getString(KEY_REG_PUBKEY, null) ?: return null
-            val ep = prefs.getString(KEY_REG_ENDPOINT, null) ?: return null
-            return PushRegistration(pk, ep, prefs.getString(KEY_REG_FINGERPRINT, null) ?: "")
+        get() = synchronized(LOCK) {
+            val json = loadSnapshotLocked(context, keystoreCrypto)
+            val pk = json.optStringOrNull(KEY_REG_PUBKEY) ?: return null
+            val ep = json.optStringOrNull(KEY_REG_ENDPOINT) ?: return null
+            PushRegistration(pk, ep, json.optStringOrNull(KEY_REG_FINGERPRINT) ?: "")
         }
-        @SuppressLint("ApplySharedPref")
         set(v) {
-            prefs.edit().apply {
-                if (v == null) remove(KEY_REG_PUBKEY).remove(KEY_REG_ENDPOINT).remove(KEY_REG_FINGERPRINT)
-                else putString(KEY_REG_PUBKEY, v.pubkey).putString(KEY_REG_ENDPOINT, v.endpoint).putString(KEY_REG_FINGERPRINT, v.fingerprint)
-            }.commit() // commit: dopo il logout il processo puo' morire subito
+            // commit: dopo il logout il processo puo' morire subito.
+            update(commit = true) {
+                if (v == null) {
+                    it.remove(KEY_REG_PUBKEY)
+                    it.remove(KEY_REG_ENDPOINT)
+                    it.remove(KEY_REG_FINGERPRINT)
+                } else {
+                    it.put(KEY_REG_PUBKEY, v.pubkey)
+                    it.put(KEY_REG_ENDPOINT, v.endpoint)
+                    it.put(KEY_REG_FINGERPRINT, v.fingerprint)
+                }
+            }
         }
 
-    private fun readMode(): PushMode = parseMode(prefs.getString(KEY_MODE, null), hasFcm)
+    private fun readString(key: String): String? = synchronized(LOCK) {
+        loadSnapshotLocked(context, keystoreCrypto).optStringOrNull(key)
+    }
+
+    private fun readBoolean(key: String, default: Boolean): Boolean = synchronized(LOCK) {
+        val json = loadSnapshotLocked(context, keystoreCrypto)
+        if (json.has(key)) json.optBoolean(key, default) else default
+    }
+
+    private fun readMode(): PushMode = parseMode(readString(KEY_MODE), hasFcm)
+
     private fun readContent(): NotificationContent =
-        NotificationContent.entries.firstOrNull { it.name == prefs.getString(KEY_CONTENT, null) } ?: NotificationContent.NAME_ONLY
+        NotificationContent.entries.firstOrNull { it.name == readString(KEY_CONTENT) }
+            ?: NotificationContent.NAME_ONLY
+
+    private fun update(commit: Boolean, mutate: (JSONObject) -> Unit) {
+        synchronized(LOCK) {
+            val json = loadSnapshotLocked(context, keystoreCrypto)
+            mutate(json)
+            saveSnapshotLocked(context, keystoreCrypto, json, commit)
+        }
+    }
 
     companion object {
-        private const val FILE = "flectos_push"
+        private const val TAG = "PushSettings"
+        internal const val FILE_ENC = "flectos_push_enc"
+        internal const val LEGACY_FILE = "flectos_push"
+        internal const val PAYLOAD_KEY = "payload"
         private const val KEY_MODE = "mode"
         private const val KEY_CONTENT = "content"
         private const val KEY_UP_URL = "up_url"
@@ -156,7 +204,85 @@ class PushSettings internal constructor(
         internal const val LEGACY_UI_PREFS = "flectos_ui"
         internal const val LEGACY_BATTERY_OPT_ASKED = "battery_opt_asked"
 
-        private fun prefsOf(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        private val LOCK = Any()
+
+        private fun secureOf(context: Context, crypto: KeystoreSecretCrypto) =
+            SecurePreferences(context, FILE_ENC, crypto)
+
+        private fun legacyPrefsFile(context: Context): File =
+            File(File(context.applicationInfo.dataDir, "shared_prefs"), "$LEGACY_FILE.xml")
+
+        private fun JSONObject.optStringOrNull(key: String): String? =
+            if (has(key) && !isNull(key)) optString(key) else null
+
+        private fun readLegacySnapshot(context: Context): JSONObject? {
+            val legacy = context.getSharedPreferences(LEGACY_FILE, Context.MODE_PRIVATE)
+            if (legacy.all.isEmpty()) return null
+            val out = JSONObject()
+            listOf(
+                KEY_MODE,
+                KEY_CONTENT,
+                KEY_UP_URL,
+                KEY_UP_P256DH,
+                KEY_UP_AUTH,
+                KEY_REG_PUBKEY,
+                KEY_REG_ENDPOINT,
+                KEY_REG_FINGERPRINT,
+                KEY_PENDING_MIGRATION_CLEANUP_FROM,
+            ).forEach { key ->
+                legacy.getString(key, null)?.let { out.put(key, it) }
+            }
+            if (legacy.contains(KEY_MIGRATION_VERSION)) {
+                out.put(KEY_MIGRATION_VERSION, legacy.getInt(KEY_MIGRATION_VERSION, 0))
+            }
+            if (legacy.contains(KEY_ONBOARDING_PROMPT_DONE)) {
+                out.put(KEY_ONBOARDING_PROMPT_DONE, legacy.getBoolean(KEY_ONBOARDING_PROMPT_DONE, false))
+            }
+            if (legacy.contains(KEY_BATTERY_BANNER_DISMISSED)) {
+                out.put(KEY_BATTERY_BANNER_DISMISSED, legacy.getBoolean(KEY_BATTERY_BANNER_DISMISSED, false))
+            }
+            return out
+        }
+
+        private fun loadSnapshotLocked(context: Context, crypto: KeystoreSecretCrypto): JSONObject {
+            val secure = runCatching { secureOf(context, crypto) }.getOrNull()
+                ?: return runCatching { readLegacySnapshot(context) }.getOrNull() ?: JSONObject()
+            val existing = runCatching { secure.getString(PAYLOAD_KEY, null) }.getOrNull()
+            if (existing != null) {
+                if (legacyPrefsFile(context).exists()) {
+                    runCatching { context.deleteSharedPreferences(LEGACY_FILE) }
+                }
+                return runCatching { JSONObject(existing) }.getOrDefault(JSONObject())
+            }
+            val legacy = runCatching { readLegacySnapshot(context) }.getOrNull() ?: return JSONObject()
+            val persisted = runCatching {
+                secure.edit().putString(PAYLOAD_KEY, legacy.toString()).commit()
+            }.getOrDefault(false)
+            if (persisted) {
+                runCatching { context.deleteSharedPreferences(LEGACY_FILE) }
+            } else {
+                Log.w(TAG, "Encrypted migration of flectos_push failed; keeping legacy file")
+            }
+            return legacy
+        }
+
+        @SuppressLint("ApplySharedPref")
+        private fun saveSnapshotLocked(
+            context: Context,
+            crypto: KeystoreSecretCrypto,
+            json: JSONObject,
+            commit: Boolean,
+        ): Boolean {
+            return runCatching {
+                val editor = secureOf(context, crypto).edit().putString(PAYLOAD_KEY, json.toString())
+                if (commit) editor.commit() else {
+                    editor.apply()
+                    true
+                }
+            }.onFailure {
+                Log.e(TAG, "Encrypted save of flectos_push failed", it)
+            }.getOrDefault(false)
+        }
 
         fun defaultMode(hasFcm: Boolean = BuildConfig.HAS_FCM): PushMode =
             NotificationDefaultsPolicy.defaultModeFor(hasFcm)
@@ -166,26 +292,32 @@ class PushSettings internal constructor(
             NotificationDefaultsPolicy.parseMode(raw, hasFcm)
 
         /** Lettura sincrona per chi non ha l'iniezione (metodi statici, receiver). */
-        fun modeOf(context: Context): PushMode =
-            parseMode(prefsOf(context).getString(KEY_MODE, null), BuildConfig.HAS_FCM)
+        fun modeOf(
+            context: Context,
+            keystoreCrypto: KeystoreSecretCrypto = KeystoreSecretCrypto(),
+        ): PushMode = synchronized(LOCK) {
+            val raw = runCatching { loadSnapshotLocked(context, keystoreCrypto).optStringOrNull(KEY_MODE) }.getOrNull()
+            parseMode(raw, BuildConfig.HAS_FCM)
+        }
 
         /**
          * Esegue in modo sincrono e atomico la migrazione una tantum verso la modalita'
-         * predefinita del flavor, distinguendo nuove installazioni da upgrade senza
-         * accedere al Keystore.
+         * predefinita del flavor, migrando anche eventuali file legacy in chiaro verso
+         * `flectos_push_enc` (PRIV-11).
          */
         @SuppressLint("ApplySharedPref")
         fun migrateIfNeeded(
             context: Context,
             hasFcm: Boolean = BuildConfig.HAS_FCM,
-        ): NotificationDefaultsPolicy.MigrationDecision {
-            val pushPrefs = prefsOf(context)
-            val currentVersion = pushPrefs.getInt(KEY_MIGRATION_VERSION, 0)
-            val storedRawMode = pushPrefs.getString(KEY_MODE, null)
-            val hasExistingPushPrefs = pushPrefs.contains(KEY_MODE) ||
-                pushPrefs.contains(KEY_CONTENT) ||
-                pushPrefs.contains(KEY_UP_URL) ||
-                pushPrefs.contains(KEY_REG_PUBKEY)
+            keystoreCrypto: KeystoreSecretCrypto = KeystoreSecretCrypto(),
+        ): NotificationDefaultsPolicy.MigrationDecision = synchronized(LOCK) {
+            val snapshot = runCatching { loadSnapshotLocked(context, keystoreCrypto) }.getOrDefault(JSONObject())
+            val currentVersion = snapshot.optInt(KEY_MIGRATION_VERSION, 0)
+            val storedRawMode = snapshot.optStringOrNull(KEY_MODE)
+            val hasExistingPushPrefs = snapshot.has(KEY_MODE) ||
+                snapshot.has(KEY_CONTENT) ||
+                snapshot.has(KEY_UP_URL) ||
+                snapshot.has(KEY_REG_PUBKEY)
             val hasExistingKeys = context
                 .getSharedPreferences(LEGACY_KEYS_PREFS, Context.MODE_PRIVATE)
                 .contains(LEGACY_KEY_PUBLIC)
@@ -206,21 +338,22 @@ class PushSettings internal constructor(
                 hasExistingDatabase = hasExistingDatabase,
             )
             if (decision.shouldRun) {
-                val editor = pushPrefs.edit()
-                    .putString(KEY_MODE, decision.targetMode.name)
-                    .putInt(KEY_MIGRATION_VERSION, NotificationDefaultsPolicy.CURRENT_MIGRATION_VERSION)
-                    .putBoolean(KEY_ONBOARDING_PROMPT_DONE, decision.markOnboardingPromptCompleted)
+                snapshot.put(KEY_MODE, decision.targetMode.name)
+                snapshot.put(KEY_MIGRATION_VERSION, NotificationDefaultsPolicy.CURRENT_MIGRATION_VERSION)
+                snapshot.put(KEY_ONBOARDING_PROMPT_DONE, decision.markOnboardingPromptCompleted)
                 if (decision.resetBatteryBannerDismissed) {
-                    editor.putBoolean(KEY_BATTERY_BANNER_DISMISSED, false)
+                    snapshot.put(KEY_BATTERY_BANNER_DISMISSED, false)
                 }
                 if (decision.cleanupPreviousMode != null) {
-                    editor.putString(KEY_PENDING_MIGRATION_CLEANUP_FROM, decision.cleanupPreviousMode.name)
+                    snapshot.put(KEY_PENDING_MIGRATION_CLEANUP_FROM, decision.cleanupPreviousMode.name)
                 } else {
-                    editor.remove(KEY_PENDING_MIGRATION_CLEANUP_FROM)
+                    snapshot.remove(KEY_PENDING_MIGRATION_CLEANUP_FROM)
                 }
-                editor.commit()
+                if (saveSnapshotLocked(context, keystoreCrypto, snapshot, commit = true)) {
+                    runCatching { context.deleteSharedPreferences(LEGACY_FILE) }
+                }
             }
-            return decision
+            decision
         }
     }
 }

@@ -84,6 +84,9 @@ class LockScreenViewModel @Inject constructor(
             svuotaResiduiLogout(context)
             listOf(
                 "flectos_push",
+                "flectos_push_enc",
+                "flectos_calls_enc",
+                "flectos_settings_enc",
                 "flectos_identity_changes",
                 "flectos_replaceable_sync",
                 "flectos_left_groups",
@@ -92,6 +95,8 @@ class LockScreenViewModel @Inject constructor(
                 runCatching { context.deleteSharedPreferences(name) }
                     .onFailure { Log.e(TAG, "preferenze '$name' non cancellate", it) }
             }
+            com.flectos.data.local.CallSettingsRepository.deleteLegacyDataStoreFiles(context)
+            com.flectos.data.local.RelayRepository.deleteLegacyDataStoreFiles(context)
             // Come il logout (SettingsViewModel): con chi si parla e quando si è
             // letto, chi ha chiamato e quando. Stanno in file di preferenze fuori
             // dai database, quindi cancellare i database non li toccava.
