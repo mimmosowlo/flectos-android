@@ -195,7 +195,7 @@ class KeyManager @Inject constructor(
 
     /** Persiste in modo sincrono una coppia di chiavi generata da [generateEphemeral]. */
     fun saveGeneratedKeyPair(kp: KeyPair) {
-        val privHex = kp.privateKeyHex ?: error("Chiave privata mancante")
+        val privHex = kp.privateKeyHex ?: error("Missing private key")
         prefs.edit()
             .putString(KEY_PRIVATE, privHex)
             .putString(KEY_PUBLIC, kp.publicKeyHex)
