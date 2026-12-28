@@ -51,4 +51,29 @@ class RelayLogStoreTest {
             tmp.delete()
         }
     }
+
+    @Test
+    fun `redactRelayLog copre nuovi prefissi sub e load redige file preesistenti non redatti [PRIV-10]`() {
+        val pub = "c".repeat(64)
+        val (_, msg) = redactRelayLog(
+            "wss://relay.example",
+            "REQ dm-profiles-abcdef0123 backup-ptr-1234abcd nip65-prof-deadbeef01 drive--987654321 drive-42",
+        )
+        assertTrue(msg.contains("dm-profiles-<redacted>"))
+        assertTrue(msg.contains("backup-ptr-<redacted>"))
+        assertTrue(msg.contains("nip65-prof-<redacted>"))
+        assertFalse(msg.contains("987654321"))
+        assertTrue(msg.contains("drive-<redacted>"))
+
+        val tmp = File.createTempFile("relay-log-legacy", ".log")
+        try {
+            tmp.writeText("555\twss://inbox.example/$pub\tREQ dm-profiles-deadbeef0123\n", Charsets.UTF_8)
+            val loaded = RelayLogStore(tmp, cap = 5).load()
+            assertEquals(1, loaded.size)
+            assertEquals("wss://inbox.example/<inbox>", loaded[0].url)
+            assertEquals("REQ dm-profiles-<redacted>", loaded[0].msg)
+        } finally {
+            tmp.delete()
+        }
+    }
 }

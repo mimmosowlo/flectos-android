@@ -67,12 +67,14 @@ object CrashLog {
      *
      * Le righe di stack (`\tat pkg.Classe.metodo(File.kt:42)`) restano intatte.
      */
+    private val EXCEPTION_CLASS_REGEX = Regex("^[A-Za-z_][A-Za-z0-9_.$]*\\.[A-Za-z_][A-Za-z0-9_$]*$")
+
     internal fun redigi(testo: String): String {
         val out = mutableListOf<String>()
         var insideExceptionMessage = false
         for (riga in testo.lineSequence()) {
             val trimmed = riga.trimStart()
-            if (trimmed.startsWith("at ") || (trimmed.startsWith("... ") && trimmed.endsWith(" more"))) {
+            if ((trimmed.startsWith("at ") && trimmed.contains('(')) || (trimmed.startsWith("... ") && trimmed.endsWith(" more"))) {
                 insideExceptionMessage = false
                 out += riga
                 continue
@@ -83,17 +85,17 @@ object CrashLog {
                 trimmed.startsWith("Suppressed: ") -> "Suppressed: "
                 else -> ""
             }
+            if (insideExceptionMessage && linePrefix.isEmpty()) continue
             val rest = trimmed.removePrefix(linePrefix)
             val i = rest.indexOf(": ")
             if (i >= 0) {
                 val cls = rest.substring(0, i)
-                if (cls.contains('.') && !cls.contains(' ')) {
+                if (EXCEPTION_CLASS_REGEX.matches(cls)) {
                     out += "$indent$linePrefix$cls: [messaggio omesso]"
                     insideExceptionMessage = true
                     continue
                 }
             }
-            if (insideExceptionMessage) continue
             out += riga
         }
         return out.joinToString("\n")

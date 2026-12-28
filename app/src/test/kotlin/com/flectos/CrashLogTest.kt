@@ -42,4 +42,25 @@ class CrashLogTest {
         val raw = "thread=main\n\tat com.flectos.App.onCreate(App.kt:10)"
         assertEquals(raw, CrashLog.redigi(raw))
     }
+
+    @Test
+    fun `scarta continuazioni con at testuale o chiave puntata e non scambia URL per classe [PRIV-10]`() {
+        val raw = """
+            java.lang.RuntimeException: failed
+            at 12:30 secret payload
+            foo.bar: leaked continuation
+            	at com.flectos.Net.send(Net.kt:20)
+            https://relay.example/path: detail
+        """.trimIndent()
+
+        val redacted = CrashLog.redigi(raw)
+
+        assertFalse(redacted.contains("secret payload"))
+        assertFalse(redacted.contains("foo.bar"))
+        assertFalse(redacted.contains("leaked continuation"))
+        assertTrue(redacted.contains("java.lang.RuntimeException: [messaggio omesso]"))
+        assertTrue(redacted.contains("\tat com.flectos.Net.send(Net.kt:20)"))
+        assertTrue(redacted.contains("https://relay.example/path: detail"))
+        assertFalse(redacted.contains("https://relay.example/path: [messaggio omesso]"))
+    }
 }
