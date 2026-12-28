@@ -97,22 +97,31 @@ class CacheDecifrataTest {
         val pubA = "aa".repeat(32)
         val pubB = "bb".repeat(32)
         val prefA = "flectos_calls_cleared_${pubA.take(16)}"
+        val prefAEnc = "flectos_calls_cleared_enc_${pubA.take(16)}"
         val prefB = "flectos_calls_cleared_${pubB.take(16)}"
+        val prefBEnc = "flectos_calls_cleared_enc_${pubB.take(16)}"
         context.getSharedPreferences(prefA, Context.MODE_PRIVATE).edit().putBoolean("k", true).commit()
+        context.getSharedPreferences(prefAEnc, Context.MODE_PRIVATE).edit().putString("map", "encA").commit()
         context.getSharedPreferences(prefB, Context.MODE_PRIVATE).edit().putBoolean("k", true).commit()
+        context.getSharedPreferences(prefBEnc, Context.MODE_PRIVATE).edit().putString("map", "encB").commit()
         val prefsDir = File(context.applicationInfo.dataDir, "shared_prefs")
         assertTrue(File(prefsDir, "$prefA.xml").exists())
+        assertTrue(File(prefsDir, "$prefAEnc.xml").exists())
         assertTrue(File(prefsDir, "$prefB.xml").exists())
+        assertTrue(File(prefsDir, "$prefBEnc.xml").exists())
 
         svuotaResiduiLogout(context, onlyPubkeyHex = pubA)
 
         assertFalse("coil3_disk_cache non svuotata", coil3Dir.exists())
         assertFalse("image_cache non svuotata", coil2Dir.exists())
         assertFalse("marker account uscente ancora presente", File(prefsDir, "$prefA.xml").exists())
+        assertFalse("marker cifrato account uscente ancora presente", File(prefsDir, "$prefAEnc.xml").exists())
         assertTrue("marker di un altro account eliminato", File(prefsDir, "$prefB.xml").exists())
+        assertTrue("marker cifrato di un altro account eliminato", File(prefsDir, "$prefBEnc.xml").exists())
 
         svuotaResiduiLogout(context, onlyPubkeyHex = null)
         assertFalse("marker residuo non rimosso con wipe totale", File(prefsDir, "$prefB.xml").exists())
+        assertFalse("marker cifrato residuo non rimosso con wipe totale", File(prefsDir, "$prefBEnc.xml").exists())
     }
 }
 

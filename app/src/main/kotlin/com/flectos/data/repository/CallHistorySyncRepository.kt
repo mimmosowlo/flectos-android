@@ -11,6 +11,7 @@ import com.flectos.data.local.DatabaseHolder
 import com.flectos.data.local.ProfileDao
 import com.flectos.data.local.RelayRepository
 import com.flectos.data.local.SavedContactDao
+import com.flectos.data.local.SecurePreferences
 import com.flectos.data.local.entities.CallRecordEntity
 import com.flectos.data.notifications.AppStateTracker
 import com.flectos.data.notifications.CallNotifier
@@ -19,6 +20,7 @@ import com.flectos.domain.DisplayNameResolver
 import com.flectos.domain.calls.CallHistorySyncPolicy
 import com.flectos.domain.calls.NipAC
 import com.flectos.domain.crypto.KeyManager
+import com.flectos.domain.crypto.KeystoreSecretCrypto
 import com.flectos.domain.crypto.Nip17
 import com.flectos.domain.model.NostrEvent
 import com.google.gson.JsonObject
@@ -65,6 +67,7 @@ class CallHistorySyncRepository @Inject constructor(
     private val profileDao: dagger.Lazy<ProfileDao>,
     private val contactDao: dagger.Lazy<ContactDao>,
     private val appState: AppStateTracker,
+    private val keystoreCrypto: KeystoreSecretCrypto,
     @ApplicationContext private val context: Context,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -116,11 +119,9 @@ class CallHistorySyncRepository @Inject constructor(
 
     private fun subId(publicKey: String): String = "call-history-${publicKey.take(16)}"
 
-    private fun prefs(pubkey: String) =
-        context.getSharedPreferences("flectos_calls_cleared_${pubkey.take(16).lowercase()}", Context.MODE_PRIVATE)
-
-    private fun readClearedMap(pubkey: String): Map<String, Long> {
-        val raw = prefs(pubkey).getString("map", null) ?: return emptyMap()
+    private fun readClearedMap(pubkey: String, migrateLegacy: Boolean = false): Map<String, Long> {
+        val raw = readEncryptedCallsClearedJson(context, keystoreCrypto, pubkey, migrateOnRead = migrateLegacy)
+            ?: return emptyMap()
         val obj = runCatching { JsonParser.parseString(raw).asJsonObject }.getOrNull() ?: return emptyMap()
         val out = mutableMapOf<String, Long>()
         obj.entrySet().forEach { (k, v) ->
@@ -136,7 +137,7 @@ class CallHistorySyncRepository @Inject constructor(
         val obj = JsonObject().apply {
             map.forEach { (peer, ts) -> addProperty(peer.lowercase(), ts) }
         }
-        prefs(pubkey).edit().putString("map", obj.toString()).apply()
+        writeEncryptedCallsClearedJson(context, keystoreCrypto, pubkey, obj.toString())
     }
 
     suspend fun recordLocalCall(record: CallRecordEntity) {
@@ -172,7 +173,7 @@ class CallHistorySyncRepository @Inject constructor(
         val myPub = keyManager.getPublicKeyHex() ?: return@withLock
         if (!databaseHolder.isReady()) return@withLock
         val calls = callHistoryDao.get().getAll()
-        val cleared = readClearedMap(myPub)
+        val cleared = readClearedMap(myPub, migrateLegacy = true)
         // Mai sovrascrivere lo storico remoto con uno snapshot completamente vuoto.
         if (calls.isEmpty() && cleared.isEmpty()) return@withLock
         val payload = CallHistorySyncPolicy.serializePayload(calls, cleared)
@@ -212,7 +213,7 @@ class CallHistorySyncRepository @Inject constructor(
         }
 
         // Merge monotonico dei tombstone `cleared`.
-        val localCleared = readClearedMap(myPub)
+        val localCleared = readClearedMap(myPub, migrateLegacy = true)
         val mergedCleared = localCleared.toMutableMap()
         var clearedChanged = false
         for ((peer, ts) in parsed.cleared) {
@@ -345,4 +346,45 @@ class CallHistorySyncRepository @Inject constructor(
             callNotifier.showMissed(name, peer)
         }
     }
+}
+
+/**
+ * Legge i marker `flectos_calls_cleared` dallo store cifrato `SecurePreferences`,
+ * migrando in modo retrocompatibile eventuali file legacy in chiaro quando
+ * [migrateOnRead] è true (da chiamare su `Dispatchers.IO`, PRIV-11).
+ */
+internal fun readEncryptedCallsClearedJson(
+    context: Context,
+    keystoreCrypto: KeystoreSecretCrypto,
+    pubkey: String,
+    migrateOnRead: Boolean = false,
+): String? {
+    val suffix = pubkey.take(16).lowercase()
+    val secureName = "flectos_calls_cleared_enc_$suffix"
+    val legacyName = "flectos_calls_cleared_$suffix"
+    val secure = SecurePreferences(context, secureName, keystoreCrypto)
+    val existing = secure.getString("map", null)
+    val legacy = context.getSharedPreferences(legacyName, Context.MODE_PRIVATE).getString("map", null)
+    if (existing != null) {
+        if (migrateOnRead && legacy != null) context.deleteSharedPreferences(legacyName)
+        return existing
+    }
+    if (legacy != null && migrateOnRead) {
+        if (secure.edit().putString("map", legacy).commit()) {
+            context.deleteSharedPreferences(legacyName)
+        }
+    }
+    return legacy
+}
+
+/** Scrive i marker `flectos_calls_cleared` esclusivamente nello store cifrato (PRIV-11). */
+internal fun writeEncryptedCallsClearedJson(
+    context: Context,
+    keystoreCrypto: KeystoreSecretCrypto,
+    pubkey: String,
+    json: String,
+) {
+    val suffix = pubkey.take(16).lowercase()
+    val secure = SecurePreferences(context, "flectos_calls_cleared_enc_$suffix", keystoreCrypto)
+    secure.edit().putString("map", json).apply()
 }

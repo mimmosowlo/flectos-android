@@ -95,13 +95,14 @@ fun svuotaResiduiLogout(context: Context, onlyPubkeyHex: String? = null) {
     runCatching { context.filesDir.resolve("relay-diag.log").delete() }
     runCatching {
         val prefsDir = File(context.applicationInfo.dataDir, "shared_prefs")
-        val targetPrefix = onlyPubkeyHex?.takeIf { it.isNotBlank() }?.let {
-            "flectos_calls_cleared_${it.take(16).lowercase()}"
+        val targetPrefixes = onlyPubkeyHex?.takeIf { it.isNotBlank() }?.let {
+            val id = it.take(16).lowercase()
+            setOf("flectos_calls_cleared_$id", "flectos_calls_cleared_enc_$id")
         }
         prefsDir.listFiles { _, name -> name.startsWith("flectos_calls_cleared_") && name.endsWith(".xml") }
             ?.forEach { f ->
                 val prefName = f.name.removeSuffix(".xml")
-                if (targetPrefix == null || prefName == targetPrefix) {
+                if (targetPrefixes == null || prefName in targetPrefixes) {
                     context.deleteSharedPreferences(prefName)
                 }
             }
