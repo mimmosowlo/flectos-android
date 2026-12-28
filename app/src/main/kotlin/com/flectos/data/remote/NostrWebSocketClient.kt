@@ -384,14 +384,41 @@ class NostrRelayConnection(
         // viene comunque eliminata da updateRelays/disconnectAll.
     }
 
+    private fun requiresAuthBeforeSend(): Boolean = authRequiredForReads && isUserRelay(url)
+
+    private fun drainPendingNonReq(socket: WebSocket?): Int {
+        if (socket == null) return 0
+        var sent = 0
+        var queued = pendingMessages.poll()
+        while (queued != null) {
+            // Le REQ accodate prima dell'apertura vanno sempre scartate:
+            // restano in activeSubscriptions e sono gia' state emesse qui
+            // sopra (o rinviate all'AUTH OK). Evita doppie REQ iniziali.
+            val isReq = queued.startsWith("[\"REQ\"")
+            if (!isReq) {
+                socket.send(queued)
+                sent++
+            }
+            queued = pendingMessages.poll()
+        }
+        return sent
+    }
+
     fun send(message: String) {
-        if (isConnected) { ws?.send(message); return }
-        // Tetto alla coda di un relay irraggiungibile (audit 2026-12-05,
-        // A-SEC-10): prima cresceva senza limite finché il relay restava giù.
-        // Si perdono i più vecchi; i messaggi veri hanno comunque la loro coda
-        // di uscita persistente, che li ripubblica.
-        while (pendingMessages.size >= MAX_PENDING_MESSAGES) pendingMessages.pollFirst()
-        pendingMessages.addLast(message)
+        val readySocket = synchronized(this) {
+            if (isConnected && (!requiresAuthBeforeSend() || authenticated)) {
+                ws
+            } else {
+                // Tetto alla coda di un relay irraggiungibile (audit 2026-12-05,
+                // A-SEC-10): prima cresceva senza limite finché il relay restava giù.
+                // Si perdono i più vecchi; i messaggi veri hanno comunque la loro coda
+                // di uscita persistente, che li ripubblica.
+                while (pendingMessages.size >= MAX_PENDING_MESSAGES) pendingMessages.pollFirst()
+                pendingMessages.addLast(message)
+                null
+            }
+        }
+        readySocket?.send(message)
     }
 
     @Synchronized
@@ -488,16 +515,7 @@ class NostrRelayConnection(
                         webSocket.send(gson.toJson(listOf("REQ", subId, filter)))
                     }
                     if (subs.isNotEmpty()) subsEmitted = true
-                }
-
-                var queued = pendingMessages.poll()
-                while (queued != null) {
-                    // Le REQ accodate prima dell'apertura vanno sempre scartate:
-                    // restano in activeSubscriptions e sono gia' state emesse qui
-                    // sopra (o rinviate all'AUTH OK). Evita doppie REQ iniziali.
-                    val isReq = queued.startsWith("[\"REQ\"")
-                    if (!isReq) webSocket.send(queued)
-                    queued = pendingMessages.poll()
+                    drainPendingNonReq(webSocket)
                 }
             }
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -756,9 +774,14 @@ class NostrRelayConnection(
         if (eventId in pendingAuthEventIds) {
             pendingAuthEventIds.remove(eventId)
             if (success) {
-                authenticated = true
-                consecutiveFailures = 0
+                val socket = synchronized(this@NostrRelayConnection) {
+                    if (!isConnected || intentionallyClosed) return
+                    authenticated = true
+                    consecutiveFailures = 0
+                    ws
+                }
                 val n = emitSubscriptions()
+                val flushed = drainPendingNonReq(socket)
                 if (n > 0) {
                     Log.d(TAG, "[$url] Re-subscribing $n subscription(s) post-AUTH")
                     onLog("AUTH OK → $n subscription ri-emesse")
@@ -766,6 +789,7 @@ class NostrRelayConnection(
                     Log.w(TAG, "[$url] AUTH OK ma activeSubscriptions è vuoto — sub non ancora registrata?")
                     onLog("AUTH OK ma nessuna subscription da ri-emettere")
                 }
+                if (flushed > 0) onLog("AUTH OK queued=$flushed")
             } else {
                 Log.w(TAG, "[$url] AUTH rifiutato dal relay: $message")
                 onLog("AUTH RIFIUTATA: ${message.take(80)}")
