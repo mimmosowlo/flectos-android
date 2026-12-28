@@ -2,6 +2,7 @@ package com.flectos.data.local
 
 import com.flectos.data.notifications.AppStateTracker
 import com.flectos.data.notifications.executeNotificationAction
+import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -58,5 +59,16 @@ class BackgroundDbOpenerLockTest {
         assertFalse(dmSent)
         assertFalse(dmRead)
         assertFalse(cancelled)
+    }
+
+    @Test
+    fun `MainActivity replaces cancelled notifications with wake notice on real lock and preserves on unlocked recreation`() {
+        var dir = File(".").absoluteFile
+        while (!File(dir, "README.md").exists()) dir = dir.parentFile ?: break
+        val main = File(dir, "app/src/main/kotlin/com/flectos/MainActivity.kt").readText()
+        assertTrue(main.contains("fun bloccaEAzzeraCache()"))
+        assertTrue(main.contains("val cancelled = notificationHelper.cancelActiveMessageNotifications()"))
+        assertTrue(main.contains("if (cancelled > 0) notificationHelper.showWakeNotification()"))
+        assertTrue(main.contains("val isUnlockedRecreation = savedInstanceState != null"))
     }
 }

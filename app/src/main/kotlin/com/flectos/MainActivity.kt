@@ -126,9 +126,16 @@ class MainActivity : AppCompatActivity() {
      * e un file che sparisce un istante dopo non è un rischio.
      */
     private fun bloccaEAzzeraCache() {
+        bloccaEAzzeraCache(preserveNotifications = false)
+    }
+
+    private fun bloccaEAzzeraCache(preserveNotifications: Boolean) {
         _isLocked.value = true
         appState.isAppLocked = true
-        notificationHelper.cancelActiveMessageNotifications()
+        if (!preserveNotifications) {
+            val cancelled = notificationHelper.cancelActiveMessageNotifications()
+            if (cancelled > 0) notificationHelper.showWakeNotification()
+        }
         lifecycleScope.launch(Dispatchers.IO) { svuotaCacheDecifrata(applicationContext) }
     }
 
@@ -474,7 +481,10 @@ class MainActivity : AppCompatActivity() {
                     // all'utente un'azione esplicita e distruttiva — che è l'unico posto
                     // in cui una scelta del genere può stare.
                     if (biometricEnabled && hasEncryptedPass) {
-                        bloccaEAzzeraCache()
+                        val isUnlockedRecreation = savedInstanceState != null &&
+                            databaseHolder.isReady() &&
+                            !appState.isAppLocked
+                        bloccaEAzzeraCache(preserveNotifications = isUnlockedRecreation)
                     } else {
                         if (biometricEnabled) {
                             // Setup davvero incompleto: la biometrica risulta attiva ma la

@@ -399,16 +399,23 @@ class NotificationHelper internal constructor(
         conversationHistory.clear()
     }
 
-    /** Cancella solo le notifiche messaggio attive e il riepilogo, preservando servizio e chiamate. */
-    fun cancelActiveMessageNotifications() {
+    /**
+     * Cancella solo le notifiche messaggio attive e il riepilogo, preservando servizio e chiamate.
+     * Ritorna il numero di notifiche messaggio reali (escluso il riepilogo) rimosse.
+     */
+    fun cancelActiveMessageNotifications(): Int {
         conversationHistory.clear()
         val messageNotifs = runCatching {
             manager.activeNotifications.filter {
                 it.notification.group == GROUP_KEY_MESSAGES
             }
         }.getOrNull() ?: emptyList()
+        val realCount = messageNotifs.count {
+            (it.notification.flags and Notification.FLAG_GROUP_SUMMARY) == 0
+        }
         messageNotifs.forEach { manager.cancel(it.tag, it.id) }
         manager.cancel(SUMMARY_NOTIFICATION_ID)
+        return realCount
     }
 
     /** Svuota la cronologia in memoria e cancella tutte le notifiche attive. */
