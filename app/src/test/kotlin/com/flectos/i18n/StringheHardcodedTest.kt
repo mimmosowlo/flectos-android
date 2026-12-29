@@ -1240,7 +1240,7 @@ class EtichetteAppuntiTest {
         "com/flectos/ui/nip05/Nip05Screen.kt" to setOf("invoice"),
         "com/flectos/ui/settings/PurchaseUi.kt" to setOf("bolt11"),
         "com/flectos/ui/auth/LoginScreen.kt" to setOf("nostrconnect", "nsec"),
-        "com/flectos/ui/settings/SettingsScreen.kt" to setOf("npub", "inbox"),
+        "com/flectos/ui/settings/SettingsCategoryScreens.kt" to setOf("npub", "inbox"),
         // Il nome del prodotto: non si traduce, come «Nostr» e «Blossom».
         "com/flectos/ui/chat/ChatScreen.kt" to setOf("flectos"),
         "com/flectos/ui/chat/GroupChatScreen.kt" to setOf("flectos"),

@@ -11,7 +11,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -31,7 +32,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
@@ -46,17 +49,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.flectos.R
 import com.flectos.util.ErroreUi
-import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.roundToInt
 
 @Composable
 internal fun ReactionRow(emojis: List<String>) {
@@ -205,47 +210,133 @@ internal fun ChatBubbleGestureRow(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val threshold = remember(density) { with(density) { 80.dp.toPx() } }
-    var offset by remember { mutableFloatStateOf(0f) }
-    val animation = remember { Animatable(0f) }
-    var snapping by remember { mutableStateOf(false) }
-    var fired by remember { mutableStateOf(false) }
-    val visual = if (snapping) animation.value else offset
-    fun snapBack() {
-        scope.launch {
-            snapping = true
-            animation.snapTo(offset)
-            animation.animateTo(0f, tween(220, easing = FastOutSlowInEasing))
-            offset = 0f; snapping = false
+    val offsetX = remember { Animatable(0f) }
+    val currentOnReply by rememberUpdatedState(onReply)
+    val interactionSource = remember { MutableInteractionSource() }
+    var snapJob by remember { mutableStateOf<Job?>(null) }
+
+    LaunchedEffect(swipeEnabled) {
+        if (!swipeEnabled) {
+            snapJob?.cancel()
+            if (offsetX.value != 0f) offsetX.snapTo(0f)
         }
     }
-    val background by animateColorAsState(when {
-        isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-        isHighlighted -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)
-        else -> Color.Transparent
-    }, tween(400), label = "bubble_bg")
-    Box(Modifier.fillMaxWidth()) {
-        Icon(Icons.AutoMirrored.Filled.Reply, null, Modifier.align(Alignment.CenterStart)
-            .padding(start = 12.dp).size(24.dp).alpha((visual / threshold).coerceIn(0f, 1f)),
-            tint = MaterialTheme.colorScheme.primary)
-        Row(Modifier.fillMaxWidth().offset { IntOffset(visual.roundToInt(), 0) }.background(background)
-            .pointerInput(swipeEnabled) {
+    DisposableEffect(Unit) {
+        onDispose { snapJob?.cancel() }
+    }
+
+    val background by animateColorAsState(
+        targetValue = when {
+            isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+            isHighlighted -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)
+            else -> Color.Transparent
+        },
+        animationSpec = tween(180),
+        label = "bubble_bg",
+    )
+
+    // Gesture listener stays on the stationary outer Box while only the inner Row
+    // translates via graphicsLayer, avoiding coordinate feedback loops and relayout.
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .pointerInput(swipeEnabled, threshold) {
                 if (!swipeEnabled) return@pointerInput
-                detectHorizontalDragGestures(
-                    onDragStart = { fired = false; snapping = false },
-                    onDragEnd = { if (!fired) snapBack() },
-                    onDragCancel = { snapBack() },
-                ) { change, delta ->
-                    change.consume()
-                    offset = (offset + delta).coerceIn(0f, threshold * 1.3f)
-                    if (!fired && offset >= threshold) {
-                        fired = true
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onReply(); snapBack()
+                while (currentCoroutineContext().isActive) {
+                    var completedReply = false
+                    var engaged = false
+                    try {
+                        awaitPointerEventScope {
+                            val down = awaitFirstDown(
+                                requireUnconsumed = false,
+                                pass = PointerEventPass.Main,
+                            )
+                            val pointerId = down.id
+                            val touchSlop = viewConfiguration.touchSlop
+                            var lock = SwipeReplyPolicy.DragLock.UNDECIDED
+                            var armed = false
+                            var released = false
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                                if (!change.pressed) {
+                                    if (lock == SwipeReplyPolicy.DragLock.HORIZONTAL_REPLY) {
+                                        change.consume()
+                                        released = true
+                                    }
+                                    break
+                                }
+                                val totalDx = change.position.x - down.position.x
+                                val totalDy = change.position.y - down.position.y
+                                if (lock == SwipeReplyPolicy.DragLock.UNDECIDED) {
+                                    lock = SwipeReplyPolicy.decideLock(totalDx, totalDy, touchSlop)
+                                    if (lock == SwipeReplyPolicy.DragLock.REJECTED) break
+                                    if (lock == SwipeReplyPolicy.DragLock.HORIZONTAL_REPLY) {
+                                        engaged = true
+                                        snapJob?.cancel()
+                                    }
+                                }
+                                if (lock == SwipeReplyPolicy.DragLock.HORIZONTAL_REPLY) {
+                                    change.consume()
+                                    val visual = SwipeReplyPolicy.computeVisualOffset(totalDx, touchSlop, threshold)
+                                    snapJob?.cancel()
+                                    snapJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                        offsetX.snapTo(visual)
+                                    }
+                                    val nextArmed = SwipeReplyPolicy.isPastTriggerThreshold(visual, threshold, armed)
+                                    if (nextArmed && !armed) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    }
+                                    armed = nextArmed
+                                }
+                            }
+                            completedReply = engaged && released && armed
+                        }
+                        if (completedReply) {
+                            currentOnReply()
+                        }
+                        if (engaged) {
+                            snapJob?.cancel()
+                            snapJob = scope.launch {
+                                offsetX.animateTo(0f, tween(200, easing = FastOutSlowInEasing))
+                            }
+                        }
+                    } finally {
+                        if (engaged && !currentCoroutineContext().isActive) {
+                            withContext(NonCancellable) {
+                                snapJob?.cancel()
+                                if (offsetX.value != 0f) offsetX.snapTo(0f)
+                            }
+                        }
                     }
                 }
-            }.combinedClickable(onClick = onClick, onLongClick = onLongClick, onDoubleClick = onDoubleClick),
+            },
+    ) {
+        Icon(
+            Icons.AutoMirrored.Filled.Reply,
+            contentDescription = null,
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = 12.dp)
+                .size(24.dp)
+                .alpha((offsetX.value / threshold).coerceIn(0f, 1f)),
+            tint = MaterialTheme.colorScheme.primary,
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer { translationX = offsetX.value }
+                .background(background)
+                .combinedClickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick,
+                    onLongClick = onLongClick,
+                    onDoubleClick = onDoubleClick,
+                ),
             horizontalArrangement = if (isOwn) Arrangement.End else Arrangement.Start,
-            content = content)
+            content = content,
+        )
     }
 }
 

@@ -148,6 +148,59 @@ class ImageCompressorTest {
     }
 
     @Test
+    fun `exifTransform maps all 8 EXIF orientations including flips`() {
+        assertTrue(ImageCompressor.exifTransform(ExifInterface.ORIENTATION_NORMAL).isIdentity)
+        assertTrue(ImageCompressor.exifTransform(ExifInterface.ORIENTATION_UNDEFINED).isIdentity)
+        assertEquals(
+            ImageCompressor.ExifTransform(rotationDegrees = 0, flipHorizontal = true),
+            ImageCompressor.exifTransform(ExifInterface.ORIENTATION_FLIP_HORIZONTAL),
+        )
+        assertEquals(
+            ImageCompressor.ExifTransform(rotationDegrees = 180),
+            ImageCompressor.exifTransform(ExifInterface.ORIENTATION_ROTATE_180),
+        )
+        assertEquals(
+            ImageCompressor.ExifTransform(rotationDegrees = 0, flipVertical = true),
+            ImageCompressor.exifTransform(ExifInterface.ORIENTATION_FLIP_VERTICAL),
+        )
+        assertEquals(
+            ImageCompressor.ExifTransform(rotationDegrees = 90, flipHorizontal = true),
+            ImageCompressor.exifTransform(ExifInterface.ORIENTATION_TRANSPOSE),
+        )
+        assertEquals(
+            ImageCompressor.ExifTransform(rotationDegrees = 90),
+            ImageCompressor.exifTransform(ExifInterface.ORIENTATION_ROTATE_90),
+        )
+        assertEquals(
+            ImageCompressor.ExifTransform(rotationDegrees = 270, flipHorizontal = true),
+            ImageCompressor.exifTransform(ExifInterface.ORIENTATION_TRANSVERSE),
+        )
+        assertEquals(
+            ImageCompressor.ExifTransform(rotationDegrees = 270),
+            ImageCompressor.exifTransform(ExifInterface.ORIENTATION_ROTATE_270),
+        )
+    }
+
+    @Test
+    fun `normalizeCameraJpegOrientation avoids double-rotation when EXIF orientation is already present`() {
+        val noRotation = buildTestJpeg(1, littleEndian = true)
+        assertFalse(ImageCompressor.shouldNormalizeCameraOrientation(noRotation, 0))
+        assertFalse(ImageCompressor.shouldNormalizeCameraOrientation(noRotation, 360))
+        assertSameOrEqual(noRotation, ImageCompressor.normalizeCameraJpegOrientation(noRotation, 0))
+
+        val withExif90 = buildTestJpeg(6, littleEndian = true)
+        assertFalse(ImageCompressor.shouldNormalizeCameraOrientation(withExif90, 90))
+        assertArrayEquals(withExif90, ImageCompressor.normalizeCameraJpegOrientation(withExif90, 90))
+
+        assertTrue(ImageCompressor.shouldNormalizeCameraOrientation(noRotation, 90))
+        assertTrue(ImageCompressor.shouldNormalizeCameraOrientation(noRotation, 270))
+    }
+
+    private fun assertSameOrEqual(expected: ByteArray, actual: ByteArray) {
+        assertArrayEquals(expected, actual)
+    }
+
+    @Test
     fun `ImageMetadataStripper reads orientation in LE and BE TIFF headers`() {
         assertEquals(1, ImageMetadataStripper.readJpegExifOrientation(buildTestJpeg(1, littleEndian = true)))
         assertEquals(6, ImageMetadataStripper.readJpegExifOrientation(buildTestJpeg(6, littleEndian = true)))

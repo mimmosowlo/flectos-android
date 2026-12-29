@@ -17,18 +17,73 @@ import com.flectos.R
 import com.flectos.util.ErroreUi
 
 @Composable
-internal fun ChatErrorBanner(error: ErroreUi?, onDismiss: () -> Unit) {
+internal fun ChatErrorBanner(
+    error: ErroreUi?,
+    onDismiss: () -> Unit,
+    actionLabelRes: Int? = null,
+    onAction: (() -> Unit)? = null,
+) {
     if (error == null) return
+    val hasAction = actionLabelRes != null && onAction != null
     Surface(color = MaterialTheme.colorScheme.errorContainer) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-            Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Icon(Icons.Default.Warning, contentDescription = null,
-                tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(error.messaggio, error.dettaglio.orEmpty()),
-                color = MaterialTheme.colorScheme.onErrorContainer,
-                style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_ok)) }
+        if (hasAction) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Default.Warning,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        stringResource(error.messaggio, error.dettaglio.orEmpty()),
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = onAction) {
+                        Text(stringResource(actionLabelRes))
+                    }
+                    TextButton(onClick = onDismiss) {
+                        Text(stringResource(R.string.common_ok))
+                    }
+                }
+            }
+        } else {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                Arrangement.SpaceBetween,
+                Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Default.Warning,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    stringResource(error.messaggio, error.dettaglio.orEmpty()),
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_ok)) }
+            }
         }
     }
 }

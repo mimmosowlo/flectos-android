@@ -456,6 +456,9 @@ class ChatViewModel @Inject constructor(
     private val _uploadError = MutableStateFlow<ErroreUi?>(null)
     val uploadError: StateFlow<ErroreUi?> = _uploadError
 
+    private val _uploadOfferUpgrade = MutableStateFlow(false)
+    val uploadOfferUpgrade: StateFlow<Boolean> = _uploadOfferUpgrade
+
     fun sendMedia(
         bytes: ByteArray,
         mimeType: String,
@@ -470,7 +473,8 @@ class ChatViewModel @Inject constructor(
         }
         historyController.latest()
         viewModelScope.launch {
-            _uploading.value = true; _uploadProgress.value = 0; _uploadError.value = null
+            _uploading.value = true; _uploadProgress.value = 0
+            _uploadError.value = null; _uploadOfferUpgrade.value = false
             try {
                 // Media E2EE: cifra il file, carica SOLO il ciphertext su Blossom
                 // (i server NIP-96 rifiutano l'octet-stream); chiave/nonce/hash
@@ -508,26 +512,9 @@ class ChatViewModel @Inject constructor(
                 // cercare un problema di rete che non c'e'. Se non c'e' dettaglio,
                 // la frase resta intera (e tradotta) invece di finire con i due punti
                 // sospesi nel vuoto.
-                _uploadError.value = when {
-                    e is com.flectos.data.remote.BlossomUploadException && e.status == 413 ->
-                        ErroreUi(R.string.chat_attachment_too_large)
-                    e is com.flectos.data.remote.BlossomUploadException && e.status == 402 ->
-                        ErroreUi(R.string.chat_upload_out_of_space)
-                    e is com.flectos.data.remote.BlossomUploadException && e.status == 429 ->
-                        ErroreUi(R.string.api_blossom_upload_rate_limited)
-                    e is com.flectos.data.remote.BlossomUploadException && e.status == 507 ->
-                        ErroreUi(R.string.api_blossom_free_tier_full)
-                    e is com.flectos.data.remote.BlossomUploadException && e.status == null ->
-                        ErroreUi(R.string.chat_upload_offline)
-                    else -> {
-                        val dettaglio = e.message?.take(140)?.takeIf { it.isNotBlank() }
-                        if (dettaglio != null) {
-                            ErroreUi(R.string.chat_upload_failed, dettaglio)
-                        } else {
-                            ErroreUi(R.string.chat_upload_failed_unknown)
-                        }
-                    }
-                }
+                val mapped = BlossomUploadErrorMapper.mapUploadException(e)
+                _uploadError.value = mapped.error
+                _uploadOfferUpgrade.value = mapped.offerStorageUpgrade
             } finally {
                 _uploading.value = false
                 _uploadProgress.value = null
@@ -535,8 +522,15 @@ class ChatViewModel @Inject constructor(
         }
     }
 
-    fun clearUploadError() { _uploadError.value = null }
-    fun reportAttachmentError(error: ErroreUi) { _uploadError.value = error }
+    fun clearUploadError() {
+        _uploadError.value = null
+        _uploadOfferUpgrade.value = false
+    }
+
+    fun reportAttachmentError(error: ErroreUi) {
+        _uploadOfferUpgrade.value = false
+        _uploadError.value = error
+    }
 
     // ── Dettagli di consegna ────────────────────────────────────────────────────
     val deliveryTraces = deliveryTrace.traces

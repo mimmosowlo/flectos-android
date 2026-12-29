@@ -93,4 +93,32 @@ class PrivacyPostureTest {
         ).map { it.id }
         assertFalse(protectedForceRelay.contains("chiamate-ip"))
     }
+
+    @Test
+    fun `every exposure maps to its canonical settings category`() {
+        val all = PrivacyPosture.list(
+            PrivacyPosture.Input(
+                showExternalAvatars = true,
+                showConversationPreview = true,
+                relayDiscovery = true,
+                uploadServer = "https://other.example/upload",
+                ownHost = "flectos.com",
+                notificationsEnabled = true,
+                notificationShowsText = true,
+                callsEnabled = true,
+                callsAllowFrom = CallsAllowFrom.EVERYONE,
+                callsForceRelay = false,
+                callsRelayStrangers = false,
+                callsRelayAvailable = false,
+            ),
+        )
+        val byId = all.associate { it.id to it.category }
+        assertEquals(PrivacyPosture.SettingsCategory.PRIVACY, byId["avatar-esterni"])
+        assertEquals(PrivacyPosture.SettingsCategory.PRIVACY, byId["relay-discovery"])
+        assertEquals(PrivacyPosture.SettingsCategory.PRIVACY, byId["anteprima-elenco"])
+        assertEquals(PrivacyPosture.SettingsCategory.NETWORK, byId["notifica-testo"])
+        assertEquals(PrivacyPosture.SettingsCategory.STORAGE, byId["media-terzi"])
+        assertEquals(PrivacyPosture.SettingsCategory.CALLS, byId["chiamate-chiunque"])
+        assertEquals(PrivacyPosture.SettingsCategory.CALLS, byId["chiamate-ip"])
+    }
 }

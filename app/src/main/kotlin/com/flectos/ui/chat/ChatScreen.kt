@@ -79,7 +79,6 @@ import com.flectos.ui.conversations.NicknameDialog
 import com.flectos.ui.conversations.ProfileAvatar
 import com.flectos.ui.conversations.SavedMessagesAvatar
 import com.flectos.ui.navigation.IncomingShare
-import com.flectos.util.AttachmentTooLargeException
 import com.flectos.ui.profile.ProfileDialog
 import com.flectos.domain.chat.MultiSelectPolicy
 import com.flectos.domain.crypto.NpubUtils
@@ -104,11 +103,14 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     val uploading by viewModel.uploading.collectAsState()
     val uploadProgress by viewModel.uploadProgress.collectAsState()
     val uploadError by viewModel.uploadError.collectAsState()
+    val uploadOfferUpgrade by viewModel.uploadOfferUpgrade.collectAsState()
     val nickname by viewModel.contactNickname.collectAsState()
     val contactProfile by viewModel.contactProfile.collectAsState()
     val showExternalAvatars by viewModel.showExternalAvatars.collectAsState()
     val compressPhotos by viewModel.compressPhotos.collectAsState()
     var pendingAttachment by remember { mutableStateOf<SelectedAttachment?>(null) }
+    var readingAttachment by remember { mutableStateOf(false) }
+    var showBlossomPlanModal by remember { mutableStateOf(false) }
     var showMediaGallery by remember { mutableStateOf(false) }
     var showInChatSearch by remember { mutableStateOf(false) }
     var inChatSearchQuery by remember { mutableStateOf("") }
@@ -212,33 +214,30 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
             }
         }
     }
-    LaunchedEffect(pendingShareQueue, pendingAttachment, uploading) {
-        if (pendingAttachment != null || uploading || pendingShareQueue.isEmpty()) return@LaunchedEffect
-        val next = pendingShareQueue.first()
-        pendingShareQueue = pendingShareQueue.drop(1)
-        pendingShareIndex += 1
-        try {
-            val selected = readAttachmentFromUri(
-                resolver = context.contentResolver,
-                uri = next.uri,
-                fallbackMime = next.mimeType,
-                fallbackName = next.displayName,
-            )
+    AttachmentQueueProcessorEffect(
+        queue = pendingShareQueue,
+        pendingAttachment = pendingAttachment,
+        paused = uploading || uploadError != null,
+        resolver = context.contentResolver,
+        onReadingChange = { readingAttachment = it },
+        onAttachmentReady = { selected ->
+            pendingShareIndex += 1
             pendingAttachment = selected
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (_: AttachmentTooLargeException) {
-            viewModel.reportAttachmentError(ErroreUi(R.string.chat_attachment_too_large))
-            if (pendingShareQueue.isEmpty()) {
+        },
+        onQueueUpdate = { nextQueue ->
+            pendingShareQueue = nextQueue
+            if (nextQueue.isEmpty() && pendingAttachment == null) {
                 pendingShareTotal = 0
                 pendingShareIndex = 0
             }
-        } catch (_: Exception) {
-            viewModel.reportAttachmentError(ErroreUi(R.string.chat_attachment_read_failed))
-            if (pendingShareQueue.isEmpty()) {
-                pendingShareTotal = 0
-                pendingShareIndex = 0
-            }
+        },
+        onError = viewModel::reportAttachmentError,
+    )
+    LaunchedEffect(uploadError) {
+        if (uploadError != null) {
+            pendingShareQueue = emptyList()
+            pendingShareTotal = 0
+            pendingShareIndex = 0
         }
     }
 
@@ -646,7 +645,14 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                         }
                     }
                 }
-                ChatErrorBanner(uploadError, viewModel::clearUploadError)
+                ChatErrorBanner(
+                    error = uploadError,
+                    onDismiss = viewModel::clearUploadError,
+                    actionLabelRes = if (uploadOfferUpgrade) R.string.settings_storage_expand else null,
+                    onAction = if (uploadOfferUpgrade) {
+                        { showBlossomPlanModal = true }
+                    } else null,
+                )
                 if (isMessageRequest && !selectionActive) {
                     MessageRequestBanner(
                         onAccept = viewModel::acceptMessageRequest,
@@ -667,6 +673,7 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                         viewModel.sendMedia(bytes, mimeType, fileName)
                     },
                     onPickAttachments = { uris ->
+                        viewModel.clearUploadError()
                         val wasIdle = pendingAttachment == null && pendingShareQueue.isEmpty()
                         val items = uris.map { uri ->
                             IncomingShare.SharedFile(uri = uri, mimeType = "application/octet-stream", displayName = "upload")
@@ -675,6 +682,14 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                         pendingShareTotal = if (wasIdle) items.size else pendingShareTotal + items.size
                         if (wasIdle) pendingShareIndex = 0
                     },
+                    onPhotoCaptured = { bytes ->
+                        viewModel.clearUploadError()
+                        pendingAttachment = SelectedAttachment(
+                            bytes = bytes,
+                            mime = "image/jpeg",
+                            name = "photo-${System.currentTimeMillis()}.jpg",
+                        )
+                    },
                     onAttachmentError = viewModel::reportAttachmentError,
                     onSendLocation = { content ->
                         // La posizione è un normale messaggio DM (content = geo: URI):
@@ -682,8 +697,8 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                         viewModel.sendMessage(content)
                     },
                     sending = sending,
-                    uploading = uploading,
-                    enabled = !sending && !uploading && !selectionActive,
+                    uploading = uploading || readingAttachment,
+                    enabled = !sending && !uploading && !readingAttachment && !selectionActive,
                     // Si continua a poter scrivere mentre il messaggio precedente
                     // parte: si blocca solo in modalità selezione, dove la barra
                     // d'input non è il soggetto dell'interazione.
@@ -788,7 +803,6 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                                     }
                                 } else null,
                                 onReply = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     viewModel.setReplyTo(msg)
                                 },
                                 onDecryptMedia = { viewModel.decryptMediaBytes(it) },
@@ -941,6 +955,16 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                     pendingShareIndex = 0
                 }
                 viewModel.sendMedia(att.bytes, att.mime, att.name, compressOverride = compress, stripMetadata = stripMetadata)
+            },
+        )
+    }
+
+    if (showBlossomPlanModal) {
+        com.flectos.ui.settings.BlossomPlanModal(
+            onDismiss = { showBlossomPlanModal = false },
+            onActivated = {
+                showBlossomPlanModal = false
+                viewModel.clearUploadError()
             },
         )
     }
@@ -1282,14 +1306,23 @@ private fun MessageBubble(
                         if (Geohash.parseGeoUri(message.content) != null) {
                             LocationCard(message.content, isOwn, textColor)
                         } else {
-                            // Solo il testo è selezionabile: media, controlli e la bolla
-                            // stessa restano fuori, per non degradare scroll e long-press.
-                            SelectionContainer {
+                            // Solo il testo è selezionabile fuori dalla modalità selezione:
+                            // media, controlli e la bolla stessa restano fuori, per non
+                            // degradare scroll, long-press e multi-selezione.
+                            if (selectionMode) {
                                 Text(
                                     text = highlightSearchQuery(annotated, highlightQuery, isOwn),
                                     color = textColor,
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
+                            } else {
+                                SelectionContainer {
+                                    Text(
+                                        text = highlightSearchQuery(annotated, highlightQuery, isOwn),
+                                        color = textColor,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                }
                             }
                         }
                     }
@@ -1388,6 +1421,7 @@ private fun MessageInputBar(
     onSend: () -> Unit,
     onSendMedia: (bytes: ByteArray, mimeType: String, fileName: String) -> Unit,
     onPickAttachments: (List<Uri>) -> Unit,
+    onPhotoCaptured: (ByteArray) -> Unit,
     onAttachmentError: (ErroreUi) -> Unit,
     onSendLocation: (String) -> Unit = {},
     sending: Boolean,
@@ -1406,137 +1440,39 @@ private fun MessageInputBar(
     replyToSenderLabel: String? = null,
     onCancelReply: () -> Unit = {}
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val focusRequester = remember { FocusRequester() }
-    val keyboardController = LocalSoftwareKeyboardController.current
-
-    val openAttachmentPicker = rememberMultiAttachmentPicker(onPickAttachments)
-
-    var isRecording by remember { mutableStateOf(false) }
-
-    var showLocationSheet by remember { mutableStateOf(false) }
-    val locationPermLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { grants -> if (grants.values.any { it }) showLocationSheet = true }
-
-    if (showLocationSheet) {
-        LocationShareSheet(
-            onDismiss = { showLocationSheet = false },
-            onConfirm = onSendLocation
+    ChatComposerBar(
+        isTextBlank = text.isBlank(),
+        enabled = enabled,
+        busy = sending || uploading,
+        onSend = onSend,
+        onSendMedia = onSendMedia,
+        onPickAttachments = onPickAttachments,
+        onPhotoCaptured = onPhotoCaptured,
+        onAttachmentError = onAttachmentError,
+        onSendLocation = onSendLocation,
+        replyTo = replyTo,
+        replyToSenderLabel = replyToSenderLabel,
+        onCancelReply = onCancelReply,
+    ) { focusRequester ->
+        ChatComposerField(
+            value = text,
+            // Nessun cap di lunghezza (parità col web): un paste lungo non va
+            // scartato. Il limite reale è NIP-44 (65535 byte) lato invio, non
+            // qui sull'input.
+            onValueChange = { onTextChange(it) },
+            modifier = Modifier.weight(1f).focusRequester(focusRequester),
+            enabled = typingEnabled,
+            // Pill "filled" senza bordo: sfondo surfaceVariant, look di brand.
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = Color.Transparent,
+                unfocusedBorderColor = Color.Transparent,
+                disabledBorderColor = Color.Transparent,
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+            ),
         )
     }
-
-    Column {
-        if (replyTo != null && replyToSenderLabel != null) {
-            ReplyPreviewBanner(
-                senderLabel = replyToSenderLabel,
-                previewText = replyTo.content.ifBlank { replyTo.mediaName ?: replyTo.mediaUrl ?: "" },
-                onDismiss = onCancelReply
-            )
-        }
-        Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .imePadding()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = if (isRecording) Arrangement.End else Arrangement.Start,
-        ) {
-            if (!isRecording) {
-            IconButton(
-                onClick = openAttachmentPicker,
-                enabled = enabled,
-                modifier = Modifier.size(40.dp)
-            ) {
-                Icon(Icons.Default.AttachFile, stringResource(R.string.chat_attach_file),
-                    tint = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
-                           else MaterialTheme.colorScheme.outline)
-            }
-            val locationLabel = stringResource(R.string.location_share)
-            IconButton(
-                onClick = {
-                    if (LocationProvider.hasPermission(context)) showLocationSheet = true
-                    else locationPermLauncher.launch(arrayOf(
-                        Manifest.permission.ACCESS_FINE_LOCATION,
-                        Manifest.permission.ACCESS_COARSE_LOCATION
-                    ))
-                },
-                enabled = enabled,
-                modifier = Modifier
-                    .size(40.dp)
-                    .semantics { contentDescription = locationLabel }
-            ) {
-                Text("📍", modifier = Modifier.clearAndSetSemantics {})
-            }
-            ChatComposerField(
-                value = text,
-                // Nessun cap di lunghezza (parità col web): un paste lungo non va
-                // scartato. Il limite reale è NIP-44 (65535 byte) lato invio, non
-                // qui sull'input.
-                onValueChange = { onTextChange(it) },
-                modifier = Modifier.weight(1f).focusRequester(focusRequester), enabled = typingEnabled,
-                // Pill "filled" senza bordo: sfondo surfaceVariant, look di brand.
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = Color.Transparent,
-                    unfocusedBorderColor = Color.Transparent,
-                    disabledBorderColor = Color.Transparent,
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                ),
-            )
-            Spacer(Modifier.width(4.dp))
-            }
-            VoiceRecorderButton(
-                enabled = enabled,
-                onFailure = onAttachmentError,
-                onRecordingChange = { isRecording = it },
-                onRecordingComplete = { bytes, mimeType, fileName ->
-                    onSendMedia(bytes, mimeType, fileName)
-                }
-            )
-            if (!isRecording) {
-            Spacer(Modifier.width(4.dp))
-            if (sending || uploading) {
-                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-                }
-            } else {
-                val canSend = text.isNotBlank() && enabled
-                val sendShape = RoundedCornerShape(16.dp)
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(sendShape)
-                        .background(
-                            if (canSend) FlectosBrand.gradient()
-                            else androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.surfaceVariant)
-                        )
-                        .clickable(enabled = canSend) {
-                            onSend()
-                            // Il pulsante d'invio è focusable (clickable lo rende tale):
-                            // toccarlo sposta il focus IME via, chiudendo la tastiera.
-                            // requestFocus() da solo non sempre la riapre: serve anche
-                            // show() esplicito sul controller.
-                            focusRequester.requestFocus()
-                            keyboardController?.show()
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.Send, stringResource(R.string.common_send),
-                        tint = if (canSend) FlectosBrand.onGradient()
-                               else MaterialTheme.colorScheme.outline
-                    )
-                }
-            }
-            }
-        }
-        } // Surface
-    } // Column
 }
 
 // ─── NIP-05 line ─────────────────────────────────────────────────────────────

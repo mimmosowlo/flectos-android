@@ -117,6 +117,45 @@ class ChatInteractionSmokeTest {
         }
     }
 
+    @Test fun swipe_reply_moves_cleanly_between_messages_and_resets() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity -> activity.setContent {
+                var target by remember { mutableStateOf("none") }
+                var clicks by remember { mutableIntStateOf(0) }
+                var longs by remember { mutableIntStateOf(0) }
+                MaterialTheme { Column(Modifier.fillMaxSize().padding(top = 40.dp)) {
+                    Text("target:$target clicks:$clicks longs:$longs")
+                    ChatBubbleGestureRow(false, false, false, { clicks++ }, { longs++ }, { target = "A" }) {
+                        Text("bubble A", Modifier.fillMaxWidth().height(80.dp))
+                    }
+                    ChatBubbleGestureRow(true, false, false, { clicks++ }, { longs++ }, { target = "B" }) {
+                        Text("bubble B", Modifier.fillMaxWidth().height(80.dp))
+                    }
+                    if (target != "none") {
+                        ReplyPreviewBanner("Sender", "Reply $target") { target = "none" }
+                    }
+                } }
+            } }
+            await("bubble A")
+            swipe("bubble A", right = true)
+            await("target:A clicks:0 longs:0")
+            await("Reply A")
+            swipe("bubble B", right = true)
+            await("target:B clicks:0 longs:0")
+            await("Reply B")
+            click(context.getString(R.string.chat_cancel_reply))
+            await("target:none clicks:0 longs:0")
+            swipe("bubble A", right = true)
+            await("target:A clicks:0 longs:0")
+            click("bubble B")
+            await("target:A clicks:1 longs:0")
+            var node = checkNotNull(text("bubble B"))
+            while (!node.isLongClickable && node.parent != null) node = node.parent
+            assertTrue(node.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK))
+            await("target:A clicks:1 longs:1")
+        }
+    }
+
     @Test fun conversation_swipe_only_dismisses_end_to_start() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity -> activity.setContent {

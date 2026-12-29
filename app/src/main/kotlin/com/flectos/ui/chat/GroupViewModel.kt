@@ -432,8 +432,16 @@ class GroupViewModel @Inject constructor(
     // Descrittore, non frase: vedi `ErroreUi` e `LoginUiState.Error`.
     private val _uploadError = kotlinx.coroutines.flow.MutableStateFlow<ErroreUi?>(null)
     val uploadError: StateFlow<ErroreUi?> = _uploadError
-    fun clearUploadError() { _uploadError.value = null }
-    fun reportAttachmentError(error: ErroreUi) { _uploadError.value = error }
+    private val _uploadOfferUpgrade = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val uploadOfferUpgrade: StateFlow<Boolean> = _uploadOfferUpgrade
+    fun clearUploadError() {
+        _uploadError.value = null
+        _uploadOfferUpgrade.value = false
+    }
+    fun reportAttachmentError(error: ErroreUi) {
+        _uploadOfferUpgrade.value = false
+        _uploadError.value = error
+    }
 
     /** Invio media E2E in un gruppo: cifra → Blossom → kind:15 (A) o envelope 1060 (B). */
     fun sendMedia(
@@ -443,7 +451,10 @@ class GroupViewModel @Inject constructor(
         compressOverride: Boolean? = null,
         stripMetadata: Boolean = true,
     ) {
-        val groupId = _activeGroupId.value ?: return
+        val groupId = _activeGroupId.value ?: run {
+            reportAttachmentError(ErroreUi(R.string.chat_upload_failed_unknown))
+            return
+        }
         if (_uploading.value) return
         if (bytes.size.toLong() > MAX_ATTACHMENT_BYTES) {
             reportAttachmentError(ErroreUi(R.string.chat_attachment_too_large))
@@ -451,7 +462,8 @@ class GroupViewModel @Inject constructor(
         }
         historyController.latest()
         viewModelScope.launch {
-            _uploading.value = true; _uploadProgress.value = 0; _uploadError.value = null
+            _uploading.value = true; _uploadProgress.value = 0
+            _uploadError.value = null; _uploadOfferUpgrade.value = false
             try {
                 val compressEnabled = compressOverride ?: relayRepository.compressPhotos.first()
                 val enc = withContext(Dispatchers.Default) {
@@ -480,26 +492,9 @@ class GroupViewModel @Inject constructor(
                 // quel messaggio ha nascosto per giorni un 401 del server Blossom
                 // (default sbagliato), mandando l'utente a cercare un problema di
                 // rete che non c'era. Troncato: è un messaggio d'errore, non un log.
-                _uploadError.value = when {
-                    e is com.flectos.data.remote.BlossomUploadException && e.status == 413 ->
-                        ErroreUi(R.string.chat_attachment_too_large)
-                    e is com.flectos.data.remote.BlossomUploadException && e.status == 402 ->
-                        ErroreUi(R.string.chat_upload_out_of_space)
-                    e is com.flectos.data.remote.BlossomUploadException && e.status == 429 ->
-                        ErroreUi(R.string.api_blossom_upload_rate_limited)
-                    e is com.flectos.data.remote.BlossomUploadException && e.status == 507 ->
-                        ErroreUi(R.string.api_blossom_free_tier_full)
-                    e is com.flectos.data.remote.BlossomUploadException && e.status == null ->
-                        ErroreUi(R.string.chat_upload_offline)
-                    else -> {
-                        val dettaglio = e.message?.take(140)?.takeIf { it.isNotBlank() }
-                        if (dettaglio != null) {
-                            ErroreUi(R.string.chat_upload_failed, dettaglio)
-                        } else {
-                            ErroreUi(R.string.chat_upload_failed_unknown)
-                        }
-                    }
-                }
+                val mapped = BlossomUploadErrorMapper.mapUploadException(e)
+                _uploadError.value = mapped.error
+                _uploadOfferUpgrade.value = mapped.offerStorageUpgrade
             } finally {
                 _uploading.value = false
                 _uploadProgress.value = null

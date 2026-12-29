@@ -77,11 +77,79 @@ object ImageCompressor {
         return sample
     }
 
+    data class ExifTransform(
+        val rotationDegrees: Int = 0,
+        val flipHorizontal: Boolean = false,
+        val flipVertical: Boolean = false,
+    ) {
+        val isIdentity: Boolean
+            get() = rotationDegrees % 360 == 0 && !flipHorizontal && !flipVertical
+    }
+
     fun exifRotationDegrees(orientation: Int): Int = when (orientation) {
         ExifInterface.ORIENTATION_ROTATE_90 -> 90
         ExifInterface.ORIENTATION_ROTATE_180 -> 180
         ExifInterface.ORIENTATION_ROTATE_270 -> 270
         else -> 0
+    }
+
+    fun exifTransform(orientation: Int): ExifTransform = when (orientation) {
+        ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> ExifTransform(flipHorizontal = true)
+        ExifInterface.ORIENTATION_ROTATE_180 -> ExifTransform(rotationDegrees = 180)
+        ExifInterface.ORIENTATION_FLIP_VERTICAL -> ExifTransform(flipVertical = true)
+        ExifInterface.ORIENTATION_TRANSPOSE -> ExifTransform(rotationDegrees = 90, flipHorizontal = true)
+        ExifInterface.ORIENTATION_ROTATE_90 -> ExifTransform(rotationDegrees = 90)
+        ExifInterface.ORIENTATION_TRANSVERSE -> ExifTransform(rotationDegrees = 270, flipHorizontal = true)
+        ExifInterface.ORIENTATION_ROTATE_270 -> ExifTransform(rotationDegrees = 270)
+        else -> ExifTransform()
+    }
+
+    /**
+     * True when CameraX reported a non-zero [rotationDegrees] and the JPEG does not
+     * already carry a non-normal EXIF Orientation tag. Avoids double-rotating shots
+     * where the camera HAL already wrote EXIF orientation.
+     */
+    fun shouldNormalizeCameraOrientation(bytes: ByteArray, rotationDegrees: Int): Boolean {
+        val normalizedDeg = ((rotationDegrees % 360) + 360) % 360
+        if (normalizedDeg == 0 || bytes.isEmpty()) return false
+        return ImageMetadataStripper.readJpegExifOrientation(bytes) == 1
+    }
+
+    /**
+     * Bakes CameraX [rotationDegrees] into the JPEG pixels when EXIF Orientation is absent/1.
+     * Leaves the input bytes untouched if EXIF already specifies orientation or rotation is 0.
+     */
+    fun normalizeCameraJpegOrientation(
+        bytes: ByteArray,
+        rotationDegrees: Int,
+        quality: Int = 92,
+    ): ByteArray {
+        if (!shouldNormalizeCameraOrientation(bytes, rotationDegrees)) return bytes
+        val normalizedDeg = ((rotationDegrees % 360) + 360) % 360
+        var source: Bitmap? = null
+        var rotated: Bitmap? = null
+        return try {
+            source = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return bytes
+            val matrix = Matrix().apply { postRotate(normalizedDeg.toFloat()) }
+            val resultBitmap = Bitmap.createBitmap(
+                source, 0, 0, source.width, source.height, matrix, true,
+            )
+            if (resultBitmap !== source) {
+                rotated = resultBitmap
+                source.recycle()
+                source = null
+            }
+            val out = ByteArrayOutputStream()
+            val target = rotated ?: source ?: return bytes
+            val ok = target.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(70, 95), out)
+            val result = out.toByteArray()
+            if (ok && result.isNotEmpty()) result else bytes
+        } catch (_: Throwable) {
+            bytes
+        } finally {
+            rotated?.recycle()
+            source?.recycle()
+        }
     }
 
     private fun reencodeAsJpeg(
@@ -95,29 +163,43 @@ object ImageCompressor {
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
 
-            val rotation = runCatching {
+            val exifOrientation = runCatching {
                 val exif = ExifInterface(ByteArrayInputStream(bytes))
-                exifRotationDegrees(
-                    exif.getAttributeInt(
-                        ExifInterface.TAG_ORIENTATION,
-                        ExifInterface.ORIENTATION_NORMAL,
-                    ),
+                exif.getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_UNDEFINED,
                 )
-            }.getOrDefault(0)
+            }.getOrDefault(ExifInterface.ORIENTATION_UNDEFINED)
+            val effectiveOrientation = if (exifOrientation == ExifInterface.ORIENTATION_UNDEFINED) {
+                ImageMetadataStripper.readJpegExifOrientation(bytes)
+            } else {
+                exifOrientation
+            }
+            val transform = exifTransform(effectiveOrientation)
 
             val decodeOpts = BitmapFactory.Options().apply {
                 inSampleSize = if (maxDim == Int.MAX_VALUE) 1 else computeInSampleSize(bounds.outWidth, bounds.outHeight, maxDim)
             }
             current = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts) ?: return null
 
-            if (rotation != 0) {
-                val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
-                val rotated = Bitmap.createBitmap(
+            if (!transform.isIdentity) {
+                val matrix = Matrix().apply {
+                    if (transform.rotationDegrees != 0) {
+                        postRotate(transform.rotationDegrees.toFloat())
+                    }
+                    if (transform.flipHorizontal || transform.flipVertical) {
+                        postScale(
+                            if (transform.flipHorizontal) -1f else 1f,
+                            if (transform.flipVertical) -1f else 1f,
+                        )
+                    }
+                }
+                val transformed = Bitmap.createBitmap(
                     current, 0, 0, current.width, current.height, matrix, true,
                 )
-                if (rotated !== current) {
+                if (transformed !== current) {
                     current.recycle()
-                    current = rotated
+                    current = transformed
                 }
             }
 

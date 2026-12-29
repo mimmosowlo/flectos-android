@@ -244,7 +244,7 @@ class AmbitoSottoscrizioniTest {
 
     @Test
     fun `la nota in Impostazioni dice all'utente cosa fanno i relay di scoperta`() {
-        val schermata = File(repoRoot(), "app/src/main/kotlin/com/flectos/ui/settings/SettingsScreen.kt").readText()
+        val schermata = File(repoRoot(), "app/src/main/kotlin/com/flectos/ui/settings/SettingsCategoryScreens.kt").readText()
         assertTrue(
             "la sezione Relay non spiega piu' a cosa servono i relay di scoperta",
             schermata.contains("R.string.settings_relays_discovery_note"),

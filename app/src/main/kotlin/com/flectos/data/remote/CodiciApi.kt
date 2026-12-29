@@ -62,6 +62,7 @@ object CodiciApi {
         "BLOSSOM_AUTH_MALFORMED" to R.string.api_blossom_auth_malformed,
         "BLOSSOM_AUTH_MISSING_EXPIRATION" to R.string.api_blossom_auth_missing_expiration,
         "BLOSSOM_AUTH_MISSING_HEADER" to R.string.api_blossom_auth_missing_header,
+        "BLOSSOM_AUTH_SERVER_MISMATCH" to R.string.api_blossom_auth_server_mismatch,
         "BLOSSOM_AUTH_VERB_MISMATCH" to R.string.api_blossom_auth_verb_mismatch,
         "BLOSSOM_FREE_TIER_FULL" to R.string.api_blossom_free_tier_full,
         "BLOSSOM_UPLOAD_RATE_LIMITED" to R.string.api_blossom_upload_rate_limited,
@@ -130,18 +131,36 @@ object CodiciApi {
      * arrivi sotto gli occhi di qualcuno invece di essere cancellato da un
      * «si e' verificato un errore».
      */
-    fun messaggio(context: Context, corpo: String?): String? {
+    data class ApiErrorCode(
+        val code: String,
+        val resId: Int?,
+        val detail: String?,
+    )
+
+    /**
+     * Estrae codice e dettaglio opzionale da un corpo JSON `{"error":"...","dettaglio":"..."}`
+     * senza richiedere un `Context`, così i ViewModel e i test JVM possono mappare gli errori.
+     */
+    fun estrai(corpo: String?): ApiErrorCode? {
         if (corpo.isNullOrBlank()) return null
         val (codice, dettaglio) = runCatching {
             val o = JsonParser.parseString(corpo).asJsonObject
             o.get("error")?.asString to o.get("dettaglio")?.asString
         }.getOrNull() ?: return null
         if (codice.isNullOrBlank()) return null
+        return ApiErrorCode(
+            code = codice,
+            resId = risorsa(codice),
+            detail = dettaglio?.takeIf { it.isNotBlank() },
+        )
+    }
 
-        val res = risorsa(codice) ?: return codice
+    fun messaggio(context: Context, corpo: String?): String? {
+        val parsed = estrai(corpo) ?: return null
+        val res = parsed.resId ?: return parsed.code
         // `getString(res, dettaglio)` su una frase SENZA segnaposto ignora
         // l'argomento: non serve sapere quali codici ne hanno uno.
-        return if (dettaglio.isNullOrBlank()) context.getString(res)
-        else context.getString(res, dettaglio)
+        return if (parsed.detail == null) context.getString(res)
+        else context.getString(res, parsed.detail)
     }
 }

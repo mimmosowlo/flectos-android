@@ -6,11 +6,15 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
 import com.flectos.R
+import com.flectos.ui.navigation.IncomingShare
 import com.flectos.util.AttachmentTooLargeException
 import com.flectos.util.ErroreUi
 import com.flectos.util.SafeMime
@@ -82,6 +86,54 @@ internal fun rememberAttachmentPicker(
     }
     return AttachmentPickerState(reading.value) {
         if (!reading.value) launcher.launch(mimeTypes)
+    }
+}
+
+/**
+ * Drains a queued list of attachment URIs one at a time without cancelling the
+ * in-flight IO read when the queue updates. Resets the queue cleanly on error.
+ */
+@Composable
+internal fun AttachmentQueueProcessorEffect(
+    queue: List<IncomingShare.SharedFile>,
+    pendingAttachment: SelectedAttachment?,
+    paused: Boolean,
+    resolver: ContentResolver,
+    onReadingChange: (Boolean) -> Unit,
+    onAttachmentReady: (SelectedAttachment) -> Unit,
+    onQueueUpdate: (List<IncomingShare.SharedFile>) -> Unit,
+    onError: (ErroreUi) -> Unit,
+) {
+    val head = queue.firstOrNull()
+    val currentQueue by rememberUpdatedState(queue)
+    val currentOnReadingChange by rememberUpdatedState(onReadingChange)
+    val currentOnAttachmentReady by rememberUpdatedState(onAttachmentReady)
+    val currentOnQueueUpdate by rememberUpdatedState(onQueueUpdate)
+    val currentOnError by rememberUpdatedState(onError)
+
+    LaunchedEffect(head, pendingAttachment, paused) {
+        if (head == null || pendingAttachment != null || paused) return@LaunchedEffect
+        currentOnReadingChange(true)
+        try {
+            val selected = readAttachmentFromUri(
+                resolver = resolver,
+                uri = head.uri,
+                fallbackMime = head.mimeType,
+                fallbackName = head.displayName,
+            )
+            currentOnAttachmentReady(selected)
+            currentOnQueueUpdate(currentQueue.drop(1))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: AttachmentTooLargeException) {
+            currentOnError(ErroreUi(R.string.chat_attachment_too_large))
+            currentOnQueueUpdate(emptyList())
+        } catch (_: Exception) {
+            currentOnError(ErroreUi(R.string.chat_attachment_read_failed))
+            currentOnQueueUpdate(emptyList())
+        } finally {
+            currentOnReadingChange(false)
+        }
     }
 }
 

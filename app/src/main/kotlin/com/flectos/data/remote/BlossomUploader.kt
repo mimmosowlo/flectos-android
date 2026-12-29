@@ -42,6 +42,8 @@ class BlossomUploadException(
     val status: Int?,
     /** Solo sul 429: secondi chiesti dal server prima di riprovare. */
     val retryAfterSec: Long? = null,
+    /** Corpo grezzo (troncato) della risposta HTTP per mappare i codici API. */
+    val responseBody: String? = null,
 ) : Exception(message)
 
 /** Esito della verifica HEAD leggera sulla presenza di un blob remoto. */
@@ -136,6 +138,7 @@ class BlossomUploader @Inject constructor(
                         "Blossom upload failed: ${res.code} — $body",
                         status = res.code,
                         retryAfterSec = if (res.code == 429) retryAfterSecondi(res) else null,
+                        responseBody = body,
                     )
                 }
                 val bodyStr = res.body.string()

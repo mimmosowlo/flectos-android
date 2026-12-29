@@ -2,6 +2,7 @@ package com.flectos.ui.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.WarningAmber
@@ -48,7 +50,10 @@ import com.flectos.R
  * righe interessate restano marcate più sotto.
  */
 @Composable
-fun PostureBanner(exposures: List<PrivacyPosture.Exposure>) {
+fun PostureBanner(
+    exposures: List<PrivacyPosture.Exposure>,
+    onSelectCategory: ((PrivacyPosture.SettingsCategory) -> Unit)? = null,
+) {
     var nascosto by remember { mutableStateOf(false) }
     if (nascosto) return
 
@@ -116,12 +121,33 @@ fun PostureBanner(exposures: List<PrivacyPosture.Exposure>) {
             }
         }
         exposures.forEach { e ->
-            Text(
-                "· " + stringResource(e.labelRes),
-                style = MaterialTheme.typography.bodySmall,
-                color = PostureColors.bar(),
-                modifier = Modifier.padding(start = 28.dp, top = 2.dp),
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .then(
+                        if (onSelectCategory != null) Modifier.clickable { onSelectCategory(e.category) }
+                        else Modifier,
+                    )
+                    .padding(start = 28.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    "· " + stringResource(e.labelRes),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PostureColors.bar(),
+                    modifier = Modifier.weight(1f),
+                )
+                if (onSelectCategory != null) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = PostureColors.bar().copy(alpha = 0.8f),
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
         }
     }
 }

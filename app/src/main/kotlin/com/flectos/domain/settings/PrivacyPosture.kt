@@ -45,10 +45,15 @@ object PrivacyPosture {
         val callsRelayAvailable: Boolean? = null,
     )
 
+    /** Canonical categories matching Web SettingsPanel tab order. */
+    enum class SettingsCategory { PRIVACY, CALLS, NETWORK, STORAGE, INFO }
+
     data class Exposure(
         val id: String,
         /** Testo breve, mostrato nell'elenco del riepilogo. */
         @StringRes val labelRes: Int,
+        /** Categoria Impostazioni in cui l'utente può correggere questa voce. */
+        val category: SettingsCategory,
     )
 
     /**
@@ -72,28 +77,28 @@ object PrivacyPosture {
         val out = mutableListOf<Exposure>()
 
         if (s.showExternalAvatars) {
-            out += Exposure("avatar-esterni", R.string.settings_posture_avatars)
+            out += Exposure("avatar-esterni", R.string.settings_posture_avatars, SettingsCategory.PRIVACY)
         }
         if (s.relayDiscovery) {
-            out += Exposure("relay-discovery", R.string.settings_posture_relay_discovery)
+            out += Exposure("relay-discovery", R.string.settings_posture_relay_discovery, SettingsCategory.PRIVACY)
         }
         if (s.showConversationPreview) {
-            out += Exposure("anteprima-elenco", R.string.settings_privacy_preview)
+            out += Exposure("anteprima-elenco", R.string.settings_privacy_preview, SettingsCategory.PRIVACY)
         }
         if (s.notificationsEnabled && s.notificationShowsText) {
-            out += Exposure("notifica-testo", R.string.settings_posture_notification_text)
+            out += Exposure("notifica-testo", R.string.settings_posture_notification_text, SettingsCategory.NETWORK)
         }
         if (isThirdPartyUpload(s.uploadServer, s.ownHost)) {
-            out += Exposure("media-terzi", R.string.settings_posture_third_party)
+            out += Exposure("media-terzi", R.string.settings_posture_third_party, SettingsCategory.STORAGE)
         }
         if (s.callsEnabled) {
             if (s.callsAllowFrom == CallsAllowFrom.EVERYONE) {
-                out += Exposure("chiamate-chiunque", R.string.settings_posture_calls_anyone)
+                out += Exposure("chiamate-chiunque", R.string.settings_posture_calls_anyone, SettingsCategory.CALLS)
             }
             val protetto =
                 s.callsRelayAvailable != false && (s.callsForceRelay || s.callsRelayStrangers)
             if (!protetto) {
-                out += Exposure("chiamate-ip", R.string.settings_posture_calls_ip)
+                out += Exposure("chiamate-ip", R.string.settings_posture_calls_ip, SettingsCategory.CALLS)
             }
         }
 
