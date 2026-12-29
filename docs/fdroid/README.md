@@ -87,7 +87,7 @@ Dopo l'upload verifica `https://flectos.com/api/fdroid/info`, `https://flectos.c
 
 ### Prerequisiti ancora necessari prima della RFP / Merge Request
 1. **Screenshot reali** in `fastlane/metadata/android/en-US/images/phoneScreenshots/` e `it-IT/images/phoneScreenshots/` (PNG/JPEG, 2–8 immagini, ripuliti dai metadati EXIF).
-2. **Verificare la build pulita con `fdroidserver`** (`fdroid build -v -l com.flectos.app:10604`) per validare le righe `prebuild` in `com.flectos.app.yml` e la riproducibilità contro `flectos-v0.1.6.d-foss.apk`.
+2. **Verificare la build pulita con `fdroidserver`** (`fdroid build -v -l com.flectos.app:10605`) per validare le righe `prebuild` in `com.flectos.app.yml` e la riproducibilità contro `flectos-v0.1.6.e-foss.apk`.
 3. **Trasparenza sui binari nativi precompilati:** nella Merge Request su `fdroiddata` (o nella issue RFP) segnalare esplicitamente l'uso di `io.github.webrtc-sdk:android` e `net.zetetic:sqlcipher-android` (entrambi open source ma consumati come AAR precompilati da Maven Central con pin SHA-256 in `gradle/verification-metadata.xml`). I revisori F-Droid potrebbero confermare se accettarli o chiedere istruzioni di build da sorgente.
 4. **Nota `AntiFeatures`:** valutare in sede di revisione ufficiale se dichiarare `NonFreeNet` per i relay predefiniti e i servizi opzionali (`flectos.com` / TURN).
 5. **Pagina Privacy e contatti ufficiali live** su `https://flectos.com/privacy` con email `@flectos.com` attive.

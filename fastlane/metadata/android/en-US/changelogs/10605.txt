@@ -1,0 +1,3 @@
+- Chat: fixed swipe-to-reply stuck selection state and silent attachment read cancellation; added readable Blossom error messages with storage upgrade action on quota errors.
+- Camera & composer: added in-app CameraX photo capture in RAM (EXIF rotation baked before metadata stripping) and compact composer bar with + menu.
+- Settings: reorganized into a compact hub with interactive Privacy Posture banner and 5 dedicated category screens aligned with Web.

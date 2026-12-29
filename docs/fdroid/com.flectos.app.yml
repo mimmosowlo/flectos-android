@@ -15,9 +15,9 @@ Repo: https://github.com/mimmosowlo/flectos-android.git
 Binaries: https://github.com/mimmosowlo/flectos-android/releases/download/v%v/flectos-v%v-foss.apk
 
 Builds:
-  - versionName: 0.1.6.d
-    versionCode: 10604
-    commit: v0.1.6.d
+  - versionName: 0.1.6.e
+    versionCode: 10605
+    commit: v0.1.6.e
     subdir: app
     gradle:
       - foss
@@ -42,5 +42,5 @@ Builds:
 AutoUpdateMode: Version
 UpdateCheckMode: Tags
 UpdateCheckData: '^v[0-9]+\.[0-9]+\.[0-9]+\.[a-z]$'
-CurrentVersion: 0.1.6.d
-CurrentVersionCode: 10604
+CurrentVersion: 0.1.6.e
+CurrentVersionCode: 10605

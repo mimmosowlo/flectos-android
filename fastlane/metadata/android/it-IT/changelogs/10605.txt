@@ -1,0 +1,3 @@
+- Chat: risolto il blocco visivo dello swipe per rispondere e l’annullamento silenzioso della lettura allegati; errori Blossom tradotti con azione per aumentare lo spazio su errori di quota.
+- Fotocamera e composer: scatto foto in-app con CameraX solo in RAM (rotazione EXIF applicata prima della rimozione metadati) e barra composer compatta con menu +.
+- Impostazioni: riorganizzate in un hub compatto con banner postura cliccabile e 5 sotto-schermate allineate alla Web App.
