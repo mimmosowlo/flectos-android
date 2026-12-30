@@ -1,6 +1,6 @@
 package com.flectos.ui.navigation
 
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
@@ -88,11 +88,11 @@ fun HomeShell(
     var tab by rememberSaveable { mutableStateOf(HomeTab.CHAT) }
     val stateHolder = rememberSaveableStateHolder()
     val callsViewModel: CallsViewModel = hiltViewModel()
-    val unreadMissedCalls by callsViewModel.unreadMissedCount.collectAsState()
+    val unreadMissedCalls by callsViewModel.unreadMissedCount.collectAsStateWithLifecycle()
 
     // Un contatto o file condiviso in arrivo si apre nella tab Chat.
-    val incomingContact by IncomingContact.pending.collectAsState()
-    val incomingShare by IncomingShare.pendingPick.collectAsState()
+    val incomingContact by IncomingContact.pending.collectAsStateWithLifecycle()
+    val incomingShare by IncomingShare.pendingPick.collectAsStateWithLifecycle()
     LaunchedEffect(incomingContact, incomingShare) {
         if (incomingContact != null || incomingShare != null) tab = HomeTab.CHAT
     }

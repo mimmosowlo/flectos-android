@@ -28,7 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -158,18 +158,18 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
  */
 @Composable
 fun NotificationSettingsCard(viewModel: NotificationSettingsViewModel = hiltViewModel()) {
-    val mode by viewModel.mode.collectAsState()
-    val content by viewModel.content.collectAsState()
-    val biometricEnabled by viewModel.biometricEnabled.collectAsState()
-    val busy by viewModel.busy.collectAsState()
-    val result by viewModel.result.collectAsState()
-    val testBusy by viewModel.testBusy.collectAsState()
-    val testResult by viewModel.testResult.collectAsState()
-    val isIgnoringBatteryOptimizations by viewModel.isIgnoringBatteryOptimizations.collectAsState()
+    val mode by viewModel.mode.collectAsStateWithLifecycle()
+    val content by viewModel.content.collectAsStateWithLifecycle()
+    val biometricEnabled by viewModel.biometricEnabled.collectAsStateWithLifecycle()
+    val busy by viewModel.busy.collectAsStateWithLifecycle()
+    val result by viewModel.result.collectAsStateWithLifecycle()
+    val testBusy by viewModel.testBusy.collectAsStateWithLifecycle()
+    val testResult by viewModel.testResult.collectAsStateWithLifecycle()
+    val isIgnoringBatteryOptimizations by viewModel.isIgnoringBatteryOptimizations.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val activity = context.findActivity()
     val lifecycleOwner = LocalLifecycleOwner.current
-    val hasDistributor by viewModel.hasDistributor.collectAsState()
+    val hasDistributor by viewModel.hasDistributor.collectAsStateWithLifecycle()
     var showManualDirectBatteryDialog by rememberSaveable { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner) {

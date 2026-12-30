@@ -26,7 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,9 +46,9 @@ fun ContactsScreen(
     onOpenChat: (pubkey: String) -> Unit,
     viewModel: ContactsViewModel = hiltViewModel(),
 ) {
-    val contacts by viewModel.contacts.collectAsState()
-    val showExternalAvatars by viewModel.showExternalAvatars.collectAsState()
-    val addError by viewModel.addError.collectAsState()
+    val contacts by viewModel.contacts.collectAsStateWithLifecycle()
+    val showExternalAvatars by viewModel.showExternalAvatars.collectAsStateWithLifecycle()
+    val addError by viewModel.addError.collectAsStateWithLifecycle()
     var input by remember { mutableStateOf("") }
 
     Scaffold(
@@ -76,7 +76,7 @@ fun ContactsScreen(
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(Modifier.width(8.dp))
-                val adding by viewModel.adding.collectAsState()
+                val adding by viewModel.adding.collectAsStateWithLifecycle()
                 Button(
                     onClick = { if (input.isNotBlank() && !adding) viewModel.addContact(input) { input = "" } },
                     enabled = input.isNotBlank() && !adding

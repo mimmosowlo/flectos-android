@@ -65,7 +65,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -95,19 +95,19 @@ fun DriveScreen(
     onBack: () -> Unit,
     viewModel: DriveViewModel = hiltViewModel(),
 ) {
-    val state by viewModel.state.collectAsState()
-    val busy by viewModel.busy.collectAsState()
-    val preview by viewModel.preview.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val busy by viewModel.busy.collectAsStateWithLifecycle()
+    val preview by viewModel.preview.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val stringResources = LocalResources.current
     val resolver = context.contentResolver
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
-    val selection by viewModel.selection.collectAsState()
-    val shareContacts by viewModel.shareContacts.collectAsState()
+    val selection by viewModel.selection.collectAsStateWithLifecycle()
+    val shareContacts by viewModel.shareContacts.collectAsStateWithLifecycle()
     val selectionMode = selection.isNotEmpty()
-    val searchQuery by viewModel.searchQuery.collectAsState()
+    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     var searchActive by remember { mutableStateOf(false) }
     val searchFocusRequester = remember { FocusRequester() }
     LaunchedEffect(searchActive) {
@@ -135,7 +135,7 @@ fun DriveScreen(
     var bulkDeleteConfirm by remember { mutableStateOf(false) }
     var bulkMoveOpen by remember { mutableStateOf(false) }
 
-    val pendingDriveShare by IncomingShare.pendingForDrive.collectAsState()
+    val pendingDriveShare by IncomingShare.pendingForDrive.collectAsStateWithLifecycle()
     LaunchedEffect(pendingDriveShare, state) {
         if (pendingDriveShare != null && state is DriveUiState.Ready) {
             val sharedList = IncomingShare.consumeForDrive() ?: return@LaunchedEffect

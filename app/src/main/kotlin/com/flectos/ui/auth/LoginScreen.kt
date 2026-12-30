@@ -57,13 +57,14 @@ import com.flectos.ui.theme.FlectosBrand
 import com.flectos.ui.theme.FlectosLogoChip
 import com.flectos.util.copiaSegretoNegliAppunti
 import android.util.Log
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 fun LoginScreen(
     onLoginSuccess: () -> Unit,
     viewModel: LoginViewModel = hiltViewModel()
 ) {
-    val uiState by viewModel.uiState.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val keyboardController = LocalSoftwareKeyboardController.current
     val context = LocalContext.current
 

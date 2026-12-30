@@ -48,7 +48,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -79,13 +79,13 @@ fun CallsScreen(
     viewModel: CallsViewModel = hiltViewModel(),
     callViewModel: CallViewModel = hiltViewModel(),
 ) {
-    val calls by viewModel.calls.collectAsState()
-    val profiles by viewModel.profiles.collectAsState()
-    val nicknames by viewModel.nicknames.collectAsState()
-    val callableContacts by viewModel.callableContacts.collectAsState()
-    val showExternalAvatars by viewModel.showExternalAvatars.collectAsState()
-    val settings by viewModel.callSettings.collectAsState()
-    val callState by callViewModel.state.collectAsState()
+    val calls by viewModel.calls.collectAsStateWithLifecycle()
+    val profiles by viewModel.profiles.collectAsStateWithLifecycle()
+    val nicknames by viewModel.nicknames.collectAsStateWithLifecycle()
+    val callableContacts by viewModel.callableContacts.collectAsStateWithLifecycle()
+    val showExternalAvatars by viewModel.showExternalAvatars.collectAsStateWithLifecycle()
+    val settings by viewModel.callSettings.collectAsStateWithLifecycle()
+    val callState by callViewModel.state.collectAsStateWithLifecycle()
     val myPubkey = viewModel.myPubkey
 
     var searchActive by remember { mutableStateOf(false) }

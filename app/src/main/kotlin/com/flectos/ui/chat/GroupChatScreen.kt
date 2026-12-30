@@ -1,29 +1,20 @@
 package com.flectos.ui.chat
 
-import android.Manifest
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.core.*
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Forward
 import androidx.compose.material.icons.automirrored.filled.Reply
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.AttachFile
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
@@ -32,7 +23,6 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -40,9 +30,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -50,22 +37,15 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.flectos.R
 import com.flectos.ui.navigation.IncomingShare
-import com.flectos.util.ErroreUi
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.flectos.data.local.entities.MessageEntity
-import com.flectos.data.location.LocationProvider
 import com.flectos.domain.chat.MentionCandidate
-import com.flectos.domain.chat.MentionPolicy
 import com.flectos.domain.chat.MultiSelectPolicy
 import com.flectos.domain.crypto.NpubUtils
-import com.flectos.domain.geo.Geohash
 import com.flectos.ui.profile.ProfileDialog
 import android.content.ClipData
 import androidx.compose.foundation.clickable
@@ -73,6 +53,7 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import java.util.*
 import kotlinx.coroutines.launch
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 // ─── GroupChatScreen ──────────────────────────────────────────────────────────
 
@@ -85,22 +66,22 @@ fun GroupChatScreen(
     initialMessageId: String? = null,
     groupViewModel: GroupViewModel = hiltViewModel()
 ) {
-    val uploading by groupViewModel.uploading.collectAsState()
-    val uploadProgress by groupViewModel.uploadProgress.collectAsState()
-    val uploadError by groupViewModel.uploadError.collectAsState()
-    val uploadOfferUpgrade by groupViewModel.uploadOfferUpgrade.collectAsState()
-    val pendingUnstrippedAttachment by groupViewModel.pendingUnstrippedAttachment.collectAsState()
-    val groupActionError by groupViewModel.groupActionError.collectAsState()
+    val uploading by groupViewModel.uploading.collectAsStateWithLifecycle()
+    val uploadProgress by groupViewModel.uploadProgress.collectAsStateWithLifecycle()
+    val uploadError by groupViewModel.uploadError.collectAsStateWithLifecycle()
+    val uploadOfferUpgrade by groupViewModel.uploadOfferUpgrade.collectAsStateWithLifecycle()
+    val pendingUnstrippedAttachment by groupViewModel.pendingUnstrippedAttachment.collectAsStateWithLifecycle()
+    val groupActionError by groupViewModel.groupActionError.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var pendingExternalUrl by remember { mutableStateOf<String?>(null) }
     GroupActionErrorToast(groupActionError, snackbarHostState, groupViewModel::clearGroupActionError)
-    val activeGroup by groupViewModel.activeGroup.collectAsState()
-    val history by groupViewModel.history.collectAsState()
-    val sendStates by groupViewModel.sendStates.collectAsState()
+    val activeGroup by groupViewModel.activeGroup.collectAsStateWithLifecycle()
+    val history by groupViewModel.history.collectAsStateWithLifecycle()
+    val sendStates by groupViewModel.sendStates.collectAsStateWithLifecycle()
     val messages = history.messages
-    val historyMissing by groupViewModel.historyMissing.collectAsState()
+    val historyMissing by groupViewModel.historyMissing.collectAsStateWithLifecycle()
     HistoryMissingToast(historyMissing, groupViewModel::dismissHistoryMissing)
-    val members by groupViewModel.members.collectAsState()
+    val members by groupViewModel.members.collectAsStateWithLifecycle()
 
     val memberCount = members.size
     val groupName = activeGroup?.name?.takeIf { it.isNotBlank() }
@@ -150,7 +131,7 @@ fun GroupChatScreen(
     var pendingShareQueue by remember { mutableStateOf<List<IncomingShare.SharedFile>>(emptyList()) }
     var pendingShareTotal by remember { mutableIntStateOf(0) }
     var pendingShareIndex by remember { mutableIntStateOf(0) }
-    val pendingGroupShare by IncomingShare.pendingForGroup.collectAsState()
+    val pendingGroupShare by IncomingShare.pendingForGroup.collectAsStateWithLifecycle()
     LaunchedEffect(pendingGroupShare, groupId) {
         val payload = IncomingShare.consumeForGroup(groupId) ?: return@LaunchedEffect
         when (payload) {
@@ -206,20 +187,20 @@ fun GroupChatScreen(
     var highlightedMessageId by remember { mutableStateOf<String?>(null) }
     var profilePubkey by remember { mutableStateOf<String?>(null) }
 
-    val memberProfiles by groupViewModel.memberProfiles.collectAsState()
-    val memberNicknames by groupViewModel.memberNicknames.collectAsState()
-    val showExternalAvatars by groupViewModel.showExternalAvatars.collectAsState()
-    val compressPhotos by groupViewModel.compressPhotos.collectAsState()
-    val blockedPubkeys by groupViewModel.blockedPubkeys.collectAsState()
-    val conversationsForForward by groupViewModel.conversationsForForward.collectAsState()
-    val groupsForForward by groupViewModel.groupsForForward.collectAsState()
+    val memberProfiles by groupViewModel.memberProfiles.collectAsStateWithLifecycle()
+    val memberNicknames by groupViewModel.memberNicknames.collectAsStateWithLifecycle()
+    val showExternalAvatars by groupViewModel.showExternalAvatars.collectAsStateWithLifecycle()
+    val compressPhotos by groupViewModel.compressPhotos.collectAsStateWithLifecycle()
+    val blockedPubkeys by groupViewModel.blockedPubkeys.collectAsStateWithLifecycle()
+    val conversationsForForward by groupViewModel.conversationsForForward.collectAsStateWithLifecycle()
+    val groupsForForward by groupViewModel.groupsForForward.collectAsStateWithLifecycle()
     val savedMessagesTitle = stringResource(R.string.saved_messages_title)
     var forwardMessages by remember { mutableStateOf<List<MessageEntity>>(emptyList()) }
-    val verifiedPubkeys by groupViewModel.verifiedPubkeys.collectAsState()
-    val savedContactPubkeys by groupViewModel.savedContactPubkeys.collectAsState()
-    val reactions by groupViewModel.reactions.collectAsState()
-    val pinnedMessages by groupViewModel.pinnedMessages.collectAsState()
-    val pinnedTargetIds by groupViewModel.pinnedTargetIds.collectAsState()
+    val verifiedPubkeys by groupViewModel.verifiedPubkeys.collectAsStateWithLifecycle()
+    val savedContactPubkeys by groupViewModel.savedContactPubkeys.collectAsStateWithLifecycle()
+    val reactions by groupViewModel.reactions.collectAsStateWithLifecycle()
+    val pinnedMessages by groupViewModel.pinnedMessages.collectAsStateWithLifecycle()
+    val pinnedTargetIds by groupViewModel.pinnedTargetIds.collectAsStateWithLifecycle()
     val youLabel = stringResource(R.string.chat_you)
     var reactingTo by remember { mutableStateOf<MessageEntity?>(null) }
     var deleteDialogFor by remember { mutableStateOf<MessageEntity?>(null) }
@@ -237,7 +218,7 @@ fun GroupChatScreen(
     fun wireKey(m: MessageEntity): String? = if (isSmallGroup) m.rumorId else m.id
 
     // Timer messaggi effimeri di gruppo (NIP-40): locale per-gruppo.
-    val ephemeralSeconds by groupViewModel.ephemeralSeconds.collectAsState()
+    val ephemeralSeconds by groupViewModel.ephemeralSeconds.collectAsStateWithLifecycle()
     var showTimerMenu by remember { mutableStateOf(false) }
 
     val haptic = LocalHapticFeedback.current
@@ -250,7 +231,7 @@ fun GroupChatScreen(
 
     // Mappa pubkey → nome visualizzato dai membri caricati
     // Nomi membri con l'ordine UNICO (nickname → display_name → name → nip05 → npub).
-    val memberNames by groupViewModel.memberNames.collectAsState()
+    val memberNames by groupViewModel.memberNames.collectAsStateWithLifecycle()
     val mentionCandidates = remember(members, memberNames, groupViewModel.myPublicKey) {
         val myPk = groupViewModel.myPublicKey
         members
@@ -812,7 +793,7 @@ fun GroupChatScreen(
     profilePubkey?.let { pk ->
         val pendingIdentityChange by remember(pk) {
             groupViewModel.observePendingIdentityChange(pk)
-        }.collectAsState(initial = null)
+        }.collectAsStateWithLifecycle(initialValue = null)
         val isSelf = pk == groupViewModel.myPublicKey
         ProfileDialog(
             pubkey = pk,
@@ -1042,7 +1023,7 @@ fun GroupChatScreen(
     }
 
     deliveryFor?.let { target ->
-        val traces by groupViewModel.deliveryTraces.collectAsState()
+        val traces by groupViewModel.deliveryTraces.collectAsStateWithLifecycle()
         DeliveryDetailsDialog(
             trace = groupViewModel.deliveryTraceFor(target.id, traces),
             isOwn = target.isOwn,
@@ -1069,387 +1050,5 @@ fun GroupChatScreen(
                 }
             },
         )
-    }
-}
-
-// ─── GroupMessageBubble ───────────────────────────────────────────────────────
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun GroupMessageBubble(
-    message: MessageEntity,
-    isOwn: Boolean,
-    senderLabel: String,
-    isSelected: Boolean,
-    selectionMode: Boolean = false,
-    mentionNames: List<String> = emptyList(),
-    isHighlighted: Boolean = false,
-    isPinned: Boolean = false,
-    highlightQuery: String = "",
-    replyToSenderLabel: String? = null,
-    onOpenReply: () -> Unit = {},
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
-    onDoubleClick: (() -> Unit)? = null,
-    onReply: () -> Unit,
-    onSenderClick: (() -> Unit)? = null,
-    onDecryptMedia: (suspend (MessageEntity) -> ByteArray)? = null,
-    onExternalLinkClick: ((String) -> Unit)? = null,
-    /** Solo per i propri messaggi ancora senza OK da un relay. */
-    sendState: com.flectos.data.repository.SendState? = null,
-    onRetry: () -> Unit = {},
-) {
-    val sentDescription = stringResource(R.string.chat_sent)
-    val sendingDescription = stringResource(R.string.chat_sending)
-    val bubbleColor = if (isOwn) MaterialTheme.colorScheme.primary
-                     else MaterialTheme.colorScheme.surfaceVariant
-    val textColor = if (isOwn) MaterialTheme.colorScheme.onPrimary
-                   else MaterialTheme.colorScheme.onSurfaceVariant
-    val mentionColor = if (isOwn) textColor else MaterialTheme.colorScheme.primary
-    val mentionBg = if (isOwn) Color.White.copy(alpha = 0.22f)
-                    else MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = if (isOwn) Alignment.End else Alignment.Start
-    ) {
-        // Nome mittente sopra la bolla (solo per messaggi altrui)
-        if (!isOwn) {
-            Text(
-                senderLabel,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .then(if (onSenderClick != null) Modifier.clickable(onClick = onSenderClick) else Modifier)
-                    .padding(start = 4.dp, bottom = 2.dp)
-            )
-        }
-
-        ChatBubbleGestureRow(
-            isOwn = isOwn,
-            isSelected = isSelected,
-            isHighlighted = isHighlighted,
-            onClick = onClick,
-            onLongClick = onLongClick,
-            onReply = onReply,
-            swipeEnabled = !selectionMode,
-            onDoubleClick = onDoubleClick,
-        ) {
-                Surface(
-                    shape = RoundedCornerShape(
-                        topStart = 16.dp, topEnd = 16.dp,
-                        bottomStart = if (isOwn) 16.dp else 4.dp,
-                        bottomEnd = if (isOwn) 4.dp else 16.dp
-                    ),
-                    color = bubbleColor,
-                    modifier = Modifier.widthIn(max = 280.dp)
-                ) {
-                    Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                        // Anteprima risposta
-                        // La citazione si mostra anche quando il suo autore non è
-                        // fra i messaggi caricati: si dice "un membro" invece di
-                        // farla sparire o di dare il nome di qualcun altro (A-UX-4).
-                        if (message.replyToContent != null && message.replyToIsOwn != null) {
-                            ReplyQuote(
-                                message.replyToContent,
-                                replyToSenderLabel ?: stringResource(R.string.group_reply_unknown_author),
-                                isOwn, textColor, onOpenReply.takeIf { message.replyToId != null },
-                            )
-                        }
-
-                        // Media E2EE (kind:15 Tipo A / envelope 1060 Tipo B): decrypt
-                        // on-demand e render dal blob locale (consenso per i ricevuti).
-                        if (message.mediaKey != null && !message.mediaUrl.isNullOrBlank() && onDecryptMedia != null) {
-                            DecryptedMediaContent(message, isOwn, textColor, onDecryptMedia, selectionMode = selectionMode)
-                        }
-
-                        if (message.content.isNotBlank()) {
-                            if (Geohash.parseGeoUri(message.content) != null) {
-                                LocationCard(message.content, isOwn, textColor)
-                            } else {
-                                val linkColor = if (isOwn) textColor else MaterialTheme.colorScheme.primary
-                                val formatted = remember(message.content, linkColor, mentionNames, mentionColor, mentionBg, onExternalLinkClick != null) {
-                                    message.content
-                                        .annotateMarkdown(linkColor, onExternalLinkClick)
-                                        .highlightMentions(mentionNames, mentionColor, mentionBg)
-                                }
-                                val highlightedText = remember(formatted, highlightQuery, isOwn) {
-                                    highlightSearchQuery(formatted, highlightQuery, isOwn)
-                                }
-                                // Solo il testo è selezionabile fuori dalla modalità selezione:
-                                // media, controlli e la bolla stessa restano fuori, per non
-                                // degradare scroll, long-press e multi-selezione.
-                                if (selectionMode) {
-                                    Text(
-                                        text = highlightedText,
-                                        color = textColor,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                    )
-                                } else {
-                                    SelectionContainer {
-                                        Text(
-                                            text = highlightedText,
-                                            color = textColor,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        Spacer(Modifier.height(2.dp))
-                        Row(
-                            modifier = Modifier.align(Alignment.End),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            if (isPinned) {
-                                Icon(
-                                    Icons.Default.PushPin,
-                                    contentDescription = stringResource(R.string.chat_pin_banner_title),
-                                    tint = textColor.copy(alpha = 0.75f),
-                                    modifier = Modifier.size(12.dp),
-                                )
-                            }
-                            Text(
-                                formatMessageTime(message.createdAt),
-                                color = textColor.copy(alpha = 0.75f),
-                                style = MaterialTheme.typography.labelSmall
-                            )
-                            // Come nella chat 1:1: la spunta solo quando un relay ha
-                            // accettato ogni evento del messaggio (vedi OutboxRepository).
-                            if (isOwn) {
-                                when (sendState) {
-                                    null -> Icon(
-                                        imageVector = Icons.Default.Check,
-                                        contentDescription = sentDescription,
-                                        tint = textColor.copy(alpha = 0.75f),
-                                        modifier = Modifier.size(13.dp),
-                                    )
-                                    com.flectos.data.repository.SendState.SENDING -> Icon(
-                                        imageVector = Icons.Default.Schedule,
-                                        contentDescription = sendingDescription,
-                                        tint = textColor.copy(alpha = 0.75f),
-                                        modifier = Modifier.size(13.dp),
-                                    )
-                                    com.flectos.data.repository.SendState.FAILED -> Text(
-                                        stringResource(R.string.chat_send_failed_retry),
-                                        color = textColor,
-                                        fontWeight = FontWeight.Bold,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .clickable(role = Role.Button, onClick = onRetry)
-                                            .padding(horizontal = 2.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-        }
-    }
-}
-
-// ─── GroupDateSeparator ───────────────────────────────────────────────────────
-
-// ─── GroupMessageInputBar ─────────────────────────────────────────────────────
-
-@Composable
-private fun GroupMessageInputBar(
-    text: String,
-    onTextChange: (String) -> Unit,
-    onSend: () -> Unit,
-    enabled: Boolean,
-    busy: Boolean = false,
-    mentionCandidates: List<MentionCandidate> = emptyList(),
-    onSendMedia: (bytes: ByteArray, mimeType: String, fileName: String) -> Unit = { _, _, _ -> },
-    onPickAttachments: (List<android.net.Uri>) -> Unit = {},
-    onPhotoCaptured: (ByteArray) -> Unit = {},
-    onAttachmentError: (ErroreUi) -> Unit,
-    onSendLocation: (String) -> Unit = {},
-    replyTo: MessageEntity? = null,
-    replyToSenderLabel: String? = null,
-    onCancelReply: () -> Unit = {}
-) {
-    var textFieldValue by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
-    LaunchedEffect(text) {
-        if (text != textFieldValue.text) {
-            textFieldValue = TextFieldValue(text, TextRange(text.length))
-        }
-    }
-    val activeMention = remember(textFieldValue, mentionCandidates) {
-        if (mentionCandidates.isEmpty()) null
-        else MentionPolicy.findActiveQuery(textFieldValue.text, textFieldValue.selection.end)
-    }
-    val filteredMentions = remember(mentionCandidates, activeMention) {
-        activeMention?.let { MentionPolicy.filterCandidates(mentionCandidates, it.query) }.orEmpty()
-    }
-    val mentionsDescription = stringResource(R.string.chat_mentions_title)
-    ChatComposerBar(
-        isTextBlank = text.isBlank(),
-        enabled = enabled,
-        busy = busy,
-        onSend = onSend,
-        onSendMedia = onSendMedia,
-        onPickAttachments = onPickAttachments,
-        onPhotoCaptured = onPhotoCaptured,
-        onAttachmentError = onAttachmentError,
-        onSendLocation = onSendLocation,
-        replyTo = replyTo,
-        replyToSenderLabel = replyToSenderLabel,
-        onCancelReply = onCancelReply,
-        aboveReplyContent = {
-            if (enabled && filteredMentions.isNotEmpty() && activeMention != null) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    tonalElevation = 4.dp,
-                    shadowElevation = 2.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .semantics { contentDescription = mentionsDescription },
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                        filteredMentions.forEach { candidate ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        val applied = MentionPolicy.applySelection(
-                                            textFieldValue.text,
-                                            activeMention,
-                                            candidate.name,
-                                        )
-                                        textFieldValue = TextFieldValue(applied.text, TextRange(applied.cursor))
-                                        onTextChange(applied.text)
-                                    }
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Text(
-                                    text = "@",
-                                    color = MaterialTheme.colorScheme.primary,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                                Text(
-                                    text = candidate.name,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        },
-    ) { focusRequester ->
-        ChatComposerField(
-            value = textFieldValue,
-            onValueChange = { next ->
-                textFieldValue = next
-                onTextChange(next.text)
-            },
-            modifier = Modifier.weight(1f).focusRequester(focusRequester),
-            enabled = enabled,
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = Color.Transparent,
-                unfocusedBorderColor = Color.Transparent,
-                disabledBorderColor = Color.Transparent,
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-            ),
-        )
-    }
-}
-
-// ─── Helper ───────────────────────────────────────────────────────────────────
-
-/**
- * Sostituisce la barra di scrittura quando siamo stati rimossi dal gruppo.
- *
- * Prende il posto dell'input invece di limitarsi a disabilitarlo: un campo grigio
- * non spiega NIENTE, ed era proprio l'ambiguita' da togliere - prima il messaggio
- * partiva, gli altri lo scartavano in silenzio e qui non compariva alcun errore.
- */
-@Composable
-private fun RemovedFromGroupBar() {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text("\u26A0")
-            Text(
-                stringResource(R.string.group_not_member_anymore),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
-/**
- * FL-03: avviso NON bloccante per un gruppo nato dall'invito di uno SCONOSCIUTO e
- * non ancora confermato.
- *
- * Sta SOPRA l'input e non al suo posto: la chat resta usabile (i messaggi arrivano
- * lo stesso), l'avviso chiede solo se dare autorita' alla lista membri dichiarata
- * dal payload. Finche' non si conferma, nessuno degli admin dichiarati puo'
- * riscrivere il roster: e' questo che rende inutile il "secondo group_invite" con
- * cui si aggirava il vecchio fix F3. Chi non conferma non perde nulla; chi conferma
- * abilita gli admin veri.
- *
- * Niente `navigationBarsPadding` qui: sotto c'e' sempre l'input, che ha gia' la sua.
- */
-@Composable
-private fun UnconfirmedGroupBar(
-    onConfirm: () -> Unit,
-    onLeave: () -> Unit,
-) {
-    Surface(
-        color = MaterialTheme.colorScheme.tertiaryContainer,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text("\u26A0")
-                Text(
-                    stringResource(R.string.group_unconfirmed_title),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onTertiaryContainer
-                )
-            }
-            Text(
-                stringResource(R.string.group_unconfirmed_body),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onTertiaryContainer
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onConfirm) {
-                    Text(stringResource(R.string.group_unconfirmed_confirm))
-                }
-                TextButton(onClick = onLeave) {
-                    Text(stringResource(R.string.group_unconfirmed_leave))
-                }
-            }
-        }
     }
 }

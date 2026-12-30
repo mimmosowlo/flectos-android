@@ -12,7 +12,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,8 +43,8 @@ fun rememberCallStarter(
     peerPubkey: String,
     vm: CallViewModel = hiltViewModel(),
 ): ((video: Boolean) -> Unit)? {
-    val settings by vm.settings.collectAsState()
-    val state by vm.state.collectAsState()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val state by vm.state.collectAsStateWithLifecycle()
     var videoRichiesto by remember { mutableStateOf(false) }
 
     val permessi = rememberLauncherForActivityResult(
@@ -69,8 +69,8 @@ fun rememberCallStarter(
 
 @Composable
 fun CallActions(peerPubkey: String, vm: CallViewModel = hiltViewModel()) {
-    val settings by vm.settings.collectAsState()
-    val state by vm.state.collectAsState()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val state by vm.state.collectAsStateWithLifecycle()
     var menuAperto by remember { mutableStateOf(false) }
     var videoRichiesto by remember { mutableStateOf(false) }
 

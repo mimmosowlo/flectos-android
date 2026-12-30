@@ -23,7 +23,7 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
@@ -532,7 +532,7 @@ class MainActivity : AppCompatActivity() {
         setContent {
             val initialTheme = androidx.compose.runtime.remember { themeRepository.getCachedTheme() }
             val themePreference by themeRepository.getTheme()
-                .collectAsState(initial = initialTheme)
+                .collectAsStateWithLifecycle(initialValue = initialTheme)
             val darkTheme = when (themePreference) {
                 ThemePreference.SYSTEM -> isSystemInDarkTheme()
                 ThemePreference.LIGHT  -> false

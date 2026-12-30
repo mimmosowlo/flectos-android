@@ -51,7 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -92,8 +92,8 @@ fun CallOverlay(
     consentiRiduci: Boolean = !sopraTelefonoBloccato,
     vm: CallViewModel = hiltViewModel(),
 ) {
-    val state by vm.state.collectAsState()
-    val nomeVero by vm.peerName.collectAsState()
+    val state by vm.state.collectAsStateWithLifecycle()
+    val nomeVero by vm.peerName.collectAsStateWithLifecycle()
     val peerName = if (sopraTelefonoBloccato && vm.nascondiNomeSopraBlocco()) {
         stringResource(R.string.app_name)
     } else nomeVero
@@ -383,9 +383,9 @@ private fun ActiveCall(
     // per permettere di scrivere in chat; sopra il blocco resta inerte.
     BackHandler(enabled = true) { onMinimize?.invoke() }
 
-    val impostazioni by vm.settings.collectAsState()
-    val localVideo by vm.localVideo.collectAsState()
-    val remoteTrack by vm.remoteTrack.collectAsState()
+    val impostazioni by vm.settings.collectAsStateWithLifecycle()
+    val localVideo by vm.localVideo.collectAsStateWithLifecycle()
+    val remoteTrack by vm.remoteTrack.collectAsStateWithLifecycle()
     // `state.remoteVideo` e non la sola presenza della traccia: quando il peer
     // spegne la fotocamera la traccia resta, e senza questo il renderer
     // continuerebbe a mostrare l'ultimo fotogramma congelato.
@@ -624,8 +624,8 @@ private fun ActiveCall(
  */
 @Composable
 private fun AudioOutputAction(vm: CallViewModel) {
-    val dispositivi by vm.audioDevices.collectAsState()
-    val scelto by vm.audioSelected.collectAsState()
+    val dispositivi by vm.audioDevices.collectAsStateWithLifecycle()
+    val scelto by vm.audioSelected.collectAsStateWithLifecycle()
     var menu by remember { mutableStateOf(false) }
 
     val icona = when {

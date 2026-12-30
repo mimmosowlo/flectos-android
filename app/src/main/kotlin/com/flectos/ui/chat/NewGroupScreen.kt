@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.flectos.R
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -36,12 +37,12 @@ fun NewGroupScreen(
     var memberError by remember { mutableStateOf<Int?>(null) }
     var resolving by remember { mutableStateOf(false) }
     var picture by remember { mutableStateOf<String?>(null) }
-    val uploadingPicture by groupViewModel.uploadingPicture.collectAsState()
-    val creating by groupViewModel.creating.collectAsState()
-    val createError by groupViewModel.createError.collectAsState()
-    val createdGroupId by groupViewModel.createdGroupId.collectAsState()
-    val showExternalAvatars by groupViewModel.showExternalAvatars.collectAsState()
-    val candidateContacts by groupViewModel.candidateContactsForGroup.collectAsState()
+    val uploadingPicture by groupViewModel.uploadingPicture.collectAsStateWithLifecycle()
+    val creating by groupViewModel.creating.collectAsStateWithLifecycle()
+    val createError by groupViewModel.createError.collectAsStateWithLifecycle()
+    val createdGroupId by groupViewModel.createdGroupId.collectAsStateWithLifecycle()
+    val showExternalAvatars by groupViewModel.showExternalAvatars.collectAsStateWithLifecycle()
+    val candidateContacts by groupViewModel.candidateContactsForGroup.collectAsStateWithLifecycle()
     val contactNames = remember(candidateContacts) { candidateContacts.toMap() }
     val availableContacts = remember(candidateContacts, memberPubkeys) {
         candidateContacts.filter { (pk, _) -> pk !in memberPubkeys }

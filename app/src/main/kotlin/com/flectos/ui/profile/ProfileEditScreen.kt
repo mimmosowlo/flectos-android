@@ -32,20 +32,21 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import com.flectos.R
 import com.flectos.ui.chat.rememberAttachmentPicker
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileEditScreen(onBack: () -> Unit, viewModel: ProfileEditViewModel = hiltViewModel()) {
-    val fields by viewModel.fields.collectAsState()
-    val loading by viewModel.loading.collectAsState()
-    val saving by viewModel.saving.collectAsState()
-    val uploading by viewModel.uploading.collectAsState()
-    val error by viewModel.error.collectAsState()
-    val saved by viewModel.saved.collectAsState()
-    val hasUnsavedChanges by viewModel.hasUnsavedChanges.collectAsState()
-    val showExternalAvatars by viewModel.showExternalAvatars.collectAsState()
-    val localPicture by viewModel.localPicture.collectAsState()
-    val localBanner by viewModel.localBanner.collectAsState()
+    val fields by viewModel.fields.collectAsStateWithLifecycle()
+    val loading by viewModel.loading.collectAsStateWithLifecycle()
+    val saving by viewModel.saving.collectAsStateWithLifecycle()
+    val uploading by viewModel.uploading.collectAsStateWithLifecycle()
+    val error by viewModel.error.collectAsStateWithLifecycle()
+    val saved by viewModel.saved.collectAsStateWithLifecycle()
+    val hasUnsavedChanges by viewModel.hasUnsavedChanges.collectAsStateWithLifecycle()
+    val showExternalAvatars by viewModel.showExternalAvatars.collectAsStateWithLifecycle()
+    val localPicture by viewModel.localPicture.collectAsStateWithLifecycle()
+    val localBanner by viewModel.localBanner.collectAsStateWithLifecycle()
     var showDiscardDialog by remember { mutableStateOf(false) }
 
     BackHandler(enabled = hasUnsavedChanges && !saving) {

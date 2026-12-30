@@ -39,7 +39,7 @@ class ChiamateLimiteVisibileTest {
     private fun leggi(rel: String) = File(repoRoot(), rel).readText()
 
     private val callSession = "app/src/main/kotlin/com/flectos/domain/calls/CallSession.kt"
-    private val settingsScreen = "app/src/main/kotlin/com/flectos/ui/settings/SettingsCategoryScreens.kt"
+    private val settingsScreen = "app/src/main/kotlin/com/flectos/ui/settings/SettingsCallsScreen.kt"
 
     @Test
     fun `il relay si forza solo se un relay esiste davvero`() {

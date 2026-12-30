@@ -87,7 +87,7 @@ class StringheHardcodedTest {
         // un'etichetta. Tradurli renderebbe illeggibile ogni allegato video su
         // qualunque altro client Nostr. `video/*` e' il filtro MIME del
         // selettore di file: un tipo, non un'etichetta.
-        "com/flectos/ui/chat/ChatScreen.kt" to setOf("video"),
+        "com/flectos/ui/chat/ChatMessageBubble.kt" to setOf("video"),
         "com/flectos/ui/chat/PinnedMessagesBar.kt" to setOf("video"),
         "com/flectos/ui/chat/ChatMediaContent.kt" to setOf("video"),
         "com/flectos/ui/chat/ChatMediaGallerySheet.kt" to setOf("video"),
@@ -1234,7 +1234,8 @@ class EtichetteAppuntiTest {
         "com/flectos/ui/nip05/Nip05Screen.kt" to setOf("invoice"),
         "com/flectos/ui/settings/PurchaseUi.kt" to setOf("bolt11"),
         "com/flectos/ui/auth/LoginScreen.kt" to setOf("nostrconnect", "nsec"),
-        "com/flectos/ui/settings/SettingsCategoryScreens.kt" to setOf("npub", "inbox"),
+        "com/flectos/ui/settings/SettingsAboutScreen.kt" to setOf("npub"),
+        "com/flectos/ui/settings/SettingsNetworkScreen.kt" to setOf("inbox"),
         // Il nome del prodotto: non si traduce, come «Nostr» e «Blossom».
         "com/flectos/ui/chat/ChatScreen.kt" to setOf("flectos"),
         "com/flectos/ui/chat/GroupChatScreen.kt" to setOf("flectos"),

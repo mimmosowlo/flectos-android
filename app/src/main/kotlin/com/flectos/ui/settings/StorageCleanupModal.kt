@@ -27,7 +27,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,8 +61,8 @@ fun StorageCleanupModal(
     onChanged: () -> Unit,
     viewModel: StorageCleanupViewModel = hiltViewModel(),
 ) {
-    val state by viewModel.state.collectAsState()
-    val busy by viewModel.busy.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val busy by viewModel.busy.collectAsStateWithLifecycle()
 
     var sort by remember { mutableStateOf(SortMode.SIZE) }
     val selected = remember { mutableStateListOf<String>() }

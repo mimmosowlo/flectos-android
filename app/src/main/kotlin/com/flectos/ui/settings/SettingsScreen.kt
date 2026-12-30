@@ -34,7 +34,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -152,41 +152,41 @@ fun SettingsScreen(
     // Inner BackHandler takes precedence over HomeShell's tab BackHandler.
     BackHandler(enabled = selectedCategory != null) { selectedCategory = null }
 
-    val accounts by viewModel.accounts.collectAsState()
-    val activePubkey by viewModel.activePubkey.collectAsState()
-    val datiAccount by viewModel.datiAccount.collectAsState()
+    val accounts by viewModel.accounts.collectAsStateWithLifecycle()
+    val activePubkey by viewModel.activePubkey.collectAsStateWithLifecycle()
+    val datiAccount by viewModel.datiAccount.collectAsStateWithLifecycle()
     var mostraConfermaEliminazione by remember { mutableStateOf(false) }
-    val relays by viewModel.relays.collectAsState()
-    val relayStatuses by viewModel.relayStatuses.collectAsState()
-    val themePreference by viewModel.themePreference.collectAsState()
+    val relays by viewModel.relays.collectAsStateWithLifecycle()
+    val relayStatuses by viewModel.relayStatuses.collectAsStateWithLifecycle()
+    val themePreference by viewModel.themePreference.collectAsStateWithLifecycle()
     var linguaScelta by remember { mutableStateOf(Lingua.corrente()) }
-    val biometricEnabled by viewModel.biometricEnabled.collectAsState()
-    val showExternalAvatars by viewModel.showExternalAvatars.collectAsState()
-    val showConversationPreview by viewModel.showConversationPreview.collectAsState()
-    val blockScreenshots by viewModel.blockScreenshots.collectAsState()
-    val relayDiscovery by viewModel.relayDiscovery.collectAsState()
-    val callSettings by viewModel.callSettings.collectAsState()
-    val pushMode by viewModel.pushMode.collectAsState()
-    val pushContent by viewModel.pushContent.collectAsState()
-    val relayDisponibile by viewModel.relayDisponibile.collectAsState()
-    val relaySource by viewModel.relaySource.collectAsState()
-    val relayReason by viewModel.relayReason.collectAsState()
-    val uploadServer by viewModel.uploadServer.collectAsState()
-    val blossomServer by viewModel.blossomServer.collectAsState()
-    val syncBlocks by viewModel.syncBlocks.collectAsState()
-    val syncContacts by viewModel.syncContacts.collectAsState()
-    val syncNicknames by viewModel.syncNicknames.collectAsState()
-    val attachmentRetentionDays by viewModel.attachmentRetentionDays.collectAsState()
-    val compressPhotos by viewModel.compressPhotos.collectAsState()
-    val inboxEnabled by viewModel.inboxEnabled.collectAsState()
-    val inboxUrl by viewModel.inboxUrl.collectAsState()
-    val inboxStatus by viewModel.inboxStatus.collectAsState()
-    val inboxCheckFailed by viewModel.inboxCheckFailed.collectAsState()
-    val inboxRetentionDays by viewModel.inboxRetentionDays.collectAsState()
-    val relayLog by viewModel.relayLog.collectAsState()
-    val storageUsage by viewModel.storageUsage.collectAsState()
-    val myNip05 by viewModel.myNip05.collectAsState()
-    val blockedUsers by viewModel.blockedUsers.collectAsState()
+    val biometricEnabled by viewModel.biometricEnabled.collectAsStateWithLifecycle()
+    val showExternalAvatars by viewModel.showExternalAvatars.collectAsStateWithLifecycle()
+    val showConversationPreview by viewModel.showConversationPreview.collectAsStateWithLifecycle()
+    val blockScreenshots by viewModel.blockScreenshots.collectAsStateWithLifecycle()
+    val relayDiscovery by viewModel.relayDiscovery.collectAsStateWithLifecycle()
+    val callSettings by viewModel.callSettings.collectAsStateWithLifecycle()
+    val pushMode by viewModel.pushMode.collectAsStateWithLifecycle()
+    val pushContent by viewModel.pushContent.collectAsStateWithLifecycle()
+    val relayDisponibile by viewModel.relayDisponibile.collectAsStateWithLifecycle()
+    val relaySource by viewModel.relaySource.collectAsStateWithLifecycle()
+    val relayReason by viewModel.relayReason.collectAsStateWithLifecycle()
+    val uploadServer by viewModel.uploadServer.collectAsStateWithLifecycle()
+    val blossomServer by viewModel.blossomServer.collectAsStateWithLifecycle()
+    val syncBlocks by viewModel.syncBlocks.collectAsStateWithLifecycle()
+    val syncContacts by viewModel.syncContacts.collectAsStateWithLifecycle()
+    val syncNicknames by viewModel.syncNicknames.collectAsStateWithLifecycle()
+    val attachmentRetentionDays by viewModel.attachmentRetentionDays.collectAsStateWithLifecycle()
+    val compressPhotos by viewModel.compressPhotos.collectAsStateWithLifecycle()
+    val inboxEnabled by viewModel.inboxEnabled.collectAsStateWithLifecycle()
+    val inboxUrl by viewModel.inboxUrl.collectAsStateWithLifecycle()
+    val inboxStatus by viewModel.inboxStatus.collectAsStateWithLifecycle()
+    val inboxCheckFailed by viewModel.inboxCheckFailed.collectAsStateWithLifecycle()
+    val inboxRetentionDays by viewModel.inboxRetentionDays.collectAsStateWithLifecycle()
+    val relayLog by viewModel.relayLog.collectAsStateWithLifecycle()
+    val storageUsage by viewModel.storageUsage.collectAsStateWithLifecycle()
+    val myNip05 by viewModel.myNip05.collectAsStateWithLifecycle()
+    val blockedUsers by viewModel.blockedUsers.collectAsStateWithLifecycle()
     val npub = viewModel.npub
 
     var showInboxPlanModal by remember { mutableStateOf(false) }
@@ -542,7 +542,7 @@ fun SettingsScreen(
     }
 
     if (showLogoutDialog) {
-        val lastBackup by viewModel.lastBackup.collectAsState()
+        val lastBackup by viewModel.lastBackup.collectAsStateWithLifecycle()
         LaunchedEffect(showLogoutDialog) {
             if (lastBackup == null) viewModel.refreshLastBackup()
         }

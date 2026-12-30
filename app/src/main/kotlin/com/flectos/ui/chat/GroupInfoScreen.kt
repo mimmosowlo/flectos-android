@@ -32,6 +32,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import kotlinx.coroutines.launch
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -41,16 +42,16 @@ fun GroupInfoScreen(
     onLeftGroup: () -> Unit = onBack,
     groupViewModel: GroupViewModel = hiltViewModel()
 ) {
-    val groupActionError by groupViewModel.groupActionError.collectAsState()
+    val groupActionError by groupViewModel.groupActionError.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     GroupActionErrorToast(groupActionError, snackbarHostState, groupViewModel::clearGroupActionError)
-    val activeGroup by groupViewModel.activeGroup.collectAsState()
-    val members by groupViewModel.members.collectAsState()
-    val memberNames by groupViewModel.memberNames.collectAsState()
-    val joinRequests by groupViewModel.joinRequests.collectAsState()
-    val candidateContacts by groupViewModel.candidateContactsForGroup.collectAsState()
-    val metadataUpdateError by groupViewModel.metadataUpdateError.collectAsState()
+    val activeGroup by groupViewModel.activeGroup.collectAsStateWithLifecycle()
+    val members by groupViewModel.members.collectAsStateWithLifecycle()
+    val memberNames by groupViewModel.memberNames.collectAsStateWithLifecycle()
+    val joinRequests by groupViewModel.joinRequests.collectAsStateWithLifecycle()
+    val candidateContacts by groupViewModel.candidateContactsForGroup.collectAsStateWithLifecycle()
+    val metadataUpdateError by groupViewModel.metadataUpdateError.collectAsStateWithLifecycle()
 
     metadataUpdateError?.let { error ->
         AlertDialog(
@@ -75,8 +76,8 @@ fun GroupInfoScreen(
     var editingMeta by remember { mutableStateOf(false) }
     var editName by remember { mutableStateOf("") }
     var editPicture by remember { mutableStateOf<String?>(null) }
-    val uploadingPicture by groupViewModel.uploadingPicture.collectAsState()
-    val showExternalAvatars by groupViewModel.showExternalAvatars.collectAsState()
+    val uploadingPicture by groupViewModel.uploadingPicture.collectAsStateWithLifecycle()
+    val showExternalAvatars by groupViewModel.showExternalAvatars.collectAsStateWithLifecycle()
 
     // Se openGroup non è già stato chiamato (navigazione diretta), lo chiama qui
     LaunchedEffect(groupId) {

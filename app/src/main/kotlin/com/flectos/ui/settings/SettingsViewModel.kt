@@ -612,7 +612,7 @@ class SettingsViewModel @Inject constructor(
 
     private val _autoBackupOn: StateFlow<Boolean> = relayRepository.autoBackupOn
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
-    // Esposto pubblicamente per il binding `by collectAsState()` in Compose.
+    // Esposto pubblicamente per il binding `by collectAsStateWithLifecycle()` in Compose.
     val autoBackupOn: StateFlow<Boolean> = _autoBackupOn
 
     fun setAutoBackupOn(enabled: Boolean) {

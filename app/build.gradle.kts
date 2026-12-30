@@ -286,6 +286,7 @@ dependencies {
 
     implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.lifecycle.runtime.ktx)
+    implementation(libs.lifecycle.runtime.compose)
 
     implementation(libs.coil.compose)
     // Coil 3 esternalizza il network fetcher: senza questo modulo AsyncImage

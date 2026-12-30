@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -50,13 +50,13 @@ fun FlectosNavHost(
     chiamataVisibile: StateFlow<Boolean> = MutableStateFlow(false),
 ) {
     val navController = rememberNavController()
-    val isLoggedIn by loginViewModel.isLoggedIn.collectAsState()
-    val chatToOpen by openChat.collectAsState()
-    val isStartupReady by startupReady.collectAsState()
-    val isAppLocked by isLocked.collectAsState()
-    val dbNonApribile by dbUnreadable.collectAsState()
-    val sopraTelefonoBloccato by telefonoBloccato.collectAsState()
-    val inChiamata by chiamataVisibile.collectAsState()
+    val isLoggedIn by loginViewModel.isLoggedIn.collectAsStateWithLifecycle()
+    val chatToOpen by openChat.collectAsStateWithLifecycle()
+    val isStartupReady by startupReady.collectAsStateWithLifecycle()
+    val isAppLocked by isLocked.collectAsStateWithLifecycle()
+    val dbNonApribile by dbUnreadable.collectAsStateWithLifecycle()
+    val sopraTelefonoBloccato by telefonoBloccato.collectAsStateWithLifecycle()
+    val inChiamata by chiamataVisibile.collectAsStateWithLifecycle()
 
     // Deep-link da notifica: naviga alla chat/gruppo solo quando sbloccato.
     // Con il NavHost non composto (avvio in corso, blocco app o telefono) navigate() lancia.
@@ -77,8 +77,8 @@ fun FlectosNavHost(
     // Contatto da link `nostr:` o contenuto condiviso da un'altra app (`ACTION_SEND`):
     // torna alla home, dove la lista conversazioni apre il dialog di conferma.
     // Aspetta accesso e sblocco.
-    val incomingContact by IncomingContact.pending.collectAsState()
-    val incomingShare by IncomingShare.pendingPick.collectAsState()
+    val incomingContact by IncomingContact.pending.collectAsStateWithLifecycle()
+    val incomingShare by IncomingShare.pendingPick.collectAsStateWithLifecycle()
     LaunchedEffect(incomingContact, incomingShare, isLoggedIn, navigabile) {
         if ((incomingContact != null || incomingShare != null) && isLoggedIn && navigabile) {
             navController.navigate("home") {
