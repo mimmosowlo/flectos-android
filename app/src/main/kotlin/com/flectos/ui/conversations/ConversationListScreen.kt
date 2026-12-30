@@ -76,6 +76,11 @@ import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import com.flectos.ui.theme.FlectosSemanticColors
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.activity.compose.BackHandler
@@ -569,7 +574,7 @@ fun ConversationListScreen(
                         Text(
                             stringResource(R.string.conv_no_results_query, searchQuery),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.outline,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
                         )
                     } else {
@@ -581,7 +586,7 @@ fun ConversationListScreen(
                         Text(
                             stringResource(R.string.conv_empty_body),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.outline,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
                         )
                         Spacer(Modifier.height(24.dp))
@@ -1619,7 +1624,7 @@ private fun GroupConversationItem(
                         Text(
                             formatTimestamp(group.lastMessageAt),
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.outline
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -1743,28 +1748,44 @@ fun RelayStatusBar(statuses: Map<String, RelayStatus>) {
     }
 
     var expanded by remember { mutableStateOf(false) }
+    val statusCd = if (allDown) {
+        stringResource(R.string.conv_relay_offline_cd)
+    } else {
+        stringResource(R.string.conv_relay_status_cd, connected, total)
+    }
 
     Box(modifier = Modifier.padding(end = 4.dp)) {
-        Row(
+        Box(
             modifier = Modifier
+                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-                .clickable { expanded = true }
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .clickable(onClick = { expanded = true })
+                .semantics(mergeDescendants = true) {
+                    role = Role.Button
+                    contentDescription = statusCd
+                },
+            contentAlignment = Alignment.Center,
         ) {
-            Box(
+            Row(
                 modifier = Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(chipColor.copy(alpha = if (allOk) 1f else pulseAlpha))
-            )
-            Spacer(Modifier.width(4.dp))
-            Text(
-                text = if (allDown) stringResource(R.string.conv_offline) else "$connected/$total",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(chipColor.copy(alpha = if (allOk) 1f else pulseAlpha))
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = if (allDown) stringResource(R.string.conv_offline) else "$connected/$total",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
 
         DropdownMenu(
@@ -1794,6 +1815,11 @@ fun RelayStatusBar(statuses: Map<String, RelayStatus>) {
                         RelayStatus.CONNECTING -> stringResource(R.string.conv_relay_connecting)
                         RelayStatus.ERROR      -> stringResource(R.string.conv_relay_error)
                     }
+                    val statusColor = when (status) {
+                        RelayStatus.CONNECTED  -> FlectosSemanticColors.successText()
+                        RelayStatus.CONNECTING -> FlectosSemanticColors.warningText()
+                        RelayStatus.ERROR      -> FlectosSemanticColors.errorText()
+                    }
                     DropdownMenuItem(
                         leadingIcon = {
                             Box(
@@ -1814,7 +1840,7 @@ fun RelayStatusBar(statuses: Map<String, RelayStatus>) {
                                 Text(
                                     statusLabel,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = dotColor
+                                    color = statusColor
                                 )
                             }
                         },
@@ -1886,7 +1912,7 @@ private fun ConversationItem(
                         )
                     }
                     Text(formatTimestamp(item.lastTimestamp), style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.outline)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Spacer(Modifier.height(2.dp))
@@ -2205,7 +2231,7 @@ private fun MessageSearchResultItem(
                 Text(
                     formatTimestamp(result.createdAt),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.outline
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Spacer(Modifier.height(2.dp))

@@ -128,13 +128,17 @@ object ImageMetadataStripper {
     /**
      * Strips EXIF/GPS/XMP/COM and non-essential APP segments from a JPEG while
      * preserving SOI, APP0 (JFIF), ICC_PROFILE (APP2), Adobe color transform (APP14),
-     * quantization/Huffman/frame tables and scan data through EOF.
+     * quantization/Huffman/frame tables and scan data up through EOI (0xFFD9).
+     * Any trailing bytes after EOI (Motion Photo, UltraHDR, MPF, appended XMP) are stripped.
+     * Handles both baseline and progressive (multi-SOS) JPEGs.
+     * Returns null if invalid, truncated, or missing EOI.
      */
     fun stripJpegMetadata(bytes: ByteArray): ByteArray? {
         if (!isJpeg(bytes)) return null
         val out = java.io.ByteArrayOutputStream(bytes.size)
         out.write(bytes, 0, 2)
         var pos = 2
+        var sawEoi = false
         while (pos < bytes.size) {
             val markerStart = pos
             if (u8(bytes, pos) != 0xFF) return null
@@ -144,12 +148,49 @@ object ImageMetadataStripper {
             if (marker == 0x00) return null
 
             if (marker == 0xDA) {
-                out.write(bytes, markerStart, bytes.size - markerStart)
-                return out.toByteArray()
+                if (pos + 2 > bytes.size) return null
+                val segLen = readU16BE(bytes, pos)
+                if (segLen < 2 || pos + segLen > bytes.size) return null
+                var scanPos = pos + segLen
+                var hitNextMarker = false
+                while (scanPos < bytes.size) {
+                    if (u8(bytes, scanPos) != 0xFF) {
+                        scanPos++
+                        continue
+                    }
+                    val ffStart = scanPos
+                    var next = scanPos
+                    while (next < bytes.size && u8(bytes, next) == 0xFF) next++
+                    if (next >= bytes.size) return null
+                    val nextMarker = u8(bytes, next)
+                    if (nextMarker == 0x00 || nextMarker in 0xD0..0xD7) {
+                        // Byte-stuffed 0xFF or RST0..RST7 restart marker: stays inside scan data.
+                        scanPos = next + 1
+                        continue
+                    }
+                    out.write(bytes, markerStart, ffStart - markerStart)
+                    if (nextMarker == 0xD9) {
+                        // EOI: emit marker and discard any trailing bytes after it.
+                        out.write(0xFF)
+                        out.write(0xD9)
+                        sawEoi = true
+                        hitNextMarker = true
+                        break
+                    }
+                    // Progressive JPEG: intermediate DHT/DQT/DRI/SOS/COM/APPn before next scan.
+                    pos = next - 1
+                    hitNextMarker = true
+                    break
+                }
+                if (!hitNextMarker) return null
+                if (sawEoi) break
+                continue
             }
             if (marker == 0xD9) {
-                out.write(bytes, markerStart, pos - markerStart)
-                return out.toByteArray()
+                out.write(0xFF)
+                out.write(0xD9)
+                sawEoi = true
+                break
             }
             if (marker == 0x01 || marker in 0xD0..0xD7) {
                 out.write(bytes, markerStart, pos - markerStart)
@@ -177,7 +218,7 @@ object ImageMetadataStripper {
             }
             pos = segEnd
         }
-        return null
+        return if (sawEoi) out.toByteArray() else null
     }
 
     /**

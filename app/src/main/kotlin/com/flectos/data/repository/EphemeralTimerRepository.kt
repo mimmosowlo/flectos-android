@@ -21,8 +21,16 @@ class EphemeralTimerRepository @Inject constructor(
      * (i control message arrivano fuori ordine → last-write-wins per created_at reale).
      */
     suspend fun setTimer(peer: String, seconds: Int, updatedAt: Long) {
+        val clamped = seconds.coerceIn(0, MAX_EPHEMERAL_SECONDS)
         val cur = dao.get(peer)
         if (cur != null && updatedAt < cur.updatedAt) return
-        dao.upsert(EphemeralTimerEntity(peer, seconds, updatedAt))
+        dao.upsert(EphemeralTimerEntity(peer, clamped, updatedAt))
+    }
+
+    companion object {
+        const val MAX_EPHEMERAL_SECONDS: Int = 365 * 86_400
+
+        fun isValidSeconds(seconds: Double): Boolean =
+            seconds.isFinite() && seconds == Math.rint(seconds) && seconds in 0.0..MAX_EPHEMERAL_SECONDS.toDouble()
     }
 }

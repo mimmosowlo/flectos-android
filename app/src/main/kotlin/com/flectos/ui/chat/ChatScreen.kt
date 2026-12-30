@@ -56,6 +56,7 @@ import com.flectos.util.ErroreUi
 import com.flectos.ui.calls.CallActions
 import com.flectos.ui.calls.rememberCallStarter
 import com.flectos.ui.theme.FlectosBrand
+import com.flectos.ui.theme.FlectosSemanticColors
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -1490,11 +1491,18 @@ private fun MessageInputBar(
 private fun Nip05Line(nip05: String, verified: Boolean?) {
     val display = if (nip05.startsWith("_@")) nip05.removePrefix("_@") else nip05
     val color = when (verified) {
-        true -> Color(0xFF22C55E)
-        false -> MaterialTheme.colorScheme.outline
-        null -> MaterialTheme.colorScheme.outline
+        true -> FlectosSemanticColors.successText()
+        false, null -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    val statusCd = when (verified) {
+        true -> stringResource(R.string.nip05_status_verified_cd, display)
+        false -> stringResource(R.string.nip05_status_unverified_cd, display)
+        null -> stringResource(R.string.nip05_status_verifying_cd, display)
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = statusCd },
+    ) {
         Text(
             display,
             style = MaterialTheme.typography.labelSmall,
@@ -1503,8 +1511,18 @@ private fun Nip05Line(nip05: String, verified: Boolean?) {
         )
         Spacer(Modifier.width(4.dp))
         when (verified) {
-            true -> Text("✓", style = MaterialTheme.typography.labelSmall, color = color)
-            false -> Text("✕", style = MaterialTheme.typography.labelSmall, color = color)
+            true -> Text(
+                "✓",
+                style = MaterialTheme.typography.labelSmall,
+                color = color,
+                modifier = Modifier.clearAndSetSemantics {},
+            )
+            false -> Text(
+                "✕",
+                style = MaterialTheme.typography.labelSmall,
+                color = color,
+                modifier = Modifier.clearAndSetSemantics {},
+            )
             null -> {
                 val context = LocalContext.current
                 val reducedMotion = remember(context) {
@@ -1527,7 +1545,12 @@ private fun Nip05Line(nip05: String, verified: Boolean?) {
                         label = "nip05_alpha"
                     ).value
                 }
-                Text("…", style = MaterialTheme.typography.labelSmall, color = color.copy(alpha = nip05Alpha))
+                Text(
+                    "…",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = color.copy(alpha = nip05Alpha),
+                    modifier = Modifier.clearAndSetSemantics {},
+                )
             }
         }
     }

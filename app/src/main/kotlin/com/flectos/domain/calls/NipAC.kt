@@ -58,9 +58,11 @@ object NipAC {
     // priority, address, port, typ) — la stessa famiglia di controlli di
     // parseCandidate, applicata ai candidate che arrivano dentro l'SDP.
     private val CANDIDATE_RIGA = Regex(
-        """^a=candidate:\S+ \d+ (?:udp|tcp) \d+ \S+ \d+ typ [a-z]+""",
+        """^(?:a=)?candidate:\S+\s+\d+\s+(?:udp|tcp)\s+\d+\s+\S+\s+\d+\s+typ\s+[a-z]+(?:\s|$)""",
         RegexOption.IGNORE_CASE,
     )
+    private const val MAX_SDP_MID_LEN = 64
+    private const val MAX_SDP_MLINE_INDEX = 16
     const val MAX_CANDIDATE_BYTES = 2 * 1024
 
     private val CALL_ID_RE = Regex("^[A-Za-z0-9._-]{8,64}$")
@@ -102,7 +104,9 @@ object NipAC {
         /** 25050 | 25051 | 25055. */
         val sdp: String? = null,
         /** Solo 25052. */
-        val candidate: IceCandidate? = null
+        val candidate: IceCandidate? = null,
+        /** ID dell'evento interno firmato (usato per deduplica breve). */
+        val eventId: String = "",
     )
 
     /** Evento non firmato, pronto per il signer. */
@@ -217,7 +221,7 @@ object NipAC {
         // usare) passano lo stesso controllo di forma del trickle.
         val visti = mutableSetOf<String>()
         var inBand = 0
-        for (riga in content.split(Regex("\r?\n"))) {
+        for (riga in content.split(Regex("\r\n|\r|\n"))) {
             if (riga.startsWith("a=candidate:")) {
                 if (++inBand > MAX_INBAND_CANDIDATES) {
                     throw InvalidSignal("$what: troppi candidate in-band")
@@ -253,19 +257,41 @@ object NipAC {
         if (c == null || !c.isJsonPrimitive || !c.asJsonPrimitive.isString) {
             throw InvalidSignal("candidate: campo \"candidate\" mancante")
         }
+        val candStr = c.asString
+        if (candStr.contains('\r') || candStr.contains('\n')) {
+            throw InvalidSignal("candidate: newlines not allowed")
+        }
+        if (candStr.isNotEmpty() && !CANDIDATE_RIGA.containsMatchIn(candStr)) {
+            throw InvalidSignal("candidate: invalid ICE format")
+        }
         val mid = o.get("sdpMid")?.takeIf { !it.isJsonNull }
-        if (mid != null && !(mid.isJsonPrimitive && mid.asJsonPrimitive.isString)) {
-            throw InvalidSignal("candidate: sdpMid non valido")
+        if (mid != null) {
+            if (!(mid.isJsonPrimitive && mid.asJsonPrimitive.isString)) {
+                throw InvalidSignal("candidate: sdpMid non valido")
+            }
+            val midStr = mid.asString
+            if (midStr.length > MAX_SDP_MID_LEN || midStr.contains('\r') || midStr.contains('\n')) {
+                throw InvalidSignal("candidate: sdpMid non valido")
+            }
         }
         val idx = o.get("sdpMLineIndex")?.takeIf { !it.isJsonNull }
-        if (idx != null && !(idx.isJsonPrimitive && idx.asJsonPrimitive.isNumber)) {
-            throw InvalidSignal("candidate: sdpMLineIndex non valido")
+        val parsedIdx = if (idx != null) {
+            if (!(idx.isJsonPrimitive && idx.asJsonPrimitive.isNumber)) {
+                throw InvalidSignal("candidate: sdpMLineIndex non valido")
+            }
+            val num = idx.asDouble
+            if (!num.isFinite() || num != Math.rint(num) || num < 0.0 || num > MAX_SDP_MLINE_INDEX.toDouble()) {
+                throw InvalidSignal("candidate: sdpMLineIndex non valido")
+            }
+            num.toInt()
+        } else {
+            null
         }
         // Un candidate vuoto ("") è legittimo: segnala la fine della raccolta ICE.
         return IceCandidate(
-            candidate = c.asString,
+            candidate = candStr,
             sdpMid = mid?.asString,
-            sdpMLineIndex = idx?.asInt
+            sdpMLineIndex = parsedIdx,
         )
     }
 
@@ -299,17 +325,17 @@ object NipAC {
                 val type = CallType.fromWire(tagValue(tags, "call-type"))
                     ?: throw InvalidSignal("offer: call-type assente o non valido")
                 CallSignal(inner.kind, callId, inner.pubkey, selfPubkey, inner.createdAt,
-                    callType = type, sdp = requireSdp(content, "offer"))
+                    callType = type, sdp = requireSdp(content, "offer"), eventId = inner.id)
             }
             KIND_ANSWER -> CallSignal(inner.kind, callId, inner.pubkey, selfPubkey, inner.createdAt,
-                sdp = requireSdp(content, "answer"))
+                sdp = requireSdp(content, "answer"), eventId = inner.id)
             KIND_RENEGOTIATE -> CallSignal(inner.kind, callId, inner.pubkey, selfPubkey, inner.createdAt,
-                sdp = requireSdp(content, "renegotiate"))
+                sdp = requireSdp(content, "renegotiate"), eventId = inner.id)
             KIND_CANDIDATE -> CallSignal(inner.kind, callId, inner.pubkey, selfPubkey, inner.createdAt,
-                candidate = parseCandidate(content))
+                candidate = parseCandidate(content), eventId = inner.id)
             // hangup e reject: content vuoto per spec; se il peer ci mette
             // qualcosa lo si ignora.
-            else -> CallSignal(inner.kind, callId, inner.pubkey, selfPubkey, inner.createdAt)
+            else -> CallSignal(inner.kind, callId, inner.pubkey, selfPubkey, inner.createdAt, eventId = inner.id)
         }
     }
 }

@@ -10,7 +10,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import com.flectos.util.leggiCorpoConTetto
 import okhttp3.Call
+import com.flectos.util.leggiCorpoConTetto
 import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
@@ -89,9 +91,12 @@ class SignedHttpTransport internal constructor(
     }
 
     suspend fun <T> execute(
-        request: Request, type: Class<T>, exception: (String, Int) -> Exception,
+        request: Request,
+        type: Class<T>,
+        exception: (String, Int) -> Exception,
+        maxResponseBytes: Long = DEFAULT_MAX_RESPONSE_BYTES,
     ): T = withContext(Dispatchers.IO) {
-        val response = calls.newCall(request).awaitPayload()
+        val response = calls.newCall(request).awaitPayload(maxResponseBytes)
         val raw = response.body
         if (!response.successful) throw exception(httpError(raw, response.code), response.code)
         if (raw.isNullOrBlank()) throw exception(emptyBodyError(response.code), response.code)
@@ -103,7 +108,7 @@ class SignedHttpTransport internal constructor(
 
     private data class Payload(val code: Int, val successful: Boolean, val body: String?)
 
-    private suspend fun Call.awaitPayload(): Payload = suspendCancellableCoroutine { continuation ->
+    private suspend fun Call.awaitPayload(maxResponseBytes: Long): Payload = suspendCancellableCoroutine { continuation ->
         continuation.invokeOnCancellation { cancel() }
         enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
@@ -115,7 +120,10 @@ class SignedHttpTransport internal constructor(
                 // body, not only the wait for response headers. Always close it,
                 // including responses delivered after cancellation.
                 try {
-                    val payload = response.use { Payload(it.code, it.isSuccessful, it.body.string()) }
+                    val payload = response.use {
+                        val text = leggiCorpoConTetto(it.body, maxResponseBytes, "API response").toString(Charsets.UTF_8)
+                        Payload(it.code, it.isSuccessful, text)
+                    }
                     continuation.resume(payload)
                 } catch (e: Exception) {
                     continuation.resumeWithException(e)
@@ -125,6 +133,7 @@ class SignedHttpTransport internal constructor(
     }
 
     companion object {
+        private const val DEFAULT_MAX_RESPONSE_BYTES = 2L * 1024L * 1024L
         private const val EMPTY_HASH = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         private fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes)
             .joinToString("") { "%02x".format(it) }

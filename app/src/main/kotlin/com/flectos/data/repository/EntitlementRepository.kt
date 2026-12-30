@@ -2,6 +2,7 @@ package com.flectos.data.repository
 
 import com.flectos.data.remote.SignedHttpTransport
 import com.flectos.domain.crypto.KeyManager
+import com.flectos.util.leggiCorpoConTetto
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -91,7 +92,7 @@ class EntitlementRepository @Inject constructor(
             .url("$BASE/api/entitlement/tiers?service=${enc(service)}")
             .header("Accept", "application/json").get().build()
         okHttpClient.newCall(req).execute().use { res ->
-            val raw = res.body.string()
+            val raw = leggiCorpoConTetto(res.body, 128L * 1024L, "Entitlement catalog").toString(Charsets.UTF_8)
             if (!res.isSuccessful || raw.isBlank())
                 throw EntitlementException("Catalogo non disponibile (HTTP ${res.code})", res.code)
             gson.fromJson(raw, TiersResponse::class.java).tiers
@@ -104,7 +105,7 @@ class EntitlementRepository @Inject constructor(
             .url("$BASE/api/entitlement/tiers?service=blossom")
             .header("Accept", "application/json").get().build()
         okHttpClient.newCall(req).execute().use { res ->
-            val raw = res.body.string()
+            val raw = leggiCorpoConTetto(res.body, 128L * 1024L, "Blossom catalog").toString(Charsets.UTF_8)
             if (!res.isSuccessful || raw.isBlank())
                 throw EntitlementException("Catalogo non disponibile (HTTP ${res.code})", res.code)
             val r = gson.fromJson(raw, TiersResponse::class.java)

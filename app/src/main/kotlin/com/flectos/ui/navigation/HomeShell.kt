@@ -28,10 +28,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.flectos.R
 import com.flectos.ui.calls.CallsScreen
@@ -82,6 +86,7 @@ fun HomeShell(
     onLogout: () -> Unit,
 ) {
     var tab by rememberSaveable { mutableStateOf(HomeTab.CHAT) }
+    val stateHolder = rememberSaveableStateHolder()
     val callsViewModel: CallsViewModel = hiltViewModel()
     val unreadMissedCalls by callsViewModel.unreadMissedCount.collectAsState()
 
@@ -104,9 +109,19 @@ fun HomeShell(
                     // all'etichetta e alla descrizione dell'icona, e leggerla
                     // due volte vorrebbe dire poterla cambiare in un posto solo.
                     val etichetta = stringResource(t.labelRes)
+                    val missedCd = if (t == HomeTab.CALLS && unreadMissedCalls > 0) {
+                        "$etichetta, ${pluralStringResource(R.plurals.nav_calls_missed_cd, unreadMissedCalls, unreadMissedCalls)}"
+                    } else {
+                        null
+                    }
                     NavigationBarItem(
                         selected = selected,
                         onClick = { tab = t },
+                        modifier = if (missedCd != null) {
+                            Modifier.semantics { contentDescription = missedCd }
+                        } else {
+                            Modifier
+                        },
                         icon = {
                             if (t == HomeTab.CALLS && unreadMissedCalls > 0) {
                                 BadgedBox(
@@ -133,27 +148,29 @@ fun HomeShell(
         Column(Modifier.fillMaxSize().padding(pad)) {
             UpdateBanner()
             Box(Modifier.weight(1f).fillMaxSize()) {
-                when (tab) {
-                    HomeTab.CHAT -> ConversationListScreen(
-                        onOpenChat = onOpenChat,
-                        onOpenGroup = onOpenGroup,
-                        onNewGroup = onNewGroup,
-                        onOpenDrive = onOpenDrive,
-                    )
-                    HomeTab.CALLS -> CallsScreen(
-                        onOpenChat = { pubkey -> onOpenChat(pubkey, null) },
-                        viewModel = callsViewModel,
-                    )
-                    HomeTab.CONTACTS -> ContactsScreen(
-                        onOpenChat = { pubkey -> onOpenChat(pubkey, null) },
-                    )
-                    HomeTab.SETTINGS -> SettingsScreen(
-                        onLogout = onLogout,
-                        onOpenNip05 = onOpenNip05,
-                        onOpenProfileEdit = onOpenProfileEdit,
-                        onOpenDrive = onOpenDrive,
-                        onAddAccount = onAddAccount,
-                    )
+                stateHolder.SaveableStateProvider(tab) {
+                    when (tab) {
+                        HomeTab.CHAT -> ConversationListScreen(
+                            onOpenChat = onOpenChat,
+                            onOpenGroup = onOpenGroup,
+                            onNewGroup = onNewGroup,
+                            onOpenDrive = onOpenDrive,
+                        )
+                        HomeTab.CALLS -> CallsScreen(
+                            onOpenChat = { pubkey -> onOpenChat(pubkey, null) },
+                            viewModel = callsViewModel,
+                        )
+                        HomeTab.CONTACTS -> ContactsScreen(
+                            onOpenChat = { pubkey -> onOpenChat(pubkey, null) },
+                        )
+                        HomeTab.SETTINGS -> SettingsScreen(
+                            onLogout = onLogout,
+                            onOpenNip05 = onOpenNip05,
+                            onOpenProfileEdit = onOpenProfileEdit,
+                            onOpenDrive = onOpenDrive,
+                            onAddAccount = onAddAccount,
+                        )
+                    }
                 }
             }
         }

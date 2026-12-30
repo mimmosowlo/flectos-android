@@ -5,6 +5,7 @@ import com.flectos.data.local.RelayRepository
 import com.flectos.domain.crypto.KeyManager
 import com.flectos.domain.crypto.Nip17
 import com.flectos.domain.model.NostrEvent
+import com.flectos.util.leggiCorpoConTetto
 import com.google.gson.Gson
 import com.google.gson.JsonParser
 import kotlinx.coroutines.Dispatchers
@@ -46,20 +47,27 @@ class BlossomStorageRepository @Inject constructor(
             .header("Authorization", authHeader(auth))
             .get().build()
         okHttpClient.newCall(req).execute().use { res ->
-            val body = res.body.string()
+            val body = leggiCorpoConTetto(res.body, MAX_LIST_BYTES, "Blossom list").toString(Charsets.UTF_8)
             if (!res.isSuccessful) return@withContext emptyList()
             parseBlobs(body)
         }
     }
 
     suspend fun delete(sha256: String): Boolean = withContext(Dispatchers.IO) {
+        val cleanSha = sha256.trim().lowercase()
+        if (!HEX64_RE.matches(cleanSha)) return@withContext false
         val server = relayRepository.blossomServer.first()
-        val auth = nip17.createBlossomVerbAuthAny("delete", sha256, server)
+        val auth = nip17.createBlossomVerbAuthAny("delete", cleanSha, server)
         val req = Request.Builder()
-            .url("$server/$sha256")
+            .url("${server.trimEnd('/')}/$cleanSha")
             .header("Authorization", authHeader(auth))
             .delete().build()
         okHttpClient.newCall(req).execute().use { it.isSuccessful }
+    }
+
+    private companion object {
+        const val MAX_LIST_BYTES = 4L * 1024L * 1024L
+        val HEX64_RE = Regex("^[0-9a-f]{64}$")
     }
 
     private fun parseBlobs(json: String): List<BlossomBlob> = runCatching {

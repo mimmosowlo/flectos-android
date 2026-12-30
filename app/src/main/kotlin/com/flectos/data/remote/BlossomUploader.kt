@@ -3,6 +3,7 @@ package com.flectos.data.remote
 import android.util.Base64
 import com.flectos.domain.crypto.MediaCrypto
 import com.flectos.domain.crypto.Nip17
+import com.flectos.util.leggiCorpoConTetto
 import com.google.gson.GsonBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -69,6 +70,9 @@ class BlossomUploader @Inject constructor(
     // ma blocca i redirect per non inoltrare Authorization: Nostr ad altri host.
     private val userEndpointClient: OkHttpClient by lazy {
         okHttpClient.newBuilder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .writeTimeout(60, TimeUnit.SECONDS)
             .followRedirects(false)
             .followSslRedirects(false)
             .build()
@@ -77,6 +81,9 @@ class BlossomUploader @Inject constructor(
     // e redirect manuali solo HTTPS (max 3 hop, validati a ogni hop da PublicIpDns).
     private val peerClient: OkHttpClient by lazy {
         okHttpClient.newBuilder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .writeTimeout(60, TimeUnit.SECONDS)
             .dns(PublicIpDns)
             .followRedirects(false)
             .followSslRedirects(false)
@@ -88,6 +95,10 @@ class BlossomUploader @Inject constructor(
         // Allineato a RelayRepository.DEFAULT_BLOSSOM_SERVER e al sito: il Blossom di
         // Flectos. Un server di terzi non conosce l'utente e rifiuta l'upload.
         const val DEFAULT_SERVER = "https://flectos.com/blossom"
+        private const val MAX_ERROR_BODY_BYTES = 64L * 1024L
+        private const val MAX_UPLOAD_RESPONSE_BYTES = 256L * 1024L
+        private const val MAX_RETRY_AFTER_SEC = 86_400L
+        private val HEX64_RE = Regex("^[0-9a-f]{64}$")
 
         /**
          * Tetto per un singolo media scaricato in memoria. Generoso rispetto a
@@ -133,7 +144,9 @@ class BlossomUploader @Inject constructor(
 
             response.use { res ->
                 if (!res.isSuccessful) {
-                    val body = res.body.string().take(200)
+                    val body = runCatching {
+                        leggiCorpoConTetto(res.body, MAX_ERROR_BODY_BYTES, "Blossom error").toString(Charsets.UTF_8)
+                    }.getOrDefault("").take(200)
                     throw BlossomUploadException(
                         "Blossom upload failed: ${res.code} — $body",
                         status = res.code,
@@ -141,7 +154,7 @@ class BlossomUploader @Inject constructor(
                         responseBody = body,
                     )
                 }
-                val bodyStr = res.body.string()
+                val bodyStr = leggiCorpoConTetto(res.body, MAX_UPLOAD_RESPONSE_BYTES, "Blossom upload").toString(Charsets.UTF_8)
                 // BUD-02: blob descriptor { url, sha256, size, type, ... }
                 val url = JSONObject(bodyStr).optString("url")
                 if (!isValidUrl(url)) {
@@ -161,10 +174,12 @@ class BlossomUploader @Inject constructor(
      * più grave, e una cancellazione mancata non deve nasconderlo.
      */
     suspend fun delete(sha256: String, serverUrl: String = DEFAULT_SERVER): Boolean = withContext(Dispatchers.IO) {
-        val authEvent = nip17.createBlossomVerbAuthAny("delete", sha256, serverUrl)
+        val cleanSha = sha256.trim().lowercase()
+        if (!HEX64_RE.matches(cleanSha)) return@withContext false
+        val authEvent = nip17.createBlossomVerbAuthAny("delete", cleanSha, serverUrl)
         val authB64 = Base64.encodeToString(gson.toJson(authEvent).toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
         val request = Request.Builder()
-            .url(serverUrl.trimEnd('/') + "/" + sha256)
+            .url(serverUrl.trimEnd('/') + "/" + cleanSha)
             .header("Authorization", "Nostr $authB64")
             .delete()
             .build()
@@ -184,12 +199,12 @@ class BlossomUploader @Inject constructor(
     private fun retryAfterSecondi(res: Response, def: Long = 60L): Long {
         val raw = res.header("Retry-After")?.trim().orEmpty()
         if (raw.isEmpty()) return def
-        raw.toLongOrNull()?.let { return maxOf(1L, it) }
+        raw.toLongOrNull()?.let { return it.coerceIn(1L, MAX_RETRY_AFTER_SEC) }
         val quando = runCatching {
             ZonedDateTime.parse(raw, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli()
         }.getOrNull() ?: return def
         val mancantiMs = quando - System.currentTimeMillis()
-        return maxOf(1L, (mancantiMs + 999) / 1000)
+        return ((mancantiMs + 999) / 1000).coerceIn(1L, MAX_RETRY_AFTER_SEC)
     }
 
     /** Scarica il ciphertext dal blob URL. Nessun referrer (non leaka l'origine chat). */

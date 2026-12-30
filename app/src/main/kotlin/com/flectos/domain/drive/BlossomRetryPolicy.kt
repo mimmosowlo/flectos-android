@@ -54,8 +54,8 @@ object BlossomRetryPolicy {
             // chiamante che passa zero) diventerebbe "riprova subito", cioè il
             // contrario di quello che il server ha appena chiesto.
             val secondi = maxOf(1L, retryAfterSec ?: RETRY_AFTER_DEFAULT_SEC)
-            val ms = secondi * 1000
-            return if (ms <= ATTESA_429_MAX_MS) ms else null
+            if (secondi > ATTESA_429_MAX_MS / 1000L) return null
+            return secondi * 1000L
         }
         if (status == null || status >= 500) {
             // `shl` con esponente limitato: oltre il tetto il valore non cambia,

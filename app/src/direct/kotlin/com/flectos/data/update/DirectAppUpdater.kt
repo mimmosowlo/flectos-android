@@ -2,9 +2,14 @@ package com.flectos.data.update
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import androidx.core.content.pm.PackageInfoCompat
+import com.flectos.util.leggiCorpoConTetto
 import com.flectos.BuildConfig
 import com.flectos.R
 import com.flectos.domain.update.AppUpdater
@@ -59,6 +64,7 @@ class DirectAppUpdater @Inject constructor(
         private const val UPDATES_DIR = "updates"
         private const val APK_FILE_NAME = "flectos-update.apk"
         private const val TMP_FILE_NAME = "flectos-update.tmp"
+        private const val MAX_MANIFEST_BYTES = 512L * 1024L
     }
 
     private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -157,21 +163,15 @@ class DirectAppUpdater @Inject constructor(
             reqBuilder.header("If-None-Match", cachedEtag)
         }
 
+        var newEtag: String? = null
         val rawBody: String = try {
             httpClient.newCall(reqBuilder.build()).execute().use { resp ->
                 when (resp.code) {
                     304 -> cachedBody ?: return FetchResult.Failed(R.string.update_error_network)
                     404, 503 -> return FetchResult.Parsed(ManifestParseResult.UpToDate)
                     200 -> {
-                        val body = resp.body.string()
-                        val newEtag = resp.header("ETag")
-                        prefs.edit()
-                            .putLong(KEY_LAST_CHECK_MS, System.currentTimeMillis())
-                            .apply {
-                                if (!newEtag.isNullOrBlank()) putString(KEY_ETAG, newEtag)
-                                putString(KEY_CACHED_MANIFEST, body)
-                            }
-                            .apply()
+                        val body = leggiCorpoConTetto(resp.body, MAX_MANIFEST_BYTES, "Update manifest").toString(Charsets.UTF_8)
+                        newEtag = resp.header("ETag")
                         body
                     }
                     else -> return FetchResult.Failed(R.string.update_error_server, "HTTP ${resp.code}")
@@ -188,6 +188,14 @@ class DirectAppUpdater @Inject constructor(
             expectedVariant = BuildConfig.UPDATE_VARIANT,
             languageTag = Locale.getDefault().language,
         )
+        if (parsed is ManifestParseResult.UpdateAvailable || parsed is ManifestParseResult.UpToDate) {
+            if (newEtag != null || rawBody != cachedBody) {
+                prefs.edit()
+                    .putString(KEY_CACHED_MANIFEST, rawBody)
+                    .apply { if (!newEtag.isNullOrBlank()) putString(KEY_ETAG, newEtag) }
+                    .apply()
+            }
+        }
         return FetchResult.Parsed(parsed)
     }
 
@@ -271,7 +279,12 @@ class DirectAppUpdater @Inject constructor(
 
         _state.value = UpdateState.Verifying(target)
         val actualSha = digest.digest().joinToString("") { "%02x".format(it) }
-        if (actualSha != target.sha256 || totalRead <= 0L) {
+        if (actualSha != target.sha256 || totalRead <= 0L || (target.sizeBytes > 0L && totalRead != target.sizeBytes)) {
+            tmpFile.delete()
+            return UpdateState.Error(R.string.update_error_checksum)
+        }
+
+        if (!verifyDownloadedApk(tmpFile, target)) {
             tmpFile.delete()
             return UpdateState.Error(R.string.update_error_checksum)
         }
@@ -286,6 +299,53 @@ class DirectAppUpdater @Inject constructor(
         } else {
             UpdateState.PermissionRequired(target, finalFile.absolutePath)
         }
+    }
+
+    private fun verifyDownloadedApk(apkFile: File, target: AvailableUpdate): Boolean = runCatching {
+        val pm = appContext.packageManager
+        val archiveInfo = getArchivePackageInfo(pm, apkFile.absolutePath) ?: return false
+        val installedInfo = getInstalledPackageInfo(pm, appContext.packageName) ?: return false
+        UpdateManifestParser.verifyArchiveMetadata(
+            archivePackageName = archiveInfo.packageName,
+            archiveVersionCode = PackageInfoCompat.getLongVersionCode(archiveInfo),
+            expectedPackageName = appContext.packageName,
+            targetVersionCode = target.versionCode,
+            installedVersionCode = PackageInfoCompat.getLongVersionCode(installedInfo),
+            archiveCertDigests = signingCertDigests(archiveInfo),
+            installedCertDigests = signingCertDigests(installedInfo),
+        )
+    }.getOrDefault(false)
+
+    @Suppress("DEPRECATION")
+    private fun getArchivePackageInfo(pm: PackageManager, path: String): PackageInfo? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            pm.getPackageArchiveInfo(path, PackageManager.GET_SIGNING_CERTIFICATES)
+        } else {
+            pm.getPackageArchiveInfo(path, PackageManager.GET_SIGNATURES)
+        }
+
+    @Suppress("DEPRECATION")
+    private fun getInstalledPackageInfo(pm: PackageManager, packageName: String): PackageInfo? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            pm.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+        } else {
+            pm.getPackageInfo(packageName, PackageManager.GET_SIGNATURES)
+        }
+
+    @Suppress("DEPRECATION")
+    private fun signingCertDigests(info: PackageInfo): Set<String> {
+        val certs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signingInfo = info.signingInfo ?: return emptySet()
+            buildList {
+                signingInfo.apkContentsSigners?.let { addAll(it) }
+                signingInfo.signingCertificateHistory?.let { addAll(it) }
+            }
+        } else {
+            info.signatures?.toList().orEmpty()
+        }
+        return certs.map { sig ->
+            MessageDigest.getInstance("SHA-256").digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
+        }.toSet()
     }
 
     override fun installDownloadedUpdate(context: Context): Boolean {

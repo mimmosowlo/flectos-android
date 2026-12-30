@@ -39,7 +39,7 @@ import javax.inject.Singleton
  */
 @Singleton
 class PasskeyRelayBackup @Inject constructor(
-    private val okHttp: OkHttpClient,
+    @javax.inject.Named("websocket") private val okHttp: OkHttpClient,
     private val relayRepository: RelayRepository,
     private val nip17: Nip17,
 ) {

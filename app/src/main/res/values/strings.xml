@@ -1297,6 +1297,19 @@
     <string name="confirm_cleanup_body">Permanently delete %1$d blob(s) (%2$s) from storage?</string>
     <string name="confirm_reset_relays_title">Reset relays to defaults?</string>
     <string name="confirm_reset_relays_body">Replace your current custom relay list with the default Flectos relays.</string>
+    <!-- ── Accessibility and Tier 1 UX fixes ────────────────────────────── -->
+    <string name="settings_sign_out_no_backup">No encrypted backup detected yet. Without your nsec or a backup, your local history cannot be restored.</string>
+    <plurals name="nav_calls_missed_cd">
+        <item quantity="one">%1$d missed call</item>
+        <item quantity="other">%1$d missed calls</item>
+    </plurals>
+    <string name="conv_relay_status_cd">Relays connected: %1$d of %2$d</string>
+    <string name="conv_relay_offline_cd">Offline, no relays connected</string>
+    <string name="nip05_status_verified_cd">%1$s, verified</string>
+    <string name="nip05_status_unverified_cd">%1$s, not verified</string>
+    <string name="nip05_status_verifying_cd">%1$s, verifying</string>
+    <string name="profile_change_banner">Change banner image</string>
+    <string name="profile_change_avatar">Change avatar image</string>
 </resources>
 
 

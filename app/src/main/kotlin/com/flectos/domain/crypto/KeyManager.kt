@@ -44,9 +44,16 @@ class KeyManager @Inject constructor(
      * e l'app mostra il login, invece di proseguire con uno stato corrotto.
      */
     private fun resetIfUndecryptable(target: SecurePreferences) {
-        if (target.contains(KEY_PUBLIC) && target.getString(KEY_PUBLIC) == null) {
-            Log.e(TAG, "Credenziali non decifrabili (chiave Keystore persa), reset e re-login")
-            target.edit().clear().commit()
+        if (!target.contains(KEY_PUBLIC)) return
+        when (target.readStringResult(KEY_PUBLIC)) {
+            is SecurePreferences.ReadResult.PermanentFailure -> {
+                Log.e(TAG, "Credenziali non decifrabili permanentemente (chiave Keystore persa), reset e re-login")
+                target.edit().clear().commit()
+            }
+            is SecurePreferences.ReadResult.TransientFailure -> {
+                Log.w(TAG, "AndroidKeyStore temporaneamente non disponibile: credenziali preservate")
+            }
+            SecurePreferences.ReadResult.Missing, is SecurePreferences.ReadResult.Ok -> Unit
         }
     }
 
@@ -102,8 +109,12 @@ class KeyManager @Inject constructor(
         prefs.getString(KEY_DB_PASSPHRASE, null)?.toByteArray(Charsets.UTF_8)
 
     fun getOrCreateDbPassphrase(): ByteArray {
-        prefs.getString(KEY_DB_PASSPHRASE, null)?.let {
-            return it.toByteArray(Charsets.UTF_8)
+        when (val existing = prefs.readStringResult(KEY_DB_PASSPHRASE)) {
+            is SecurePreferences.ReadResult.Ok -> return existing.value.toByteArray(Charsets.UTF_8)
+            is SecurePreferences.ReadResult.TransientFailure -> {
+                throw IllegalStateException("Keystore temporarily unavailable: passphrase preserved", existing.cause)
+            }
+            SecurePreferences.ReadResult.Missing, is SecurePreferences.ReadResult.PermanentFailure -> Unit
         }
         val random = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
         val hex = random.toHex()

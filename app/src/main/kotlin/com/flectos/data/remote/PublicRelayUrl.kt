@@ -32,6 +32,7 @@ object PublicRelayUrl {
             return false
         }
         if (!uri.scheme.equals("wss", ignoreCase = true)) return false
+        if (uri.rawUserInfo != null) return false
         val rawHost = uri.host?.trim()?.trimEnd('.')?.lowercase() ?: return false
         if (rawHost.isEmpty()) return false
         if (rawHost == "localhost" || FORBIDDEN_HOST_SUFFIXES.any { rawHost.endsWith(it) }) {
@@ -112,19 +113,38 @@ object PublicRelayUrl {
         if (b.size != 16) return false
         val b0 = b[0].toInt() and 0xFF
         val b1 = b[1].toInt() and 0xFF
+        val b2 = b[2].toInt() and 0xFF
+        val b3 = b[3].toInt() and 0xFF
+        val b4 = b[4].toInt() and 0xFF
+        val b5 = b[5].toInt() and 0xFF
         // Unique Local Address fc00::/7
         if ((b0 and 0xFE) == 0xFC) return false
         // Link-local fe80::/10
         if (b0 == 0xFE && (b1 and 0xC0) == 0x80) return false
+        // 6to4 2002::/16 (embeds IPv4 and can bypass IPv4 filters)
+        if (b0 == 0x20 && b1 == 0x02) return false
+        // Teredo 2001::/32
+        if (b0 == 0x20 && b1 == 0x01 && b2 == 0x00 && b3 == 0x00) return false
+        // Benchmarking 2001:2::/48
+        if (b0 == 0x20 && b1 == 0x01 && b2 == 0x00 && b3 == 0x02 && b4 == 0x00 && b5 == 0x00) return false
+        // ORCHID / ORCHIDv2 2001:10::/28, 2001:20::/28
+        if (b0 == 0x20 && b1 == 0x01 && b2 == 0x00 && ((b3 and 0xF0) == 0x10 || (b3 and 0xF0) == 0x20)) return false
         // Documentation 2001:db8::/32
-        if (b0 == 0x20 && b1 == 0x01 && (b[2].toInt() and 0xFF) == 0x0D && (b[3].toInt() and 0xFF) == 0xB8) return false
-        // IPv4-mapped ::ffff:a.b.c.d o NAT64 64:ff9b::a.b.c.d
+        if (b0 == 0x20 && b1 == 0x01 && b2 == 0x0D && b3 == 0xB8) return false
+        // Discard-only 0100::/64
+        if (b0 == 0x01 && b1 == 0x00 && (2..7).all { b[it] == 0.toByte() }) return false
+        // Local-use NAT64 0064:ff9b:1::/48
+        if (b0 == 0x00 && b1 == 0x64 && b2 == 0xFF && b3 == 0x9B && b4 == 0x00 && b5 == 0x01) return false
+        // IPv4-mapped ::ffff:a.b.c.d, IPv4-translated ::ffff:0:a.b.c.d, NAT64 64:ff9b::a.b.c.d
         val isV4Mapped = (0..9).all { b[it] == 0.toByte() } &&
             b[10] == 0xFF.toByte() && b[11] == 0xFF.toByte()
+        val isV4Translated = (0..7).all { b[it] == 0.toByte() } &&
+            b[8] == 0xFF.toByte() && b[9] == 0xFF.toByte() &&
+            b[10] == 0.toByte() && b[11] == 0.toByte()
         val isNat64 = b0 == 0x00 && b1 == 0x64 &&
-            (b[2].toInt() and 0xFF) == 0xFF && (b[3].toInt() and 0xFF) == 0x9B &&
+            b2 == 0xFF && b3 == 0x9B &&
             (4..11).all { b[it] == 0.toByte() }
-        if (isV4Mapped || isNat64) {
+        if (isV4Mapped || isV4Translated || isNat64) {
             return isPublicIpv4(b.copyOfRange(12, 16))
         }
         // IPv4-compatible ::a.b.c.d (tutti zero nei primi 12 byte)

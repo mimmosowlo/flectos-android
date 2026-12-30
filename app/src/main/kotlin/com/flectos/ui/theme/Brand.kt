@@ -19,9 +19,9 @@ import androidx.compose.ui.graphics.Color
 // ---------------------------------------------------------------------------
 object FlectosBrand {
 
-    // Light "Umano": viola → viola acceso. Dark "Orbitale": viola acceso → lilla.
+    // Light "Umano": viola → viola acceso (contrasto AA >= 5.3:1 su testo bianco).
     private val LightStart = Color(0xFF7C3AED)
-    private val LightEnd = Color(0xFFA855F7)
+    private val LightEnd = Color(0xFF9333EA)
     private val DarkStart = Color(0xFFA855F7)
     private val DarkEnd = Color(0xFFC084FC)
 
@@ -38,4 +38,22 @@ object FlectosBrand {
         Brush.linearGradient(
             colors = if (dark) listOf(DarkStart, DarkEnd) else listOf(LightStart, LightEnd),
         )
+}
+
+/** Colori semantici ad alto contrasto (WCAG AA) adattati al tema corrente. */
+object FlectosSemanticColors {
+    @Composable
+    @ReadOnlyComposable
+    fun successText(dark: Boolean = LocalFlectosDark.current): Color =
+        if (dark) Color(0xFF4ADE80) else Color(0xFF15803D)
+
+    @Composable
+    @ReadOnlyComposable
+    fun warningText(dark: Boolean = LocalFlectosDark.current): Color =
+        if (dark) Color(0xFFFACC15) else Color(0xFFA16207)
+
+    @Composable
+    @ReadOnlyComposable
+    fun errorText(dark: Boolean = LocalFlectosDark.current): Color =
+        if (dark) Color(0xFFF87171) else Color(0xFFB91C1C)
 }

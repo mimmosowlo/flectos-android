@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
+import android.os.Build
 import android.os.CancellationSignal
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
@@ -18,17 +19,26 @@ import kotlin.coroutines.resume
  */
 object LocationProvider {
 
-    fun hasPermission(context: Context): Boolean =
-        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+    private fun hasFinePermission(context: Context): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    private fun hasCoarsePermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    fun hasPermission(context: Context): Boolean =
+        hasFinePermission(context) || hasCoarsePermission(context)
 
     /** Lettura singola della posizione. Null se permesso assente o nessun fix disponibile. */
     suspend fun getCurrent(context: Context): Location? {
-        if (!hasPermission(context)) return null
+        val hasFine = hasFinePermission(context)
+        val hasCoarse = hasCoarsePermission(context)
+        if (!hasFine && !hasCoarse) return null
         val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
         val provider = when {
-            LocationManagerCompat.hasProvider(lm, LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
+            hasFine && LocationManagerCompat.hasProvider(lm, LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
             LocationManagerCompat.hasProvider(lm, LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                LocationManagerCompat.hasProvider(lm, LocationManager.FUSED_PROVIDER) -> LocationManager.FUSED_PROVIDER
             LocationManagerCompat.hasProvider(lm, LocationManager.PASSIVE_PROVIDER) -> LocationManager.PASSIVE_PROVIDER
             else -> return null
         }

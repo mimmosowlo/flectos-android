@@ -126,4 +126,65 @@ class UpdateManifestParserTest {
                 is ManifestParseResult.Invalid,
         )
     }
+
+    @Test
+    fun `verifyArchiveMetadata checks packageName, versionCode monotonicity and signing cert digest`() {
+        val certA = setOf("a".repeat(64))
+        val certB = setOf("b".repeat(64))
+        assertTrue(
+            UpdateManifestParser.verifyArchiveMetadata(
+                archivePackageName = "com.flectos.app",
+                archiveVersionCode = 10601L,
+                expectedPackageName = "com.flectos.app",
+                targetVersionCode = 10601,
+                installedVersionCode = 10600L,
+                archiveCertDigests = certA,
+                installedCertDigests = certA,
+            ),
+        )
+        assertFalse(
+            UpdateManifestParser.verifyArchiveMetadata(
+                archivePackageName = "com.evil.app",
+                archiveVersionCode = 10601L,
+                expectedPackageName = "com.flectos.app",
+                targetVersionCode = 10601,
+                installedVersionCode = 10600L,
+                archiveCertDigests = certA,
+                installedCertDigests = certA,
+            ),
+        )
+        assertFalse(
+            UpdateManifestParser.verifyArchiveMetadata(
+                archivePackageName = "com.flectos.app",
+                archiveVersionCode = 10600L,
+                expectedPackageName = "com.flectos.app",
+                targetVersionCode = 10601,
+                installedVersionCode = 10600L,
+                archiveCertDigests = certA,
+                installedCertDigests = certA,
+            ),
+        )
+        assertFalse(
+            UpdateManifestParser.verifyArchiveMetadata(
+                archivePackageName = "com.flectos.app",
+                archiveVersionCode = 10601L,
+                expectedPackageName = "com.flectos.app",
+                targetVersionCode = 10601,
+                installedVersionCode = 10600L,
+                archiveCertDigests = certB,
+                installedCertDigests = certA,
+            ),
+        )
+        assertFalse(
+            UpdateManifestParser.verifyArchiveMetadata(
+                archivePackageName = "com.flectos.app",
+                archiveVersionCode = 10601L,
+                expectedPackageName = "com.flectos.app",
+                targetVersionCode = 10601,
+                installedVersionCode = 10600L,
+                archiveCertDigests = emptySet(),
+                installedCertDigests = certA,
+            ),
+        )
+    }
 }

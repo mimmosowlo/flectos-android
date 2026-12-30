@@ -156,4 +156,20 @@ object UpdateManifestParser {
             uri.rawFragment == null &&
             uri.userInfo == null
     }
+
+    fun verifyArchiveMetadata(
+        archivePackageName: String?,
+        archiveVersionCode: Long,
+        expectedPackageName: String,
+        targetVersionCode: Int,
+        installedVersionCode: Long,
+        archiveCertDigests: Set<String>,
+        installedCertDigests: Set<String>,
+    ): Boolean {
+        if (archivePackageName != expectedPackageName) return false
+        if (archiveVersionCode < targetVersionCode.toLong()) return false
+        if (archiveVersionCode <= installedVersionCode) return false
+        if (archiveCertDigests.isEmpty() || installedCertDigests.isEmpty()) return false
+        return archiveCertDigests.intersect(installedCertDigests).isNotEmpty()
+    }
 }

@@ -30,6 +30,9 @@ class BiometricRepository @Inject constructor(
 
     @Volatile private var cachedEnabled: Boolean = false
     @Volatile private var cachedHasPassphrase: Boolean = false
+    @Volatile private var cacheWarmed: Boolean = false
+
+    fun isCacheWarmed(): Boolean = cacheWarmed
 
     fun isConfiguredCached(): Boolean = cachedEnabled && cachedHasPassphrase
 
@@ -37,12 +40,15 @@ class BiometricRepository @Inject constructor(
         .map { prefs ->
             val enabled = prefs[KEY_ENABLED] ?: false
             cachedEnabled = enabled
+            cachedHasPassphrase = prefs[KEY_ENC_PASSPHRASE] != null && prefs[KEY_ENC_IV] != null
+            cacheWarmed = true
             enabled
         }
 
     suspend fun setEnabled(enabled: Boolean) {
         context.biometricDataStore.edit { prefs -> prefs[KEY_ENABLED] = enabled }
         cachedEnabled = enabled
+        cacheWarmed = true
     }
 
     /** Salva la passphrase del DB cifrata con la chiave biometrica AndroidKeyStore. */
@@ -52,6 +58,7 @@ class BiometricRepository @Inject constructor(
             prefs[KEY_ENC_IV]         = Base64.encodeToString(iv, Base64.NO_WRAP)
         }
         cachedHasPassphrase = true
+        cacheWarmed = true
     }
 
     /** Restituisce (ciphertext, iv) o null se non presenti. */
@@ -59,7 +66,9 @@ class BiometricRepository @Inject constructor(
         val prefs = context.biometricDataStore.data.first()
         val ct = prefs[KEY_ENC_PASSPHRASE]?.let { Base64.decode(it, Base64.NO_WRAP) }
         val iv = prefs[KEY_ENC_IV]?.let    { Base64.decode(it, Base64.NO_WRAP) }
+        cachedEnabled = prefs[KEY_ENABLED] ?: false
         cachedHasPassphrase = ct != null && iv != null
+        cacheWarmed = true
         if (ct == null || iv == null) return null
         return Pair(ct, iv)
     }
@@ -70,5 +79,6 @@ class BiometricRepository @Inject constructor(
             prefs.remove(KEY_ENC_IV)
         }
         cachedHasPassphrase = false
+        cacheWarmed = true
     }
 }

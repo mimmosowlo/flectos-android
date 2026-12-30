@@ -347,7 +347,7 @@ fun DriveScreen(
                                     Text(
                                         stringResource(R.string.drive_empty_hint),
                                         style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.outline
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }

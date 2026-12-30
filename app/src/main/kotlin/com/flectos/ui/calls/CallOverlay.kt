@@ -296,7 +296,7 @@ private fun MinimizedCallBar(
             .statusBarsPadding()
             .padding(horizontal = 12.dp, vertical = 6.dp),
         shape = RoundedCornerShape(16.dp),
-        color = Color(0xFF059669),
+        color = Color(0xFF047857),
         shadowElevation = 6.dp,
     ) {
         Row(
@@ -327,7 +327,7 @@ private fun MinimizedCallBar(
                 Text(
                     text = statusLabel,
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.85f),
+                    color = Color.White.copy(alpha = 0.92f),
                 )
             }
             IconButton(
@@ -501,16 +501,22 @@ private fun ActiveCall(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .statusBarsPadding()
-                        .padding(start = 12.dp, top = 8.dp)
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.14f)),
+                        .padding(start = 8.dp, top = 4.dp)
+                        .size(48.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.KeyboardArrowDown,
-                        contentDescription = stringResource(R.string.call_minimize),
-                        tint = Color.White,
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.KeyboardArrowDown,
+                            contentDescription = stringResource(R.string.call_minimize),
+                            tint = Color.White,
+                        )
+                    }
                 }
             }
 
@@ -521,16 +527,22 @@ private fun ActiveCall(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .statusBarsPadding()
-                        .padding(end = 12.dp, top = 8.dp)
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.14f)),
+                        .padding(end = 8.dp, top = 4.dp)
+                        .size(48.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Cameraswitch,
-                        contentDescription = stringResource(R.string.call_switch_camera),
-                        tint = Color.White,
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Cameraswitch,
+                            contentDescription = stringResource(R.string.call_switch_camera),
+                            tint = Color.White,
+                        )
+                    }
                 }
             }
 

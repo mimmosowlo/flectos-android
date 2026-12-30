@@ -135,7 +135,7 @@ internal fun ReplyPreviewBanner(senderLabel: String, previewText: String, onDism
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+            IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
                 Icon(
                     Icons.Default.Close,
                     contentDescription = stringResource(R.string.chat_cancel_reply),

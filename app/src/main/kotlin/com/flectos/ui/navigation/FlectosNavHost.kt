@@ -3,6 +3,7 @@ package com.flectos.ui.navigation
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -34,7 +35,8 @@ fun FlectosNavHost(
     loginViewModel: LoginViewModel = hiltViewModel(),
     openChat: StateFlow<String?> = MutableStateFlow(null),
     onChatOpened: () -> Unit = {},
-    onLoggedIn: () -> Unit = {},
+    onLoggedIn: (onReady: () -> Unit) -> Unit = { it() },
+    startupReady: StateFlow<Boolean> = MutableStateFlow(true),
     isLocked: StateFlow<Boolean> = MutableStateFlow(false),
     /** Il DB non si apre con quello che abbiamo: LockScreen deve dirlo e offrire
      *  l'unica uscita possibile come scelta esplicita, non come effetto laterale. */
@@ -48,14 +50,15 @@ fun FlectosNavHost(
     val navController = rememberNavController()
     val isLoggedIn by loginViewModel.isLoggedIn.collectAsState()
     val chatToOpen by openChat.collectAsState()
+    val isStartupReady by startupReady.collectAsState()
     val isAppLocked by isLocked.collectAsState()
     val dbNonApribile by dbUnreadable.collectAsState()
     val sopraTelefonoBloccato by telefonoBloccato.collectAsState()
     val inChiamata by chiamataVisibile.collectAsState()
 
     // Deep-link da notifica: naviga alla chat/gruppo solo quando sbloccato.
-    // Con il NavHost non composto (blocco app o telefono) navigate() lancia.
-    val navigabile = !isAppLocked && !sopraTelefonoBloccato
+    // Con il NavHost non composto (avvio in corso, blocco app o telefono) navigate() lancia.
+    val navigabile = isStartupReady && !isAppLocked && !sopraTelefonoBloccato
     LaunchedEffect(chatToOpen, isLoggedIn, navigabile) {
         val target = chatToOpen
         if (target != null && isLoggedIn && navigabile) {
@@ -93,16 +96,19 @@ fun FlectosNavHost(
         // backup, link Drive) comparirebbe sopra il blocco del telefono appena
         // qualcuno chiama. Se il NavHost non c'è, non c'è nemmeno il dialogo.
         // Il back stack vive nel NavController e torna com'era allo sblocco.
-        if (!isAppLocked && !sopraTelefonoBloccato) {
+        if (!isStartupReady) {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
+        } else if (!isAppLocked && !sopraTelefonoBloccato) {
             NavHost(
                 navController = navController,
                 startDestination = if (isLoggedIn) "home" else "login"
             ) {
                 composable("login") {
                     LoginScreen(onLoginSuccess = {
-                        onLoggedIn()
-                        navController.navigate("home") {
-                            popUpTo("login") { inclusive = true }
+                        onLoggedIn {
+                            navController.navigate("home") {
+                                popUpTo("login") { inclusive = true }
+                            }
                         }
                     })
                 }

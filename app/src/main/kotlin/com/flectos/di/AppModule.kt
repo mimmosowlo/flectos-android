@@ -8,6 +8,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
+import javax.inject.Named
 import javax.inject.Singleton
 
 @Module
@@ -18,10 +19,24 @@ object AppModule {
 @Singleton
 fun provideOkHttpClient(): OkHttpClient =
     OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(0, TimeUnit.SECONDS)   // WebSocket — nessun timeout di lettura
-        .writeTimeout(10, TimeUnit.SECONDS)
-        .pingInterval(30, TimeUnit.SECONDS) // keepalive
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
+
+@Provides
+@Singleton
+@Named("websocket")
+fun provideWebSocketOkHttpClient(httpClient: OkHttpClient): OkHttpClient =
+    httpClient.newBuilder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(0, TimeUnit.MILLISECONDS) // WebSocket — nessun timeout di lettura
+        .writeTimeout(15, TimeUnit.SECONDS)
+        .pingInterval(30, TimeUnit.SECONDS)    // keepalive
+        .followRedirects(false)
+        .followSslRedirects(false)
         .build()
 
 // disableHtmlEscaping: NIP-01 richiede JSON canonico SENZA escaping HTML.

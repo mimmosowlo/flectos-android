@@ -7,6 +7,7 @@ import com.flectos.domain.crypto.KeyManager
 import com.flectos.domain.crypto.Nip17
 import com.flectos.domain.model.NostrEvent
 import com.google.gson.Gson
+import com.flectos.util.leggiCorpoConTetto
 import com.google.gson.JsonParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -157,7 +158,7 @@ class IceServersRepository @Inject constructor(
                 .post(body.toRequestBody(JSON_MEDIA))
                 .build()
             httpClient.newCall(req).execute().use { res ->
-                val raw = res.body.string()
+                val raw = leggiCorpoConTetto(res.body, 128L * 1024L, "TURN credentials").toString(Charsets.UTF_8)
                 if (!res.isSuccessful || raw.isBlank()) return@withContext null
                 parseResponse(raw)
             }

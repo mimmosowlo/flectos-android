@@ -94,4 +94,10 @@ class BlossomRetryPolicyTest {
         assertNull(BlossomRetryPolicy.attesaMs(IllegalStateException("chiave assente"), 1))
         assertNull(BlossomRetryPolicy.attesaMs(RuntimeException("boom"), 1))
     }
+
+    @Test
+    fun `Retry-After enorme non fa overflow Long`() {
+        assertNull(BlossomRetryPolicy.attesaMs(429, Long.MAX_VALUE, 1))
+        assertNull(BlossomRetryPolicy.attesaMs(429, Long.MAX_VALUE / 1000L + 1L, 1))
+    }
 }

@@ -1215,6 +1215,20 @@
     <string name="confirm_cleanup_body">Eliminare definitivamente %1$d blob (%2$s) dallo storage?</string>
     <string name="confirm_reset_relays_title">Ripristinare i relay predefiniti?</string>
     <string name="confirm_reset_relays_body">Sostituisce la lista attuale dei relay personalizzati con quelli predefiniti di Flectos.</string>
+    <!-- ── Accessibilità e fix UX Tier 1 ────────────────────────────────── -->
+    <string name="settings_sign_out_no_backup">Nessun backup cifrato rilevato. Senza la tua nsec o un backup, la cronologia locale non potrà essere ripristinata.</string>
+    <plurals name="nav_calls_missed_cd">
+        <item quantity="one">%1$d chiamata persa</item>
+        <item quantity="many">%1$d chiamate perse</item>
+        <item quantity="other">%1$d chiamate perse</item>
+    </plurals>
+    <string name="conv_relay_status_cd">Relay connessi: %1$d su %2$d</string>
+    <string name="conv_relay_offline_cd">Offline, nessun relay connesso</string>
+    <string name="nip05_status_verified_cd">%1$s, verificato</string>
+    <string name="nip05_status_unverified_cd">%1$s, non verificato</string>
+    <string name="nip05_status_verifying_cd">%1$s, verifica in corso</string>
+    <string name="profile_change_banner">Cambia immagine banner</string>
+    <string name="profile_change_avatar">Cambia immagine avatar</string>
 </resources>
 
 

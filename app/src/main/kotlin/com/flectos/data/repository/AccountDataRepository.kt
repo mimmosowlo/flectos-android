@@ -7,6 +7,7 @@ import com.flectos.data.remote.CodiciApi
 import com.flectos.domain.crypto.KeyManager
 import com.flectos.domain.model.NostrEvent
 import com.flectos.domain.crypto.Nip17
+import com.flectos.util.leggiCorpoConTetto
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -129,7 +130,7 @@ class AccountDataRepository @Inject constructor(
             .post(body.toRequestBody(JSON_MEDIA))
             .build()
         okHttpClient.newCall(req).execute().use { res ->
-            val raw = res.body.string()
+            val raw = leggiCorpoConTetto(res.body, 8L * 1024L * 1024L, "Account export").toString(Charsets.UTF_8)
             if (!res.isSuccessful) {
                 throw AccountDataException(
                     CodiciApi.messaggio(context, raw)

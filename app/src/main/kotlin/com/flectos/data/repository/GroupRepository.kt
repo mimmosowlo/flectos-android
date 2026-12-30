@@ -233,7 +233,7 @@ class GroupRepository @Inject constructor(
         // saveOwnGroupMessage con id = rumorId. I gift wrap hanno un id per
         // destinatario, quindi findById(eventId) sopra non la trova mai — senza questo
         // controllo ogni messaggio inviato comparirebbe due volte.
-        if (rumorId != null && messageDao.getMessageByRumorId(rumorId) != null) return
+        if (rumorId != null && messageDao.getMessageByRumorIdInConversation(groupId, rumorId) != null) return
 
         // Eliminato in locale: senza questa guardia tornerebbe alla ri-consegna.
         // Si controllano ENTRAMBI gli id perche' il mittente salva con id = rumorId
@@ -1078,7 +1078,8 @@ class GroupRepository @Inject constructor(
         var replyToContent: String? = null
         var replyToIsOwn: Boolean? = null
         if (replyToId != null) {
-            val cited = messageDao.getMessageByRumorId(replyToId) ?: messageDao.findById(replyToId)
+            val cited = messageDao.getMessageByRumorIdInConversation(groupId, replyToId)
+                ?: messageDao.findConversationMessage(groupId, replyToId)
             if (cited != null) {
                 replyToContent = cited.content.ifBlank { cited.mediaUrl ?: "" }
                     .take(100).takeIf { it.isNotEmpty() }

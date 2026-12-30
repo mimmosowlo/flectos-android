@@ -229,4 +229,24 @@ class PublicRelayUrlTest {
         assertTrue(nip96.contains("private val uploadClient"))
         assertFalse(nip96.contains(".dns(PublicIpDns)"))
     }
+
+    @Test
+    fun `rifiuta userinfo e prefissi IPv6 riservati aggiuntivi (S-05)`() {
+        val blocked = listOf(
+            "wss://user:pass@relay.damus.io",
+            "wss://user@relay.damus.io",
+            "wss://[2002:7f00:1::]",
+            "wss://[2001:0000:4136:e378::1]",
+            "wss://[64:ff9b:1::1]",
+            "wss://[100::1]",
+            "wss://[2001:2::1]",
+            "wss://[2001:10::1]",
+            "wss://[2001:20::1]",
+            "wss://[2001:db8::1]",
+            "wss://[::ffff:0:127.0.0.1]",
+        )
+        for (url in blocked) {
+            assertFalse("Doveva essere rifiutato: $url", PublicRelayUrl.isSafePublicRelayUrl(url))
+        }
+    }
 }

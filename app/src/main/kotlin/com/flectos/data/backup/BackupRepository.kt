@@ -30,7 +30,9 @@ import com.flectos.data.local.entities.MessageEntity
 import com.flectos.data.local.entities.ProfileEntity
 import com.flectos.data.local.entities.SavedContactEntity
 import com.flectos.data.remote.BlossomUploader
+import com.flectos.data.remote.PublicIpDns
 import com.flectos.data.repository.DriveRepository
+import java.util.concurrent.TimeUnit
 import com.flectos.domain.crypto.KeyManager
 import com.google.gson.Gson
 import com.google.gson.JsonObject
@@ -480,6 +482,17 @@ class BackupRepository @Inject constructor(
 
     // --- helpers --------------------------------------------------------------
 
+    private val backupHttpClient: OkHttpClient by lazy {
+        okHttpClient.newBuilder()
+            .dns(PublicIpDns)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+    }
+
     private suspend fun downloadBlob(server: String, sha256: String): ByteArray {
         // Il download da Blossom è un GET diretto sul blob URL (costruzione BUD-02).
         //
@@ -490,16 +503,20 @@ class BackupRepository @Inject constructor(
         //    errori oscuri invece che a un rifiuto esplicito.
         //  - DIMENSIONE: `body.bytes()` senza tetto si tiene in memoria tutto ciò
         //    che il server manda, e il server lo sceglie lui.
-        val base = server.trimEnd('/')
-        if (!base.startsWith("https://")) {
+        val base = server.trim().trimEnd('/')
+        if (!base.startsWith("https://", ignoreCase = true)) {
             throw Exception("Blossom server non https, download rifiutato")
         }
-        val url = "$base/$sha256"
+        val cleanSha = sha256.trim().lowercase()
+        if (!HEX64.matches(cleanSha)) {
+            throw Exception("Invalid backup SHA-256 hash")
+        }
+        val url = "$base/$cleanSha"
         val req = Request.Builder().url(url)
             .header("Accept", "application/octet-stream")
             .get()
             .build()
-        val res = okHttpClient.newCall(req).execute()
+        val res = backupHttpClient.newCall(req).execute()
         res.use {
             if (!it.isSuccessful) throw Exception("Blossom download failed: HTTP ${it.code}")
             return leggiCorpoConTetto(it.body, MAX_BACKUP_BYTES, "Backup")

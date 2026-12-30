@@ -44,6 +44,7 @@ import com.flectos.domain.profile.IdentityField
 import com.flectos.domain.profile.PendingIdentityChange
 import com.flectos.ui.contacts.QrScanDialog
 import com.flectos.ui.conversations.ProfileAvatar
+import com.flectos.ui.theme.FlectosSemanticColors
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.flectos.R
@@ -259,7 +260,7 @@ fun ProfileDialog(
                                 Text(
                                     stringResource(R.string.profile_qr_matched),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = Color(0xFF047857),
+                                    color = FlectosSemanticColors.successText(),
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                                 )

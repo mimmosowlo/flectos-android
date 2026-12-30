@@ -164,7 +164,6 @@ internal fun ChatSearchBar(
                 IconButton(
                     onClick = { step(1) },
                     enabled = matches.size >= 2,
-                    modifier = Modifier.size(36.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Default.KeyboardArrowUp,
@@ -174,7 +173,6 @@ internal fun ChatSearchBar(
                 IconButton(
                     onClick = { step(-1) },
                     enabled = matches.size >= 2,
-                    modifier = Modifier.size(36.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Default.KeyboardArrowDown,
@@ -183,7 +181,6 @@ internal fun ChatSearchBar(
                 }
                 IconButton(
                     onClick = onClose,
-                    modifier = Modifier.size(36.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,

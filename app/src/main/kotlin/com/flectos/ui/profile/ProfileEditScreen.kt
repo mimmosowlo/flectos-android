@@ -26,6 +26,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import com.flectos.R
 import com.flectos.ui.chat.rememberAttachmentPicker
 
@@ -91,6 +93,8 @@ fun ProfileEditScreen(onBack: () -> Unit, viewModel: ProfileEditViewModel = hilt
         ) {
             // Banner (cliccabile per caricare) + avatar sovrapposto senza .offset()
             // così tutta l'area 64×64dp dell'avatar resta dentro i bounds cliccabili.
+            val changeBannerLabel = stringResource(R.string.profile_change_banner)
+            val changeAvatarLabel = stringResource(R.string.profile_change_avatar)
             Box(Modifier.fillMaxWidth().height(142.dp)) {
                 Box(
                     Modifier
@@ -98,7 +102,7 @@ fun ProfileEditScreen(onBack: () -> Unit, viewModel: ProfileEditViewModel = hilt
                         .fillMaxWidth()
                         .height(110.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .clickable { bannerPicker.open() }
+                        .clickable(onClickLabel = changeBannerLabel, role = Role.Button) { bannerPicker.open() }
                 ) {
                     val banner = fields["banner"]
                     val bannerModel: Any? = localBanner ?: banner?.takeIf { it.isNotBlank() && showExternalAvatars }
@@ -125,7 +129,7 @@ fun ProfileEditScreen(onBack: () -> Unit, viewModel: ProfileEditViewModel = hilt
                         .padding(start = 16.dp)
                         .size(64.dp)
                         .clip(CircleShape)
-                        .clickable { picturePicker.open() },
+                        .clickable(onClickLabel = changeAvatarLabel, role = Role.Button) { picturePicker.open() },
                     color = MaterialTheme.colorScheme.surfaceVariant,
                     border = androidx.compose.foundation.BorderStroke(3.dp, MaterialTheme.colorScheme.surface)
                 ) {
@@ -138,7 +142,10 @@ fun ProfileEditScreen(onBack: () -> Unit, viewModel: ProfileEditViewModel = hilt
                             modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     } else {
                         Box(contentAlignment = Alignment.Center) {
-                            Text(if (uploading == "picture") "…" else "📷")
+                            Text(
+                                if (uploading == "picture") "…" else "📷",
+                                modifier = Modifier.clearAndSetSemantics {},
+                            )
                         }
                     }
                 }

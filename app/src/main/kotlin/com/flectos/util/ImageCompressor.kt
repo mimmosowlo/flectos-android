@@ -23,6 +23,8 @@ import kotlin.math.roundToInt
 object ImageCompressor {
     const val DEFAULT_MAX_DIM = 1920
     const val DEFAULT_JPEG_QUALITY = 82
+    const val MAX_DECODE_PIXELS: Long = 36_000_000L
+    const val MAX_RAW_PIXELS: Long = 200_000_000L
 
     private val SKIPPED_MIMES = setOf("image/gif", "image/svg+xml")
 
@@ -73,6 +75,20 @@ object ImageCompressor {
         while (longest / 2 >= maxDim) {
             sample *= 2
             longest /= 2
+        }
+        return sample
+    }
+
+    internal fun computeSafeInSampleSize(
+        srcW: Int,
+        srcH: Int,
+        maxDim: Int,
+        maxPixels: Long = MAX_DECODE_PIXELS,
+    ): Int {
+        if (srcW <= 0 || srcH <= 0) return 1
+        var sample = if (maxDim == Int.MAX_VALUE) 1 else computeInSampleSize(srcW, srcH, maxDim)
+        while ((srcW.toLong() / sample) * (srcH.toLong() / sample) > maxPixels) {
+            sample *= 2
         }
         return sample
     }
@@ -129,7 +145,14 @@ object ImageCompressor {
         var source: Bitmap? = null
         var rotated: Bitmap? = null
         return try {
-            source = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return bytes
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            val rawPixels = bounds.outWidth.toLong() * bounds.outHeight.toLong()
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || rawPixels > MAX_RAW_PIXELS) return bytes
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = computeSafeInSampleSize(bounds.outWidth, bounds.outHeight, Int.MAX_VALUE)
+            }
+            source = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return bytes
             val matrix = Matrix().apply { postRotate(normalizedDeg.toFloat()) }
             val resultBitmap = Bitmap.createBitmap(
                 source, 0, 0, source.width, source.height, matrix, true,
@@ -161,7 +184,8 @@ object ImageCompressor {
         return try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            val rawPixels = bounds.outWidth.toLong() * bounds.outHeight.toLong()
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || rawPixels > MAX_RAW_PIXELS) return null
 
             val exifOrientation = runCatching {
                 val exif = ExifInterface(ByteArrayInputStream(bytes))
@@ -178,7 +202,7 @@ object ImageCompressor {
             val transform = exifTransform(effectiveOrientation)
 
             val decodeOpts = BitmapFactory.Options().apply {
-                inSampleSize = if (maxDim == Int.MAX_VALUE) 1 else computeInSampleSize(bounds.outWidth, bounds.outHeight, maxDim)
+                inSampleSize = computeSafeInSampleSize(bounds.outWidth, bounds.outHeight, maxDim)
             }
             current = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts) ?: return null
 

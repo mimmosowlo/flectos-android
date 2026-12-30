@@ -72,4 +72,44 @@ class NipACSdpTest {
     fun `candidate in-band ben formato passa (ICE vanilla)`() {
         parse(sdp + "a=candidate:1 1 udp 2130706431 192.168.1.4 50000 typ host\r\n")
     }
+
+    @Test
+    fun `CR isolato non puo nascondere m-line o candidate malformati`() {
+        assertThrows(NipAC.InvalidSignal::class.java) {
+            parse(sdp + "a=ice-options:trickle\rm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n")
+        }
+        assertThrows(NipAC.InvalidSignal::class.java) {
+            parse(sdp + "a=ice-options:trickle\ra=candidate:garbage bad\r\n")
+        }
+    }
+
+    @Test
+    fun `candidate trickle valida forma, newline, sdpMid e sdpMLineIndex`() {
+        fun candEvent(json: String): NostrEvent {
+            val t = NipAC.buildHangup(callId, self)
+            return NostrEvent(
+                id = "1".repeat(64), pubkey = "a".repeat(64), createdAt = t.createdAt,
+                kind = NipAC.KIND_CANDIDATE, tags = t.tags, content = json, sig = "0".repeat(128),
+            )
+        }
+        val ok = NipAC.parseSignal(
+            candEvent("""{"candidate":"candidate:1 1 udp 1 203.0.113.1 44323 typ srflx","sdpMid":"0","sdpMLineIndex":0}"""),
+            self,
+        )
+        assertEquals("1".repeat(64), ok.eventId)
+        assertEquals("", NipAC.parseSignal(candEvent("""{"candidate":"","sdpMid":null,"sdpMLineIndex":null}"""), self).candidate?.candidate)
+
+        val badPayloads = listOf(
+            """{"candidate":"garbage"}""",
+            """{"candidate":"candidate:1 1 udp 1 203.0.113.1 44323 typ srflx\r\na=ext:evil"}""",
+            """{"candidate":"candidate:1 1 udp 1 203.0.113.1 44323 typ srflx","sdpMid":"0\nX:1"}""",
+            """{"candidate":"candidate:1 1 udp 1 203.0.113.1 44323 typ srflx","sdpMid":"${"a".repeat(65)}"}""",
+            """{"candidate":"candidate:1 1 udp 1 203.0.113.1 44323 typ srflx","sdpMLineIndex":-1}""",
+            """{"candidate":"candidate:1 1 udp 1 203.0.113.1 44323 typ srflx","sdpMLineIndex":17}""",
+            """{"candidate":"candidate:1 1 udp 1 203.0.113.1 44323 typ srflx","sdpMLineIndex":1.5}""",
+        )
+        for (bad in badPayloads) {
+            assertThrows(NipAC.InvalidSignal::class.java) { NipAC.parseSignal(candEvent(bad), self) }
+        }
+    }
 }

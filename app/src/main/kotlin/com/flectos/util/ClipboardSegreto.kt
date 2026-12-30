@@ -3,9 +3,11 @@ package com.flectos.util
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
 import android.os.PersistableBundle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -40,6 +42,7 @@ private const val EXTRA_CLIP_SENSIBILE = "android.content.extra.IS_SENSITIVE"
  * niente riferimenti alla schermata, quindi nessuna Activity trattenuta.
  */
 private val scopeAppunti = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+private var pendingClearJob: Job? = null
 
 /**
  * Copia un SEGRETO negli appunti con le due protezioni che servono (FL-52, audit
@@ -78,13 +81,18 @@ fun copiaSegretoNegliAppunti(
         }
     }
     clipboard.setPrimaryClip(clip)
-    scopeAppunti.launch {
+    pendingClearJob?.cancel()
+    pendingClearJob = scopeAppunti.launch {
         delay(SEGRETO_APPUNTI_MS)
         // Si svuota SOLO se il clip è ancora il nostro: se nel frattempo l'utente ha
         // copiato altro, cancellare sarebbe un danno (perderebbe il suo contenuto) e
         // non una protezione.
         if (clipboard.primaryClipDescription?.label?.toString() == etichetta) {
-            clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                clipboard.clearPrimaryClip()
+            } else {
+                clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
+            }
         }
     }
 }

@@ -1013,10 +1013,17 @@ internal fun ephemeralTargets(urls: Collection<String>, mine: Set<String>): List
 
 @Singleton
 class NostrWebSocketClient @Inject constructor(
-    private val okHttpClient: OkHttpClient,
+    @javax.inject.Named("websocket") private val okHttpClient: OkHttpClient,
     private val gson: Gson,
     private val deliveryTrace: DeliveryTraceStore
 ) {
+    private val publicEphemeralClient: OkHttpClient by lazy {
+        okHttpClient.newBuilder()
+            .dns(PublicIpDns)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+    }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _events = MutableSharedFlow<NostrEvent>(extraBufferCapacity = 256)
     val events: SharedFlow<NostrEvent> = _events
@@ -1322,10 +1329,6 @@ class NostrWebSocketClient @Inject constructor(
                     existing.send(msg)
                 } else {
                     launch {
-                        if (!withContext(Dispatchers.IO) { PublicRelayUrl.resolvesToPublicIp(url) }) {
-                            Log.w(TAG, "[$url] publishTo effimero bloccato: IP non pubblico (A-SEC-10)")
-                            return@launch
-                        }
                         publishEphemeral(url, event.id, msg)
                     }
                 }
@@ -1338,7 +1341,7 @@ class NostrWebSocketClient @Inject constructor(
         try {
             val done = CompletableDeferred<Unit>()
             val request = Request.Builder().url(url).build()
-            val ws = okHttpClient.newWebSocket(request, object : WebSocketListener() {
+            val ws = publicEphemeralClient.newWebSocket(request, object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
                     webSocket.send(msg)
                 }
@@ -1531,10 +1534,6 @@ class NostrWebSocketClient @Inject constructor(
         coroutineScope {
             cleaned.forEach { url ->
                 launch {
-                    if (!withContext(Dispatchers.IO) { PublicRelayUrl.resolvesToPublicIp(url) }) {
-                        Log.w(TAG, "[$url] fetchProfileEphemeral bloccato: IP non pubblico (A-SEC-10)")
-                        return@launch
-                    }
                     fetchEphemeralOne(url, subId, msg) { event ->
                         // Solo il kind:0 di chi abbiamo chiesto: il relay è scelto da
                         // terzi (NIP-65) e qualunque altro evento firmato finiva nel
@@ -1562,10 +1561,6 @@ class NostrWebSocketClient @Inject constructor(
         coroutineScope {
             targets.forEach { url ->
                 launch {
-                    if (!withContext(Dispatchers.IO) { PublicRelayUrl.resolvesToPublicIp(url) }) {
-                        Log.w(TAG, "[$url] fetchEphemeral bloccato: IP non pubblico (A-SEC-10)")
-                        return@launch
-                    }
                     fetchEphemeralOne(url, subId, msg) { found.add(it) }
                 }
             }
@@ -1578,7 +1573,7 @@ class NostrWebSocketClient @Inject constructor(
             val eoseOrTimeout = CompletableDeferred<Unit>()
             val request = Request.Builder().url(url).build()
             var ricevuti = 0
-            val ws = okHttpClient.newWebSocket(request, object : WebSocketListener() {
+            val ws = publicEphemeralClient.newWebSocket(request, object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
                     webSocket.send(reqMsg)
                 }

@@ -59,7 +59,6 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import com.flectos.util.bloccaTocchiDaFinestreOscurate
@@ -141,6 +140,11 @@ class MainActivity : AppCompatActivity() {
 
     private val _dbUnreadable = MutableStateFlow(false)
     val dbUnreadable: StateFlow<Boolean> = _dbUnreadable
+
+    private val _startupReady = MutableStateFlow(false)
+    val startupReady: StateFlow<Boolean> = _startupReady
+
+    private var openingOnLogin = false
 
     // `elapsedRealtime`, non l'orologio di sistema: quello si sposta a mano dalle
     // impostazioni, e spostarlo indietro accorciava il tempo passato in sfondo.
@@ -303,15 +307,25 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * Avvia il Foreground Service dopo un login riuscito.
-     * Apre il DB se non è già stato fatto (fresh login senza biometrica attiva).
-     * Blocca brevemente il thread principale con runBlocking per garantire che il DB
-     * sia pronto prima che il NavHost navighi a "conversations" e crei i ViewModel.
+     * Apre il DB in modo asincrono (fresh login senza biometrica attiva) e chiama
+     * [onReady] solo quando DatabaseHolder è pronto.
      */
-    fun onLoggedIn() {
+    fun onLoggedIn(onReady: () -> Unit) {
         if (!databaseHolder.isReady()) {
-            runBlocking { openDbNonBiometric() }
-            startRelays()
-            syncPush()
+            if (openingOnLogin) return
+            openingOnLogin = true
+            lifecycleScope.launch {
+                try {
+                    openDbNonBiometric()
+                    if (databaseHolder.isReady()) {
+                        startRelays()
+                        syncPush()
+                        onReady()
+                    }
+                } finally {
+                    openingOnLogin = false
+                }
+            }
         } else {
             // DB già aperto = si è AGGIUNTO un account mentre un altro era attivo
             // (multi-account). Riavvia il processo così il grafo DI (DB + repo)
@@ -450,36 +464,17 @@ class MainActivity : AppCompatActivity() {
             ContextCompat.RECEIVER_EXPORTED,
         )
 
-        // Inizializzazione sincrona del DB e dello stato di lock PRIMA di setContent.
-        // Questo evita la race condition in cui il NavHost renderebbe "conversations"
-        // e creerebbe ViewModel (che richiedono il DB) prima che DatabaseHolder sia pronto.
-        if (keyManager.hasKeys()) {
-            runBlocking {
+        // Inizializzazione asincrona del DB e dello stato di lock senza bloccare il main thread.
+        // FlectosNavHost attende startupReady prima di comporre NavHost o navigare ai deep-link.
+        if (!keyManager.hasKeys()) {
+            _startupReady.value = true
+        } else {
+            lifecycleScope.launch {
                 try {
                     val biometricEnabled = biometricRepository.isEnabled.first()
                     val hasEncryptedPass = biometricRepository.getEncryptedPassphrase() != null
 
-                    // Lo STATO DEL SENSORE non entra più in questa decisione.
-                    //
-                    // Prima la condizione includeva `canAuthenticate(...) == SUCCESS`, e
-                    // quando era falsa il ramo `else` spegneva la biometrica, cancellava
-                    // la passphrase cifrata e la chiave Keystore — cioè distruggeva
-                    // l'UNICA copia della passphrase SQLCipher, visto che abilitare il
-                    // blocco chiama `removeDbPassphrase()`. Da lì l'apertura falliva, il
-                    // database veniva cancellato e l'app partiva SBLOCCATA con la nsec
-                    // ancora al suo posto.
-                    //
-                    // Il punto è che `canAuthenticate` risponde "non ora" per motivi
-                    // TEMPORANEI: sensore occupato, HAL momentaneamente giù, e su
-                    // parecchi OEM dopo cinque tentativi falliti. Cioè bastava sbagliare
-                    // il dito cinque volte davanti al telefono di qualcun altro per
-                    // togliergli il secondo fattore in silenzio e portargli via i dati.
-                    //
-                    // Ora: se il blocco è configurato, si resta bloccati. Punto. Il
-                    // sensore lo interroga LockScreen, che sa già distinguere "riprova"
-                    // da "chiave invalidata per sempre" e in quel secondo caso offre
-                    // all'utente un'azione esplicita e distruttiva — che è l'unico posto
-                    // in cui una scelta del genere può stare.
+                    // Lo STATO DEL SENSORE non entra più in questa decisione (vedi commento sotto).
                     if (biometricEnabled && hasEncryptedPass) {
                         val isUnlockedRecreation = savedInstanceState != null &&
                             databaseHolder.isReady() &&
@@ -487,13 +482,6 @@ class MainActivity : AppCompatActivity() {
                         bloccaEAzzeraCache(preserveNotifications = isUnlockedRecreation)
                     } else {
                         if (biometricEnabled) {
-                            // Setup davvero incompleto: la biometrica risulta attiva ma la
-                            // passphrase cifrata non c'è (aggiornamento da una versione
-                            // senza crypto-binding). Qui non c'è niente da preservare —
-                            // quella copia non esiste — quindi spegnere è corretto.
-                            // Il database NON viene toccato: se ne occupa openDbNonBiometric,
-                            // che si rifiuta di coniare una passphrase nuova sopra un file
-                            // esistente.
                             Log.w(TAG, "Biometrica attiva ma senza passphrase cifrata: disattivo il blocco")
                             biometricRepository.setEnabled(false)
                             biometricRepository.clearEncryptedPassphrase()
@@ -501,26 +489,23 @@ class MainActivity : AppCompatActivity() {
                         }
                         openDbNonBiometric()
                     }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Throwable) {
-                    // ROBUSTEZZA AVVIO: un errore qui non deve propagarsi da onCreate,
-                    // o l'app crasha a ogni avvio senza via d'uscita. Ma il vecchio
-                    // fallback "spegni la biometrica e apri comunque" era la stessa
-                    // porta distruttiva del ramo sopra, raggiungibile da qualunque
-                    // eccezione. Ora si resta BLOCCATI e non si tocca nulla: al più
-                    // l'utente riavvia, nel peggiore dei casi usa l'azione esplicita
-                    // di LockScreen. Nessun dato sparisce da solo.
                     Log.e(TAG, "Init avvio fallito: resto bloccato senza modificare nulla", e)
                     bloccaEAzzeraCache()
                     _dbUnreadable.value = true
                 }
+                _startupReady.value = true
+                if (keyManager.hasKeys() && databaseHolder.isReady()) {
+                    startRelays()
+                    if (appState.isForeground && !_isLocked.value) {
+                        launch { backupAuto.get().onAppOpen() }
+                    }
+                }
             }
         }
 
-        // Il Service viene avviato solo se il DB è già pronto (no biometrica).
-        // Con biometrica attiva, il Service parte in onBiometricUnlocked().
-        if (keyManager.hasKeys() && databaseHolder.isReady()) {
-            startRelays()
-        }
         // Notifiche push: riallinea il server alla modalita' scelta e
         // all'identita' attiva. Non serve il database, solo la chiave.
         if (keyManager.hasKeys()) syncPush()
@@ -553,7 +538,8 @@ class MainActivity : AppCompatActivity() {
                 FlectosNavHost(
                     openChat    = openChat,
                     onChatOpened = { consumeOpenChat() },
-                    onLoggedIn  = { onLoggedIn() },
+                    onLoggedIn  = { onReady -> onLoggedIn(onReady) },
+                    startupReady = startupReady,
                     isLocked    = isLocked,
                     telefonoBloccato = telefonoBloccato,
                     chiamataVisibile = chiamataVisibile,
@@ -824,11 +810,18 @@ class MainActivity : AppCompatActivity() {
         // solo l'effetto. Una chiamata NON rimanda più il blocco (A-SEC-1): la
         // sua schermata compare sopra quella di blocco, vedi FlectosNavHost.
         if (BloccoAppPolicy.valuta(elapsed, LOCK_AFTER_BG_MS) == BloccoAppPolicy.Esito.BLOCCA) {
-            val shouldLock = runBlocking {
-                biometricRepository.isEnabled.first() && keyManager.hasKeys() &&
-                biometricRepository.getEncryptedPassphrase() != null
+            if (biometricRepository.isCacheWarmed()) {
+                if (biometricRepository.isConfiguredCached() && keyManager.hasKeys()) {
+                    bloccaEAzzeraCache()
+                }
+            } else {
+                lifecycleScope.launch {
+                    val shouldLock = biometricRepository.isEnabled.first() &&
+                        keyManager.hasKeys() &&
+                        biometricRepository.getEncryptedPassphrase() != null
+                    if (shouldLock) bloccaEAzzeraCache()
+                }
             }
-            if (shouldLock) bloccaEAzzeraCache()
         }
     }
 

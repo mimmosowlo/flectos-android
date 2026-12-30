@@ -262,7 +262,7 @@ fun CallsScreen(
                             Text(
                                 text = stringResource(R.string.calls_tab_empty_body),
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.outline,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center,
                             )
                             if (canCall) {

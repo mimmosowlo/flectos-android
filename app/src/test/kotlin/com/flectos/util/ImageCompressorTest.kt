@@ -296,4 +296,41 @@ class ImageCompressorTest {
         assertFalse(isSafeForPublicImageUpload("application/octet-stream", nonImg))
         assertFalse(isSafeForPublicImageUpload("image/heic", unstrippedJpeg.copy(mimeType = "image/heic")))
     }
+
+    @Test
+    fun `stripJpegMetadata strips trailing bytes after EOI and handles progressive scans`() {
+        val soi = byteArrayOf(0xFF.toByte(), 0xD8.toByte())
+        val app0 = jpegSegment(0xE0, concat("JFIF\u0000".toByteArray(Charsets.US_ASCII), byteArrayOf(1, 2, 0, 0, 1, 0, 1, 0, 0)))
+        val sof2 = jpegSegment(0xC2, byteArrayOf(8, 0, 1, 0, 1, 1, 1, 0x11, 0))
+        val sos1 = byteArrayOf(
+            0xFF.toByte(), 0xDA.toByte(), 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00,
+            0x12, 0xFF.toByte(), 0x00, 0x34, 0xFF.toByte(), 0xD0.toByte(), 0x56,
+        )
+        val midCom = jpegSegment(0xFE, "MID_SCAN_SECRET_COMMENT".toByteArray(Charsets.US_ASCII))
+        val sos2 = byteArrayOf(
+            0xFF.toByte(), 0xDA.toByte(), 0x00, 0x08, 0x01, 0x01, 0x00, 0x01, 0x3F, 0x00,
+            0x78, 0x9A.toByte(), 0xFF.toByte(), 0xD9.toByte(),
+        )
+        val trailer = "MOTION_PHOTO_GPS_TRAILER".toByteArray(Charsets.US_ASCII)
+        val raw = concat(soi, app0, sof2, sos1, midCom, sos2, trailer)
+
+        val stripped = ImageMetadataStripper.stripJpegMetadata(raw)
+        assertNotNull(stripped)
+        assertFalse(containsAscii(stripped!!, "MOTION_PHOTO_GPS_TRAILER"))
+        assertFalse(containsAscii(stripped, "MID_SCAN_SECRET_COMMENT"))
+        assertTrue(containsAscii(stripped, "JFIF"))
+        assertArrayEquals(concat(soi, app0, sof2, sos1, sos2), stripped)
+
+        val truncated = concat(soi, sof2, byteArrayOf(0xFF.toByte(), 0xDA.toByte(), 0x00, 0x08, 1, 1, 0, 0, 0, 0, 0x12))
+        assertEquals(null, ImageMetadataStripper.stripJpegMetadata(truncated))
+    }
+
+    @Test
+    fun `computeSafeInSampleSize caps total decoded pixels`() {
+        // 12000 x 10000 = 120 MP > 36 MP -> sample must be >= 2 (6000x5000 = 30 MP <= 36 MP)
+        val sample = ImageCompressor.computeSafeInSampleSize(12_000, 10_000, Int.MAX_VALUE)
+        assertEquals(2, sample)
+        assertTrue((12_000L / sample) * (10_000L / sample) <= ImageCompressor.MAX_DECODE_PIXELS)
+        assertEquals(1, ImageCompressor.computeSafeInSampleSize(4000, 3000, Int.MAX_VALUE))
+    }
 }

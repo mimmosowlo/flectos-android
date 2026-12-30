@@ -168,6 +168,46 @@ class CallManager @Inject constructor(
     private var announcedByUs: String? = null
     @Volatile private var startedAtSec: Long = 0L
 
+    private val seenInnerIds = LinkedHashMap<String, Long>()
+    private val concludedCalls = LinkedHashMap<String, Long>()
+
+    private fun isDuplicateInner(id: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (id.isEmpty()) return false
+        val it = seenInnerIds.entries.iterator()
+        while (it.hasNext()) {
+            if (it.next().value <= nowMs) it.remove()
+        }
+        val exp = seenInnerIds[id]
+        if (exp != null && exp > nowMs) return true
+        if (seenInnerIds.size >= SEEN_INNER_MAX) {
+            val oldest = seenInnerIds.entries.iterator()
+            if (oldest.hasNext()) { oldest.next(); oldest.remove() }
+        }
+        seenInnerIds[id] = nowMs + SEEN_INNER_TTL_MS
+        return false
+    }
+
+    private fun markConcluded(callId: String, nowMs: Long = System.currentTimeMillis()) = synchronized(concludedCalls) {
+        val it = concludedCalls.entries.iterator()
+        while (it.hasNext()) {
+            if (it.next().value <= nowMs) it.remove()
+        }
+        if (concludedCalls.size >= CONCLUDED_MAX) {
+            val oldest = concludedCalls.entries.iterator()
+            if (oldest.hasNext()) { oldest.next(); oldest.remove() }
+        }
+        concludedCalls[callId] = nowMs + CONCLUDED_TTL_MS
+    }
+
+    private fun isConcluded(callId: String, nowMs: Long = System.currentTimeMillis()): Boolean = synchronized(concludedCalls) {
+        val exp = concludedCalls[callId] ?: return@synchronized false
+        if (exp <= nowMs) {
+            concludedCalls.remove(callId)
+            return@synchronized false
+        }
+        true
+    }
+
     init {
         signaling.signals
             // Un'eccezione qui dentro terminerebbe il collettore, e
@@ -439,6 +479,8 @@ class CallManager @Inject constructor(
         val s = session
         session = null
         announcedByUs = null
+        seenInnerIds.clear()
+        synchronized(concludedCalls) { concludedCalls.clear() }
         if (s != null) {
             // Best-effort e fuori dal percorso critico: se il publish non parte
             // (relay giù, signer già revocato) la chiusura locale avviene
@@ -458,6 +500,10 @@ class CallManager @Inject constructor(
         // in silenzio (chiamate spente, solo contatti, call-id sconosciuto):
         // questa riga separa "non è arrivato" da "è arrivato e l'ho buttato".
         Log.i(TAG, "segnale kind=${signal.kind} call=${signal.callId.take(8)} da ${signal.senderPubkey.take(8)}")
+        if (isDuplicateInner(signal.eventId)) {
+            Log.d(TAG, "segnale duplicato ignorato: ${signal.eventId.take(8)}")
+            return@withLock
+        }
         val self = keyManager.getPublicKeyHex() ?: return@withLock
         val settings = settingsRepository.current()
 
@@ -534,6 +580,9 @@ class CallManager @Inject constructor(
         // caso NORMALE mentre squilla, non un'anomalia. Si accumulano nel buffer
         // globale e verranno applicati all'accept.
         if (signal.kind == NipAC.KIND_CANDIDATE) CallSession.bufferCandidateGlobally(signal)
+        if (signal.kind == NipAC.KIND_HANGUP || signal.kind == NipAC.KIND_REJECT) {
+            markConcluded(signal.callId)
+        }
         // Ogni altro kind fuori contesto (hangup di una chiamata già chiusa,
         // answer duplicato) non ha destinatario: si scarta.
     }
@@ -563,6 +612,7 @@ class CallManager @Inject constructor(
         self: String,
         videoEnabled: Boolean,
     ) {
+        if (isConcluded(signal.callId)) return
         if (current == null) {
             // Vale anche per chi riceve: la nostra answer e i nostri candidate
             // devono poter passare dall'inbox di chi ci ha chiamato.
@@ -693,6 +743,7 @@ class CallManager @Inject constructor(
                 // scollegherebbe — segnali non più instradati e hangup che non
                 // fa niente, con il microfono acceso.
                 if (session?.callId != info.callId) return
+                markConcluded(info.callId)
                 session = null
                 _localVideo.value = null
                 _remoteTrack.value = null
@@ -767,5 +818,9 @@ class CallManager @Inject constructor(
 
     private companion object {
         const val TAG = "CallManager"
+        const val SEEN_INNER_TTL_MS = 90_000L
+        const val SEEN_INNER_MAX = 256
+        const val CONCLUDED_TTL_MS = 90_000L
+        const val CONCLUDED_MAX = 32
     }
 }

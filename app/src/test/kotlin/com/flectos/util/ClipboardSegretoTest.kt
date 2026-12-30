@@ -89,7 +89,30 @@ class ClipboardSegretoTest {
         // main looper: si avanza l'orologio di Robolectric oltre la finestra.
         shadowOf(Looper.getMainLooper()).idleFor(SEGRETO_APPUNTI_MS + 1_000, TimeUnit.MILLISECONDS)
 
+        assertTrue(testoAppunti().isNullOrEmpty())
+    }
+
+    @Test
+    @Config(sdk = [27])
+    fun `sotto API 28 svuota la clipboard con clip vuoto`() {
+        copiaSegretoNegliAppunti(context, "nsec", "nsec1vecchio")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("nsec1vecchio", testoAppunti())
+
+        shadowOf(Looper.getMainLooper()).idleFor(SEGRETO_APPUNTI_MS + 1_000, TimeUnit.MILLISECONDS)
         assertEquals("", testoAppunti())
+    }
+
+    @Test
+    fun `una seconda copia ravvicinata cancella il timer precedente`() {
+        copiaSegretoNegliAppunti(context, "nsec", "nsec1primo")
+        shadowOf(Looper.getMainLooper()).idleFor(SEGRETO_APPUNTI_MS - 5_000, TimeUnit.MILLISECONDS)
+        copiaSegretoNegliAppunti(context, "nsec", "nsec1secondo")
+        shadowOf(Looper.getMainLooper()).idleFor(10_000, TimeUnit.MILLISECONDS)
+        assertEquals("nsec1secondo", testoAppunti())
+
+        shadowOf(Looper.getMainLooper()).idleFor(SEGRETO_APPUNTI_MS, TimeUnit.MILLISECONDS)
+        assertTrue(testoAppunti().isNullOrEmpty())
     }
 
     @Test
@@ -104,7 +127,7 @@ class ClipboardSegretoTest {
 
         // "La schermata sparisce": nessun riferimento al chiamante esiste più.
         shadowOf(Looper.getMainLooper()).idleFor(SEGRETO_APPUNTI_MS + 1_000, TimeUnit.MILLISECONDS)
-        assertEquals("", testoAppunti())
+        assertTrue(testoAppunti().isNullOrEmpty())
     }
 
     @Test

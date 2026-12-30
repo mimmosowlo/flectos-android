@@ -3,12 +3,16 @@ package com.flectos.domain.crypto
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import java.security.KeyStore
+import java.security.KeyStoreException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import javax.inject.Inject
 import javax.inject.Singleton
+
+/** Thrown when the AndroidKeyStore alias is genuinely absent (e.g., reset or fresh store). */
+class KeystoreKeyMissingException(message: String) : Exception(message)
 
 /**
  * Cifratura simmetrica AES-256-GCM con chiave nell'AndroidKeyStore.
@@ -31,6 +35,15 @@ class KeystoreSecretCrypto @Inject constructor() {
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val GCM_TAG_BITS = 128
         private const val IV_LEN = 12
+    }
+
+    private fun getExistingKey(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        if (!ks.containsAlias(KEY_ALIAS)) {
+            throw KeystoreKeyMissingException("AndroidKeyStore alias $KEY_ALIAS not found")
+        }
+        return (ks.getKey(KEY_ALIAS, null) as? SecretKey)
+            ?: throw KeyStoreException("AndroidKeyStore key $KEY_ALIAS unavailable")
     }
 
     private fun getOrCreateKey(): SecretKey {
@@ -61,15 +74,17 @@ class KeystoreSecretCrypto @Inject constructor() {
     }
 
     /**
-     * Decifra un blob prodotto da [encrypt]. Lancia se la chiave Keystore è stata persa
-     * (es. reset di fabbrica) o il dato è corrotto/manomesso (tag GCM non valido).
+     * Decifra un blob prodotto da [encrypt]. Lancia [KeystoreKeyMissingException] se
+     * l'alias non esiste nel Keystore, [javax.crypto.AEADBadTagException] se il dato
+     * è corrotto/manomesso o decifrato con una chiave diversa, oppure un'eccezione
+     * Keystore/Binder transitoria senza mai creare silenziosamente una nuova chiave.
      */
     fun decrypt(blob: ByteArray): ByteArray {
         require(blob.size > IV_LEN) { "Blob cifrato troppo corto" }
         val iv = blob.copyOfRange(0, IV_LEN)
         val ct = blob.copyOfRange(IV_LEN, blob.size)
         val cipher = Cipher.getInstance(TRANSFORMATION).apply {
-            init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
+            init(Cipher.DECRYPT_MODE, getExistingKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
         }
         return cipher.doFinal(ct)
     }

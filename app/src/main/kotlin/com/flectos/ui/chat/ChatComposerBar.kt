@@ -132,7 +132,7 @@ internal fun ChatComposerBar(
                         IconButton(
                             onClick = { showAttachMenu = true },
                             enabled = enabled,
-                            modifier = Modifier.size(40.dp),
+                            modifier = Modifier.size(48.dp),
                         ) {
                             Icon(
                                 Icons.Default.Add,
@@ -181,7 +181,7 @@ internal fun ChatComposerBar(
                         IconButton(
                             onClick = { showCameraDialog = true },
                             enabled = enabled,
-                            modifier = Modifier.size(40.dp),
+                            modifier = Modifier.size(48.dp),
                         ) {
                             Icon(
                                 Icons.Default.PhotoCamera,

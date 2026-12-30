@@ -53,7 +53,7 @@ private val NIP46_PERMS = SignerPermissions.NIP46
 class Nip46SignerManager @Inject constructor(
     private val keyManager: KeyManager,
     private val nip44: Nip44,
-    private val okHttpClient: OkHttpClient
+    @javax.inject.Named("websocket") private val okHttpClient: OkHttpClient
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val gson = GsonBuilder().disableHtmlEscaping().create()

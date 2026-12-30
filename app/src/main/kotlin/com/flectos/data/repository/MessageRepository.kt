@@ -301,9 +301,10 @@ class MessageRepository @Inject constructor(
      */
     suspend fun setEphemeralTimer(peer: String, seconds: Int) {
         val pubHex = keyManager.getPublicKeyHex() ?: error("Nessuna chiave pubblica")
+        val clamped = seconds.coerceIn(0, EphemeralTimerRepository.MAX_EPHEMERAL_SECONDS)
         val now = System.currentTimeMillis() / 1000
-        ephemeralTimerRepository.setTimer(peer, seconds, now)
-        val json = """{"type":"ephemeral_timer","seconds":$seconds}"""
+        ephemeralTimerRepository.setTimer(peer, clamped, now)
+        val json = """{"type":"ephemeral_timer","seconds":$clamped}"""
         val pair = nip17.createGiftWrapsAny(content = json, senderPubkeyHex = pubHex, recipientPubkeyHex = peer)
         publishPair(pair, peer)
     }
@@ -516,7 +517,7 @@ class MessageRepository @Inject constructor(
                 var replyToContent: String? = null
                 var replyToIsOwn: Boolean? = null
                 if (unwrapped.replyToId != null) {
-                    val cited = messageDao.getMessageByRumorId(unwrapped.replyToId)
+                    val cited = messageDao.getMessageByRumorIdInConversation(unwrapped.groupId, unwrapped.replyToId)
                     if (cited != null) {
                         replyToContent = cited.content.ifBlank { cited.mediaUrl ?: "" }
                             .take(100).takeIf { it.isNotEmpty() }
@@ -561,10 +562,12 @@ class MessageRepository @Inject constructor(
                 // Timer effimero (NIP-40): il peer ha impostato/cambiato la durata. Non è
                 // un messaggio da mostrare. Ordinato per created_at reale del rumor.
                 if (type == "ephemeral_timer") {
-                    val seconds = ((payload["seconds"] as? Double)?.toInt() ?: 0).coerceAtLeast(0)
-                    val peer = if (unwrapped.senderPubkey == pubHex)
-                        (unwrapped.recipientPubkey ?: unwrapped.senderPubkey) else unwrapped.senderPubkey
-                    ephemeralTimerRepository.setTimer(peer, seconds, unwrapped.createdAt)
+                    val rawSeconds = payload["seconds"] as? Double
+                    if (rawSeconds != null && EphemeralTimerRepository.isValidSeconds(rawSeconds)) {
+                        val peer = if (unwrapped.senderPubkey == pubHex)
+                            (unwrapped.recipientPubkey ?: unwrapped.senderPubkey) else unwrapped.senderPubkey
+                        ephemeralTimerRepository.setTimer(peer, rawSeconds.toInt(), unwrapped.createdAt)
+                    }
                     return
                 }
                 if (type != null && groupId != null) {
@@ -667,7 +670,7 @@ class MessageRepository @Inject constructor(
             var replyToIsOwn: Boolean? = null
             val replyToId = unwrapped.replyToId
             if (replyToId != null) {
-                val cited = messageDao.getMessageByRumorId(replyToId)
+                val cited = messageDao.getMessageByRumorIdInConversation(conversationId, replyToId)
                 if (cited != null) {
                     replyToContent = cited.content.ifBlank { cited.mediaUrl ?: "" }
                         .take(100).takeIf { it.isNotEmpty() }
@@ -703,7 +706,7 @@ class MessageRepository @Inject constructor(
             if (savedRumorId != null) {
                 val msgContent = storedContent
                 val msgMediaUrl = mediaUrl
-                val pendingReplies = messageDao.getPendingRepliesForRumorId(savedRumorId)
+                val pendingReplies = messageDao.getPendingRepliesForRumorIdInConversation(conversationId, savedRumorId)
                 for (reply in pendingReplies) {
                     messageDao.insert(reply.copy(
                         replyToContent = msgContent.ifBlank { msgMediaUrl ?: "" }
