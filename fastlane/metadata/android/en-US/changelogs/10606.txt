@@ -1,0 +1,3 @@
+- Security: scoped cross-chat replies, hardened Keystore/network/WebSocket limits, explicit unstripped-metadata confirmation, link-host prompt for unknown senders, and zeroized secret buffers.
+- Backup & updates: canonical v2 backup parity (pinned messages) and stricter APK/size/signature checks in the direct updater.
+- UX & performance: WCAG contrast and 48dp touch targets, non-blocking startup, tab state retention, screenshot-block toggle, Snackbar feedback, and lifecycle-aware Compose state.

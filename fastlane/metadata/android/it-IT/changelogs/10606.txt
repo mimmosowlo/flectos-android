@@ -1,0 +1,3 @@
+- Sicurezza: risposte isolate per chat, hardening Keystore/rete/WebSocket, conferma esplicita su metadati non rimovibili, avviso dominio link da sconosciuti e azzeramento chiavi in memoria.
+- Backup e aggiornamenti: parità backup v2 (messaggi fissati) e controlli più rigorosi su APK, taglia e certificato nell’updater diretto.
+- UX e prestazioni: contrasti WCAG, target 48dp, avvio non bloccante, stato tab salvato, toggle blocco screenshot, Snackbar e stato Compose legato al ciclo di vita.
