@@ -18,11 +18,14 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.flectos.R
+import com.flectos.ui.theme.BrandGradientButton
+import com.flectos.ui.theme.FloatingHeroImage
+import com.flectos.ui.theme.LocalFlectosDark
+import com.flectos.ui.theme.obsidianAmbientGlow
 import kotlinx.coroutines.launch
 import javax.crypto.Cipher
 
@@ -111,6 +114,7 @@ fun LockScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .obsidianAmbientGlow(LocalFlectosDark.current)
             .systemBarsPadding(),
         contentAlignment = Alignment.Center
     ) {
@@ -121,7 +125,7 @@ fun LockScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 32.dp, vertical = 24.dp)
         ) {
-            com.flectos.ui.theme.FlectosLogoChip(size = 72.dp, corner = 22.dp)
+            FloatingHeroImage(drawableRes = R.drawable.vault_lock_3d, size = 128.dp)
             Text(
                 stringResource(R.string.app_name),
                 style = MaterialTheme.typography.headlineLarge,
@@ -149,7 +153,7 @@ fun LockScreen(
             }
 
             if (!soloRecupero) {
-                Button(
+                BrandGradientButton(
                     onClick = {
                         authError = null
                         launchBiometric()

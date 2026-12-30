@@ -4,8 +4,22 @@ import android.Manifest
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,6 +65,9 @@ import com.flectos.R
 import com.flectos.data.location.LocationProvider
 import com.flectos.data.local.entities.MessageEntity
 import com.flectos.ui.theme.FlectosBrand
+import com.flectos.ui.theme.FlectosMotion
+import com.flectos.ui.theme.LocalReducedMotion
+import com.flectos.ui.theme.pressScale
 import com.flectos.util.ErroreUi
 
 /**
@@ -108,12 +125,26 @@ internal fun ChatComposerBar(
         )
     }
 
+    val reducedMotion = LocalReducedMotion.current
+    var lastReplySender by remember { mutableStateOf("") }
+    var lastReplyPreview by remember { mutableStateOf("") }
+    if (replyTo != null && replyToSenderLabel != null) {
+        lastReplySender = replyToSenderLabel
+        lastReplyPreview = replyTo.content.ifBlank { replyTo.mediaName ?: replyTo.mediaUrl ?: "" }
+    }
+
     Column {
         aboveReplyContent()
-        if (replyTo != null && replyToSenderLabel != null) {
+        AnimatedVisibility(
+            visible = replyTo != null && replyToSenderLabel != null,
+            enter = if (reducedMotion) EnterTransition.None
+            else expandVertically(tween(200, easing = FlectosMotion.OutExpo)) + fadeIn(tween(160)),
+            exit = if (reducedMotion) ExitTransition.None
+            else shrinkVertically(tween(160)) + fadeOut(tween(120)),
+        ) {
             ReplyPreviewBanner(
-                senderLabel = replyToSenderLabel,
-                previewText = replyTo.content.ifBlank { replyTo.mediaName ?: replyTo.mediaUrl ?: "" },
+                senderLabel = lastReplySender,
+                previewText = lastReplyPreview,
                 onDismiss = onCancelReply,
             )
         }
@@ -194,44 +225,73 @@ internal fun ChatComposerBar(
                     Spacer(Modifier.width(4.dp))
                 }
 
-                if (isRecording || (!busy && isTextBlank)) {
-                    VoiceRecorderButton(
-                        enabled = enabled,
-                        onFailure = onAttachmentError,
-                        onRecordingChange = { isRecording = it },
-                        onRecordingComplete = { bytes, mimeType, fileName ->
-                            onSendMedia(bytes, mimeType, fileName)
-                        },
-                    )
-                } else if (busy) {
-                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-                    }
-                } else {
-                    val canSend = !isTextBlank && enabled
-                    val sendShape = RoundedCornerShape(16.dp)
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(sendShape)
-                            .background(
-                                if (canSend) FlectosBrand.gradient()
-                                else SolidColor(MaterialTheme.colorScheme.surfaceVariant),
+                // Keyed so state 0 stays mounted continuously across idle mic <-> recording,
+                // preventing MediaRecorder disposal when recording starts or stops.
+                val actionSlot = when {
+                    isRecording || (!busy && isTextBlank) -> 0
+                    busy -> 1
+                    else -> 2
+                }
+                AnimatedContent(
+                    targetState = actionSlot,
+                    transitionSpec = {
+                        if (reducedMotion) {
+                            EnterTransition.None togetherWith ExitTransition.None
+                        } else {
+                            (scaleIn(initialScale = 0.85f, animationSpec = tween(FlectosMotion.FastMs, easing = FlectosMotion.OutExpo)) +
+                                fadeIn(tween(FlectosMotion.FastMs))) togetherWith
+                                (scaleOut(targetScale = 0.85f, animationSpec = tween(120)) + fadeOut(tween(120)))
+                        }
+                    },
+                    label = "composer_action_slot",
+                ) { slot ->
+                    when (slot) {
+                        0 -> Row(verticalAlignment = Alignment.CenterVertically) {
+                            VoiceRecorderButton(
+                                enabled = enabled,
+                                onFailure = onAttachmentError,
+                                onRecordingChange = { isRecording = it },
+                                onRecordingComplete = { bytes, mimeType, fileName ->
+                                    onSendMedia(bytes, mimeType, fileName)
+                                },
                             )
-                            .clickable(enabled = canSend) {
-                                onSend()
-                                // Sending shifts focus away from the text field and closes the IME.
-                                focusRequester.requestFocus()
-                                keyboardController?.show()
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.Send,
-                            contentDescription = stringResource(R.string.common_send),
-                            tint = if (canSend) FlectosBrand.onGradient()
-                            else MaterialTheme.colorScheme.outline,
-                        )
+                        }
+                        1 -> Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                        }
+                        else -> {
+                            val canSend = !isTextBlank && enabled
+                            val sendShape = RoundedCornerShape(16.dp)
+                            val sendInteraction = remember { MutableInteractionSource() }
+                            Box(
+                                modifier = Modifier
+                                    .pressScale(sendInteraction, enabled = canSend)
+                                    .size(48.dp)
+                                    .clip(sendShape)
+                                    .background(
+                                        if (canSend) FlectosBrand.gradient()
+                                        else SolidColor(MaterialTheme.colorScheme.surfaceVariant),
+                                    )
+                                    .clickable(
+                                        interactionSource = sendInteraction,
+                                        indication = LocalIndication.current,
+                                        enabled = canSend,
+                                    ) {
+                                        onSend()
+                                        // Sending shifts focus away from the text field and closes the IME.
+                                        focusRequester.requestFocus()
+                                        keyboardController?.show()
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.Send,
+                                    contentDescription = stringResource(R.string.common_send),
+                                    tint = if (canSend) FlectosBrand.onGradient()
+                                    else MaterialTheme.colorScheme.outline,
+                                )
+                            }
+                        }
                     }
                 }
             }

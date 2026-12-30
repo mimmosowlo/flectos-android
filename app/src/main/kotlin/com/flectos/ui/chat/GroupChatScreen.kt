@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -37,6 +38,9 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.flectos.R
 import com.flectos.ui.navigation.IncomingShare
+import com.flectos.ui.theme.FlectosBrand
+import com.flectos.ui.theme.LocalFlectosDark
+import com.flectos.ui.theme.obsidianChatPattern
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -99,6 +103,8 @@ fun GroupChatScreen(
     val notAtEnd by remember { derivedStateOf { listState.canScrollForward } }
     var unreadBelowCount by remember(groupId) { mutableIntStateOf(0) }
     var lastTrackedMsgId by remember(groupId) { mutableStateOf<String?>(null) }
+    var seenInitialIds by remember(groupId) { mutableStateOf<Set<String>?>(null) }
+    var liveAnimatedIds by remember(groupId) { mutableStateOf<Set<String>>(emptySet()) }
     var inputText by remember { mutableStateOf("") }
     var draftLoaded by remember(groupId) { mutableStateOf(false) }
     val latestInputText by rememberUpdatedState(inputText)
@@ -285,6 +291,21 @@ fun GroupChatScreen(
     }
 
     LaunchedEffect(messages.lastOrNull()?.id, history.generation) {
+        if (messages.isNotEmpty()) {
+            val currentIds = messages.mapTo(HashSet(messages.size)) { it.id }
+            val known = seenInitialIds
+            if (known == null) {
+                seenInitialIds = currentIds
+            } else {
+                val newlyArrived = currentIds - known
+                if (newlyArrived.isNotEmpty()) {
+                    if (history.followingLatest && !history.hasNewer) {
+                        liveAnimatedIds = liveAnimatedIds + newlyArrived
+                    }
+                    seenInitialIds = known + newlyArrived
+                }
+            }
+        }
         val lastId = messages.lastOrNull()?.id
         if (lastId == null) {
             lastTrackedMsgId = null
@@ -644,7 +665,12 @@ fun GroupChatScreen(
             }
         }
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .obsidianChatPattern(LocalFlectosDark.current),
+        ) {
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -696,44 +722,49 @@ fun GroupChatScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalAlignment = if (msg.isOwn) Alignment.End else Alignment.Start
                         ) {
-                            GroupMessageBubble(
-                                message = msg,
+                            LiveMessageEntrance(
+                                animate = msg.id in liveAnimatedIds,
                                 isOwn = msg.isOwn,
-                                senderLabel = senderLabel,
-                                isSelected = msg.id in selectedMessageIds,
-                                selectionMode = selectionActive,
-                                mentionNames = mentionHighlightNames,
-                                isHighlighted = highlightedMessageId == msg.id,
-                                isPinned = msgKey?.let { it in pinnedTargetIds } == true,
-                                highlightQuery = if (showInChatSearch) inChatSearchQuery else "",
-                                onOpenReply = { msg.replyToId?.let(groupViewModel::jumpToMessage) },
-                                replyToSenderLabel = replyToSender,
-                                onClick = {
-                                    if (selectionActive) {
-                                        selectedMessageIds = MultiSelectPolicy.toggle(selectedMessageIds, msg.id)
-                                    }
-                                },
-                                onLongClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    selectedMessageIds = MultiSelectPolicy.toggle(selectedMessageIds, msg.id)
-                                },
-                                onDoubleClick = if (!selectionActive && !unconfirmed && !removed && msgKey != null) {
-                                    {
+                            ) {
+                                GroupMessageBubble(
+                                    message = msg,
+                                    isOwn = msg.isOwn,
+                                    senderLabel = senderLabel,
+                                    isSelected = msg.id in selectedMessageIds,
+                                    selectionMode = selectionActive,
+                                    mentionNames = mentionHighlightNames,
+                                    isHighlighted = highlightedMessageId == msg.id,
+                                    isPinned = msgKey?.let { it in pinnedTargetIds } == true,
+                                    highlightQuery = if (showInChatSearch) inChatSearchQuery else "",
+                                    onOpenReply = { msg.replyToId?.let(groupViewModel::jumpToMessage) },
+                                    replyToSenderLabel = replyToSender,
+                                    onClick = {
+                                        if (selectionActive) {
+                                            selectedMessageIds = MultiSelectPolicy.toggle(selectedMessageIds, msg.id)
+                                        }
+                                    },
+                                    onLongClick = {
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        groupViewModel.sendReaction(msgKey, "❤️")
-                                    }
-                                } else null,
-                                onReply = {
-                                    replyTo = msg
-                                },
-                                onSenderClick = { profilePubkey = msg.senderPubkey },
-                                onDecryptMedia = { groupViewModel.decryptMediaBytes(it) },
-                                onExternalLinkClick = if (!msg.isOwn && msg.senderPubkey !in savedContactPubkeys) {
-                                    { url -> pendingExternalUrl = url }
-                                } else null,
-                                sendState = if (msg.isOwn) sendStates[msg.id] else null,
-                                onRetry = { groupViewModel.retrySend(msg.id) },
-                            )
+                                        selectedMessageIds = MultiSelectPolicy.toggle(selectedMessageIds, msg.id)
+                                    },
+                                    onDoubleClick = if (!selectionActive && !unconfirmed && !removed && msgKey != null) {
+                                        {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            groupViewModel.sendReaction(msgKey, "❤️")
+                                        }
+                                    } else null,
+                                    onReply = {
+                                        replyTo = msg
+                                    },
+                                    onSenderClick = { profilePubkey = msg.senderPubkey },
+                                    onDecryptMedia = { groupViewModel.decryptMediaBytes(it) },
+                                    onExternalLinkClick = if (!msg.isOwn && msg.senderPubkey !in savedContactPubkeys) {
+                                        { url -> pendingExternalUrl = url }
+                                    } else null,
+                                    sendState = if (msg.isOwn) sendStates[msg.id] else null,
+                                    onRetry = { groupViewModel.retrySend(msg.id) },
+                                )
+                            }
                             if (!msgReactions.isNullOrEmpty()) {
                                 ReactionRow(msgReactions.values.map { it.emoji })
                             }
@@ -744,14 +775,18 @@ fun GroupChatScreen(
 
             optimisticText?.let { pendingText ->
                 item(key = "optimistic") {
+                    val optShape = RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp),
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
-                            modifier = Modifier.widthIn(max = 280.dp)
+                            shape = optShape,
+                            color = Color.Transparent,
+                            modifier = Modifier
+                                .widthIn(max = 280.dp)
+                                .alpha(0.75f)
+                                .background(FlectosBrand.gradient(), optShape)
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -760,14 +795,14 @@ fun GroupChatScreen(
                             ) {
                                 Text(
                                     pendingText,
-                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    color = FlectosBrand.onGradient(),
                                     style = MaterialTheme.typography.bodyMedium,
                                     modifier = Modifier.weight(1f)
                                 )
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(12.dp),
                                     strokeWidth = 1.5.dp,
-                                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f)
+                                    color = FlectosBrand.onGradient().copy(alpha = 0.75f)
                                 )
                             }
                         }

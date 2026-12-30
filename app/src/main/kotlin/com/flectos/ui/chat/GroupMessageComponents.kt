@@ -4,7 +4,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -22,6 +24,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import com.flectos.R
+import com.flectos.ui.theme.FlectosBrand
 import com.flectos.util.ErroreUi
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
@@ -66,7 +69,7 @@ internal fun GroupMessageBubble(
     val sendingDescription = stringResource(R.string.chat_sending)
     val bubbleColor = if (isOwn) MaterialTheme.colorScheme.primary
                      else MaterialTheme.colorScheme.surfaceVariant
-    val textColor = if (isOwn) MaterialTheme.colorScheme.onPrimary
+    val textColor = if (isOwn) FlectosBrand.onGradient()
                    else MaterialTheme.colorScheme.onSurfaceVariant
     val mentionColor = if (isOwn) textColor else MaterialTheme.colorScheme.primary
     val mentionBg = if (isOwn) Color.White.copy(alpha = 0.22f)
@@ -99,14 +102,21 @@ internal fun GroupMessageBubble(
             swipeEnabled = !selectionMode,
             onDoubleClick = onDoubleClick,
         ) {
+                val bubbleShape = RoundedCornerShape(
+                    topStart = 16.dp, topEnd = 16.dp,
+                    bottomStart = if (isOwn) 16.dp else 4.dp,
+                    bottomEnd = if (isOwn) 4.dp else 16.dp
+                )
                 Surface(
-                    shape = RoundedCornerShape(
-                        topStart = 16.dp, topEnd = 16.dp,
-                        bottomStart = if (isOwn) 16.dp else 4.dp,
-                        bottomEnd = if (isOwn) 4.dp else 16.dp
-                    ),
-                    color = bubbleColor,
-                    modifier = Modifier.widthIn(max = 280.dp)
+                    shape = bubbleShape,
+                    color = if (isOwn) Color.Transparent else bubbleColor,
+                    border = if (isOwn) null else BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+                    modifier = Modifier
+                        .widthIn(max = 280.dp)
+                        .then(
+                            if (isOwn) Modifier.background(FlectosBrand.gradient(), bubbleShape)
+                            else Modifier
+                        )
                 ) {
                     Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                         // Anteprima risposta

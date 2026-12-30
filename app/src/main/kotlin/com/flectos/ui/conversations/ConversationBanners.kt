@@ -31,12 +31,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import com.flectos.ui.theme.FlectosSemanticColors
+import com.flectos.ui.theme.LocalReducedMotion
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.flectos.R
 import com.flectos.data.remote.RelayStatus
-import androidx.compose.ui.platform.LocalContext
 import java.util.*
 
 // ─── RelayStatusBar ──────────────────────────────────────────────────────────
@@ -54,14 +54,7 @@ fun RelayStatusBar(statuses: Map<String, RelayStatus>) {
         else    -> Color(0xFFFACC15)
     }
 
-    val context = LocalContext.current
-    val reducedMotion = remember(context) {
-        android.provider.Settings.Global.getFloat(
-            context.contentResolver,
-            android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
-            1f,
-        ) == 0f
-    }
+    val reducedMotion = LocalReducedMotion.current
     val pulseAlpha = if (reducedMotion || allOk) {
         1f
     } else {

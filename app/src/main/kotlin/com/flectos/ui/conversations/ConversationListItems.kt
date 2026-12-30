@@ -180,10 +180,10 @@ internal fun GroupConversationItem(
                     Box(
                         modifier = Modifier
                             .defaultMinSize(minWidth = 20.dp, minHeight = 20.dp)
-                            .clip(androidx.compose.foundation.shape.CircleShape)
+                            .clip(CircleShape)
                             .background(
-                                if (isMuted) MaterialTheme.colorScheme.surfaceVariant
-                                else MaterialTheme.colorScheme.primary
+                                if (isMuted) androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.surfaceVariant)
+                                else FlectosBrand.gradient()
                             ),
                         contentAlignment = Alignment.Center
                     ) {
@@ -191,8 +191,9 @@ internal fun GroupConversationItem(
                             text = if (group.unreadCount > 99) "99+" else group.unreadCount.toString(),
                             style = MaterialTheme.typography.labelSmall,
                             color = if (isMuted) MaterialTheme.colorScheme.onSurfaceVariant
-                            else MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.padding(horizontal = 4.dp)
+                            else FlectosBrand.onGradient(),
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 5.dp)
                         )
                     }
                 } else if (isManualUnread) {
@@ -350,8 +351,8 @@ internal fun ConversationItem(
                             .defaultMinSize(minWidth = 20.dp, minHeight = 20.dp)
                             .clip(CircleShape)
                             .background(
-                                if (isMuted) MaterialTheme.colorScheme.surfaceVariant
-                                else MaterialTheme.colorScheme.primary
+                                if (isMuted) androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.surfaceVariant)
+                                else FlectosBrand.gradient()
                             ),
                         contentAlignment = Alignment.Center
                     ) {
@@ -359,8 +360,9 @@ internal fun ConversationItem(
                             text = if (item.unreadCount > 99) "99+" else item.unreadCount.toString(),
                             style = MaterialTheme.typography.labelSmall,
                             color = if (isMuted) MaterialTheme.colorScheme.onSurfaceVariant
-                            else MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.padding(horizontal = 4.dp)
+                            else FlectosBrand.onGradient(),
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 5.dp)
                         )
                     }
                 } else if (isManualUnread) {

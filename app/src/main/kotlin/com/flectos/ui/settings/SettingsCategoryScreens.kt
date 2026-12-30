@@ -1,5 +1,6 @@
 package com.flectos.ui.settings
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -110,6 +111,7 @@ internal fun SettingsHubContent(
             SettingsSectionHeader(stringResource(R.string.settings_account), Icons.Default.ManageAccounts)
             Spacer(Modifier.height(6.dp))
             Card(
+                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceVariant,
                 ),
@@ -325,6 +327,7 @@ private fun SettingsCategoryCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant,
         ),

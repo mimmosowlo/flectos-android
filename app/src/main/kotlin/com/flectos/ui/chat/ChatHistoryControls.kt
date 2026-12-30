@@ -1,6 +1,15 @@
 package com.flectos.ui.chat
 
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -18,6 +27,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.flectos.R
+import com.flectos.ui.theme.FlectosMotion
+import com.flectos.ui.theme.LocalReducedMotion
 
 /**
  * Testa della lista: niente pulsanti, il caricamento e' continuo allo
@@ -40,36 +51,46 @@ internal fun JumpToLatestButton(
     modifier: Modifier = Modifier,
     unreadCount: Int = 0,
 ) {
-    if (!visible) return
-    val description = if (unreadCount > 0) {
-        pluralStringResource(R.plurals.chat_jump_latest_unread, unreadCount, unreadCount)
-    } else {
-        stringResource(R.string.chat_history_latest)
-    }
-    Box(modifier = modifier) {
-        SmallFloatingActionButton(
-            onClick = onClick,
-            containerColor = MaterialTheme.colorScheme.surface,
-            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        ) {
-            Icon(Icons.Default.KeyboardArrowDown, contentDescription = description)
+    val reducedMotion = LocalReducedMotion.current
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = if (reducedMotion) EnterTransition.None
+        else scaleIn(initialScale = 0.85f, animationSpec = tween(160, easing = FlectosMotion.OutExpo)) + fadeIn(tween(160)),
+        exit = if (reducedMotion) ExitTransition.None
+        else scaleOut(targetScale = 0.85f, animationSpec = tween(120)) + fadeOut(tween(120)),
+    ) {
+        val description = if (unreadCount > 0) {
+            pluralStringResource(R.plurals.chat_jump_latest_unread, unreadCount, unreadCount)
+        } else {
+            stringResource(R.string.chat_history_latest)
         }
-        if (unreadCount > 0) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                shadowElevation = 2.dp,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .offset(x = 4.dp, y = (-6).dp),
+        Box {
+            SmallFloatingActionButton(
+                onClick = onClick,
+                containerColor = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, FloatingActionButtonDefaults.smallShape),
             ) {
-                Text(
-                    text = if (unreadCount > 99) "99+" else unreadCount.toString(),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                )
+                Icon(Icons.Default.KeyboardArrowDown, contentDescription = description)
+            }
+            if (unreadCount > 0) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    shadowElevation = 2.dp,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = 4.dp, y = (-6).dp),
+                ) {
+                    Text(
+                        text = if (unreadCount > 99) "99+" else unreadCount.toString(),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                    )
+                }
             }
         }
     }

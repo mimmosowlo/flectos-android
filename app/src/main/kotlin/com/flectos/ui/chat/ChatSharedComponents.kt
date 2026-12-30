@@ -51,6 +51,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.flectos.R
+import com.flectos.ui.theme.FlectosMotion
+import com.flectos.ui.theme.LocalReducedMotion
 import com.flectos.util.ErroreUi
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -64,19 +66,71 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
+internal fun LiveMessageEntrance(
+    animate: Boolean,
+    isOwn: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val reducedMotion = LocalReducedMotion.current
+    if (!animate || reducedMotion) {
+        Box(modifier = modifier) { content() }
+        return
+    }
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 200, easing = FlectosMotion.OutExpo),
+        )
+    }
+    val density = LocalDensity.current
+    val slidePx = remember(density) { with(density) { 10.dp.toPx() } }
+    Box(
+        modifier = modifier.graphicsLayer {
+            val t = progress.value
+            alpha = t
+            translationY = (1f - t) * slidePx
+            val s = 0.97f + 0.03f * t
+            scaleX = s
+            scaleY = s
+            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (isOwn) 1f else 0f, 1f)
+        },
+    ) {
+        content()
+    }
+}
+
+@Composable
 internal fun ReactionRow(emojis: List<String>) {
+    val reducedMotion = LocalReducedMotion.current
     Row(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
     ) {
-        emojis.forEach { emoji ->
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
-            ) {
-                Text(emoji, style = MaterialTheme.typography.bodySmall)
+        emojis.forEachIndexed { idx, emoji ->
+            key(idx, emoji) {
+                val scale = remember { Animatable(if (reducedMotion) 1f else 0.82f) }
+                LaunchedEffect(Unit) {
+                    if (!reducedMotion && scale.value < 1f) {
+                        scale.animateTo(1f, FlectosMotion.springSnappy())
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.graphicsLayer {
+                        scaleX = scale.value
+                        scaleY = scale.value
+                    },
+                ) {
+                    Text(
+                        emoji,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
             }
         }
     }

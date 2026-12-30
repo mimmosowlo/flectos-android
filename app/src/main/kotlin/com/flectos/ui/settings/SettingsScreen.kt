@@ -7,6 +7,15 @@ import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -57,6 +66,8 @@ import com.flectos.data.push.NotificationContent
 import com.flectos.data.push.PushMode
 import com.flectos.data.remote.RelayStatus
 import com.flectos.domain.settings.PrivacyPosture
+import com.flectos.ui.theme.FlectosMotion
+import com.flectos.ui.theme.LocalReducedMotion
 import com.flectos.util.ErroreUi
 import com.flectos.util.Lingua
 import com.flectos.util.copiaSegretoNegliAppunti
@@ -274,95 +285,114 @@ fun SettingsScreen(
         },
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
     ) { padding ->
-        when (selectedCategory) {
-            null -> SettingsHubContent(
-                padding = padding,
-                accounts = accounts,
-                activePubkey = activePubkey,
-                npub = npub,
-                myNip05 = myNip05,
-                exposures = esposizioni,
-                callsEnabled = callSettings.callsEnabled,
-                relaysConnected = relaysConnected,
-                relaysTotal = relays.size,
-                storageUsage = storageUsage,
-                onSwitchAccount = { pubkey ->
-                    viewModel.switchAccount(pubkey) { AppRestart.restart(context) }
-                },
-                onAddAccount = onAddAccount,
-                onRequestLogout = { showLogoutDialog = true },
-                onOpenProfileEdit = onOpenProfileEdit,
-                onOpenNip05 = onOpenNip05,
-                onSelectCategory = { selectedCategory = it },
-            )
-            PrivacyPosture.SettingsCategory.PRIVACY -> PrivacySettingsContent(
-                padding = padding,
-                viewModel = viewModel,
-                scope = scope,
-                showExternalAvatars = showExternalAvatars,
-                relayDiscovery = relayDiscovery,
-                syncContacts = syncContacts,
-                syncNicknames = syncNicknames,
-                syncBlocks = syncBlocks,
-                showConversationPreview = showConversationPreview,
-                blockScreenshots = blockScreenshots,
-                biometricEnabled = biometricEnabled,
-                blockedUsers = blockedUsers,
-                datiAccount = datiAccount,
-                onRequestDeleteAccount = { mostraConfermaEliminazione = true },
-            )
-            PrivacyPosture.SettingsCategory.CALLS -> CallsSettingsContent(
-                padding = padding,
-                viewModel = viewModel,
-                callSettings = callSettings,
-                relayDisponibile = relayDisponibile,
-                relaySource = relaySource,
-                relayReason = relayReason,
-                onOpenCallsPlanModal = { showCallsPlanModal = true },
-            )
-            PrivacyPosture.SettingsCategory.NETWORK -> NetworkSettingsContent(
-                padding = padding,
-                viewModel = viewModel,
-                scope = scope,
-                clipboard = clipboard,
-                relays = relays,
-                relayStatuses = relayStatuses,
-                inboxEnabled = inboxEnabled,
-                inboxUrl = inboxUrl,
-                inboxStatus = inboxStatus,
-                inboxCheckFailed = inboxCheckFailed,
-                inboxRetentionDays = inboxRetentionDays,
-                onOpenResetRelaysConfirm = { showResetRelaysConfirm = true },
-                onOpenRelayLog = { showRelayLog = true },
-                onOpenInboxPlanModal = { showInboxPlanModal = true },
-            )
-            PrivacyPosture.SettingsCategory.STORAGE -> StorageSettingsContent(
-                padding = padding,
-                viewModel = viewModel,
-                storageUsage = storageUsage,
-                attachmentRetentionDays = attachmentRetentionDays,
-                compressPhotos = compressPhotos,
-                uploadServer = uploadServer,
-                blossomServer = blossomServer,
-                onOpenDrive = onOpenDrive,
-                onOpenBlossomPlanModal = { showBlossomPlanModal = true },
-                onOpenStorageCleanupModal = { showStorageCleanupModal = true },
-            )
-            PrivacyPosture.SettingsCategory.INFO -> AboutSettingsContent(
-                padding = padding,
-                viewModel = viewModel,
-                scope = scope,
-                clipboard = clipboard,
-                themePreference = themePreference,
-                linguaScelta = linguaScelta,
-                onLanguageChange = { linguaScelta = it },
-                npub = npub,
-                myNip05 = myNip05,
-                lastCrash = lastCrash,
-                onOpenProfileEdit = onOpenProfileEdit,
-                onOpenNip05 = onOpenNip05,
-                onOpenCrashLog = { showCrashLog = true },
-            )
+        val reducedMotion = LocalReducedMotion.current
+        AnimatedContent(
+            targetState = selectedCategory,
+            transitionSpec = {
+                if (reducedMotion) {
+                    EnterTransition.None togetherWith ExitTransition.None
+                } else if (targetState != null) {
+                    (fadeIn(tween(200, easing = FlectosMotion.OutExpo)) +
+                        slideInHorizontally(tween(220, easing = FlectosMotion.OutExpo)) { it / 8 }) togetherWith
+                        (fadeOut(tween(150)) + slideOutHorizontally(tween(180)) { -it / 12 })
+                } else {
+                    (fadeIn(tween(200, easing = FlectosMotion.OutExpo)) +
+                        slideInHorizontally(tween(220, easing = FlectosMotion.OutExpo)) { -it / 12 }) togetherWith
+                        (fadeOut(tween(150)) + slideOutHorizontally(tween(180)) { it / 8 })
+                }
+            },
+            label = "settings_category",
+        ) { currentCat ->
+            when (currentCat) {
+                null -> SettingsHubContent(
+                    padding = padding,
+                    accounts = accounts,
+                    activePubkey = activePubkey,
+                    npub = npub,
+                    myNip05 = myNip05,
+                    exposures = esposizioni,
+                    callsEnabled = callSettings.callsEnabled,
+                    relaysConnected = relaysConnected,
+                    relaysTotal = relays.size,
+                    storageUsage = storageUsage,
+                    onSwitchAccount = { pubkey ->
+                        viewModel.switchAccount(pubkey) { AppRestart.restart(context) }
+                    },
+                    onAddAccount = onAddAccount,
+                    onRequestLogout = { showLogoutDialog = true },
+                    onOpenProfileEdit = onOpenProfileEdit,
+                    onOpenNip05 = onOpenNip05,
+                    onSelectCategory = { selectedCategory = it },
+                )
+                PrivacyPosture.SettingsCategory.PRIVACY -> PrivacySettingsContent(
+                    padding = padding,
+                    viewModel = viewModel,
+                    scope = scope,
+                    showExternalAvatars = showExternalAvatars,
+                    relayDiscovery = relayDiscovery,
+                    syncContacts = syncContacts,
+                    syncNicknames = syncNicknames,
+                    syncBlocks = syncBlocks,
+                    showConversationPreview = showConversationPreview,
+                    blockScreenshots = blockScreenshots,
+                    biometricEnabled = biometricEnabled,
+                    blockedUsers = blockedUsers,
+                    datiAccount = datiAccount,
+                    onRequestDeleteAccount = { mostraConfermaEliminazione = true },
+                )
+                PrivacyPosture.SettingsCategory.CALLS -> CallsSettingsContent(
+                    padding = padding,
+                    viewModel = viewModel,
+                    callSettings = callSettings,
+                    relayDisponibile = relayDisponibile,
+                    relaySource = relaySource,
+                    relayReason = relayReason,
+                    onOpenCallsPlanModal = { showCallsPlanModal = true },
+                )
+                PrivacyPosture.SettingsCategory.NETWORK -> NetworkSettingsContent(
+                    padding = padding,
+                    viewModel = viewModel,
+                    scope = scope,
+                    clipboard = clipboard,
+                    relays = relays,
+                    relayStatuses = relayStatuses,
+                    inboxEnabled = inboxEnabled,
+                    inboxUrl = inboxUrl,
+                    inboxStatus = inboxStatus,
+                    inboxCheckFailed = inboxCheckFailed,
+                    inboxRetentionDays = inboxRetentionDays,
+                    onOpenResetRelaysConfirm = { showResetRelaysConfirm = true },
+                    onOpenRelayLog = { showRelayLog = true },
+                    onOpenInboxPlanModal = { showInboxPlanModal = true },
+                )
+                PrivacyPosture.SettingsCategory.STORAGE -> StorageSettingsContent(
+                    padding = padding,
+                    viewModel = viewModel,
+                    storageUsage = storageUsage,
+                    attachmentRetentionDays = attachmentRetentionDays,
+                    compressPhotos = compressPhotos,
+                    uploadServer = uploadServer,
+                    blossomServer = blossomServer,
+                    onOpenDrive = onOpenDrive,
+                    onOpenBlossomPlanModal = { showBlossomPlanModal = true },
+                    onOpenStorageCleanupModal = { showStorageCleanupModal = true },
+                )
+                PrivacyPosture.SettingsCategory.INFO -> AboutSettingsContent(
+                    padding = padding,
+                    viewModel = viewModel,
+                    scope = scope,
+                    clipboard = clipboard,
+                    themePreference = themePreference,
+                    linguaScelta = linguaScelta,
+                    onLanguageChange = { linguaScelta = it },
+                    npub = npub,
+                    myNip05 = myNip05,
+                    lastCrash = lastCrash,
+                    onOpenProfileEdit = onOpenProfileEdit,
+                    onOpenNip05 = onOpenNip05,
+                    onOpenCrashLog = { showCrashLog = true },
+                )
+            }
         }
     }
 

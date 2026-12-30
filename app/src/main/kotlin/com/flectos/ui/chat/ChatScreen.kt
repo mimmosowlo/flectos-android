@@ -40,6 +40,9 @@ import androidx.compose.ui.graphics.Color
 import com.flectos.R
 import com.flectos.ui.calls.CallActions
 import com.flectos.ui.calls.rememberCallStarter
+import com.flectos.ui.theme.FlectosBrand
+import com.flectos.ui.theme.LocalFlectosDark
+import com.flectos.ui.theme.obsidianChatPattern
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
@@ -119,6 +122,8 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     val notAtEnd by remember { derivedStateOf { listState.canScrollForward } }
     var unreadBelowCount by remember(viewModel.contactPubkey) { mutableIntStateOf(0) }
     var lastTrackedMsgId by remember(viewModel.contactPubkey) { mutableStateOf<String?>(null) }
+    var seenInitialIds by remember(viewModel.contactPubkey) { mutableStateOf<Set<String>?>(null) }
+    var liveAnimatedIds by remember(viewModel.contactPubkey) { mutableStateOf<Set<String>>(emptySet()) }
     var inputText by remember { mutableStateOf(viewModel.initialDraft) }
     var draftLoaded by remember(viewModel.contactPubkey) { mutableStateOf(false) }
     val latestInputText by rememberUpdatedState(inputText)
@@ -262,6 +267,21 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     LaunchedEffect(sending) { if (!sending) optimisticText = null }
 
     LaunchedEffect(messages.lastOrNull()?.id, history.generation) {
+        if (messages.isNotEmpty()) {
+            val currentIds = messages.mapTo(HashSet(messages.size)) { it.id }
+            val known = seenInitialIds
+            if (known == null) {
+                seenInitialIds = currentIds
+            } else {
+                val newlyArrived = currentIds - known
+                if (newlyArrived.isNotEmpty()) {
+                    if (history.followingLatest && !history.hasNewer) {
+                        liveAnimatedIds = liveAnimatedIds + newlyArrived
+                    }
+                    seenInitialIds = known + newlyArrived
+                }
+            }
+        }
         val lastId = messages.lastOrNull()?.id
         if (lastId == null) {
             lastTrackedMsgId = null
@@ -694,7 +714,12 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
             }
         }
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .obsidianChatPattern(LocalFlectosDark.current),
+        ) {
         if (isSelfChat && messages.isEmpty() && optimisticText == null) {
             Column(
                 modifier = Modifier
@@ -761,45 +786,50 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                             modifier = Modifier.fillMaxWidth(),
                             horizontalAlignment = if (msg.isOwn) Alignment.End else Alignment.Start
                         ) {
-                            MessageBubble(
-                                message = msg,
+                            LiveMessageEntrance(
+                                animate = msg.id in liveAnimatedIds,
                                 isOwn = msg.isOwn,
-                                isSelected = msg.id in selectedMessageIds,
-                                selectionMode = selectionActive,
-                                isHighlighted = highlightedMessageId == msg.id,
-                                isPinned = msg.rumorId != null && msg.rumorId in pinnedTargetIds,
-                                highlightQuery = if (showInChatSearch) inChatSearchQuery else "",
-                                onOpenReply = { msg.replyToId?.let(viewModel::jumpToMessage) },
-                                replyToSenderLabel = when (msg.replyToIsOwn) {
-                                    true -> stringResource(R.string.chat_you)
-                                    false -> title
-                                    null -> null
-                                },
-                                onClick = {
-                                    if (selectionActive) {
-                                        selectedMessageIds = MultiSelectPolicy.toggle(selectedMessageIds, msg.id)
-                                    }
-                                },
-                                onLongClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    selectedMessageIds = MultiSelectPolicy.toggle(selectedMessageIds, msg.id)
-                                },
-                                onDoubleClick = if (!selectionActive && msg.rumorId != null) {
-                                    {
+                            ) {
+                                MessageBubble(
+                                    message = msg,
+                                    isOwn = msg.isOwn,
+                                    isSelected = msg.id in selectedMessageIds,
+                                    selectionMode = selectionActive,
+                                    isHighlighted = highlightedMessageId == msg.id,
+                                    isPinned = msg.rumorId != null && msg.rumorId in pinnedTargetIds,
+                                    highlightQuery = if (showInChatSearch) inChatSearchQuery else "",
+                                    onOpenReply = { msg.replyToId?.let(viewModel::jumpToMessage) },
+                                    replyToSenderLabel = when (msg.replyToIsOwn) {
+                                        true -> stringResource(R.string.chat_you)
+                                        false -> title
+                                        null -> null
+                                    },
+                                    onClick = {
+                                        if (selectionActive) {
+                                            selectedMessageIds = MultiSelectPolicy.toggle(selectedMessageIds, msg.id)
+                                        }
+                                    },
+                                    onLongClick = {
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        viewModel.sendReaction(msg.rumorId, "❤️")
-                                    }
-                                } else null,
-                                onReply = {
-                                    viewModel.setReplyTo(msg)
-                                },
-                                onDecryptMedia = { viewModel.decryptMediaBytes(it) },
-                                onExternalLinkClick = if (!msg.isOwn && !isContactSaved) {
-                                    { url -> pendingExternalUrl = url }
-                                } else null,
-                                sendState = if (msg.isOwn) sendStates[msg.id] else null,
-                                onRetry = { viewModel.retrySend(msg.id) },
-                            )
+                                        selectedMessageIds = MultiSelectPolicy.toggle(selectedMessageIds, msg.id)
+                                    },
+                                    onDoubleClick = if (!selectionActive && msg.rumorId != null) {
+                                        {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            viewModel.sendReaction(msg.rumorId, "❤️")
+                                        }
+                                    } else null,
+                                    onReply = {
+                                        viewModel.setReplyTo(msg)
+                                    },
+                                    onDecryptMedia = { viewModel.decryptMediaBytes(it) },
+                                    onExternalLinkClick = if (!msg.isOwn && !isContactSaved) {
+                                        { url -> pendingExternalUrl = url }
+                                    } else null,
+                                    sendState = if (msg.isOwn) sendStates[msg.id] else null,
+                                    onRetry = { viewModel.retrySend(msg.id) },
+                                )
+                            }
                             if (!msgReactions.isNullOrEmpty()) {
                                 ReactionRow(msgReactions.values.map { it.emoji })
                             }
@@ -810,14 +840,18 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
             // Optimistic bubble: shown while the message is being sent
             optimisticText?.let { pendingText ->
                 item(key = "optimistic") {
+                    val optShape = RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp),
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
-                            modifier = Modifier.widthIn(max = 280.dp)
+                            shape = optShape,
+                            color = Color.Transparent,
+                            modifier = Modifier
+                                .widthIn(max = 280.dp)
+                                .alpha(0.75f)
+                                .background(FlectosBrand.gradient(), optShape)
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -826,14 +860,14 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                             ) {
                                 Text(
                                     pendingText,
-                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    color = FlectosBrand.onGradient(),
                                     style = MaterialTheme.typography.bodyMedium,
                                     modifier = Modifier.weight(1f)
                                 )
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(12.dp),
                                     strokeWidth = 1.5.dp,
-                                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f)
+                                    color = FlectosBrand.onGradient().copy(alpha = 0.75f)
                                 )
                             }
                         }

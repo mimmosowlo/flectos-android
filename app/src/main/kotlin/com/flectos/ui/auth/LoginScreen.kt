@@ -11,6 +11,15 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,7 +35,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
@@ -41,6 +49,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -53,8 +62,12 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.flectos.R
 import com.flectos.domain.crypto.AmberSignerUtil
-import com.flectos.ui.theme.FlectosBrand
+import com.flectos.ui.theme.BrandGradientButton
 import com.flectos.ui.theme.FlectosLogoChip
+import com.flectos.ui.theme.FlectosMotion
+import com.flectos.ui.theme.LocalFlectosDark
+import com.flectos.ui.theme.LocalReducedMotion
+import com.flectos.ui.theme.obsidianAmbientGlow
 import com.flectos.util.copiaSegretoNegliAppunti
 import android.util.Log
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -123,10 +136,17 @@ fun LoginScreen(
     }
 
     // ── Schermata di login normale ─────────────────────────────────────────────
+    val reducedMotion = LocalReducedMotion.current
+    val expandEnter = if (reducedMotion) EnterTransition.None
+    else expandVertically(tween(FlectosMotion.MediumMs, easing = FlectosMotion.OutExpo)) + fadeIn(tween(200))
+    val shrinkExit = if (reducedMotion) ExitTransition.None
+    else shrinkVertically(tween(180)) + fadeOut(tween(140))
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .obsidianAmbientGlow(LocalFlectosDark.current, centerYFraction = 0.22f)
             .systemBarsPadding()
             .imePadding(),
         contentAlignment = Alignment.Center
@@ -158,7 +178,7 @@ fun LoginScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            BrandButton(
+            BrandGradientButton(
                 onClick = { viewModel.generateNewKeys() },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = uiState !is LoginUiState.Loading
@@ -190,7 +210,11 @@ fun LoginScreen(
                 )
             }
 
-            AnimatedVisibility(visible = showImportField) {
+            AnimatedVisibility(
+                visible = showImportField,
+                enter = expandEnter,
+                exit = shrinkExit,
+            ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedSecureTextField(
                         state = nsecState,
@@ -224,7 +248,7 @@ fun LoginScreen(
                             if (nsec.isNotBlank()) viewModel.importKey(nsec)
                         },
                     )
-                    BrandButton(
+                    BrandGradientButton(
                         onClick = {
                             keyboardController?.hide()
                             viewModel.importKey(nsecState.text.toString())
@@ -259,7 +283,11 @@ fun LoginScreen(
                 )
             }
 
-            AnimatedVisibility(visible = showRemoteSigner) {
+            AnimatedVisibility(
+                visible = showRemoteSigner,
+                enter = expandEnter,
+                exit = shrinkExit,
+            ) {
                 RemoteSignerPanel(
                     uiState = uiState,
                     onConnectBunker = { viewModel.connectBunker(it) },
@@ -586,7 +614,7 @@ private fun NewIdentityBackupScreen(
                 )
             }
 
-            BrandButton(
+            BrandGradientButton(
                 onClick = onConfirm,
                 modifier = Modifier.fillMaxWidth(),
                 enabled = confirmed
@@ -610,9 +638,16 @@ private fun NewIdentityBackupScreen(
 @Composable
 private fun LoginHelp() {
     var expanded by rememberSaveable { mutableStateOf(false) }
+    val reducedMotion = LocalReducedMotion.current
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = if (reducedMotion) tween(0) else tween(200, easing = FlectosMotion.OutExpo),
+        label = "login_help_chevron",
+    )
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
             .clickable { expanded = !expanded }
@@ -626,12 +661,19 @@ private fun LoginHelp() {
                     modifier = Modifier.weight(1f)
                 )
                 Icon(
-                    imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    imageVector = Icons.Default.KeyboardArrowDown,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.graphicsLayer { rotationZ = chevronRotation },
                 )
             }
-            AnimatedVisibility(visible = expanded) {
+            AnimatedVisibility(
+                visible = expanded,
+                enter = if (reducedMotion) EnterTransition.None
+                else expandVertically(tween(FlectosMotion.MediumMs, easing = FlectosMotion.OutExpo)) + fadeIn(tween(200)),
+                exit = if (reducedMotion) ExitTransition.None
+                else shrinkVertically(tween(180)) + fadeOut(tween(140)),
+            ) {
                 Column(
                     modifier = Modifier.padding(top = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -680,42 +722,6 @@ private fun HelpRow(title: String, body: String) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-    }
-}
-
-// ─── Bottone primario a gradiente di brand ────────────────────────────────────
-// Stessa API di Button (onClick/modifier/enabled/content) ma riempimento a
-// gradiente Flectos; disabilitato → surfaceVariant. I chiamanti passano il Text.
-@Composable
-private fun BrandButton(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    content: @Composable RowScope.() -> Unit,
-) {
-    val shape = RoundedCornerShape(16.dp)
-    val contentColor = if (enabled) FlectosBrand.onGradient() else MaterialTheme.colorScheme.outline
-    Box(
-        modifier = modifier
-            .clip(shape)
-            .background(
-                if (enabled) FlectosBrand.gradient()
-                else androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.surfaceVariant)
-            )
-            .clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
-            .heightIn(min = 52.dp)
-            .padding(horizontal = 20.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        CompositionLocalProvider(LocalContentColor provides contentColor) {
-            ProvideTextStyle(MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    content = content,
-                )
-            }
-        }
     }
 }
 

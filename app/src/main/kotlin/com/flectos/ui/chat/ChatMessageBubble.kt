@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import android.net.Uri
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -29,8 +30,8 @@ import com.flectos.R
 import com.flectos.util.ErroreUi
 import com.flectos.ui.theme.FlectosBrand
 import com.flectos.ui.theme.FlectosSemanticColors
+import com.flectos.ui.theme.LocalReducedMotion
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -89,8 +90,9 @@ internal fun MessageBubble(
                 shape = bubbleShape,
                 // Bolle proprie: gradiente di brand (Surface non accetta un Brush,
                 // quindi colore trasparente + background brush con la stessa shape).
-                // Bolle ricevute: colore piatto surfaceVariant.
+                // Bolle ricevute: colore piatto surfaceVariant + bordo sottile Obsidian.
                 color = if (isOwn) Color.Transparent else bubbleColor,
+                border = if (isOwn) null else BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
                 modifier = Modifier
                     .widthIn(max = 280.dp)
                     .then(
@@ -438,14 +440,7 @@ internal fun Nip05Line(nip05: String, verified: Boolean?) {
                 modifier = Modifier.size(13.dp).clearAndSetSemantics {},
             )
             null -> {
-                val context = LocalContext.current
-                val reducedMotion = remember(context) {
-                    android.provider.Settings.Global.getFloat(
-                        context.contentResolver,
-                        android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
-                        1f,
-                    ) == 0f
-                }
+                val reducedMotion = LocalReducedMotion.current
                 val nip05Alpha = if (reducedMotion) {
                     0.7f
                 } else {

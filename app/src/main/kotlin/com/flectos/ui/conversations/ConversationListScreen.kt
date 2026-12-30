@@ -19,9 +19,11 @@ import com.flectos.data.push.OnboardingPromptAction
 import com.flectos.ui.navigation.IncomingContact
 import com.flectos.ui.navigation.IncomingShare
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -32,7 +34,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -67,8 +68,11 @@ import com.flectos.R
 import com.flectos.data.local.entities.GroupEntity
 import com.flectos.domain.DisplayNameResolver
 import com.flectos.data.repository.GroupRepository
+import com.flectos.ui.theme.BrandGradientButton
 import com.flectos.ui.theme.FlectosBrand
 import com.flectos.ui.theme.FlectosLogoChip
+import com.flectos.ui.theme.FloatingHeroImage
+import com.flectos.ui.theme.pressScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import com.flectos.ui.chat.GroupActionErrorToast
@@ -390,12 +394,18 @@ fun ConversationListScreen(
         floatingActionButton = {
             if (!searchActive) {
                 val fabShape = RoundedCornerShape(18.dp)
+                val fabInteraction = remember { MutableInteractionSource() }
                 Row(
                     modifier = Modifier
+                        .pressScale(fabInteraction)
                         .shadow(10.dp, fabShape)
                         .clip(fabShape)
                         .background(FlectosBrand.gradient())
-                        .clickable { newChatInitial = ""; showNewChatDialog = true }
+                        .clickable(
+                            interactionSource = fabInteraction,
+                            indication = LocalIndication.current,
+                            onClick = { newChatInitial = ""; showNewChatDialog = true },
+                        )
                         .heightIn(min = 56.dp)
                         .padding(horizontal = 20.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -550,13 +560,11 @@ fun ConversationListScreen(
                             textAlign = TextAlign.Center
                         )
                     } else {
-                        Icon(
-                            imageVector = Icons.Default.Bolt,
-                            contentDescription = null,
-                            modifier = Modifier.size(56.dp),
-                            tint = MaterialTheme.colorScheme.primary,
+                        FloatingHeroImage(
+                            drawableRes = R.drawable.empty_chat_3d,
+                            size = 132.dp,
                         )
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(12.dp))
                         Text(stringResource(R.string.conv_empty_title), style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(8.dp))
@@ -567,9 +575,8 @@ fun ConversationListScreen(
                             textAlign = TextAlign.Center
                         )
                         Spacer(Modifier.height(24.dp))
-                        Button(onClick = { newChatInitial = ""; showNewChatDialog = true }) {
+                        BrandGradientButton(onClick = { newChatInitial = ""; showNewChatDialog = true }) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
                             Text(stringResource(R.string.conv_start_chat))
                         }
                         if (myPubkey != null) {
@@ -627,20 +634,22 @@ fun ConversationListScreen(
                         )
                     }
                     items(pendingInvites, key = { "invite_${it.groupId}_${it.senderPubkey}" }, contentType = { "invite" }) { invite ->
-                        PendingInviteItem(
-                            invite = invite,
-                            inviterName = DisplayNameResolver.resolve(
-                                nicknames[invite.senderPubkey],
-                                profiles[invite.senderPubkey],
-                                invite.senderPubkey,
-                            ),
-                            onAccept = { viewModel.acceptPendingInvite(invite.groupId, invite.senderPubkey) },
-                            onDecline = { viewModel.declinePendingInvite(invite.groupId, invite.senderPubkey) },
-                        )
-                        HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
-                            thickness = 0.5.dp, modifier = Modifier.padding(start = 72.dp)
-                        )
+                        Column(Modifier.animateItem()) {
+                            PendingInviteItem(
+                                invite = invite,
+                                inviterName = DisplayNameResolver.resolve(
+                                    nicknames[invite.senderPubkey],
+                                    profiles[invite.senderPubkey],
+                                    invite.senderPubkey,
+                                ),
+                                onAccept = { viewModel.acceptPendingInvite(invite.groupId, invite.senderPubkey) },
+                                onDecline = { viewModel.declinePendingInvite(invite.groupId, invite.senderPubkey) },
+                            )
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
+                                thickness = 0.5.dp, modifier = Modifier.padding(start = 72.dp)
+                            )
+                        }
                     }
                 }
                 if (!searchActive && activeFilter == 0 && activeRequests.isNotEmpty()) {
@@ -731,53 +740,55 @@ fun ConversationListScreen(
                         }
                     }
 
-                    ConversationSwipeToDismiss(
-                        state = dismissState,
-                        backgroundContent = {
-                            Box(
-                                Modifier
-                                    .fillMaxSize()
-                                    .background(MaterialTheme.colorScheme.errorContainer)
-                                    .padding(horizontal = 20.dp),
-                                contentAlignment = Alignment.CenterEnd
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Icon(
-                                        Icons.Default.Delete, contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onErrorContainer
-                                    )
-                                    Text(
-                                        stringResource(R.string.common_delete),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onErrorContainer
-                                    )
+                    Column(Modifier.animateItem()) {
+                        ConversationSwipeToDismiss(
+                            state = dismissState,
+                            backgroundContent = {
+                                Box(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .background(MaterialTheme.colorScheme.errorContainer)
+                                        .padding(horizontal = 20.dp),
+                                    contentAlignment = Alignment.CenterEnd
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Icon(
+                                            Icons.Default.Delete, contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onErrorContainer
+                                        )
+                                        Text(
+                                            stringResource(R.string.common_delete),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onErrorContainer
+                                        )
+                                    }
                                 }
                             }
+                        ) {
+                            ConversationItem(
+                                item = conv,
+                                displayName = displayName,
+                                profile = profile,
+                                isSelfChat = isSelf,
+                                showExternalAvatars = showExternalAvatars,
+                                showConversationPreview = showConversationPreview,
+                                draftText = drafts[conv.contactPubkey],
+                                isPinned = conv.contactPubkey in pinnedIds,
+                                isMuted = conv.contactPubkey in mutedIds,
+                                isManualUnread = conv.contactPubkey in manualUnreadIds,
+                                onClick = { onOpenChat(conv.contactPubkey, null) },
+                                onLongClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    actionMenuChatPubkey = conv.contactPubkey
+                                }
+                            )
                         }
-                    ) {
-                        ConversationItem(
-                            item = conv,
-                            displayName = displayName,
-                            profile = profile,
-                            isSelfChat = isSelf,
-                            showExternalAvatars = showExternalAvatars,
-                            showConversationPreview = showConversationPreview,
-                            draftText = drafts[conv.contactPubkey],
-                            isPinned = conv.contactPubkey in pinnedIds,
-                            isMuted = conv.contactPubkey in mutedIds,
-                            isManualUnread = conv.contactPubkey in manualUnreadIds,
-                            onClick = { onOpenChat(conv.contactPubkey, null) },
-                            onLongClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                actionMenuChatPubkey = conv.contactPubkey
-                            }
+
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
+                            thickness = 0.5.dp, modifier = Modifier.padding(start = 72.dp)
                         )
                     }
-
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
-                        thickness = 0.5.dp, modifier = Modifier.padding(start = 72.dp)
-                    )
 
                     if (showDeleteConfirm) {
                         AlertDialog(
@@ -818,26 +829,28 @@ fun ConversationListScreen(
                     }
                     items(sortedGroups, key = { "group_${it.groupId}" }, contentType = { "group" }) { group ->
                         val haptic = LocalHapticFeedback.current
-                        GroupConversationItem(
-                            group = group,
-                            memberCount = groupMemberCounts[group.groupId] ?: 0,
-                            showExternalAvatars = showExternalAvatars,
-                            showConversationPreview = showConversationPreview,
-                            draftText = drafts[group.groupId],
-                            isPinned = group.groupId in pinnedIds,
-                            isMuted = group.groupId in mutedIds,
-                            isManualUnread = group.groupId in manualUnreadIds,
-                            onClick = { onOpenGroup(group.groupId, null) },
-                            onLongClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                actionMenuGroup = group
-                            }
-                        )
-                        HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
-                            thickness = 0.5.dp,
-                            modifier = Modifier.padding(start = 72.dp)
-                        )
+                        Column(Modifier.animateItem()) {
+                            GroupConversationItem(
+                                group = group,
+                                memberCount = groupMemberCounts[group.groupId] ?: 0,
+                                showExternalAvatars = showExternalAvatars,
+                                showConversationPreview = showConversationPreview,
+                                draftText = drafts[group.groupId],
+                                isPinned = group.groupId in pinnedIds,
+                                isMuted = group.groupId in mutedIds,
+                                isManualUnread = group.groupId in manualUnreadIds,
+                                onClick = { onOpenGroup(group.groupId, null) },
+                                onLongClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    actionMenuGroup = group
+                                }
+                            )
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
+                                thickness = 0.5.dp,
+                                modifier = Modifier.padding(start = 72.dp)
+                            )
+                        }
                     }
                 }
             }
