@@ -6,10 +6,21 @@ import android.media.AudioDeviceInfo
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +29,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -62,19 +74,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import androidx.core.content.ContextCompat
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.flectos.R
 import com.flectos.domain.calls.CallManager
 import com.flectos.domain.calls.CallSession
 import com.flectos.domain.calls.NipAC
-import org.webrtc.VideoTrack
-import androidx.compose.ui.res.stringResource
-import com.flectos.R
+import com.flectos.ui.theme.FlectosBrand
+import com.flectos.ui.theme.LocalReducedMotion
+import com.flectos.ui.theme.obsidianAmbientGlow
+import com.flectos.ui.theme.pressScale
 import com.flectos.util.ErroreUi
+import org.webrtc.VideoTrack
 
 /**
  * Sovrapposizione della chiamata, sopra qualunque schermata.
@@ -220,55 +238,77 @@ private fun IncomingCall(vm: CallViewModel, peerName: String, video: Boolean, an
         if (esiti[Manifest.permission.RECORD_AUDIO] == true) vm.accept()
     }
 
-    Surface(color = Color(0xFF0B0F14), modifier = Modifier.fillMaxSize()) {
-        Column(
+    Surface(
+        color = Color(0xFF06040C),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween,
+                .obsidianAmbientGlow(dark = true, centerYFraction = 0.35f),
         ) {
             Column(
-                modifier = Modifier.padding(top = 64.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 32.dp, vertical = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(
-                    if (video) stringResource(R.string.notif_call_incoming_video)
-                    else stringResource(R.string.notif_call_incoming),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = Color.White.copy(alpha = 0.7f),
-                )
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    peerName,
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 48.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-            ) {
-                RoundAction(
-                    icon = Icons.Default.CallEnd,
-                    label = stringResource(R.string.common_decline),
-                    background = Color(0xFFDC2626),
-                    onClick = { vm.reject() },
-                )
-                RoundAction(
-                    icon = Icons.Default.Call,
-                    label = stringResource(R.string.call_answer),
-                    background = Color(0xFF059669),
-                    enabled = !answering,
-                    onClick = {
-                        permessi.launch(
-                            if (video) arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
-                            else arrayOf(Manifest.permission.RECORD_AUDIO)
+                Column(
+                    modifier = Modifier.padding(top = 48.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = Color(0x28A855F7),
+                        border = BorderStroke(1.dp, Color(0x4DA855F7)),
+                    ) {
+                        Text(
+                            if (video) stringResource(R.string.notif_call_incoming_video)
+                            else stringResource(R.string.notif_call_incoming),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color(0xFFE9D5FF),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                         )
-                    },
-                )
+                    }
+                    Spacer(Modifier.height(36.dp))
+                    CallAvatarWithRipples(name = peerName, pulsing = true)
+                    Spacer(Modifier.height(24.dp))
+                    Text(
+                        peerName,
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 32.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                ) {
+                    RoundAction(
+                        icon = Icons.Default.CallEnd,
+                        label = stringResource(R.string.common_decline),
+                        background = Color(0xFFDC2626),
+                        onClick = { vm.reject() },
+                    )
+                    RoundAction(
+                        icon = Icons.Default.Call,
+                        label = stringResource(R.string.call_answer),
+                        background = Color(0xFF059669),
+                        enabled = !answering,
+                        onClick = {
+                            permessi.launch(
+                                if (video) arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+                                else arrayOf(Manifest.permission.RECORD_AUDIO)
+                            )
+                        },
+                    )
+                }
             }
         }
     }
@@ -290,13 +330,29 @@ private fun MinimizedCallBar(
         CallSession.State.CONNECTED -> formatCallElapsed(elapsedSeconds)
         else -> stringResource(R.string.call_state_connected)
     }
+    val reducedMotion = LocalReducedMotion.current
+    val pulseAlpha = if (reducedMotion) {
+        1f
+    } else {
+        val pulse = rememberInfiniteTransition(label = "min_call_dot")
+        pulse.animateFloat(
+            initialValue = 1f,
+            targetValue = 0.35f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(900, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "min_call_alpha",
+        ).value
+    }
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
             .padding(horizontal = 12.dp, vertical = 6.dp),
         shape = RoundedCornerShape(16.dp),
-        color = Color(0xFF047857),
+        color = Color(0xFF065F46),
+        border = BorderStroke(1.dp, Color(0x5534D399)),
         shadowElevation = 6.dp,
     ) {
         Row(
@@ -310,6 +366,12 @@ private fun MinimizedCallBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF6EE7B7).copy(alpha = pulseAlpha)),
+            )
             Icon(
                 imageVector = Icons.Default.Call,
                 contentDescription = stringResource(R.string.call_expand),
@@ -434,8 +496,12 @@ private fun ActiveCall(
         if (concesso) vm.toggleCamera() else permessoCamera.launch(Manifest.permission.CAMERA)
     }
 
-    Surface(color = Color(0xFF0B0F14), modifier = Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize()) {
+    Surface(color = Color(0xFF06040C), modifier = Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .obsidianAmbientGlow(dark = true, centerYFraction = 0.42f),
+        ) {
 
             if (remoteVideo != null) {
                 VideoRenderer(
@@ -457,6 +523,18 @@ private fun ActiveCall(
                             )
                         )
                 )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(bottom = 48.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CallAvatarWithRipples(
+                        name = peerName,
+                        pulsing = state.status != CallSession.State.CONNECTED,
+                    )
+                }
             }
 
             Column(
@@ -570,44 +648,55 @@ private fun ActiveCall(
                 }
             }
 
-            Row(
+            Surface(
+                shape = RoundedCornerShape(32.dp),
+                color = Color(0xCC120D1E),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .padding(bottom = 48.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 24.dp),
             ) {
-                RoundAction(
-                    icon = if (state.micMuted) Icons.Default.MicOff else Icons.Default.Mic,
-                    label = if (state.micMuted) stringResource(R.string.call_mic_unmute)
-                    else stringResource(R.string.call_mic_mute),
-                    background = Color.White.copy(alpha = 0.15f),
-                    onClick = { vm.toggleMic() },
-                )
-                AudioOutputAction(vm)
-                // Il bottone c'e' anche in una chiamata VOCALE: e' l'unico modo
-                // di passare al video senza riagganciare. Solo a chiamata
-                // connessa, pero': prima non esiste PeerConnection e non c'e'
-                // niente da rinegoziare. Spegnere resta sempre possibile, anche
-                // con le videochiamate disattivate a fotocamera gia' accesa.
-                val videoAmmesso = impostazioni.videoCallsEnabled || state.localVideo
-                if (videoAmmesso && state.status == CallSession.State.CONNECTED) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     RoundAction(
-                        icon = if (state.localVideo) Icons.Default.Videocam else Icons.Default.VideocamOff,
-                        label = if (state.localVideo) stringResource(R.string.call_video_stop)
-                        else stringResource(R.string.call_video_start),
-                        background = Color.White.copy(alpha = 0.15f),
-                        enabled = !state.videoBusy,
-                        onClick = { if (state.localVideo) vm.toggleCamera() else accendiFotocamera() },
+                        icon = if (state.micMuted) Icons.Default.MicOff else Icons.Default.Mic,
+                        label = if (state.micMuted) stringResource(R.string.call_mic_unmute)
+                        else stringResource(R.string.call_mic_mute),
+                        background = if (state.micMuted) Color.White.copy(alpha = 0.30f)
+                        else Color.White.copy(alpha = 0.15f),
+                        circleSize = 56.dp,
+                        onClick = { vm.toggleMic() },
+                    )
+                    AudioOutputAction(vm, circleSize = 56.dp)
+                    // Il bottone c'e' anche in una chiamata VOCALE: e' l'unico modo
+                    // di passare al video senza riagganciare. Solo a chiamata
+                    // connessa, pero': prima non esiste PeerConnection e non c'e'
+                    // niente da rinegoziare. Spegnere resta sempre possibile, anche
+                    // con le videochiamate disattivate a fotocamera gia' accesa.
+                    val videoAmmesso = impostazioni.videoCallsEnabled || state.localVideo
+                    if (videoAmmesso && state.status == CallSession.State.CONNECTED) {
+                        RoundAction(
+                            icon = if (state.localVideo) Icons.Default.Videocam else Icons.Default.VideocamOff,
+                            label = if (state.localVideo) stringResource(R.string.call_video_stop)
+                            else stringResource(R.string.call_video_start),
+                            background = Color.White.copy(alpha = 0.15f),
+                            circleSize = 56.dp,
+                            enabled = !state.videoBusy,
+                            onClick = { if (state.localVideo) vm.toggleCamera() else accendiFotocamera() },
+                        )
+                    }
+                    RoundAction(
+                        icon = Icons.Default.CallEnd,
+                        label = stringResource(R.string.call_hangup),
+                        background = Color(0xFFDC2626),
+                        circleSize = 56.dp,
+                        onClick = { vm.hangup() },
                     )
                 }
-                RoundAction(
-                    icon = Icons.Default.CallEnd,
-                    label = stringResource(R.string.call_hangup),
-                    background = Color(0xFFDC2626),
-                    onClick = { vm.hangup() },
-                )
             }
         }
     }
@@ -623,7 +712,7 @@ private fun ActiveCall(
  * dispositivo disponibile il menu non si apre: non c'è niente da scegliere.
  */
 @Composable
-private fun AudioOutputAction(vm: CallViewModel) {
+private fun AudioOutputAction(vm: CallViewModel, circleSize: Dp = 64.dp) {
     val dispositivi by vm.audioDevices.collectAsStateWithLifecycle()
     val scelto by vm.audioSelected.collectAsStateWithLifecycle()
     var menu by remember { mutableStateOf(false) }
@@ -641,6 +730,7 @@ private fun AudioOutputAction(vm: CallViewModel) {
             label = scelto?.label ?: stringResource(R.string.call_audio),
             background = if (scelto?.isSpeaker == true) Color.White.copy(alpha = 0.30f)
             else Color.White.copy(alpha = 0.15f),
+            circleSize = circleSize,
             onClick = { vm.toggleSpeaker() },
             onLongClick = {
                 // Cuffie e Bluetooth vanno e vengono: l'elenco si rilegge
@@ -691,6 +781,80 @@ private fun RelayIndicator(relayActive: Boolean, addressExposed: Boolean) {
     }
 }
 
+@Composable
+private fun CallAvatarWithRipples(name: String, pulsing: Boolean) {
+    val reducedMotion = LocalReducedMotion.current
+    val initials = remember(name) {
+        val parts = name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        when {
+            parts.size >= 2 -> "${parts[0].first()}${parts[1].first()}".uppercase()
+            parts.size == 1 -> parts[0].take(2).uppercase()
+            else -> "?"
+        }
+    }
+    Box(
+        modifier = Modifier.size(196.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (pulsing && !reducedMotion) {
+            val transition = rememberInfiniteTransition(label = "call_ripple")
+            val phase by transition.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 2200, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart,
+                ),
+                label = "call_ripple_phase",
+            )
+            listOf(phase, (phase + 0.5f) % 1f).forEach { p ->
+                val ringScale = 0.58f + 0.42f * p
+                val ringAlpha = (1f - p) * 0.42f
+                Box(
+                    modifier = Modifier
+                        .size(196.dp)
+                        .graphicsLayer {
+                            scaleX = ringScale
+                            scaleY = ringScale
+                            alpha = ringAlpha
+                        }
+                        .border(2.dp, Color(0xFFA855F7), CircleShape),
+                )
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(144.dp)
+                    .border(1.5.dp, Color(0xFFA855F7).copy(alpha = 0.22f), CircleShape),
+            )
+            Box(
+                modifier = Modifier
+                    .size(176.dp)
+                    .border(1.dp, Color(0xFFA855F7).copy(alpha = 0.10f), CircleShape),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(108.dp)
+                .clip(CircleShape)
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(Color(0xFF2E1A4D), Color(0xFF120C1F)),
+                    ),
+                )
+                .border(2.dp, FlectosBrand.gradient(dark = true), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = initials,
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RoundAction(
@@ -700,25 +864,41 @@ private fun RoundAction(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
     enabled: Boolean = true,
+    circleSize: Dp = 64.dp,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             modifier = Modifier
-                .size(64.dp)
+                .pressScale(interactionSource, enabled = enabled, pressedScale = 0.92f)
+                .size(circleSize)
                 .clip(CircleShape)
                 .background(background.copy(alpha = if (enabled) background.alpha else background.alpha / 2))
                 .combinedClickable(
-                enabled = enabled,
-                role = androidx.compose.ui.semantics.Role.Button,
-                onClick = onClick,
-                onLongClick = onLongClick,
-            ),
+                    interactionSource = interactionSource,
+                    indication = LocalIndication.current,
+                    enabled = enabled,
+                    role = androidx.compose.ui.semantics.Role.Button,
+                    onClick = onClick,
+                    onLongClick = onLongClick,
+                ),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(28.dp))
+            Icon(
+                icon,
+                contentDescription = label,
+                tint = Color.White,
+                modifier = Modifier.size(if (circleSize >= 64.dp) 28.dp else 24.dp),
+            )
         }
         Spacer(Modifier.height(8.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.8f))
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = Color.White.copy(alpha = 0.85f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

@@ -9,10 +9,14 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +25,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -48,7 +53,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -76,6 +80,7 @@ import com.flectos.ui.navigation.IncomingShare
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -88,6 +93,10 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.flectos.domain.drive.DriveEntry
 import androidx.compose.ui.res.stringResource
 import com.flectos.R
+import com.flectos.ui.theme.FlectosBrand
+import com.flectos.ui.theme.FloatingHeroImage
+import com.flectos.ui.theme.ShimmerBox
+import com.flectos.ui.theme.pressScale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -293,17 +302,37 @@ fun DriveScreen(
         },
         floatingActionButton = {
             if (state is DriveUiState.Ready && busy == null && !selectionMode && !searchActive) {
-                ExtendedFloatingActionButton(
-                    onClick = { pickLauncher.launch(arrayOf("*/*")) },
-                    icon = { Icon(Icons.Default.Add, null) },
-                    text = { Text(stringResource(R.string.drive_upload)) },
-                )
+                val fabShape = RoundedCornerShape(18.dp)
+                val fabInteraction = remember { MutableInteractionSource() }
+                Row(
+                    modifier = Modifier
+                        .pressScale(fabInteraction)
+                        .shadow(10.dp, fabShape)
+                        .clip(fabShape)
+                        .background(FlectosBrand.gradient())
+                        .clickable(
+                            interactionSource = fabInteraction,
+                            indication = LocalIndication.current,
+                            onClick = { pickLauncher.launch(arrayOf("*/*")) },
+                        )
+                        .heightIn(min = 56.dp)
+                        .padding(horizontal = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null, tint = FlectosBrand.onGradient())
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        stringResource(R.string.drive_upload),
+                        color = FlectosBrand.onGradient(),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
         },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             when (val s = state) {
-                is DriveUiState.Loading -> Centered { CircularProgressIndicator(strokeWidth = 2.dp) }
+                is DriveUiState.Loading -> DriveLoadingSkeleton()
                 is DriveUiState.Error -> Centered {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
                         Text(
@@ -338,6 +367,11 @@ fun DriveScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 } else {
+                                    FloatingHeroImage(
+                                        drawableRes = R.drawable.empty_drive_3d,
+                                        size = 128.dp,
+                                    )
+                                    Spacer(Modifier.size(10.dp))
                                     Text(
                                         stringResource(R.string.drive_empty_title),
                                         style = MaterialTheme.typography.titleMedium,
@@ -358,7 +392,11 @@ fun DriveScreen(
                             contentPadding = PaddingValues(bottom = 88.dp),
                         ) {
                             items(s.subfolders, key = { "d_$it" }, contentType = { "folder" }) { name ->
-                                FolderRow(name = name, onClick = { viewModel.enterFolder(name) })
+                                FolderRow(
+                                    name = name,
+                                    onClick = { viewModel.enterFolder(name) },
+                                    modifier = Modifier.animateItem(),
+                                )
                             }
                             items(s.files, key = { it.id }, contentType = { "file" }) { entry ->
                                 FileRow(
@@ -375,6 +413,7 @@ fun DriveScreen(
                                     onRename = { renameTarget = entry },
                                     onMove = { moveTarget = entry },
                                     onDelete = { confirmDelete = entry },
+                                    modifier = Modifier.animateItem(),
                                 )
                             }
                         }
@@ -693,9 +732,41 @@ fun DriveScreen(
 }
 
 @Composable
-private fun FolderRow(name: String, onClick: () -> Unit) {
+private fun DriveLoadingSkeleton() {
+    val widths = remember { listOf(0.70f, 0.56f, 0.78f, 0.62f, 0.68f, 0.55f) }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        widths.forEach { w ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                ShimmerBox(modifier = Modifier.size(28.dp), shape = CircleShape)
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    ShimmerBox(modifier = Modifier.fillMaxWidth(w).height(14.dp))
+                    ShimmerBox(modifier = Modifier.fillMaxWidth(0.30f).height(10.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FolderRow(
+    name: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier = modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Icons.Default.Folder, null, tint = MaterialTheme.colorScheme.primary)
@@ -720,15 +791,21 @@ private fun FileRow(
     onRename: () -> Unit,
     onMove: () -> Unit,
     onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     var menu by remember { mutableStateOf(false) }
     val folderLabel = if (entry.folder == "/") stringResource(R.string.drive_root) else entry.folder
     val subtitle = if (showFolder) "$folderLabel · ${fmtBytes(entry.size)}" else fmtBytes(entry.size)
+    val rowBg by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f) else Color.Transparent,
+        animationSpec = tween(160),
+        label = "drive_row_bg",
+    )
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .background(if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f) else Color.Transparent)
+            .background(rowBg)
             .padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

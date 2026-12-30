@@ -25,6 +25,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -57,6 +58,9 @@ fun ContactsScreen(
             // esterno di HomeShell, altrimenti il TopAppBar la conta due volte.
             TopAppBar(
                 title = { Text(stringResource(R.string.contacts_title)) },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                ),
                 windowInsets = WindowInsets(0, 0, 0, 0)
             )
         },

@@ -1,0 +1,3 @@
+- Obsidian & Violet visual overhaul with a new flagship 3D adaptive icon and Material You monochrome vector.
+- Smooth navigation transitions, live message/reaction animations, Drive shimmer skeletons, and 3D empty/lock visuals respecting reduced motion.
+- Scrubbable voice note waveforms, live amplitude recording visualizer, and glassmorphic call UI with concentric ripple rings.

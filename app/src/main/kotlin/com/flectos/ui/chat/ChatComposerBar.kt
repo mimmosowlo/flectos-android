@@ -156,7 +156,7 @@ internal fun ChatComposerBar(
                     .imePadding()
                     .padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = if (isRecording) Arrangement.End else Arrangement.Start,
+                horizontalArrangement = if (isRecording) Arrangement.Center else Arrangement.Start,
             ) {
                 if (!isRecording) {
                     Box {

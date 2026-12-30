@@ -1,0 +1,3 @@
+- Rinnovamento visivo Obsidian & Violet con nuova icona adattiva 3D e vettore monocromatico Material You.
+- Transizioni fluide di navigazione, animazioni per messaggi e reazioni, skeleton shimmer su Drive e illustrazioni 3D che rispettano la riduzione del movimento.
+- Forme d’onda interattive per le note vocali, visualizzatore live in registrazione e interfaccia chiamate glassmorphic con anelli concentrici.

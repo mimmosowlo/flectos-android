@@ -16,6 +16,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Reply
@@ -31,6 +32,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -538,6 +542,8 @@ internal fun VoiceRecorderButton(
     val recorderRef = remember { mutableStateOf<MediaRecorder?>(null) }
     val tempFile = remember { mutableStateOf<File?>(null) }
     var secondi by remember { mutableIntStateOf(0) }
+    var amplitudes by remember { mutableStateOf(List(10) { 0.14f }) }
+    val reducedMotion = LocalReducedMotion.current
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -569,6 +575,7 @@ internal fun VoiceRecorderButton(
     LaunchedEffect(isRecording, isPaused) {
         if (!isRecording) {
             secondi = 0
+            amplitudes = List(10) { 0.14f }
             return@LaunchedEffect
         }
         while (isRecording && !isPaused) {
@@ -577,83 +584,175 @@ internal fun VoiceRecorderButton(
         }
     }
 
-    if (isRecording) {
-        IconButton(
-            onClick = {
-                runCatching { recorderRef.value?.stop() }
-                runCatching { recorderRef.value?.release() }
-                recorderRef.value = null
-                isRecording = false
-                isPaused = false
-                onRecordingChange(false)
-                tempFile.value?.delete()
-                tempFile.value = null
-            },
-            modifier = Modifier.size(40.dp),
-        ) {
-            Icon(Icons.Default.Close, contentDescription = stringResource(R.string.chat_cancel_recording))
+    LaunchedEffect(isRecording, isPaused) {
+        if (!isRecording || isPaused) return@LaunchedEffect
+        while (isRecording && !isPaused) {
+            val raw = runCatching { recorderRef.value?.maxAmplitude ?: 0 }.getOrDefault(0)
+            val norm = kotlin.math.sqrt((raw / 32767f).coerceIn(0f, 1f)).coerceIn(0.14f, 1f)
+            amplitudes = amplitudes.drop(1) + norm
+            delay(85)
         }
-        IconButton(
-            onClick = {
-                val rec = recorderRef.value ?: return@IconButton
-                if (isPaused) {
-                    runCatching { rec.resume(); isPaused = false }
-                } else {
-                    runCatching { rec.pause(); isPaused = true }
-                }
-            },
-            modifier = Modifier.size(40.dp),
-        ) {
-            Icon(
-                if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                contentDescription = stringResource(
-                    if (isPaused) R.string.chat_resume_recording else R.string.chat_pause_recording,
-                ),
-            )
-        }
-        Text(
-            "%d:%02d".format(secondi / 60, secondi % 60),
-            color = if (isPaused) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
-            style = MaterialTheme.typography.labelLarge,
-        )
     }
 
-    IconButton(
-        onClick = {
-            if (isRecording) {
-                runCatching { recorderRef.value?.stop() }
-                runCatching { recorderRef.value?.release() }
-                recorderRef.value = null
-                isRecording = false
-                isPaused = false
-                onRecordingChange(false)
-                val file = tempFile.value
-                if (file != null && file.exists() && file.length() > 0) {
-                    val mimeType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) "audio/mp4" else "audio/3gpp"
-                    val ext = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) "mp4" else "3gp"
-                    tempFile.value = null
-                    scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-                        try {
-                            val bytes = withContext(Dispatchers.IO) {
-                                val task = kotlinx.coroutines.currentCoroutineContext()
-                                com.flectos.util.readTemporaryAttachmentFile(file) { task.ensureActive() }
-                            }
-                            onRecordingComplete(bytes, mimeType, "voice-${System.currentTimeMillis()}.$ext")
-                        } catch (cancel: kotlinx.coroutines.CancellationException) {
-                            throw cancel
-                        } catch (_: com.flectos.util.AttachmentTooLargeException) {
-                            onFailure(ErroreUi(R.string.chat_attachment_too_large))
-                        } catch (_: Exception) {
-                            onFailure(ErroreUi(R.string.chat_attachment_read_failed))
-                        } finally {
-                            file.delete()
-                        }
+    fun finishAndSendRecording() {
+        runCatching { recorderRef.value?.stop() }
+        runCatching { recorderRef.value?.release() }
+        recorderRef.value = null
+        isRecording = false
+        isPaused = false
+        onRecordingChange(false)
+        val file = tempFile.value
+        if (file != null && file.exists() && file.length() > 0) {
+            val mimeType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) "audio/mp4" else "audio/3gpp"
+            val ext = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) "mp4" else "3gp"
+            tempFile.value = null
+            scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                try {
+                    val bytes = withContext(Dispatchers.IO) {
+                        val task = kotlinx.coroutines.currentCoroutineContext()
+                        com.flectos.util.readTemporaryAttachmentFile(file) { task.ensureActive() }
                     }
-                } else {
-                    file?.delete()
-                    tempFile.value = null
+                    onRecordingComplete(bytes, mimeType, "voice-${System.currentTimeMillis()}.$ext")
+                } catch (cancel: kotlinx.coroutines.CancellationException) {
+                    throw cancel
+                } catch (_: com.flectos.util.AttachmentTooLargeException) {
+                    onFailure(ErroreUi(R.string.chat_attachment_too_large))
+                } catch (_: Exception) {
+                    onFailure(ErroreUi(R.string.chat_attachment_read_failed))
+                } finally {
+                    file.delete()
                 }
-            } else {
+            }
+        } else {
+            file?.delete()
+            tempFile.value = null
+        }
+    }
+
+    if (isRecording) {
+        val dotAlpha = if (isPaused) {
+            0.45f
+        } else if (reducedMotion) {
+            1f
+        } else {
+            val pulse = rememberInfiniteTransition(label = "rec_dot_pulse")
+            pulse.animateFloat(
+                initialValue = 1f,
+                targetValue = 0.28f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(650, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "rec_dot_alpha",
+            ).value
+        }
+        val barColor = if (isPaused) {
+            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+        } else {
+            MaterialTheme.colorScheme.primary
+        }
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                IconButton(
+                    onClick = {
+                        runCatching { recorderRef.value?.stop() }
+                        runCatching { recorderRef.value?.release() }
+                        recorderRef.value = null
+                        isRecording = false
+                        isPaused = false
+                        onRecordingChange(false)
+                        tempFile.value?.delete()
+                        tempFile.value = null
+                    },
+                    modifier = Modifier.size(44.dp),
+                ) {
+                    Icon(
+                        Icons.Default.Close,
+                        contentDescription = stringResource(R.string.chat_cancel_recording),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                IconButton(
+                    onClick = {
+                        val rec = recorderRef.value ?: return@IconButton
+                        if (isPaused) {
+                            runCatching { rec.resume(); isPaused = false }
+                        } else {
+                            runCatching { rec.pause(); isPaused = true }
+                        }
+                    },
+                    modifier = Modifier.size(44.dp),
+                ) {
+                    Icon(
+                        if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                        contentDescription = stringResource(
+                            if (isPaused) R.string.chat_resume_recording else R.string.chat_pause_recording,
+                        ),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.width(2.dp))
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.error.copy(alpha = dotAlpha)),
+                )
+                Spacer(Modifier.width(6.dp))
+                Canvas(
+                    modifier = Modifier
+                        .width(56.dp)
+                        .height(24.dp),
+                ) {
+                    val count = amplitudes.size
+                    val gap = 2.dp.toPx()
+                    val barW = ((size.width - gap * (count - 1)) / count).coerceAtLeast(1.5.dp.toPx())
+                    val radius = CornerRadius(barW / 2f, barW / 2f)
+                    amplitudes.forEachIndexed { idx, amp ->
+                        val h = (size.height * amp).coerceAtLeast(barW)
+                        drawRoundRect(
+                            color = barColor,
+                            topLeft = Offset(idx * (barW + gap), (size.height - h) / 2f),
+                            size = Size(barW, h),
+                            cornerRadius = radius,
+                        )
+                    }
+                }
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    "%d:%02d".format(secondi / 60, secondi % 60),
+                    color = if (isPaused) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                )
+                Spacer(Modifier.width(6.dp))
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.error)
+                        .clickable(enabled = enabled) { finishAndSendRecording() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Default.MicOff,
+                        contentDescription = stringResource(R.string.chat_stop_recording),
+                        tint = MaterialTheme.colorScheme.onError,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+    } else {
+        IconButton(
+            onClick = {
                 if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                     try {
                         startAudioRecording(context, recorderRef, tempFile)
@@ -667,19 +766,17 @@ internal fun VoiceRecorderButton(
                 } else {
                     permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                 }
-            }
-        },
-        enabled = enabled,
-        modifier = Modifier.size(40.dp),
-    ) {
-        Icon(
-            if (isRecording) Icons.Default.MicOff else Icons.Default.Mic,
-            contentDescription = if (isRecording) stringResource(R.string.chat_stop_recording)
-            else stringResource(R.string.chat_start_recording),
-            tint = if (isRecording) MaterialTheme.colorScheme.error
-            else if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
-            else MaterialTheme.colorScheme.outline,
-        )
+            },
+            enabled = enabled,
+            modifier = Modifier.size(48.dp),
+        ) {
+            Icon(
+                Icons.Default.Mic,
+                contentDescription = stringResource(R.string.chat_start_recording),
+                tint = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
+                else MaterialTheme.colorScheme.outline,
+            )
+        }
     }
 }
 

@@ -326,6 +326,7 @@
     <string name="chat_pause">Pausa</string>
     <string name="chat_play">Riproduci</string>
     <string name="chat_voice_message">Messaggio vocale</string>
+    <string name="chat_audio_speed_cd">Velocità di riproduzione %1$s</string>
     <!-- ── Gruppi ────────────────────────────────────────────────────────── -->
     <string name="common_edit">Modifica</string>
 

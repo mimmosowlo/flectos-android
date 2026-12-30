@@ -378,6 +378,7 @@
     <string name="chat_pause">Pause</string>
     <string name="chat_play">Play</string>
     <string name="chat_voice_message">Voice message</string>
+    <string name="chat_audio_speed_cd">Playback speed %1$s</string>
     <!-- ── Gruppi ────────────────────────────────────────────────────────── -->
     <string name="common_edit">Edit</string>
 

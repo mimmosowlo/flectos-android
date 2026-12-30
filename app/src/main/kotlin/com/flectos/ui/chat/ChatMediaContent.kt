@@ -5,8 +5,25 @@ import android.media.MediaPlayer
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AttachFile
@@ -21,10 +38,19 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -34,6 +60,9 @@ import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import com.flectos.R
 import com.flectos.data.local.entities.MessageEntity
+import com.flectos.ui.theme.FlectosMotion
+import com.flectos.ui.theme.LocalReducedMotion
+import com.flectos.ui.theme.pressScale
 import com.flectos.util.ErroreUi
 import com.flectos.util.SafeMime
 import kotlinx.coroutines.Dispatchers
@@ -515,8 +544,96 @@ internal fun formatAudioDuration(ms: Int): String {
     return "%d:%02d".format(totalSec / 60, totalSec % 60)
 }
 
+private fun generateDeterministicWaveform(seed: String, count: Int = 28): FloatArray {
+    var h = 0x811c9dc5.toInt()
+    for (ch in seed) {
+        h = (h xor ch.code) * 0x01000193
+    }
+    if (h == 0) h = 0x6d2b79f5
+    return FloatArray(count) { i ->
+        h = h xor (h shl 13)
+        h = h xor (h ushr 17)
+        h = h xor (h shl 5)
+        val unit = (h.toLong() and 0x7fffffffL) / 0x7fffffff.toFloat()
+        val envelope = 0.62f + 0.38f * kotlin.math.sin((i + 1) * 0.65f).let { kotlin.math.abs(it) }
+        (0.24f + unit * 0.76f * envelope).coerceIn(0.24f, 1f)
+    }
+}
+
+@Composable
+private fun VoiceWaveformBar(
+    bars: FloatArray,
+    progress: Float,
+    enabled: Boolean,
+    activeColor: Color,
+    inactiveColor: Color,
+    onSeekStart: (Float) -> Unit,
+    onSeekChange: (Float) -> Unit,
+    onSeekEnd: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val currentOnSeekStart by rememberUpdatedState(onSeekStart)
+    val currentOnSeekChange by rememberUpdatedState(onSeekChange)
+    val currentOnSeekEnd by rememberUpdatedState(onSeekEnd)
+    val clamped = progress.coerceIn(0f, 1f)
+    Box(
+        modifier = modifier
+            .height(30.dp)
+            .semantics { progressBarRangeInfo = ProgressBarRangeInfo(clamped, 0f..1f) }
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val w = size.width.toFloat().coerceAtLeast(1f)
+                    val startFraction = (down.position.x / w).coerceIn(0f, 1f)
+                    currentOnSeekStart(startFraction)
+                    down.consume()
+                    val pointerId = down.id
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                        if (!change.pressed) {
+                            change.consume()
+                            break
+                        }
+                        val nextFraction = (change.position.x / w).coerceIn(0f, 1f)
+                        currentOnSeekChange(nextFraction)
+                        change.consume()
+                    }
+                    currentOnSeekEnd()
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize().padding(vertical = 3.dp)) {
+            val count = bars.size
+            if (count == 0) return@Canvas
+            val gap = 2.dp.toPx()
+            val barWidth = ((size.width - gap * (count - 1)) / count).coerceAtLeast(1.5.dp.toPx())
+            val radius = CornerRadius(barWidth / 2f, barWidth / 2f)
+            val activeIndex = (clamped * count).toInt().coerceIn(0, count - 1)
+            for (i in 0 until count) {
+                val barFraction = (i + 0.5f) / count
+                val isPlayed = clamped > 0f && barFraction <= clamped
+                val isPlayhead = enabled && clamped > 0f && i == activeIndex
+                val amp = if (isPlayhead) (bars[i] * 1.12f).coerceAtMost(1f) else bars[i]
+                val barH = (size.height * amp).coerceAtLeast(barWidth)
+                val x = i * (barWidth + gap)
+                val y = (size.height - barH) / 2f
+                drawRoundRect(
+                    color = if (isPlayed || isPlayhead) activeColor else inactiveColor,
+                    topLeft = Offset(x, y),
+                    size = Size(barWidth, barH),
+                    cornerRadius = radius,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 internal fun AudioPlayerBubble(url: String, textColor: Color) {
+    val reducedMotion = LocalReducedMotion.current
     var isPlaying by remember(url) { mutableStateOf(false) }
     var isLoading by remember(url) { mutableStateOf(false) }
     var isPrepared by remember(url) { mutableStateOf(false) }
@@ -525,8 +642,10 @@ internal fun AudioPlayerBubble(url: String, textColor: Color) {
     var positionMs by remember(url) { mutableIntStateOf(0) }
     var isSeeking by remember(url) { mutableStateOf(false) }
     var seekFraction by remember(url) { mutableFloatStateOf(0f) }
-    val sliderState = remember(url) { SliderState(value = 0f) }
+    val bars = remember(url) { generateDeterministicWaveform(url, count = 28) }
     val speed = AUDIO_SPEEDS[speedIdx]
+    val speedLabel = formatSpeed(speed)
+    val speedCd = stringResource(R.string.chat_audio_speed_cd, speedLabel)
 
     val player = remember(url) { MediaPlayer() }
 
@@ -552,7 +671,7 @@ internal fun AudioPlayerBubble(url: String, textColor: Color) {
             if (!isSeeking) {
                 positionMs = runCatching { player.currentPosition.coerceAtLeast(0) }.getOrDefault(positionMs)
             }
-            kotlinx.coroutines.delay(150)
+            kotlinx.coroutines.delay(100)
         }
     }
 
@@ -583,34 +702,39 @@ internal fun AudioPlayerBubble(url: String, textColor: Color) {
     }
 
     val displayedPosMs = if (isSeeking && durationMs > 0) (seekFraction * durationMs).toInt() else positionMs
-    val sliderValue = if (isSeeking) {
+    val progressFraction = if (isSeeking) {
         seekFraction
     } else if (durationMs > 0) {
         (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
     } else {
         0f
     }
-    LaunchedEffect(sliderValue, isSeeking) {
-        if (!isSeeking) sliderState.value = sliderValue
-    }
+
+    val playInteraction = remember { MutableInteractionSource() }
+    val speedInteraction = remember { MutableInteractionSource() }
 
     Column(
         modifier = Modifier
-            .widthIn(min = 190.dp, max = 250.dp)
+            .widthIn(min = 212.dp, max = 260.dp)
             .padding(vertical = 2.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (isLoading) {
-                Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(Modifier.size(20.dp), color = textColor, strokeWidth = 2.dp)
-                }
-            } else {
-                IconButton(
-                    onClick = {
+            Box(
+                modifier = Modifier
+                    .pressScale(playInteraction, enabled = !isLoading)
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(textColor.copy(alpha = 0.16f))
+                    .clickable(
+                        interactionSource = playInteraction,
+                        indication = LocalIndication.current,
+                        enabled = !isLoading,
+                        role = Role.Button,
+                    ) {
                         when {
                             isPlaying -> { player.pause(); isPlaying = false }
                             isPrepared -> {
@@ -624,52 +748,66 @@ internal fun AudioPlayerBubble(url: String, textColor: Color) {
                             }.onFailure { isLoading = false }
                         }
                     },
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Icon(
-                        if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        contentDescription = if (isPlaying) stringResource(R.string.chat_pause)
-                        else stringResource(R.string.chat_play),
-                        tint = textColor,
-                        modifier = Modifier.size(20.dp)
-                    )
+                contentAlignment = Alignment.Center,
+            ) {
+                if (isLoading) {
+                    CircularProgressIndicator(Modifier.size(18.dp), color = textColor, strokeWidth = 2.dp)
+                } else {
+                    AnimatedContent(
+                        targetState = isPlaying,
+                        transitionSpec = {
+                            if (reducedMotion) EnterTransition.None togetherWith ExitTransition.None
+                            else (scaleIn(initialScale = 0.78f, animationSpec = tween(140)) + fadeIn(tween(140))) togetherWith
+                                (scaleOut(targetScale = 0.78f, animationSpec = tween(110)) + fadeOut(tween(110)))
+                        },
+                        label = "audio_play_pause",
+                    ) { playing ->
+                        Icon(
+                            if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            contentDescription = if (playing) stringResource(R.string.chat_pause)
+                            else stringResource(R.string.chat_play),
+                            tint = textColor,
+                            modifier = Modifier.size(21.dp),
+                        )
+                    }
                 }
             }
-            Slider(
-                state = sliderState,
-                onValueChange = {
+            VoiceWaveformBar(
+                bars = bars,
+                progress = progressFraction,
+                enabled = isPrepared && durationMs > 0,
+                activeColor = textColor,
+                inactiveColor = textColor.copy(alpha = 0.28f),
+                onSeekStart = { f ->
                     isSeeking = true
-                    seekFraction = it
-                    sliderState.value = it
+                    seekFraction = f
                 },
-                onValueChangeFinished = {
+                onSeekChange = { f ->
+                    seekFraction = f
+                },
+                onSeekEnd = {
                     if (isPrepared && durationMs > 0) {
                         val target = (seekFraction * durationMs).toInt().coerceIn(0, durationMs)
                         runCatching { player.seekTo(target) }
                         positionMs = target
-                        sliderState.value = (target.toFloat() / durationMs).coerceIn(0f, 1f)
                     }
                     isSeeking = false
                 },
-                enabled = isPrepared && durationMs > 0,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(28.dp),
-                colors = SliderDefaults.colors(
-                    thumbColor = textColor,
-                    activeTrackColor = textColor,
-                    inactiveTrackColor = textColor.copy(alpha = 0.25f),
-                    disabledThumbColor = textColor.copy(alpha = 0.45f),
-                    disabledActiveTrackColor = textColor.copy(alpha = 0.45f),
-                    disabledInactiveTrackColor = textColor.copy(alpha = 0.2f),
-                ),
+                modifier = Modifier.weight(1f),
             )
             Surface(
                 shape = RoundedCornerShape(10.dp),
                 color = textColor.copy(alpha = 0.14f),
+                border = BorderStroke(0.5.dp, textColor.copy(alpha = 0.24f)),
                 modifier = Modifier
+                    .pressScale(speedInteraction)
                     .clip(RoundedCornerShape(10.dp))
-                    .clickable {
+                    .semantics { contentDescription = speedCd }
+                    .clickable(
+                        interactionSource = speedInteraction,
+                        indication = LocalIndication.current,
+                        role = Role.Button,
+                    ) {
                         val nextIdx = (speedIdx + 1) % AUDIO_SPEEDS.size
                         speedIdx = nextIdx
                         if (isPrepared) {
@@ -679,22 +817,32 @@ internal fun AudioPlayerBubble(url: String, textColor: Color) {
                                 if (!wasPlaying && player.isPlaying) player.pause()
                             }
                         }
-                    }
+                    },
             ) {
-                Text(
-                    text = formatSpeed(speed),
-                    color = textColor,
-                    style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                )
+                AnimatedContent(
+                    targetState = speedLabel,
+                    transitionSpec = {
+                        if (reducedMotion) EnterTransition.None togetherWith ExitTransition.None
+                        else fadeIn(tween(120, easing = FlectosMotion.OutExpo)) togetherWith fadeOut(tween(100))
+                    },
+                    label = "audio_speed",
+                ) { label ->
+                    Text(
+                        text = label,
+                        color = textColor,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                    )
+                }
             }
         }
         Row(
-            modifier = Modifier.padding(start = 6.dp),
+            modifier = Modifier.padding(start = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Icon(Icons.Default.Mic, null, tint = textColor.copy(alpha = 0.7f), modifier = Modifier.size(13.dp))
+            Icon(Icons.Default.Mic, null, tint = textColor.copy(alpha = 0.72f), modifier = Modifier.size(13.dp))
             Text(
                 text = if (durationMs > 0) {
                     "${formatAudioDuration(displayedPosMs)} / ${formatAudioDuration(durationMs)}"
@@ -702,7 +850,7 @@ internal fun AudioPlayerBubble(url: String, textColor: Color) {
                     stringResource(R.string.chat_voice_message)
                 },
                 color = textColor.copy(alpha = 0.85f),
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
             )
         }
     }
