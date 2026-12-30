@@ -89,12 +89,18 @@ internal fun ChatErrorBanner(
 }
 
 @Composable
-internal fun GroupActionErrorToast(error: ErroreUi?, onDismiss: () -> Unit) {
-    val context = LocalContext.current
+internal fun GroupActionErrorToast(
+    error: ErroreUi?,
+    snackbarHostState: SnackbarHostState,
+    onDismiss: () -> Unit,
+) {
     val resources = LocalResources.current
     LaunchedEffect(error) {
         if (error != null) {
-            Toast.makeText(context, resources.getString(error.messaggio, error.dettaglio.orEmpty()), Toast.LENGTH_LONG).show()
+            snackbarHostState.showSnackbar(
+                message = resources.getString(error.messaggio, error.dettaglio.orEmpty()),
+                duration = SnackbarDuration.Long,
+            )
             onDismiss()
         }
     }

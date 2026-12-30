@@ -6,7 +6,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.provider.OpenableColumns
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -55,6 +54,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -68,7 +69,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import com.flectos.ui.navigation.IncomingShare
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -98,6 +101,8 @@ fun DriveScreen(
     val context = LocalContext.current
     val stringResources = LocalResources.current
     val resolver = context.contentResolver
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
 
     val selection by viewModel.selection.collectAsState()
     val shareContacts by viewModel.shareContacts.collectAsState()
@@ -160,11 +165,9 @@ fun DriveScreen(
                 }
             }
             if (batch.isEmpty()) {
-                Toast.makeText(
-                    context,
-                    stringResources.getString(R.string.drive_file_unreadable),
-                    Toast.LENGTH_SHORT
-                ).show()
+                scope.launch {
+                    snackbarHostState.showSnackbar(stringResources.getString(R.string.drive_file_unreadable))
+                }
             } else if (batch.size == 1) {
                 val single = batch.first()
                 viewModel.upload(single.input, single.size, single.name, single.mime, single.lastModified)
@@ -197,11 +200,9 @@ fun DriveScreen(
             val mime = resolver.getType(uri) ?: "application/octet-stream"
             val input = resolver.openInputStream(uri)
             if (input != null) viewModel.upload(input, size, name, mime, lastModified)
-            else Toast.makeText(
-                context,
-                stringResources.getString(R.string.drive_file_unreadable),
-                Toast.LENGTH_SHORT
-            ).show()
+            else scope.launch {
+                snackbarHostState.showSnackbar(stringResources.getString(R.string.drive_file_unreadable))
+            }
         }
     }
 
@@ -211,21 +212,20 @@ fun DriveScreen(
         if (uri != null && entry != null) {
             val out = resolver.openOutputStream(uri)
             if (out != null) viewModel.download(entry, out) { ok ->
-                Toast.makeText(
-                    context,
-                    if (ok) stringResources.getString(R.string.drive_downloaded, entry.name)
-                    else stringResources.getString(R.string.drive_download_failed),
-                    Toast.LENGTH_SHORT
-                ).show()
-            } else Toast.makeText(
-                context,
-                stringResources.getString(R.string.drive_create_file_failed),
-                Toast.LENGTH_SHORT
-            ).show()
+                scope.launch {
+                    snackbarHostState.showSnackbar(
+                        if (ok) stringResources.getString(R.string.drive_downloaded, entry.name)
+                        else stringResources.getString(R.string.drive_download_failed)
+                    )
+                }
+            } else scope.launch {
+                snackbarHostState.showSnackbar(stringResources.getString(R.string.drive_create_file_failed))
+            }
         }
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             if (selectionMode) {
                 TopAppBar(
@@ -357,10 +357,10 @@ fun DriveScreen(
                             modifier = Modifier.fillMaxWidth().weight(1f),
                             contentPadding = PaddingValues(bottom = 88.dp),
                         ) {
-                            items(s.subfolders, key = { "d_$it" }) { name ->
+                            items(s.subfolders, key = { "d_$it" }, contentType = { "folder" }) { name ->
                                 FolderRow(name = name, onClick = { viewModel.enterFolder(name) })
                             }
-                            items(s.files, key = { it.id }) { entry ->
+                            items(s.files, key = { it.id }, contentType = { "file" }) { entry ->
                                 FileRow(
                                     entry = entry,
                                     selected = entry.id in selection,
@@ -469,18 +469,27 @@ fun DriveScreen(
                 }) { Text(stringResource(R.string.drive_share)) }
             },
             dismissButton = {
+                var linkCopied by remember(url) { mutableStateOf(false) }
+                LaunchedEffect(linkCopied) {
+                    if (linkCopied) {
+                        kotlinx.coroutines.delay(2_000)
+                        linkCopied = false
+                    }
+                }
                 Row {
                     TextButton(onClick = {
                         // Il link porta la chiave del file dopo `#k=`: chi lo legge
                         // dagli appunti apre il file. Segnato sensibile e cancellato
                         // da solo, come la nsec (audit 2026-12-05, A-SEC-8).
                         copiaSegretoNegliAppunti(context, stringResources.getString(R.string.clip_label_drive_link), url)
-                        Toast.makeText(
-                            context,
-                            stringResources.getString(R.string.drive_link_copied),
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }) { Text(stringResource(R.string.common_copy)) }
+                        linkCopied = true
+                    }) {
+                        Text(
+                            stringResource(
+                                if (linkCopied) R.string.settings_copied else R.string.common_copy
+                            )
+                        )
+                    }
                     TextButton(onClick = { shareUrl = null }) {
                         Text(stringResource(R.string.common_close))
                     }
@@ -598,8 +607,8 @@ fun DriveScreen(
                                 )
                                 else -> stringResources.getString(R.string.drive_send_failed)
                             }
-                            Toast.makeText(context, testo, Toast.LENGTH_SHORT).show()
                             if (ok) sendTarget = null
+                            scope.launch { snackbarHostState.showSnackbar(testo) }
                         }
                     },
                 ) {

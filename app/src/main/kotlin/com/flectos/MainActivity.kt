@@ -70,6 +70,7 @@ class MainActivity : AppCompatActivity() {
     @Inject lateinit var keyManager: KeyManager
     @Inject lateinit var appState: AppStateTracker
     @Inject lateinit var themeRepository: ThemeRepository
+    @Inject lateinit var relayRepository: com.flectos.data.local.RelayRepository
     @Inject lateinit var biometricRepository: BiometricRepository
     @Inject lateinit var biometricKeyManager: BiometricKeyManager
     @Inject lateinit var pushController: com.flectos.data.push.PushController
@@ -397,6 +398,16 @@ class MainActivity : AppCompatActivity() {
             WindowManager.LayoutParams.FLAG_SECURE,
             WindowManager.LayoutParams.FLAG_SECURE
         )
+        relayRepository.blockScreenshots
+            .distinctUntilChanged()
+            .onEach { block ->
+                if (block) {
+                    window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
+            }
+            .launchIn(lifecycleScope)
         // FL-75 (audit 2026-09-21): FLAG_SECURE protegge dallo SGUARDO (screenshot,
         // anteprima nei recenti), questo protegge dal TOCCO: un overlay invisibile
         // sopra un pulsante che l'utente crede di premere per un'altra ragione. Da
@@ -519,8 +530,9 @@ class MainActivity : AppCompatActivity() {
         handleCallAccept(intent)
 
         setContent {
+            val initialTheme = androidx.compose.runtime.remember { themeRepository.getCachedTheme() }
             val themePreference by themeRepository.getTheme()
-                .collectAsState(initial = ThemePreference.SYSTEM)
+                .collectAsState(initial = initialTheme)
             val darkTheme = when (themePreference) {
                 ThemePreference.SYSTEM -> isSystemInDarkTheme()
                 ThemePreference.LIGHT  -> false

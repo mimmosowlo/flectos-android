@@ -369,7 +369,7 @@ class GroupRepository @Inject constructor(
             try { content = groupCrypto.decryptGroupEvent(event, k.keyHex); break } catch (_: Exception) {}
         }
         if (content == null) {
-            Log.e(TAG, "Decrypt kind:1060 fallito con tutte le versioni di chiave ${event.id}")
+            Log.e(TAG, "Decrypt kind:1060 failed across all key versions")
             return
         }
 
@@ -614,7 +614,7 @@ class GroupRepository @Inject constructor(
             // ri-valutazione di una ri-consegna (cfr. commento kimi_fix.md §2).
             replaceableSync.markApplied(metaKey, event.createdAt)
         } catch (e: Exception) {
-            Log.e(TAG, "Metadata gruppo ${groupId} non decifrabile: ${e.message}")
+            Log.e(TAG, "Group metadata decrypt failed (${e::class.java.simpleName})")
         }
     }
 
@@ -683,7 +683,7 @@ class GroupRepository @Inject constructor(
             // una ri-consegna (cfr. commento kimi_fix.md §2).
             replaceableSync.markApplied(listKey, event.createdAt)
         } catch (e: Exception) {
-            Log.e(TAG, "Lista membri ${groupId} non decifrabile: ${e.message}")
+            Log.e(TAG, "Group member list decrypt failed (${e::class.java.simpleName})")
         }
     }
 

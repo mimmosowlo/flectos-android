@@ -153,6 +153,7 @@ fun SettingsScreen(
     BackHandler(enabled = selectedCategory != null) { selectedCategory = null }
 
     val accounts by viewModel.accounts.collectAsState()
+    val activePubkey by viewModel.activePubkey.collectAsState()
     val datiAccount by viewModel.datiAccount.collectAsState()
     var mostraConfermaEliminazione by remember { mutableStateOf(false) }
     val relays by viewModel.relays.collectAsState()
@@ -162,6 +163,7 @@ fun SettingsScreen(
     val biometricEnabled by viewModel.biometricEnabled.collectAsState()
     val showExternalAvatars by viewModel.showExternalAvatars.collectAsState()
     val showConversationPreview by viewModel.showConversationPreview.collectAsState()
+    val blockScreenshots by viewModel.blockScreenshots.collectAsState()
     val relayDiscovery by viewModel.relayDiscovery.collectAsState()
     val callSettings by viewModel.callSettings.collectAsState()
     val pushMode by viewModel.pushMode.collectAsState()
@@ -223,6 +225,18 @@ fun SettingsScreen(
         viewModel.refreshRelayAvailability()
         viewModel.refreshInboxPlan()
         viewModel.refreshStorage()
+        viewModel.refreshAccounts()
+    }
+
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshAccounts()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val relaysConnected = remember(relays, relayStatuses) {
@@ -264,7 +278,7 @@ fun SettingsScreen(
             null -> SettingsHubContent(
                 padding = padding,
                 accounts = accounts,
-                activePubkey = viewModel.activePubkey,
+                activePubkey = activePubkey,
                 npub = npub,
                 myNip05 = myNip05,
                 exposures = esposizioni,
@@ -291,6 +305,7 @@ fun SettingsScreen(
                 syncNicknames = syncNicknames,
                 syncBlocks = syncBlocks,
                 showConversationPreview = showConversationPreview,
+                blockScreenshots = blockScreenshots,
                 biometricEnabled = biometricEnabled,
                 blockedUsers = blockedUsers,
                 datiAccount = datiAccount,
@@ -432,7 +447,11 @@ fun SettingsScreen(
                 } else {
                     val reversedRelayLog = remember(relayLog) { relayLog.asReversed() }
                     LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
-                        itemsIndexed(reversedRelayLog, key = { idx, e -> "${e.ts}_$idx" }) { _, e ->
+                        itemsIndexed(
+                            reversedRelayLog,
+                            key = { idx, e -> "${e.ts}_$idx" },
+                            contentType = { _, _ -> "relay_log" },
+                        ) { _, e ->
                             Column(Modifier.padding(vertical = 3.dp)) {
                                 Text(
                                     "${fmt.format(java.util.Date(e.ts))}  ${e.url.removePrefix("wss://").take(42)}",

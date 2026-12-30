@@ -256,6 +256,36 @@ internal fun AttachmentPreviewDialog(
     )
 }
 
+data class PendingUnstrippedAttachment(
+    val bytes: ByteArray,
+    val mimeType: String,
+    val fileName: String,
+    val compress: Boolean,
+)
+
+@Composable
+internal fun UnstrippedMetadataConfirmDialog(
+    fileName: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.chat_unstripped_metadata_title)) },
+        text = { Text(stringResource(R.string.chat_unstripped_metadata_body, fileName)) },
+        confirmButton = {
+            Button(onClick = onConfirm) {
+                Text(stringResource(R.string.chat_unstripped_metadata_send_anyway))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.common_cancel))
+            }
+        },
+    )
+}
+
 @Composable
 internal fun UploadProgressBar(uploading: Boolean, progress: Int?) {
     if (!uploading) return

@@ -328,7 +328,7 @@ class GroupViewModel @Inject constructor(
         viewModelScope.launch {
             reactionRepository.setReaction(targetId, myPubkey, emoji, System.currentTimeMillis() / 1000)
             try { groupRepository.sendGroupReaction(groupId, targetId, emoji) }
-            catch (e: Exception) { android.util.Log.e("GroupViewModel", "reazione fallita: ${e.message}") }
+            catch (e: Exception) { android.util.Log.e("GroupViewModel", "Reaction failed (${e::class.java.simpleName})") }
         }
     }
 
@@ -350,7 +350,7 @@ class GroupViewModel @Inject constructor(
         val groupId = _activeGroupId.value ?: return
         viewModelScope.launch {
             try { groupRepository.toggleGroupPin(groupId, targetId, desiredPinned) }
-            catch (e: Exception) { android.util.Log.e("GroupViewModel", "pin fallito: ${e.message}") }
+            catch (e: Exception) { android.util.Log.e("GroupViewModel", "Pin failed (${e::class.java.simpleName})") }
         }
     }
 
@@ -362,7 +362,7 @@ class GroupViewModel @Inject constructor(
         if (targetId == null) return
         viewModelScope.launch {
             try { groupRepository.sendGroupDeleteForEveryone(groupId, targetId, message.id) }
-            catch (e: Exception) { android.util.Log.e("GroupViewModel", "elimina-per-tutti fallito: ${e.message}") }
+            catch (e: Exception) { android.util.Log.e("GroupViewModel", "Delete-for-everyone failed (${e::class.java.simpleName})") }
         }
     }
 
@@ -445,6 +445,8 @@ class GroupViewModel @Inject constructor(
     val uploadError: StateFlow<ErroreUi?> = _uploadError
     private val _uploadOfferUpgrade = kotlinx.coroutines.flow.MutableStateFlow(false)
     val uploadOfferUpgrade: StateFlow<Boolean> = _uploadOfferUpgrade
+    private val _pendingUnstrippedAttachment = kotlinx.coroutines.flow.MutableStateFlow<PendingUnstrippedAttachment?>(null)
+    val pendingUnstrippedAttachment: StateFlow<PendingUnstrippedAttachment?> = _pendingUnstrippedAttachment
     fun clearUploadError() {
         _uploadError.value = null
         _uploadOfferUpgrade.value = false
@@ -452,6 +454,21 @@ class GroupViewModel @Inject constructor(
     fun reportAttachmentError(error: ErroreUi) {
         _uploadOfferUpgrade.value = false
         _uploadError.value = error
+    }
+    fun cancelSendUnstripped() {
+        _pendingUnstrippedAttachment.value = null
+    }
+    fun confirmSendUnstripped() {
+        val pending = _pendingUnstrippedAttachment.value ?: return
+        _pendingUnstrippedAttachment.value = null
+        sendMedia(
+            bytes = pending.bytes,
+            mimeType = pending.mimeType,
+            fileName = pending.fileName,
+            compressOverride = pending.compress,
+            stripMetadata = false,
+            allowUnstrippedFallback = true,
+        )
     }
 
     /** Invio media E2E in un gruppo: cifra → Blossom → kind:15 (A) o envelope 1060 (B). */
@@ -461,6 +478,7 @@ class GroupViewModel @Inject constructor(
         fileName: String,
         compressOverride: Boolean? = null,
         stripMetadata: Boolean = true,
+        allowUnstrippedFallback: Boolean = false,
     ) {
         val groupId = _activeGroupId.value ?: run {
             reportAttachmentError(ErroreUi(R.string.chat_upload_failed_unknown))
@@ -484,6 +502,14 @@ class GroupViewModel @Inject constructor(
                         compress = compressEnabled,
                         stripMetadata = stripMetadata,
                     )
+                    if (!allowUnstrippedFallback && com.flectos.util.requiresUnstrippedE2eeConfirmation(
+                            originalMime = mimeType,
+                            stripRequested = stripMetadata,
+                            metadataStripped = prepared.metadataStripped,
+                        )
+                    ) {
+                        return@withContext null
+                    }
                     val effectiveName = if (prepared.compressed) {
                         val base = fileName.substringBeforeLast('.', fileName).ifBlank { "photo" }
                         "$base.jpg"
@@ -492,13 +518,22 @@ class GroupViewModel @Inject constructor(
                     }
                     mediaCrypto.encrypt(prepared.bytes, prepared.mimeType, effectiveName)
                 }
+                if (enc == null) {
+                    _pendingUnstrippedAttachment.value = PendingUnstrippedAttachment(
+                        bytes = bytes,
+                        mimeType = mimeType,
+                        fileName = fileName,
+                        compress = compressEnabled,
+                    )
+                    return@launch
+                }
                 val blossomUrl = relayRepository.blossomServer.first()
                 val url = blossom.upload(enc.ciphertext, blossomUrl) { pct -> _uploadProgress.value = pct }
                 groupRepository.sendGroupMediaMessage(groupId, url, enc.meta, groupExpiration(groupId))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                android.util.Log.e("GroupViewModel", "sendMedia fallito: ${e.message}")
+                android.util.Log.e("GroupViewModel", "sendMedia failed (${e::class.java.simpleName})")
                 // Il motivo VERO invece di un generico "controlla la connessione":
                 // quel messaggio ha nascosto per giorni un 401 del server Blossom
                 // (default sbagliato), mandando l'utente a cercare un problema di
@@ -569,7 +604,7 @@ class GroupViewModel @Inject constructor(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                android.util.Log.e("GroupViewModel", "createGroup fallito: ${e.message}")
+                android.util.Log.e("GroupViewModel", "createGroup failed (${e::class.java.simpleName})")
                 _createError.value = true
             } finally {
                 _creating.value = false
@@ -586,7 +621,7 @@ class GroupViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                android.util.Log.e("GroupViewModel", "addMember failed: ${e.message}")
+                android.util.Log.e("GroupViewModel", "addMember failed (${e::class.java.simpleName})")
                 _groupActionError.value = ErroreUi(R.string.group_action_save_failed)
             }
         }
@@ -633,7 +668,7 @@ class GroupViewModel @Inject constructor(
                 }
                 onResult(nip96.upload(prepared.bytes, prepared.mimeType, uploadName, serverUrl))
             } catch (e: Exception) {
-                android.util.Log.e("GroupViewModel", "upload foto fallito: ${e.message}")
+                android.util.Log.e("GroupViewModel", "Group photo upload failed (${e::class.java.simpleName})")
                 onResult(null)
             } finally {
                 _uploadingPicture.value = false
@@ -662,7 +697,7 @@ class GroupViewModel @Inject constructor(
                 groupRepository.removeMember(groupId, pubkey)
                 _members.value = groupRepository.getMembersForGroup(groupId)
             } catch (e: Exception) {
-                android.util.Log.e("GroupViewModel", "removeMember fallito: ${e.message}")
+                android.util.Log.e("GroupViewModel", "removeMember failed (${e::class.java.simpleName})")
             }
         }
     }
@@ -675,7 +710,7 @@ class GroupViewModel @Inject constructor(
                 groupRepository.removeJoinRequest(groupId, pubkey)
                 _members.value = groupRepository.getMembersForGroup(groupId)
             } catch (e: Exception) {
-                android.util.Log.e("GroupViewModel", "approveJoinRequest fallito: ${e.message}")
+                android.util.Log.e("GroupViewModel", "approveJoinRequest failed (${e::class.java.simpleName})")
             }
         }
     }

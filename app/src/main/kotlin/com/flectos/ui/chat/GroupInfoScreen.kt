@@ -31,7 +31,7 @@ import com.flectos.domain.crypto.NpubUtils
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.widget.Toast
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -42,7 +42,9 @@ fun GroupInfoScreen(
     groupViewModel: GroupViewModel = hiltViewModel()
 ) {
     val groupActionError by groupViewModel.groupActionError.collectAsState()
-    GroupActionErrorToast(groupActionError, groupViewModel::clearGroupActionError)
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    GroupActionErrorToast(groupActionError, snackbarHostState, groupViewModel::clearGroupActionError)
     val activeGroup by groupViewModel.activeGroup.collectAsState()
     val members by groupViewModel.members.collectAsState()
     val memberNames by groupViewModel.memberNames.collectAsState()
@@ -84,6 +86,7 @@ fun GroupInfoScreen(
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.group_info)) },
@@ -207,17 +210,17 @@ fun GroupInfoScreen(
                                     // L'invito fa entrare nel gruppo: stesso trattamento
                                     // dei segreti negli appunti (A-SEC-8).
                                     copiaSegretoNegliAppunti(context, stringResources.getString(R.string.clip_label_invite), link)
-                                    Toast.makeText(
-                                            context,
-                                            stringResources.getString(R.string.group_invite_link_copied),
-                                            Toast.LENGTH_SHORT
-                                        ).show()
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar(
+                                            stringResources.getString(R.string.group_invite_link_copied)
+                                        )
+                                    }
                                 } else {
-                                    Toast.makeText(
-                                            context,
-                                            stringResources.getString(R.string.group_invite_link_failed),
-                                            Toast.LENGTH_SHORT
-                                        ).show()
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar(
+                                            stringResources.getString(R.string.group_invite_link_failed)
+                                        )
+                                    }
                                 }
                             }
                         }) {
@@ -244,7 +247,7 @@ fun GroupInfoScreen(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                         )
                     }
-                    items(joinRequests, key = { "req_$it" }) { pubkey ->
+                    items(joinRequests, key = { "req_$it" }, contentType = { "request" }) { pubkey ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -316,7 +319,7 @@ fun GroupInfoScreen(
                     }
                 }
 
-                items(members, key = { it.pubkey }) { member ->
+                items(members, key = { it.pubkey }, contentType = { "member" }) { member ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -504,7 +507,7 @@ private fun AddGroupMemberDialog(
                             .fillMaxWidth()
                             .heightIn(max = 220.dp),
                     ) {
-                        items(candidateContacts, key = { it.first }) { (pubkey, displayName) ->
+                        items(candidateContacts, key = { it.first }, contentType = { "contact" }) { (pubkey, displayName) ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()

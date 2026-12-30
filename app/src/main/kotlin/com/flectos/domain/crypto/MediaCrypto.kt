@@ -33,15 +33,19 @@ class MediaCrypto @Inject constructor() {
         val cleanName = fileName?.takeIf { it.isNotBlank() }?.let { SafeMime.sanitizeFileName(it, normMime) }
         val key = ByteArray(32).also { random.nextBytes(it) }
         val nonce = ByteArray(12).also { random.nextBytes(it) }
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
-        val ciphertext = cipher.doFinal(plain)
-        // F-67: gli array chiave/nonce non servono più una volta estratti gli
-        // hex per il FileMeta — si azzerano subito, non alla GC.
-        val keyHex = key.toHex()
-        val nonceHex = nonce.toHex()
-        key.fill(0)
-        nonce.fill(0)
+        val ciphertext: ByteArray
+        val keyHex: String
+        val nonceHex: String
+        try {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
+            ciphertext = cipher.doFinal(plain)
+            keyHex = key.toHex()
+            nonceHex = nonce.toHex()
+        } finally {
+            key.fill(0)
+            nonce.fill(0)
+        }
         return EncryptedUpload(
             ciphertext = ciphertext,
             meta = Nip17.FileMeta(
@@ -73,10 +77,14 @@ class MediaCrypto @Inject constructor() {
         // Cipher: l'array si azzera appena init l'ha copiata.
         val keyBytes = keyHex.hexToBytes()
         val nonceBytes = nonceHex.hexToBytes()
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(keyBytes, "AES"), GCMParameterSpec(128, nonceBytes))
-        keyBytes.fill(0)
-        return cipher.doFinal(ciphertext)
+        return try {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(keyBytes, "AES"), GCMParameterSpec(128, nonceBytes))
+            cipher.doFinal(ciphertext)
+        } finally {
+            keyBytes.fill(0)
+            nonceBytes.fill(0)
+        }
     }
 
     fun sha256Hex(bytes: ByteArray): String =

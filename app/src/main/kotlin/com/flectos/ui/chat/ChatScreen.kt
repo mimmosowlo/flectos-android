@@ -30,6 +30,8 @@ import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Schedule
 import com.flectos.data.location.LocationProvider
 import com.flectos.domain.geo.Geohash
 import androidx.compose.material.icons.filled.Close
@@ -108,8 +110,10 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
     val nickname by viewModel.contactNickname.collectAsState()
     val contactProfile by viewModel.contactProfile.collectAsState()
     val showExternalAvatars by viewModel.showExternalAvatars.collectAsState()
+    val pendingUnstrippedAttachment by viewModel.pendingUnstrippedAttachment.collectAsState()
     val compressPhotos by viewModel.compressPhotos.collectAsState()
     var pendingAttachment by remember { mutableStateOf<SelectedAttachment?>(null) }
+    var pendingExternalUrl by remember { mutableStateOf<String?>(null) }
     var readingAttachment by remember { mutableStateOf(false) }
     var showBlossomPlanModal by remember { mutableStateOf(false) }
     var showMediaGallery by remember { mutableStateOf(false) }
@@ -756,7 +760,15 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                         is ChatHistoryListItem.MessageItem -> item.message.id
                         is ChatHistoryListItem.CallItem -> "call_${item.call.callId}"
                     }
-                }
+                },
+                contentType = { item ->
+                    when (item) {
+                        is ChatHistoryListItem.DateHeader -> "date_header"
+                        is ChatHistoryListItem.UnreadHeader -> "unread_header"
+                        is ChatHistoryListItem.MessageItem -> "message"
+                        is ChatHistoryListItem.CallItem -> "call"
+                    }
+                },
             ) { item ->
                 when (item) {
                     is ChatHistoryListItem.DateHeader -> DateSeparator(item.date)
@@ -807,6 +819,9 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                                     viewModel.setReplyTo(msg)
                                 },
                                 onDecryptMedia = { viewModel.decryptMediaBytes(it) },
+                                onExternalLinkClick = if (!msg.isOwn && !isContactSaved) {
+                                    { url -> pendingExternalUrl = url }
+                                } else null,
                                 sendState = if (msg.isOwn) sendStates[msg.id] else null,
                                 onRetry = { viewModel.retrySend(msg.id) },
                             )
@@ -957,6 +972,28 @@ fun ChatScreen(onBack: () -> Unit, viewModel: ChatViewModel = hiltViewModel()) {
                 }
                 viewModel.sendMedia(att.bytes, att.mime, att.name, compressOverride = compress, stripMetadata = stripMetadata)
             },
+        )
+    }
+
+    pendingUnstrippedAttachment?.let { pending ->
+        UnstrippedMetadataConfirmDialog(
+            fileName = pending.fileName,
+            onConfirm = viewModel::confirmSendUnstripped,
+            onDismiss = viewModel::cancelSendUnstripped,
+        )
+    }
+
+    pendingExternalUrl?.let { url ->
+        val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+        ExternalLinkConfirmDialog(
+            url = url,
+            onConfirm = {
+                pendingExternalUrl = null
+                if (url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true)) {
+                    runCatching { uriHandler.openUri(url) }
+                }
+            },
+            onDismiss = { pendingExternalUrl = null },
         )
     }
 
@@ -1149,6 +1186,7 @@ private fun MessageBubble(
     onDoubleClick: (() -> Unit)? = null,
     onReply: () -> Unit,
     onDecryptMedia: (suspend (MessageEntity) -> ByteArray)? = null,
+    onExternalLinkClick: ((String) -> Unit)? = null,
     /** Solo per i propri messaggi ancora senza OK da un relay. */
     sendState: com.flectos.data.repository.SendState? = null,
     onRetry: () -> Unit = {},
@@ -1195,8 +1233,8 @@ private fun MessageBubble(
                     }
 
                     val linkColor = if (isOwn) textColor else MaterialTheme.colorScheme.primary
-                    val annotated = remember(message.content, linkColor) {
-                        message.content.annotateMarkdown(linkColor)
+                    val annotated = remember(message.content, linkColor, onExternalLinkClick != null) {
+                        message.content.annotateMarkdown(linkColor, onExternalLinkClick)
                     }
                     // Media E2EE (kind:15): scarica il ciphertext, verifica l'hash, decifra
                     // e renderizza dal blob locale. Consenso per i ricevuti, auto per i propri.
@@ -1283,7 +1321,8 @@ private fun MessageBubble(
                                 .fillMaxWidth()
                                 .clickable {
                                     if (url.startsWith("https://", ignoreCase = true)) {
-                                        runCatching { uriHandler.openUri(url) }
+                                        if (onExternalLinkClick != null) onExternalLinkClick(url)
+                                        else runCatching { uriHandler.openUri(url) }
                                     }
                                 }
                                 .padding(bottom = 4.dp)
@@ -1355,17 +1394,17 @@ private fun MessageBubble(
                         // dal ✓ verde di Nip05Line, che indica la verifica NIP-05.
                         if (isOwn) {
                             when (sendState) {
-                                null -> Text(
-                                    "✓",
-                                    color = textColor.copy(alpha = 0.75f),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    modifier = Modifier.semantics { contentDescription = sentDescription }
+                                null -> Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = sentDescription,
+                                    tint = textColor.copy(alpha = 0.75f),
+                                    modifier = Modifier.size(13.dp),
                                 )
-                                com.flectos.data.repository.SendState.SENDING -> Text(
-                                    "🕓",
-                                    color = textColor.copy(alpha = 0.75f),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    modifier = Modifier.semantics { contentDescription = sendingDescription }
+                                com.flectos.data.repository.SendState.SENDING -> Icon(
+                                    imageVector = Icons.Default.Schedule,
+                                    contentDescription = sendingDescription,
+                                    tint = textColor.copy(alpha = 0.75f),
+                                    modifier = Modifier.size(13.dp),
                                 )
                                 com.flectos.data.repository.SendState.FAILED -> Text(
                                     stringResource(R.string.chat_send_failed_retry),
@@ -1514,17 +1553,17 @@ private fun Nip05Line(nip05: String, verified: Boolean?) {
         )
         Spacer(Modifier.width(4.dp))
         when (verified) {
-            true -> Text(
-                "✓",
-                style = MaterialTheme.typography.labelSmall,
-                color = color,
-                modifier = Modifier.clearAndSetSemantics {},
+            true -> Icon(
+                imageVector = Icons.Default.Check,
+                contentDescription = null,
+                tint = color,
+                modifier = Modifier.size(13.dp).clearAndSetSemantics {},
             )
-            false -> Text(
-                "✕",
-                style = MaterialTheme.typography.labelSmall,
-                color = color,
-                modifier = Modifier.clearAndSetSemantics {},
+            false -> Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = null,
+                tint = color,
+                modifier = Modifier.size(13.dp).clearAndSetSemantics {},
             )
             null -> {
                 val context = LocalContext.current

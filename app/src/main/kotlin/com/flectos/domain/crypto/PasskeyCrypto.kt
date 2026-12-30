@@ -73,27 +73,38 @@ object PasskeyCrypto {
     ): ByteArray {
         require(length in 1..(255 * 32))
         val effectiveSalt = if (salt.isEmpty()) ByteArray(32) else salt
-        val extractMac = Mac.getInstance("HmacSHA256").apply {
-            init(SecretKeySpec(effectiveSalt, "HmacSHA256"))
+        val prk = try {
+            val extractMac = Mac.getInstance("HmacSHA256").apply {
+                init(SecretKeySpec(effectiveSalt, "HmacSHA256"))
+            }
+            extractMac.doFinal(ikm)
+        } finally {
+            if (salt.isEmpty()) effectiveSalt.fill(0)
         }
-        val prk = extractMac.doFinal(ikm)
 
         val okm = ByteArray(length)
         var t = ByteArray(0)
         var offset = 0
         var counter: Byte = 1
-        while (offset < length) {
-            val expandMac = Mac.getInstance("HmacSHA256").apply {
-                init(SecretKeySpec(prk, "HmacSHA256"))
+        try {
+            while (offset < length) {
+                val expandMac = Mac.getInstance("HmacSHA256").apply {
+                    init(SecretKeySpec(prk, "HmacSHA256"))
+                }
+                expandMac.update(t)
+                expandMac.update(info)
+                expandMac.update(counter)
+                val next = expandMac.doFinal()
+                t.fill(0)
+                t = next
+                val copy = minOf(t.size, length - offset)
+                System.arraycopy(t, 0, okm, offset, copy)
+                offset += copy
+                counter++
             }
-            expandMac.update(t)
-            expandMac.update(info)
-            expandMac.update(counter)
-            t = expandMac.doFinal()
-            val copy = minOf(t.size, length - offset)
-            System.arraycopy(t, 0, okm, offset, copy)
-            offset += copy
-            counter++
+        } finally {
+            prk.fill(0)
+            t.fill(0)
         }
         return okm
     }
@@ -111,10 +122,16 @@ object PasskeyCrypto {
 
         val kdfSalt = ByteArray(32).also { random.nextBytes(it) }
         val iv = ByteArray(12).also { random.nextBytes(it) }
-        val aesKey = hkdfSha256(prfOutput, kdfSalt, HKDF_INFO_BYTES, 32)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(aesKey, "AES"), GCMParameterSpec(128, iv))
-        val ct = cipher.doFinal(privBytes)
+        var aesKey: ByteArray? = null
+        val ct = try {
+            aesKey = hkdfSha256(prfOutput, kdfSalt, HKDF_INFO_BYTES, 32)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(aesKey, "AES"), GCMParameterSpec(128, iv))
+            cipher.doFinal(privBytes)
+        } finally {
+            privBytes.fill(0)
+            aesKey?.fill(0)
+        }
 
         return PasskeyBlob(
             credentialId = credentialIdB64,
@@ -140,12 +157,19 @@ object PasskeyCrypto {
         val ct = b64Decode(blob.ct)
         require(iv.size == 12 && ct.size >= 48) { "malformed encrypted blob" }
 
-        val aesKey = hkdfSha256(prfOutput, salt, HKDF_INFO_BYTES, 32)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(aesKey, "AES"), GCMParameterSpec(128, iv))
-        val plain = cipher.doFinal(ct)
-        require(plain.size == 32) { "invalid decrypted key" }
-        return bytesToHex(plain)
+        var aesKey: ByteArray? = null
+        var plain: ByteArray? = null
+        return try {
+            aesKey = hkdfSha256(prfOutput, salt, HKDF_INFO_BYTES, 32)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(aesKey, "AES"), GCMParameterSpec(128, iv))
+            plain = cipher.doFinal(ct)
+            require(plain.size == 32) { "invalid decrypted key" }
+            bytesToHex(plain)
+        } finally {
+            aesKey?.fill(0)
+            plain?.fill(0)
+        }
     }
 
     // ── Richieste e risposte JSON per Android Credential Manager ─────────────

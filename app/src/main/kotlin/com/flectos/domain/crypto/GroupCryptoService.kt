@@ -64,6 +64,7 @@ class GroupCryptoService @Inject constructor(
 
     companion object {
         private val sharedGson = Gson()
+        private val HEX64_RE = Regex("^[0-9a-fA-F]{64}$")
 
         /** Serializza un envelope di controllo pin/unpin (DM, gruppi Tipo A e Tipo B). */
         fun encodePinControl(target: String, pinned: Boolean): String =
@@ -140,19 +141,30 @@ class GroupCryptoService @Inject constructor(
 
     fun groupKeyToHex(key: ByteArray): String = key.joinToString("") { "%02x".format(it) }
 
-    fun hexToGroupKey(hex: String): ByteArray =
-        ByteArray(hex.length / 2) { hex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+    fun hexToGroupKey(hex: String): ByteArray {
+        val clean = hex.trim()
+        require(HEX64_RE.matches(clean)) { "Invalid hex64 group key" }
+        return ByteArray(clean.length / 2) { clean.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+    }
 
     // --- Tipo B: cifratura messaggi con group key ---
 
     fun encryptGroupMessage(content: String, groupKeyHex: String): String {
         val convKey = hexToGroupKey(groupKeyHex)
-        return nip44.encryptWithConvKey(content, convKey)
+        return try {
+            nip44.encryptWithConvKey(content, convKey)
+        } finally {
+            convKey.fill(0)
+        }
     }
 
     fun decryptGroupMessage(ciphertext: String, groupKeyHex: String): String {
         val convKey = hexToGroupKey(groupKeyHex)
-        return nip44.decryptWithConvKey(ciphertext, convKey)
+        return try {
+            nip44.decryptWithConvKey(ciphertext, convKey)
+        } finally {
+            convKey.fill(0)
+        }
     }
 
     // --- Tipo B: build + sign kind:1060 ---

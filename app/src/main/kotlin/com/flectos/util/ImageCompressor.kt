@@ -336,6 +336,15 @@ object ImageCompressor {
  * rifiuta `image/svg+xml` e MIME non immagine, richiede `metadataStripped = true`
  * per i formati raster soggetti a pulizia EXIF/GPS e lascia passare `image/gif`.
  */
+internal fun requiresUnstrippedE2eeConfirmation(
+    originalMime: String,
+    stripRequested: Boolean,
+    metadataStripped: Boolean,
+): Boolean =
+    stripRequested &&
+        ImageCompressor.shouldCompressImage(originalMime, enabled = true) &&
+        !metadataStripped
+
 internal fun isSafeForPublicImageUpload(
     originalMime: String,
     prepared: ImageCompressor.CompressedImage,

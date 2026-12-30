@@ -13,14 +13,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -125,12 +129,25 @@ fun ProfileDialog(
                     style = MaterialTheme.typography.titleMedium
                 )
                 if (nip05 != null) {
-                    Text(
-                        text = (if (verified == true) "✓ " else "") + nip05.removePrefix("_@"),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (verified == true) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    androidx.compose.foundation.layout.Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (verified == true) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                            Spacer(Modifier.width(4.dp))
+                        }
+                        Text(
+                            text = nip05.removePrefix("_@"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (verified == true) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
                 if (about != null) {
                     Spacer(Modifier.height(8.dp))
@@ -190,9 +207,16 @@ fun ProfileDialog(
                     )
                     val copia = onCopySafetyNumber
                     if (copia != null) {
-                        TextButton(onClick = { copia(impronta) }) {
+                        var safetyCopied by remember(impronta) { mutableStateOf(false) }
+                        LaunchedEffect(safetyCopied) {
+                            if (safetyCopied) {
+                                kotlinx.coroutines.delay(2_000)
+                                safetyCopied = false
+                            }
+                        }
+                        TextButton(onClick = { copia(impronta); safetyCopied = true }) {
                             Text(
-                                stringResource(R.string.profile_copy_number),
+                                stringResource(if (safetyCopied) R.string.settings_copied else R.string.profile_copy_number),
                                 style = MaterialTheme.typography.labelMedium
                             )
                         }

@@ -268,7 +268,7 @@ class ChatViewModel @Inject constructor(
     fun togglePin(targetRumorId: String, desiredPinned: Boolean? = null) {
         viewModelScope.launch {
             try { repository.togglePinMessage(contactPubkey, targetRumorId, desiredPinned) }
-            catch (e: Exception) { android.util.Log.e("ChatViewModel", "pin fallito: ${e.message}") }
+            catch (e: Exception) { android.util.Log.e("ChatViewModel", "Pin failed (${e::class.java.simpleName})") }
         }
     }
 
@@ -459,12 +459,33 @@ class ChatViewModel @Inject constructor(
     private val _uploadOfferUpgrade = MutableStateFlow(false)
     val uploadOfferUpgrade: StateFlow<Boolean> = _uploadOfferUpgrade
 
+    private val _pendingUnstrippedAttachment = MutableStateFlow<PendingUnstrippedAttachment?>(null)
+    val pendingUnstrippedAttachment: StateFlow<PendingUnstrippedAttachment?> = _pendingUnstrippedAttachment
+
+    fun cancelSendUnstripped() {
+        _pendingUnstrippedAttachment.value = null
+    }
+
+    fun confirmSendUnstripped() {
+        val pending = _pendingUnstrippedAttachment.value ?: return
+        _pendingUnstrippedAttachment.value = null
+        sendMedia(
+            bytes = pending.bytes,
+            mimeType = pending.mimeType,
+            fileName = pending.fileName,
+            compressOverride = pending.compress,
+            stripMetadata = false,
+            allowUnstrippedFallback = true,
+        )
+    }
+
     fun sendMedia(
         bytes: ByteArray,
         mimeType: String,
         fileName: String,
         compressOverride: Boolean? = null,
         stripMetadata: Boolean = true,
+        allowUnstrippedFallback: Boolean = false,
     ) {
         if (_uploading.value) return
         if (bytes.size.toLong() > MAX_ATTACHMENT_BYTES) {
@@ -487,6 +508,14 @@ class ChatViewModel @Inject constructor(
                         compress = compressEnabled,
                         stripMetadata = stripMetadata,
                     )
+                    if (!allowUnstrippedFallback && com.flectos.util.requiresUnstrippedE2eeConfirmation(
+                            originalMime = mimeType,
+                            stripRequested = stripMetadata,
+                            metadataStripped = prepared.metadataStripped,
+                        )
+                    ) {
+                        return@withContext null
+                    }
                     val effectiveName = if (prepared.compressed) {
                         val base = fileName.substringBeforeLast('.', fileName).ifBlank { "photo" }
                         "$base.jpg"
@@ -495,6 +524,15 @@ class ChatViewModel @Inject constructor(
                     }
                     mediaCrypto.encrypt(prepared.bytes, prepared.mimeType, effectiveName)
                 }
+                if (enc == null) {
+                    _pendingUnstrippedAttachment.value = PendingUnstrippedAttachment(
+                        bytes = bytes,
+                        mimeType = mimeType,
+                        fileName = fileName,
+                        compress = compressEnabled,
+                    )
+                    return@launch
+                }
                 val mediaType = com.flectos.util.SafeMime.mediaCategory(enc.meta.fileType)
                 val blossomUrl = relayRepository.blossomServer.first()
                 val url = blossom.upload(enc.ciphertext, blossomUrl) { pct -> _uploadProgress.value = pct }
@@ -502,7 +540,7 @@ class ChatViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                android.util.Log.e("ChatVM", "sendMedia error", e)
+                android.util.Log.e("ChatVM", "sendMedia failed (${e::class.java.simpleName})")
                 // Il motivo VERO invece di un generico "controlla la connessione":
                 // quel messaggio ha nascosto per giorni un 401 del server Blossom
                 // (default sbagliato), mandando l'utente a cercare un problema di

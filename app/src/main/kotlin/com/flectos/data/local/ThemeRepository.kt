@@ -23,17 +23,31 @@ class ThemeRepository @Inject constructor(
 ) {
     companion object {
         private val KEY = stringPreferencesKey("theme_preference")
+        private const val CACHE_PREFS = "flectos_theme_cache"
+        private const val CACHE_KEY = "theme_preference"
     }
 
+    private val cachePrefs = context.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
+
+    private fun parseTheme(raw: String?): ThemePreference = when (raw) {
+        ThemePreference.LIGHT.name -> ThemePreference.LIGHT
+        ThemePreference.DARK.name  -> ThemePreference.DARK
+        else                       -> ThemePreference.SYSTEM
+    }
+
+    fun getCachedTheme(): ThemePreference = parseTheme(cachePrefs.getString(CACHE_KEY, null))
+
     fun getTheme(): Flow<ThemePreference> = context.themeDataStore.data.map { prefs ->
-        when (prefs[KEY]) {
-            ThemePreference.LIGHT.name -> ThemePreference.LIGHT
-            ThemePreference.DARK.name  -> ThemePreference.DARK
-            else                       -> ThemePreference.SYSTEM
+        val raw = prefs[KEY]
+        val theme = parseTheme(raw)
+        if (cachePrefs.getString(CACHE_KEY, null) != theme.name) {
+            cachePrefs.edit().putString(CACHE_KEY, theme.name).apply()
         }
+        theme
     }
 
     suspend fun setTheme(pref: ThemePreference) {
+        cachePrefs.edit().putString(CACHE_KEY, pref.name).apply()
         context.themeDataStore.edit { it[KEY] = pref.name }
     }
 }

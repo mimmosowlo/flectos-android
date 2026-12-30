@@ -333,4 +333,13 @@ class ImageCompressorTest {
         assertTrue((12_000L / sample) * (10_000L / sample) <= ImageCompressor.MAX_DECODE_PIXELS)
         assertEquals(1, ImageCompressor.computeSafeInSampleSize(4000, 3000, Int.MAX_VALUE))
     }
+
+    @Test
+    fun `requiresUnstrippedE2eeConfirmation flags only unstripped raster images when requested`() {
+        assertTrue(requiresUnstrippedE2eeConfirmation("image/jpeg", stripRequested = true, metadataStripped = false))
+        assertFalse(requiresUnstrippedE2eeConfirmation("image/jpeg", stripRequested = true, metadataStripped = true))
+        assertFalse(requiresUnstrippedE2eeConfirmation("image/jpeg", stripRequested = false, metadataStripped = false))
+        assertFalse(requiresUnstrippedE2eeConfirmation("image/gif", stripRequested = true, metadataStripped = false))
+        assertFalse(requiresUnstrippedE2eeConfirmation("application/pdf", stripRequested = true, metadataStripped = false))
+    }
 }

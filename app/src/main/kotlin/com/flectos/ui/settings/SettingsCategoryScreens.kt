@@ -56,6 +56,7 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PermMedia
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -337,6 +338,7 @@ internal fun SettingsHubContent(
         items(
             items = PrivacyPosture.SettingsCategory.entries,
             key = { it.name },
+            contentType = { "category" },
         ) { category ->
             val catCount = exposuresByCategory[category]?.size ?: 0
             val defaultSubtitle = when (category) {
@@ -441,6 +443,7 @@ internal fun PrivacySettingsContent(
     syncNicknames: Boolean,
     syncBlocks: Boolean,
     showConversationPreview: Boolean,
+    blockScreenshots: Boolean,
     biometricEnabled: Boolean,
     blockedUsers: List<SettingsViewModel.BlockedUserItem>,
     datiAccount: SettingsViewModel.DatiAccount,
@@ -556,6 +559,18 @@ internal fun PrivacySettingsContent(
                         checked = showConversationPreview,
                         onCheckedChange = { viewModel.setShowConversationPreview(it) },
                         exposes = showConversationPreview,
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingToggleRow(
+                        title = stringResource(R.string.settings_privacy_block_screenshots),
+                        description = if (blockScreenshots) {
+                            stringResource(R.string.settings_privacy_block_screenshots_on)
+                        } else {
+                            stringResource(R.string.settings_privacy_block_screenshots_off)
+                        },
+                        checked = blockScreenshots,
+                        onCheckedChange = { viewModel.setBlockScreenshots(it) },
+                        exposes = !blockScreenshots,
                     )
                     if (viewModel.isBiometricAvailable) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -692,7 +707,7 @@ internal fun PrivacySettingsContent(
                 Spacer(Modifier.height(4.dp))
                 SettingsSectionHeader(stringResource(R.string.settings_blocked_users), Icons.Default.Block)
             }
-            items(blockedUsers, key = { it.pubkey }) { blocked ->
+            items(blockedUsers, key = { it.pubkey }, contentType = { "blocked_user" }) { blocked ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1023,7 +1038,7 @@ internal fun NetworkSettingsContent(
         item {
             SettingsSectionHeader(stringResource(R.string.conv_relay), Icons.Default.Hub)
         }
-        items(relays, key = { it }) { url ->
+        items(relays, key = { it }, contentType = { "relay" }) { url ->
             val status = relayStatuses[url]
             val dotColor = when (status) {
                 RelayStatus.CONNECTED -> Color(0xFF22C55E)
@@ -1689,22 +1704,43 @@ internal fun AboutSettingsContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(10.dp))
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        SegmentedButton(
-                            selected = themePreference == ThemePreference.SYSTEM,
-                            onClick = { viewModel.setTheme(ThemePreference.SYSTEM) },
-                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
-                        ) { Text(stringResource(R.string.settings_theme_system)) }
-                        SegmentedButton(
-                            selected = themePreference == ThemePreference.LIGHT,
-                            onClick = { viewModel.setTheme(ThemePreference.LIGHT) },
-                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
-                        ) { Text(stringResource(R.string.settings_theme_light)) }
-                        SegmentedButton(
-                            selected = themePreference == ThemePreference.DARK,
-                            onClick = { viewModel.setTheme(ThemePreference.DARK) },
-                            shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
-                        ) { Text(stringResource(R.string.settings_theme_dark)) }
+                    val largeFont = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.5f
+                    if (largeFont) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = themePreference == ThemePreference.SYSTEM,
+                                onClick = { viewModel.setTheme(ThemePreference.SYSTEM) },
+                                label = { Text(stringResource(R.string.settings_theme_system)) },
+                            )
+                            FilterChip(
+                                selected = themePreference == ThemePreference.LIGHT,
+                                onClick = { viewModel.setTheme(ThemePreference.LIGHT) },
+                                label = { Text(stringResource(R.string.settings_theme_light)) },
+                            )
+                            FilterChip(
+                                selected = themePreference == ThemePreference.DARK,
+                                onClick = { viewModel.setTheme(ThemePreference.DARK) },
+                                label = { Text(stringResource(R.string.settings_theme_dark)) },
+                            )
+                        }
+                    } else {
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            SegmentedButton(
+                                selected = themePreference == ThemePreference.SYSTEM,
+                                onClick = { viewModel.setTheme(ThemePreference.SYSTEM) },
+                                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
+                            ) { Text(stringResource(R.string.settings_theme_system), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            SegmentedButton(
+                                selected = themePreference == ThemePreference.LIGHT,
+                                onClick = { viewModel.setTheme(ThemePreference.LIGHT) },
+                                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
+                            ) { Text(stringResource(R.string.settings_theme_light), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            SegmentedButton(
+                                selected = themePreference == ThemePreference.DARK,
+                                onClick = { viewModel.setTheme(ThemePreference.DARK) },
+                                shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
+                            ) { Text(stringResource(R.string.settings_theme_dark), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        }
                     }
                 }
             }
@@ -1718,31 +1754,61 @@ internal fun AboutSettingsContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(10.dp))
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        SegmentedButton(
-                            selected = linguaScelta == null,
-                            onClick = {
-                                onLanguageChange(null)
-                                Lingua.applica(null)
-                            },
-                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
-                        ) { Text(stringResource(R.string.settings_language_system)) }
-                        SegmentedButton(
-                            selected = linguaScelta == Lingua.INGLESE,
-                            onClick = {
-                                onLanguageChange(Lingua.INGLESE)
-                                Lingua.applica(Lingua.INGLESE)
-                            },
-                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
-                        ) { Text(stringResource(R.string.settings_language_en)) }
-                        SegmentedButton(
-                            selected = linguaScelta == Lingua.ITALIANO,
-                            onClick = {
-                                onLanguageChange(Lingua.ITALIANO)
-                                Lingua.applica(Lingua.ITALIANO)
-                            },
-                            shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
-                        ) { Text(stringResource(R.string.settings_language_it)) }
+                    val largeFont = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.5f
+                    if (largeFont) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = linguaScelta == null,
+                                onClick = {
+                                    onLanguageChange(null)
+                                    Lingua.applica(null)
+                                },
+                                label = { Text(stringResource(R.string.settings_language_system)) },
+                            )
+                            FilterChip(
+                                selected = linguaScelta == Lingua.INGLESE,
+                                onClick = {
+                                    onLanguageChange(Lingua.INGLESE)
+                                    Lingua.applica(Lingua.INGLESE)
+                                },
+                                label = { Text(stringResource(R.string.settings_language_en)) },
+                            )
+                            FilterChip(
+                                selected = linguaScelta == Lingua.ITALIANO,
+                                onClick = {
+                                    onLanguageChange(Lingua.ITALIANO)
+                                    Lingua.applica(Lingua.ITALIANO)
+                                },
+                                label = { Text(stringResource(R.string.settings_language_it)) },
+                            )
+                        }
+                    } else {
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            SegmentedButton(
+                                selected = linguaScelta == null,
+                                onClick = {
+                                    onLanguageChange(null)
+                                    Lingua.applica(null)
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
+                            ) { Text(stringResource(R.string.settings_language_system), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            SegmentedButton(
+                                selected = linguaScelta == Lingua.INGLESE,
+                                onClick = {
+                                    onLanguageChange(Lingua.INGLESE)
+                                    Lingua.applica(Lingua.INGLESE)
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
+                            ) { Text(stringResource(R.string.settings_language_en), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            SegmentedButton(
+                                selected = linguaScelta == Lingua.ITALIANO,
+                                onClick = {
+                                    onLanguageChange(Lingua.ITALIANO)
+                                    Lingua.applica(Lingua.ITALIANO)
+                                },
+                                shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
+                            ) { Text(stringResource(R.string.settings_language_it), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        }
                     }
                     Spacer(Modifier.height(8.dp))
                     Text(
@@ -1823,10 +1889,6 @@ internal fun AboutSettingsContent(
                             onClick = {
                                 clipboard.setPrimaryClip(ClipData.newPlainText("npub", npub))
                                 copiedFeedback = true
-                                scope.launch {
-                                    delay(30_000)
-                                    clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
-                                }
                             },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -1834,6 +1896,30 @@ internal fun AboutSettingsContent(
                                 if (copiedFeedback) stringResource(R.string.settings_copied)
                                 else stringResource(R.string.settings_copy_npub),
                             )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        OutlinedButton(
+                            onClick = {
+                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                    putExtra(Intent.EXTRA_TEXT, npub)
+                                    type = "text/plain"
+                                }
+                                context.startActivity(
+                                    Intent.createChooser(
+                                        shareIntent,
+                                        stringResources.getString(R.string.settings_share_npub),
+                                    ),
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Share,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.settings_share_npub))
                         }
                         Spacer(Modifier.height(6.dp))
                         Button(

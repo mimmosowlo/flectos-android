@@ -4,6 +4,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -44,5 +46,21 @@ class ChatMarkdownTest {
 
         val math = "2 * 3 * 4".annotateMarkdown(Color.Blue)
         assertTrue(math.spanStyles.none { it.item.fontStyle == FontStyle.Italic })
+    }
+
+    @Test
+    fun annotateMarkdown_attachesListenerWhenRequestedAndExtractsHost() {
+        val defaultLinks = "https://example.org/a".annotateMarkdown(Color.Blue).getLinkAnnotations(0, 21)
+        assertEquals(1, defaultLinks.size)
+        assertNull((defaultLinks[0].item as androidx.compose.ui.text.LinkAnnotation.Url).linkInteractionListener)
+
+        var clicked: String? = null
+        val intercepted = "https://example.org/a".annotateMarkdown(Color.Blue) { clicked = it }
+            .getLinkAnnotations(0, 21)
+        val urlAnn = intercepted[0].item as androidx.compose.ui.text.LinkAnnotation.Url
+        assertNotNull(urlAnn.linkInteractionListener)
+        urlAnn.linkInteractionListener!!.onClick(urlAnn)
+        assertEquals("https://example.org/a", clicked)
+        assertEquals("example.org", extractLinkHost("https://example.org/path?x=1"))
     }
 }

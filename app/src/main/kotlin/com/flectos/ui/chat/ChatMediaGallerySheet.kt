@@ -254,7 +254,7 @@ internal fun ChatMediaGallerySheet(
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier.fillMaxWidth().weight(1f),
                             ) {
-                                items(classified.photos, key = { it.id }) { msg ->
+                                items(classified.photos, key = { it.id }, contentType = { "photo" }) { msg ->
                                     PhotoGalleryTile(
                                         message = msg,
                                         cachedBytes = decryptedCache[msg.id],
@@ -301,7 +301,7 @@ internal fun ChatMediaGallerySheet(
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.fillMaxWidth().weight(1f),
                             ) {
-                                items(classified.audioVideo, key = { it.id }) { msg ->
+                                items(classified.audioVideo, key = { it.id }, contentType = { "audio_video" }) { msg ->
                                     GalleryListRow(
                                         icon = if (msg.mediaType == "audio") Icons.Default.Mic else Icons.Default.Videocam,
                                         title = stringResource(
@@ -327,7 +327,7 @@ internal fun ChatMediaGallerySheet(
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.fillMaxWidth().weight(1f),
                             ) {
-                                items(classified.files, key = { it.id }) { msg ->
+                                items(classified.files, key = { it.id }, contentType = { "file" }) { msg ->
                                     GalleryListRow(
                                         icon = Icons.Default.AttachFile,
                                         title = msg.mediaName?.takeIf { it.isNotBlank() }

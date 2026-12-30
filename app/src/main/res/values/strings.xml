@@ -671,7 +671,6 @@
     <string name="drive_share_link_hint">Anyone with the link can download the file. The file stays encrypted; the key is in the link.</string>
     <string name="drive_share_link_chooser">Share link</string>
     <string name="drive_share">Share…</string>
-    <string name="drive_link_copied">Link copied</string>
     <string name="drive_send_in_chat">Send in chat</string>
     <string name="drive_send_body">Send “%1$s” to a contact as an encrypted message (NIP-17). The key travels in the DM, not in a public link.</string>
     <string name="drive_recipient_hint">npub… or name@domain</string>
@@ -1326,6 +1325,16 @@
     <string name="location_no_maps_app">No maps app found: coordinates copied</string>
     <string name="auth_help_passkey_title">Sign in with Passkey</string>
     <string name="auth_help_passkey_body">Use a passkey synced in your password manager to unlock your encrypted NIP-78 backup with one tap across devices.</string>
+    <!-- ── Tier 3 UX & security residuals ──────────────────────────────── -->
+    <string name="chat_unstripped_metadata_title">Metadata could not be removed</string>
+    <string name="chat_unstripped_metadata_body">EXIF or GPS metadata could not be stripped from %1$s. Send the original file anyway?</string>
+    <string name="chat_unstripped_metadata_send_anyway">Send anyway</string>
+    <string name="chat_external_link_title">Open external link?</string>
+    <string name="chat_external_link_body">This link is from someone not in your contacts and opens %1$s in your browser.</string>
+    <string name="chat_external_link_open">Open link</string>
+    <string name="settings_privacy_block_screenshots">Block screenshots</string>
+    <string name="settings_privacy_block_screenshots_on">Screenshots and recent-apps previews are blocked.</string>
+    <string name="settings_privacy_block_screenshots_off">Screenshots and screen recording are allowed.</string>
 </resources>
 
 

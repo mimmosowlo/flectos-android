@@ -3,6 +3,7 @@ package com.flectos.ui.chat
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.LinkInteractionListener
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
@@ -13,7 +14,14 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.sp
 import com.flectos.domain.chat.MentionPolicy
 
-private fun AnnotatedString.Builder.appendInlineMarkdown(text: String, linkColor: Color) {
+internal fun extractLinkHost(url: String): String =
+    runCatching { java.net.URI(url).host?.takeIf { it.isNotBlank() } }.getOrNull() ?: url
+
+private fun AnnotatedString.Builder.appendInlineMarkdown(
+    text: String,
+    linkColor: Color,
+    onLinkClick: ((String) -> Unit)? = null,
+) {
     var i = 0
     while (i < text.length) {
         when {
@@ -25,8 +33,13 @@ private fun AnnotatedString.Builder.appendInlineMarkdown(text: String, linkColor
                 val trailing = raw.substring(url.length)
                 pushLink(
                     LinkAnnotation.Url(
-                        url,
-                        TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)),
+                        url = url,
+                        styles = TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)),
+                        linkInteractionListener = onLinkClick?.let { handler ->
+                            LinkInteractionListener { link ->
+                                if (link is LinkAnnotation.Url) handler(link.url)
+                            }
+                        },
                     ),
                 )
                 append(url)
@@ -64,17 +77,20 @@ private fun AnnotatedString.Builder.appendInlineMarkdown(text: String, linkColor
     }
 }
 
-internal fun String.annotateMarkdown(linkColor: Color): AnnotatedString = buildAnnotatedString {
+internal fun String.annotateMarkdown(
+    linkColor: Color,
+    onLinkClick: ((String) -> Unit)? = null,
+): AnnotatedString = buildAnnotatedString {
     lines().forEachIndexed { idx, line ->
         if (idx > 0) append('\n')
         val hashes = line.length - line.trimStart('#').length
         if (hashes in 1..3 && hashes < line.length && line[hashes] == ' ') {
             val headingSize = (18 - (hashes - 1) * 2).sp
             withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontSize = headingSize)) {
-                appendInlineMarkdown(line.substring(hashes + 1), linkColor)
+                appendInlineMarkdown(line.substring(hashes + 1), linkColor, onLinkClick)
             }
         } else {
-            appendInlineMarkdown(line, linkColor)
+            appendInlineMarkdown(line, linkColor, onLinkClick)
         }
     }
 }

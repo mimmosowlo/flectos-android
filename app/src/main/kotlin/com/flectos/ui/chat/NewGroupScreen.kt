@@ -223,7 +223,7 @@ fun NewGroupScreen(
                     }
                 }
 
-                items(memberPubkeys, key = { "member_$it" }) { pubkey ->
+                items(memberPubkeys, key = { "member_$it" }, contentType = { "member" }) { pubkey ->
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -266,7 +266,7 @@ fun NewGroupScreen(
                             modifier = Modifier.padding(top = 4.dp)
                         )
                     }
-                    items(availableContacts, key = { "pick_${it.first}" }) { (pk, displayName) ->
+                    items(availableContacts, key = { "pick_${it.first}" }, contentType = { "contact_pick" }) { (pk, displayName) ->
                         Surface(
                             shape = RoundedCornerShape(8.dp),
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),

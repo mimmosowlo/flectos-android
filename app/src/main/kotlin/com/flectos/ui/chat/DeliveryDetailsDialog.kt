@@ -2,6 +2,9 @@ package com.flectos.ui.chat
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -72,9 +75,11 @@ fun DeliveryDetailsDialog(
                         } else {
                             sent.forEach { o ->
                                 Row(Modifier.padding(vertical = 2.dp)) {
-                                    Text(
-                                        if (o.ok) "✓" else "✗",
-                                        color = if (o.ok) Color(0xFF22C55E) else MaterialTheme.colorScheme.error
+                                    Icon(
+                                        imageVector = if (o.ok) Icons.Default.Check else Icons.Default.Close,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                        tint = if (o.ok) Color(0xFF22C55E) else MaterialTheme.colorScheme.error,
                                     )
                                     Spacer(Modifier.width(8.dp))
                                     Column {

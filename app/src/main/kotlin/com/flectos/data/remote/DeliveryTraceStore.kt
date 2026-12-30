@@ -26,6 +26,7 @@ data class DeliveryTrace(
 )
 
 private const val CAP = 300
+private const val MAX_ALIASES = CAP * 2
 
 /**
  * Dove è passato ogni messaggio: su quali relay è stato pubblicato e con che esito,
@@ -52,7 +53,7 @@ class DeliveryTraceStore @Inject constructor() {
      * È un PUNTATORE risolto in lettura, non una copia: la traccia si popola quando i
      * relay rispondono, cioè dopo che l'alias è stato registrato.
      */
-    private val aliases = HashMap<String, String>()
+    private val aliases = LinkedHashMap<String, String>()
 
     @Synchronized
     private fun update(id: String, transform: (DeliveryTrace) -> DeliveryTrace) {
@@ -88,7 +89,14 @@ class DeliveryTraceStore @Inject constructor() {
 
     @Synchronized
     fun alias(displayedId: String, publishedId: String) {
+        aliases.remove(displayedId)
         aliases[displayedId] = publishedId
+        while (aliases.size > MAX_ALIASES) {
+            val it = aliases.entries.iterator()
+            if (!it.hasNext()) break
+            it.next()
+            it.remove()
+        }
     }
 
     /**

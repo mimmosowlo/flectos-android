@@ -121,7 +121,7 @@ fun LockScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 32.dp, vertical = 24.dp)
         ) {
-            Text("⚡", fontSize = 64.sp)
+            com.flectos.ui.theme.FlectosLogoChip(size = 72.dp, corner = 22.dp)
             Text(
                 stringResource(R.string.app_name),
                 style = MaterialTheme.typography.headlineLarge,

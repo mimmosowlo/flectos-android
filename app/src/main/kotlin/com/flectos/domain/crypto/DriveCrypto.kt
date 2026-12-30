@@ -23,18 +23,26 @@ class DriveCrypto @Inject constructor() {
 
     private val rng = SecureRandom()
 
+    companion object {
+        private val HEX64_RE = Regex("^[0-9a-fA-F]{64}$")
+    }
+
     fun deriveDbKey(privkeyHex: String): ByteArray {
         val ikm = hexToBytes(privkeyHex)
-        val hkdf = HKDFBytesGenerator(SHA256Digest())
-        hkdf.init(
-            HKDFParameters(
-                ikm,
-                "flectos-db-v1".toByteArray(Charsets.UTF_8),
-                "messages".toByteArray(Charsets.UTF_8),
-            )
-        )
         val out = ByteArray(32)
-        hkdf.generateBytes(out, 0, 32)
+        try {
+            val hkdf = HKDFBytesGenerator(SHA256Digest())
+            hkdf.init(
+                HKDFParameters(
+                    ikm,
+                    "flectos-db-v1".toByteArray(Charsets.UTF_8),
+                    "messages".toByteArray(Charsets.UTF_8),
+                )
+            )
+            hkdf.generateBytes(out, 0, 32)
+        } finally {
+            ikm.fill(0)
+        }
         return out
     }
 
@@ -62,6 +70,7 @@ class DriveCrypto @Inject constructor() {
 
     private fun hexToBytes(hex: String): ByteArray {
         val clean = hex.trim()
+        require(HEX64_RE.matches(clean)) { "Invalid hex64 key" }
         return ByteArray(clean.length / 2) {
             ((Character.digit(clean[it * 2], 16) shl 4) + Character.digit(clean[it * 2 + 1], 16)).toByte()
         }

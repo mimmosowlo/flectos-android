@@ -104,7 +104,7 @@ fun ContactsScreen(
             } else {
                 var contactToRemove by remember { mutableStateOf<Pair<String, String>?>(null) }
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
-                    items(contacts, key = { it.pubkey }) { c ->
+                    items(contacts, key = { it.pubkey }, contentType = { "contact" }) { c ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()

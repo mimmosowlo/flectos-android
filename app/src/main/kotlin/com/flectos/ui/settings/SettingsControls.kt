@@ -22,7 +22,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import com.flectos.R
@@ -107,21 +110,28 @@ fun SettingToggleRow(
                 .weight(1f)
                 .padding(start = if (exposes) 9.dp else 0.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                )
-                if (exposes) {
-                    Text(
-                        "  ·  " + stringResource(R.string.settings_exposes),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = PostureColors.bar(),
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            }
+            val exposesLabel = if (exposes) stringResource(R.string.settings_exposes) else null
+            val exposesColor = PostureColors.bar()
+            val exposesFontSize = MaterialTheme.typography.labelSmall.fontSize
+            Text(
+                text = buildAnnotatedString {
+                    append(title)
+                    if (exposesLabel != null) {
+                        append("  ·  ")
+                        withStyle(
+                            SpanStyle(
+                                color = exposesColor,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = exposesFontSize,
+                            )
+                        ) {
+                            append(exposesLabel)
+                        }
+                    }
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+            )
             if (description != null) {
                 Text(
                     description,

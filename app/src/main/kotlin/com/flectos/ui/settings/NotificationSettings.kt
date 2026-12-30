@@ -41,7 +41,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -524,17 +527,28 @@ private fun ChoiceRow(
         }
         RadioButton(selected = selected, onClick = null, enabled = enabled)
         Column(Modifier.padding(start = 8.dp).weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                if (exposes) {
-                    Text(
-                        "  ·  " + stringResource(R.string.settings_exposes),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = PostureColors.bar(),
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            }
+            val exposesLabel = if (exposes) stringResource(R.string.settings_exposes) else null
+            val exposesColor = PostureColors.bar()
+            val exposesFontSize = MaterialTheme.typography.labelSmall.fontSize
+            Text(
+                text = buildAnnotatedString {
+                    append(title)
+                    if (exposesLabel != null) {
+                        append("  ·  ")
+                        withStyle(
+                            SpanStyle(
+                                color = exposesColor,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = exposesFontSize,
+                            )
+                        ) {
+                            append(exposesLabel)
+                        }
+                    }
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+            )
             Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

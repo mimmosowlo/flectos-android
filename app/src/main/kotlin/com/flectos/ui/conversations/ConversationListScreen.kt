@@ -45,6 +45,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
@@ -132,10 +133,11 @@ fun ConversationListScreen(
     val groups by groupViewModel.groups.collectAsState()
     val groupMemberCounts by groupViewModel.groupMemberCounts.collectAsState()
     val pendingInvites by viewModel.pendingGroupInvites.collectAsState()
+    val snackbarHostState = remember { SnackbarHostState() }
     val inviteError by viewModel.groupActionError.collectAsState()
     val groupActionError by groupViewModel.groupActionError.collectAsState()
-    GroupActionErrorToast(inviteError, viewModel::clearGroupActionError)
-    GroupActionErrorToast(groupActionError, groupViewModel::clearGroupActionError)
+    GroupActionErrorToast(inviteError, snackbarHostState, viewModel::clearGroupActionError)
+    GroupActionErrorToast(groupActionError, snackbarHostState, groupViewModel::clearGroupActionError)
     val showExternalAvatars by viewModel.showExternalAvatars.collectAsState()
     val showConversationPreview by viewModel.showConversationPreview.collectAsState()
     val pinnedIds by viewModel.pinnedConversations.collectAsState()
@@ -222,6 +224,7 @@ fun ConversationListScreen(
 
     val myPubkey = viewModel.myPubkey
     val savedMessagesTitle = stringResource(R.string.saved_messages_title)
+    val convScope = rememberCoroutineScope()
     var showNewChatDialog by remember { mutableStateOf(false) }
     // Testo con cui aprire "Nuova chat" (link nostr:, Condividi, QR).
     var newChatInitial by remember { mutableStateOf("") }
@@ -365,6 +368,7 @@ fun ConversationListScreen(
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
@@ -566,7 +570,12 @@ fun ConversationListScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     } else if (searchActive && (conversations.isNotEmpty() || groups.isNotEmpty())) {
-                        Text("🔍", fontSize = 40.sp)
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = null,
+                            modifier = Modifier.size(48.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                         Spacer(Modifier.height(16.dp))
                         Text(stringResource(R.string.conv_no_results), style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -578,7 +587,12 @@ fun ConversationListScreen(
                             textAlign = TextAlign.Center
                         )
                     } else {
-                        Text("⚡", fontSize = 48.sp)
+                        Icon(
+                            imageVector = Icons.Default.Bolt,
+                            contentDescription = null,
+                            modifier = Modifier.size(56.dp),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
                         Spacer(Modifier.height(16.dp))
                         Text(stringResource(R.string.conv_empty_title), style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -649,7 +663,7 @@ fun ConversationListScreen(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                         )
                     }
-                    items(pendingInvites, key = { "invite_${it.groupId}_${it.senderPubkey}" }) { invite ->
+                    items(pendingInvites, key = { "invite_${it.groupId}_${it.senderPubkey}" }, contentType = { "invite" }) { invite ->
                         PendingInviteItem(
                             invite = invite,
                             inviterName = DisplayNameResolver.resolve(
@@ -701,7 +715,7 @@ fun ConversationListScreen(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                         )
                     }
-                    items(messageSearchResults, key = { "msg_${it.messageId}" }) { result ->
+                    items(messageSearchResults, key = { "msg_${it.messageId}" }, contentType = { "search_msg" }) { result ->
                         val isSelfHit = result.groupId == null && myPubkey != null && result.conversationId == myPubkey
                         val contactName = groups.firstOrNull { it.groupId == result.groupId }?.name
                             ?: if (isSelfHit) savedMessagesTitle
@@ -736,7 +750,7 @@ fun ConversationListScreen(
                         }
                     }
                 }
-                items(filteredConversations, key = { it.contactPubkey }) { conv ->
+                items(filteredConversations, key = { it.contactPubkey }, contentType = { "conversation" }) { conv ->
                     val isSelf = myPubkey != null && conv.contactPubkey == myPubkey
                     val profile = profiles[conv.contactPubkey]
                     // Precedenza: nickname locale → display_name → name → npub.
@@ -839,7 +853,7 @@ fun ConversationListScreen(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                         )
                     }
-                    items(sortedGroups, key = { "group_${it.groupId}" }) { group ->
+                    items(sortedGroups, key = { "group_${it.groupId}" }, contentType = { "group" }) { group ->
                         val haptic = LocalHapticFeedback.current
                         GroupConversationItem(
                             group = group,
@@ -1229,17 +1243,19 @@ fun ConversationListScreen(
                 groupViewModel.joinViaLink(url) { res ->
                     when (res) {
                         is GroupRepository.JoinResult.RequestSent ->
-                            Toast.makeText(
-                                context,
-                                stringResources.getString(R.string.conv_request_sent, res.name),
-                                Toast.LENGTH_LONG
-                            ).show()
+                            convScope.launch {
+                                snackbarHostState.showSnackbar(
+                                    message = stringResources.getString(R.string.conv_request_sent, res.name),
+                                    duration = SnackbarDuration.Long,
+                                )
+                            }
                         is GroupRepository.JoinResult.Error ->
-                            Toast.makeText(
-                                context,
-                                stringResources.getString(res.messageRes),
-                                Toast.LENGTH_LONG
-                            ).show()
+                            convScope.launch {
+                                snackbarHostState.showSnackbar(
+                                    message = stringResources.getString(res.messageRes),
+                                    duration = SnackbarDuration.Long,
+                                )
+                            }
                     }
                 }
             }
@@ -1448,7 +1464,7 @@ private fun ShareTargetDialog(
                                 modifier = Modifier.padding(start = 8.dp, top = 10.dp, bottom = 4.dp)
                             )
                         }
-                        items(groups, key = { "share_grp_${it.groupId}" }) { group ->
+                        items(groups, key = { "share_grp_${it.groupId}" }, contentType = { "share_group" }) { group ->
                             val groupTitle = group.name.ifBlank { stringResource(R.string.conv_group_fallback) }
                             Row(
                                 modifier = Modifier
@@ -1492,7 +1508,7 @@ private fun ShareTargetDialog(
                                 modifier = Modifier.padding(start = 8.dp, top = 10.dp, bottom = 4.dp)
                             )
                         }
-                        items(conversations, key = { "share_dm_${it.contactPubkey}" }) { conv ->
+                        items(conversations, key = { "share_dm_${it.contactPubkey}" }, contentType = { "share_dm" }) { conv ->
                             val profile = profiles[conv.contactPubkey]
                             val name = DisplayNameResolver.resolve(
                                 nicknames[conv.contactPubkey],

@@ -117,7 +117,11 @@ class KeyManager @Inject constructor(
             SecurePreferences.ReadResult.Missing, is SecurePreferences.ReadResult.PermanentFailure -> Unit
         }
         val random = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
-        val hex = random.toHex()
+        val hex = try {
+            random.toHex()
+        } finally {
+            random.fill(0)
+        }
         val persisted = prefs.edit()
             .putString(KEY_DB_PASSPHRASE, hex)
             .commit()
@@ -199,9 +203,13 @@ class KeyManager @Inject constructor(
      */
     fun generateEphemeral(): KeyPair {
         val privBytes = generatePrivateKey()
-        val privHex   = privBytes.toHex()
-        val pubHex    = derivePublicKey(privBytes)
-        return KeyPair(publicKeyHex = pubHex, privateKeyHex = privHex)
+        return try {
+            val privHex = privBytes.toHex()
+            val pubHex = derivePublicKey(privBytes)
+            KeyPair(publicKeyHex = pubHex, privateKeyHex = privHex)
+        } finally {
+            privBytes.fill(0)
+        }
     }
 
     /** Persiste in modo sincrono una coppia di chiavi generata da [generateEphemeral]. */
@@ -237,7 +245,11 @@ class KeyManager @Inject constructor(
             "Chiave fuori dal range secp256k1 (deve essere in [1, n-1])"
         }
         val privBytes = privHex.hexToBytes()
-        val pubHex    = derivePublicKey(privBytes)
+        val pubHex = try {
+            derivePublicKey(privBytes)
+        } finally {
+            privBytes.fill(0)
+        }
         prefs.edit()
             .putString(KEY_PRIVATE, privHex)
             .putString(KEY_PUBLIC, pubHex)
@@ -384,8 +396,16 @@ class KeyManager @Inject constructor(
         return pubParams.q.getEncoded(true).drop(1).toByteArray().toHex()
     }
 
-    internal fun derivePublicKey(privHex: String): String =
-        derivePublicKey(privHex.hexToBytes())
+    internal fun derivePublicKey(privHex: String): String {
+        val clean = privHex.trim()
+        require(clean.matches(HEX_64_REGEX)) { "Invalid hex64 private key" }
+        val privBytes = clean.hexToBytes()
+        return try {
+            derivePublicKey(privBytes)
+        } finally {
+            privBytes.fill(0)
+        }
+    }
 
     private fun ByteArray.toHex() = joinToString("") { "%02x".format(it) }
     private fun String.hexToBytes() = chunked(2).map { it.toInt(16).toByte() }.toByteArray()

@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
-import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,6 +28,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -42,6 +43,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -51,6 +54,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +73,7 @@ import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.res.stringResource
 import com.flectos.R
@@ -80,8 +85,11 @@ fun Nip05Screen(
     viewModel: Nip05ViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsState()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.nip05_title)) },
@@ -120,7 +128,9 @@ fun Nip05Screen(
                     Spacer(Modifier.height(20.dp))
                     HowItWorksSection()
                 }
-                RegPhase.INVOICE -> InvoiceSection(ui)
+                RegPhase.INVOICE -> InvoiceSection(ui) { msg ->
+                    scope.launch { snackbarHostState.showSnackbar(msg) }
+                }
                 RegPhase.ACTIVATED -> ActivatedSection(ui, onDone = onBack, onAnother = viewModel::startOver)
             }
         }
@@ -253,7 +263,7 @@ private fun TierOption(tier: Tier, priceSat: Long, selected: Boolean, onClick: (
 }
 
 @Composable
-private fun InvoiceSection(ui: Nip05UiState) = Column(modifier = Modifier.fillMaxWidth()) {
+private fun InvoiceSection(ui: Nip05UiState, onMessage: (String) -> Unit) = Column(modifier = Modifier.fillMaxWidth()) {
     val context = LocalContext.current
     val stringResources = LocalResources.current
     val payment = ui.invoicePayment
@@ -291,11 +301,7 @@ private fun InvoiceSection(ui: Nip05UiState) = Column(modifier = Modifier.fillMa
                 runCatching {
                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("lightning:$bolt11")))
                 }.onFailure {
-                    Toast.makeText(
-                        context,
-                        stringResources.getString(R.string.nip05_no_wallet),
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    onMessage(stringResources.getString(R.string.nip05_no_wallet))
                 }
             },
             modifier = Modifier.fillMaxWidth(),
@@ -379,7 +385,10 @@ private fun HowItWorksSection() {
     Column(Modifier.fillMaxWidth()) {
         TextButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.nip05_how_it_works), modifier = Modifier.weight(1f))
-            Text(if (expanded) "▲" else "▼")
+            Icon(
+                imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                contentDescription = null,
+            )
         }
         if (expanded) {
             Column(Modifier.padding(horizontal = 4.dp)) {

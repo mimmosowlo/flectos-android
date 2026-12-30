@@ -281,7 +281,7 @@ fun CallsScreen(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     contentPadding = PaddingValues(bottom = 88.dp),
                 ) {
-                    items(filteredCalls, key = { it.callId }) { call ->
+                    items(filteredCalls, key = { it.callId }, contentType = { "call" }) { call ->
                         val peer = call.peerPubkey.lowercase()
                         val isSelf = myPubkey != null && peer == myPubkey.lowercase()
                         val profile = profiles[peer]
@@ -493,7 +493,7 @@ private fun NewCallDialog(
                     )
                 } else {
                     LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp)) {
-                        items(filtered, key = { it.pubkey }) { c ->
+                        items(filtered, key = { it.pubkey }, contentType = { "contact" }) { c ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()

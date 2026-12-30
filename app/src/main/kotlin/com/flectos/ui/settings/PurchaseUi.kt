@@ -114,7 +114,17 @@ fun InvoicePane(bolt11: String, amountSat: Long?, context: Context, onDismiss: (
     val qrBmp = qr
     if (qrBmp != null) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-            Image(bitmap = qrBmp.asImageBitmap(), contentDescription = stringResource(R.string.settings_qr_invoice), modifier = Modifier.size(220.dp))
+            androidx.compose.material3.Surface(
+                color = androidx.compose.ui.graphics.Color.White,
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Image(
+                    bitmap = qrBmp.asImageBitmap(),
+                    contentDescription = stringResource(R.string.settings_qr_invoice),
+                    modifier = Modifier.padding(8.dp).size(220.dp),
+                )
+            }
         }
         Spacer(Modifier.height(14.dp))
     }

@@ -117,9 +117,15 @@ class SettingsViewModel @Inject constructor(
     }
 
     // ── Multi-account ──────────────────────────────────────────────────────────
-    val accounts: StateFlow<List<com.flectos.data.repository.AccountsRepository.Account>> =
-        MutableStateFlow(accountsRepository.list())
-    val activePubkey: String? = accountsRepository.activePubkey()
+    private val _accounts = MutableStateFlow(accountsRepository.list())
+    val accounts: StateFlow<List<com.flectos.data.repository.AccountsRepository.Account>> = _accounts
+    private val _activePubkey = MutableStateFlow(accountsRepository.activePubkey())
+    val activePubkey: StateFlow<String?> = _activePubkey
+
+    fun refreshAccounts() {
+        _accounts.value = accountsRepository.list()
+        _activePubkey.value = accountsRepository.activePubkey()
+    }
 
     /**
      * Attiva l'account scelto (ripristina credenziali + lo marca attivo).
@@ -127,7 +133,7 @@ class SettingsViewModel @Inject constructor(
      * DB riparta sull'identità scelta. No-op se è già l'account attivo.
      */
     fun switchAccount(pubkeyHex: String, onSwitched: () -> Unit) {
-        if (pubkeyHex == activePubkey) return
+        if (pubkeyHex == _activePubkey.value) return
         // Stesso motivo del logout: la chiamata appartiene all'identità che si
         // sta lasciando, e le credenziali TURN pure.
         callManager.teardown()
@@ -166,7 +172,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     val themePreference: StateFlow<ThemePreference> = themeRepository.getTheme()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ThemePreference.SYSTEM)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), themeRepository.getCachedTheme())
 
     fun setTheme(pref: ThemePreference) {
         viewModelScope.launch { themeRepository.setTheme(pref) }
@@ -563,6 +569,13 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { relayRepository.setShowConversationPreview(enabled) }
     }
 
+    val blockScreenshots: StateFlow<Boolean> = relayRepository.blockScreenshots
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
+    fun setBlockScreenshots(enabled: Boolean) {
+        viewModelScope.launch { relayRepository.setBlockScreenshots(enabled) }
+    }
+
     // Discovery NIP-65 per profili/relay-list: default OFF per privacy (vedi RelayRepository).
     val relayDiscovery: StateFlow<Boolean> = relayRepository.relayDiscovery
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
@@ -690,7 +703,7 @@ class SettingsViewModel @Inject constructor(
                     databaseHolder.closeAndReset()
                 }
                 runCatching { context.deleteDatabase(dbNameUscente) }
-                    .onFailure { android.util.Log.e("SettingsVM", "Cancellazione DB '$dbNameUscente' fallita: ${it.message}") }
+                    .onFailure { android.util.Log.e("SettingsVM", "Outgoing DB deletion failed (${it::class.java.simpleName})") }
             }
             // Chiudi la sessione NIP-46 prima di cancellare le chiavi.
             if (keyManager.isNip46Login()) nip46Signer.disconnect()

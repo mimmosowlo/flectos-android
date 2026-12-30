@@ -618,7 +618,6 @@
     <string name="drive_share_link_hint">Chiunque abbia il link può scaricare il file. Il file resta cifrato; la chiave sta nel link.</string>
     <string name="drive_share_link_chooser">Condividi link</string>
     <string name="drive_share">Condividi…</string>
-    <string name="drive_link_copied">Link copiato</string>
     <string name="drive_send_in_chat">Invia in chat</string>
     <string name="drive_send_body">Invia “%1$s” a un contatto via messaggio cifrato (NIP-17). La chiave viaggia nel DM, non in un link pubblico.</string>
     <string name="drive_recipient_hint">npub… o nome@dominio</string>
@@ -1246,6 +1245,16 @@
     <string name="location_no_maps_app">Nessuna app mappe trovata: coordinate copiate</string>
     <string name="auth_help_passkey_title">Accedi con Passkey</string>
     <string name="auth_help_passkey_body">Usa una passkey salvata nel tuo gestore di password per sbloccare il backup cifrato NIP-78 con un tocco su più dispositivi.</string>
+    <!-- ── Tier 3 UX e residui di sicurezza ────────────────────────────── -->
+    <string name="chat_unstripped_metadata_title">Impossibile rimuovere i metadati</string>
+    <string name="chat_unstripped_metadata_body">Non è stato possibile rimuovere i metadati EXIF o GPS da %1$s. Inviare comunque il file originale?</string>
+    <string name="chat_unstripped_metadata_send_anyway">Invia comunque</string>
+    <string name="chat_external_link_title">Aprire link esterno?</string>
+    <string name="chat_external_link_body">Questo link arriva da qualcuno non in rubrica e aprirà %1$s nel browser.</string>
+    <string name="chat_external_link_open">Apri link</string>
+    <string name="settings_privacy_block_screenshots">Blocca screenshot</string>
+    <string name="settings_privacy_block_screenshots_on">Screenshot e anteprima nelle app recenti sono bloccati.</string>
+    <string name="settings_privacy_block_screenshots_off">Screenshot e registrazione schermo sono consentiti.</string>
 </resources>
 
 

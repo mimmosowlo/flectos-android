@@ -119,6 +119,7 @@ class RelayRepository @Inject constructor(
         private const val BLOSSOM_SERVER_KEY = "blossom_server"
         private const val SHOW_EXTERNAL_AVATARS_KEY = "show_external_avatars"
         private const val SHOW_CONVERSATION_PREVIEW_KEY = "show_conversation_preview"
+        private const val BLOCK_SCREENSHOTS_KEY = "block_screenshots"
         private const val RELAY_DISCOVERY_KEY = "relay_discovery"
         private const val AUTO_BACKUP_ON_KEY = "auto_backup_on"
         private const val SYNC_BLOCKS_KEY = "sync_blocks"
@@ -363,6 +364,14 @@ class RelayRepository @Inject constructor(
 
     suspend fun setShowConversationPreview(enabled: Boolean) {
         edit { prefs -> prefs.booleans[SHOW_CONVERSATION_PREVIEW_KEY] = enabled }
+    }
+
+    val blockScreenshots: Flow<Boolean> = dataFlow.map { prefs ->
+        prefs.booleans[BLOCK_SCREENSHOTS_KEY] ?: true
+    }
+
+    suspend fun setBlockScreenshots(enabled: Boolean) {
+        edit { prefs -> prefs.booleans[BLOCK_SCREENSHOTS_KEY] = enabled }
     }
 
     val relayDiscovery: Flow<Boolean> = dataFlow.map { prefs ->
