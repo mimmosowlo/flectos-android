@@ -168,12 +168,6 @@ class StringheHardcodedTest {
         "com/flectos/CrashLog.kt" to setOf(
             ": [messaggio omesso]",
         ),
-        // Dettagli di `AmberSignerRequest` completati come eccezione e mostrati, quando lo sono, come coda tecnica dentro `auth_error_*`.
-        "com/flectos/MainActivity.kt" to setOf(
-            "Amber non ha restituito un risultato per",
-            "Un'altra operazione Amber è già in corso",
-            "Nessuna pubkey utente",
-        ),
         // Errori di backup e ripristino: li mostra `SettingsViewModel` come DETTAGLIO dentro `settings_backup_*`, mai da soli.
         "com/flectos/data/backup/BackupRepository.kt" to setOf(
             "nickname",

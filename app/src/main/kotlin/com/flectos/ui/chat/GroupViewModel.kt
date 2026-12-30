@@ -47,6 +47,7 @@ class GroupViewModel @Inject constructor(
     private val ephemeralTimerRepository: com.flectos.data.repository.EphemeralTimerRepository,
     private val outbox: com.flectos.data.repository.OutboxRepository,
     private val messageRepository: com.flectos.data.repository.MessageRepository,
+    private val identityChangeRepository: com.flectos.data.repository.IdentityChangeRepository,
 ) : ViewModel() {
 
     /** Stato di invio dei propri messaggi di gruppo ancora in coda (vedi ChatViewModel). */
@@ -285,6 +286,16 @@ class GroupViewModel @Inject constructor(
     fun toggleVerified(peerPubkey: String) {
         val pk = keyManager.getPublicKeyHex() ?: return
         viewModelScope.launch { relayRepository.toggleVerifiedContact(pk, peerPubkey) }
+    }
+
+    fun observePendingIdentityChange(peerPubkey: String): Flow<com.flectos.domain.profile.PendingIdentityChange?> =
+        keyManager.getPublicKeyHex()?.let { pk ->
+            identityChangeRepository.observePending(pk, peerPubkey)
+        } ?: flowOf(null)
+
+    fun acknowledgeIdentityChange(peerPubkey: String) {
+        val pk = keyManager.getPublicKeyHex() ?: return
+        identityChangeRepository.acknowledge(pk, peerPubkey)
     }
 
     fun toggleBlock(pubkey: String) {

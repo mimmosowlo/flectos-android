@@ -48,6 +48,7 @@ if [ ! -f "$REPO_DIR/entry.jar" ] || [ ! -f "$REPO_DIR/index-v2.json" ]; then
 fi
 
 command -v keytool >/dev/null 2>&1 || { echo "Errore: keytool non trovato." >&2; exit 1; }
+command -v jarsigner >/dev/null 2>&1 || { echo "Errore: jarsigner non trovato." >&2; exit 1; }
 command -v python3 >/dev/null 2>&1 || { echo "Errore: python3 non trovato." >&2; exit 1; }
 if [ "$DRY_RUN" -eq 0 ]; then
   command -v aws >/dev/null 2>&1 || { echo "Errore: aws CLI non trovata." >&2; exit 1; }
@@ -58,18 +59,23 @@ if [ "$DRY_RUN" -eq 0 ]; then
     fi
   done
   ENDPOINT="${R2_ENDPOINT:-https://${R2_ACCOUNT_ID}.eu.r2.cloudflarestorage.com}"
+  case "$ENDPOINT" in
+    https://*) ;;
+    *) echo "Errore: R2_ENDPOINT deve iniziare con https://" >&2; exit 1 ;;
+  esac
   export AWS_DEFAULT_REGION="auto"
   export AWS_REQUEST_CHECKSUM_CALCULATION="when_required"
   export AWS_RESPONSE_CHECKSUM_VALIDATION="when_required"
 fi
 
+jarsigner -verify "$REPO_DIR/entry.jar" >/dev/null || { echo "Errore: verifica firma jarsigner su entry.jar fallita." >&2; exit 1; }
 CERT_INFO="$(keytool -printcert -jarfile "$REPO_DIR/entry.jar")"
 TMP_META="$(mktemp)"
 TMP_PLAN="$(mktemp)"
 trap 'rm -f "$TMP_META" "$TMP_PLAN"' EXIT
 
 FINGERPRINT="$(CERT_INFO="$CERT_INFO" python3 - "$REPO_DIR" "$TMP_META" "$TMP_PLAN" <<'PY'
-import datetime, json, os, pathlib, re, sys
+import datetime, hashlib, json, os, pathlib, re, sys, zipfile
 
 repo_dir = pathlib.Path(sys.argv[1])
 meta_out = pathlib.Path(sys.argv[2])
@@ -146,7 +152,23 @@ def cache_control(rel: str) -> str:
         return "public, max-age=31536000, immutable"
     return "public, max-age=86400"
 
-index_data = json.loads((repo_dir / "index-v2.json").read_text(encoding="utf-8"))
+index_bytes = (repo_dir / "index-v2.json").read_bytes()
+actual_index_sha = hashlib.sha256(index_bytes).hexdigest().lower()
+with zipfile.ZipFile(repo_dir / "entry.jar", "r") as zf:
+    entry_data = json.loads(zf.read("entry.json").decode("utf-8"))
+expected_index_sha = (entry_data.get("index") or {}).get("sha256", "").lower()
+if not expected_index_sha or expected_index_sha != actual_index_sha:
+    sys.stderr.write("Errore: sha256 di index-v2.json non corrisponde a entry.jar/entry.json.\n")
+    sys.exit(1)
+
+asc_path = repo_dir / "index-v2.json.asc"
+if asc_path.exists():
+    asc_text = asc_path.read_text(encoding="utf-8", errors="replace")
+    if "-----BEGIN PGP SIGNATURE-----" not in asc_text:
+        sys.stderr.write("Errore: index-v2.json.asc non contiene una firma PGP valida.\n")
+        sys.exit(1)
+
+index_data = json.loads(index_bytes.decode("utf-8"))
 latest_name = None
 latest_code = None
 pkg = index_data.get("packages", {}).get("com.flectos.app", {})

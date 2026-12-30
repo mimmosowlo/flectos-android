@@ -19,6 +19,7 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Semaphore
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -29,6 +30,11 @@ class Nip46TransientException(message: String, cause: Throwable? = null) : java.
 private const val REQUEST_TIMEOUT_MS = 30_000L
 private const val CONNECT_TIMEOUT_MS = 120_000L
 private const val NOSTRCONNECT_RELAY = "wss://relay.nsec.app"
+private const val MAX_NIP46_INFLIGHT_MESSAGES = 32
+
+internal const val MAX_NIP46_FRAME_CHARS = 256 * 1024
+
+internal fun nip46FrameAllowed(length: Int): Boolean = length in 1..MAX_NIP46_FRAME_CHARS
 
 // Permessi dichiarati al connect: il signer li approva UNA volta sola.
 // L'elenco vive in [SignerPermissions], condiviso col percorso Amber (NIP-55):
@@ -56,6 +62,7 @@ class Nip46SignerManager @Inject constructor(
     @javax.inject.Named("websocket") private val okHttpClient: OkHttpClient
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val inflightMessages = Semaphore(MAX_NIP46_INFLIGHT_MESSAGES)
     private val gson = GsonBuilder().disableHtmlEscaping().create()
     private val random = SecureRandom()
     private val connectMutex = Mutex()
@@ -240,7 +247,16 @@ class Nip46SignerManager @Inject constructor(
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
-                scope.launch { handleMessage(text) }
+                if (!nip46FrameAllowed(text.length)) {
+                    Log.w(TAG, "NIP-46: oversized frame ignored (${text.length} chars)")
+                    return
+                }
+                if (!inflightMessages.tryAcquire()) {
+                    Log.w(TAG, "NIP-46: frame dropped due to backpressure")
+                    return
+                }
+                val job = scope.launch { handleMessage(text) }
+                job.invokeOnCompletion { inflightMessages.release() }
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {

@@ -45,8 +45,10 @@ jobs:
         run: |
           set -euo pipefail
 
-          PR_JSON=$(gh api "repos/${REPO}/commits/${HEAD_SHA}/pulls" \
-            --jq '[.[] | select(.state == "open" and .draft == false and .user.login == "dependabot[bot]" and .base.ref == "main" and (.head.ref | startswith("dependabot/")) and .head.sha == "'"${HEAD_SHA}"'" and .head.repo.full_name == "'"${REPO}"'")] | .[0] // empty')
+          PR_JSON=$(gh api "repos/${REPO}/commits/${HEAD_SHA}/pulls" | jq \
+            --arg sha "${HEAD_SHA}" \
+            --arg repo "${REPO}" \
+            '[.[] | select(.state == "open" and .draft == false and .user.login == "dependabot[bot]" and .base.ref == "main" and (.head.ref | startswith("dependabot/")) and .head.sha == $sha and .head.repo.full_name == $repo)] | .[0] // empty')
 
           if [ -z "${PR_JSON}" ]; then
             echo "Nessuna PR Dependabot aperta e idonea per ${HEAD_SHA} (forse già mergiata)."

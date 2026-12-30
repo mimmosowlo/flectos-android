@@ -187,4 +187,13 @@ class UpdateManifestParserTest {
             ),
         )
     }
+
+    @Test
+    fun `shouldThrottleAutoCheck handles elapsed intervals, zero baseline, and backwards clock skew`() {
+        val interval = 12L * 60L * 60L * 1000L
+        assertFalse(UpdateManifestParser.shouldThrottleAutoCheck(nowMs = 10_000L, lastCheckMs = 0L, intervalMs = interval))
+        assertTrue(UpdateManifestParser.shouldThrottleAutoCheck(nowMs = 10_000L + interval - 1L, lastCheckMs = 10_000L, intervalMs = interval))
+        assertFalse(UpdateManifestParser.shouldThrottleAutoCheck(nowMs = 10_000L + interval, lastCheckMs = 10_000L, intervalMs = interval))
+        assertFalse(UpdateManifestParser.shouldThrottleAutoCheck(nowMs = 5_000L, lastCheckMs = 10_000L, intervalMs = interval))
+    }
 }

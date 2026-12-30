@@ -76,4 +76,18 @@ class RelayLogStoreTest {
             tmp.delete()
         }
     }
+
+    @Test
+    fun `redactRelayLog strips query strings and fragments from relay URLs`() {
+        val (url, msg) = redactRelayLog(
+            "wss://relay.example/ws?token=supersecret&a=1#frag",
+            "connect failed wss://inbox.example/path?auth=xyz123#section done",
+        )
+        assertEquals("wss://relay.example/ws", url)
+        assertFalse(url.contains("supersecret"))
+        assertFalse(url.contains("frag"))
+        assertEquals("connect failed wss://inbox.example/path done", msg)
+        assertFalse(msg.contains("xyz123"))
+        assertFalse(msg.contains("section"))
+    }
 }

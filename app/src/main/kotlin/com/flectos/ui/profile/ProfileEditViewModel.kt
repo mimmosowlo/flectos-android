@@ -9,6 +9,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -28,6 +29,8 @@ class ProfileEditViewModel @Inject constructor(
     private val nip96: Nip96Uploader,
     private val relayRepository: RelayRepository,
 ) : ViewModel() {
+
+    private val _initialFields = MutableStateFlow<Map<String, String>>(emptyMap())
 
     private val _fields = MutableStateFlow<Map<String, String>>(emptyMap())
     val fields: StateFlow<Map<String, String>> = _fields
@@ -49,6 +52,10 @@ class ProfileEditViewModel @Inject constructor(
     private val _saved = MutableStateFlow(false)
     val saved: StateFlow<Boolean> = _saved
 
+    val hasUnsavedChanges: StateFlow<Boolean> = combine(_fields, _initialFields, _loading, _saved) { cur, initial, isLoading, isSaved ->
+        !isLoading && !isSaved && cur != initial
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
     // Rispetta il gate privacy "Mostra avatar esterni": se spento, non scarica
     // foto/banner remoti dal server che li ospita; mostra solo le immagini appena
     // scelte dal telefono (in memoria locale).
@@ -63,7 +70,9 @@ class ProfileEditViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            _fields.value = profileRepository.getSelfProfileMeta()
+            val loaded = profileRepository.getSelfProfileMeta()
+            _initialFields.value = loaded
+            _fields.value = loaded
             _loading.value = false
         }
     }

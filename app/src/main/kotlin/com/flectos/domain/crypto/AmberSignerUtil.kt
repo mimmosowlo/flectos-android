@@ -183,13 +183,21 @@ object AmberSignerUtil {
     }
 
     /**
+     * Encodes `#` as `%23` so hashtags in event content/tags cannot truncate
+     * opaque `nostrsigner:` URIs as fragments, while keeping the rest of the
+     * JSON raw as required by NIP-55.
+     */
+    internal fun encodeSignEventUriPayload(eventJson: String): String =
+        eventJson.replace("#", "%23")
+
+    /**
      * Intent per sign_event (foreground fallback).
      * NIP-55 (Android) richiede l'evento JSON RAW nell'URI, NON URL-encoded.
-     * Amber 3.x auto-rileva e decodifica `%XX` patterns, ma altri firmatari
-     * NIP-55 non lo fanno; raw è la forma canonica della spec.
+     * Codifichiamo solo `#` in `%23` per evitare troncatura come frammento URI;
+     * Amber 3.x decodifica `%23` correttamente.
      */
     fun buildSignEventIntent(eventJson: String, pubkey: String, signerPackage: String): Intent =
-        Intent(Intent.ACTION_VIEW, Uri.parse("nostrsigner:$eventJson")).apply {
+        Intent(Intent.ACTION_VIEW, Uri.parse("nostrsigner:${encodeSignEventUriPayload(eventJson)}")).apply {
             `package` = signerPackage
             putExtra("type", "sign_event")
             putExtra("current_user", pubkey)

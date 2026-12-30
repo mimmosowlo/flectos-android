@@ -1,6 +1,7 @@
 package com.flectos.ui.profile
 
 import android.provider.OpenableColumns
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -40,9 +41,36 @@ fun ProfileEditScreen(onBack: () -> Unit, viewModel: ProfileEditViewModel = hilt
     val uploading by viewModel.uploading.collectAsState()
     val error by viewModel.error.collectAsState()
     val saved by viewModel.saved.collectAsState()
+    val hasUnsavedChanges by viewModel.hasUnsavedChanges.collectAsState()
     val showExternalAvatars by viewModel.showExternalAvatars.collectAsState()
     val localPicture by viewModel.localPicture.collectAsState()
     val localBanner by viewModel.localBanner.collectAsState()
+    var showDiscardDialog by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = hasUnsavedChanges && !saving) {
+        showDiscardDialog = true
+    }
+
+    if (showDiscardDialog) {
+        AlertDialog(
+            onDismissRequest = { showDiscardDialog = false },
+            title = { Text(stringResource(R.string.profile_discard_title)) },
+            text = { Text(stringResource(R.string.profile_discard_message)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDiscardDialog = false
+                    onBack()
+                }) {
+                    Text(stringResource(R.string.profile_discard_confirm), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDiscardDialog = false }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
+        )
+    }
 
     // Al salvataggio riuscito torna indietro.
     LaunchedEffect(saved) { if (saved) onBack() }
@@ -60,7 +88,9 @@ fun ProfileEditScreen(onBack: () -> Unit, viewModel: ProfileEditViewModel = hilt
             TopAppBar(
                 title = { Text(stringResource(R.string.profile_edit_title)) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(
+                    IconButton(onClick = {
+                        if (hasUnsavedChanges && !saving) showDiscardDialog = true else onBack()
+                    }) { Icon(
                         Icons.AutoMirrored.Filled.ArrowBack,
                         stringResource(R.string.common_back)
                     ) }

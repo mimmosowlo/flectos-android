@@ -14,6 +14,7 @@ import com.flectos.data.local.EphemeralTimerDao
 import com.flectos.data.local.GroupDao
 import com.flectos.data.local.HiddenMessageDao
 import com.flectos.data.local.MessageDao
+import com.flectos.data.local.PinnedMessageDao
 import com.flectos.data.local.ProfileDao
 import com.flectos.data.local.RelayRepository
 import com.flectos.data.local.SavedContactDao
@@ -27,6 +28,7 @@ import com.flectos.data.local.entities.GroupKeyEntity
 import com.flectos.data.local.entities.GroupMemberEntity
 import com.flectos.data.local.entities.HiddenMessageEntity
 import com.flectos.data.local.entities.MessageEntity
+import com.flectos.data.local.entities.PinnedMessageEntity
 import com.flectos.data.local.entities.ProfileEntity
 import com.flectos.data.local.entities.SavedContactEntity
 import com.flectos.data.remote.BlossomUploader
@@ -79,7 +81,7 @@ private const val TAG = "Backup"
  * `BlossomUploader` (100 MB): è l'ordine di grandezza del blob più grande che
  * l'app tratta, quindi non taglia un backup legittimo e ferma uno stream infinito.
  */
-private const val MAX_BACKUP_BYTES = 100L * 1024 * 1024
+private const val MAX_BACKUP_BYTES = BackupSnapshot.MAX_BYTES
 
 @Singleton
 class BackupRepository @Inject constructor(
@@ -94,6 +96,7 @@ class BackupRepository @Inject constructor(
     private val savedContactDao: SavedContactDao,
     private val hiddenMessageDao: HiddenMessageDao,
     private val callHistoryDao: CallHistoryDao,
+    private val pinnedMessageDao: PinnedMessageDao,
     private val keyManager: KeyManager,
     private val databaseHolder: DatabaseHolder,
     private val driveRepository: DriveRepository,
@@ -140,6 +143,7 @@ class BackupRepository @Inject constructor(
         tables.add("saved_contacts", gson.toJsonTree(savedContactDao.getAllForBackup()))
         tables.add("hidden_messages", gson.toJsonTree(hiddenMessageDao.getAll()))
         tables.add("calls", gson.toJsonTree(callHistoryDao.getAll()))
+        tables.add("pinned_messages", gson.toJsonTree(pinnedMessageDao.getAll()))
 
         val root = JsonObject()
         root.addProperty("format", BackupSnapshot.CANONICAL_FORMAT)
@@ -268,7 +272,7 @@ class BackupRepository @Inject constructor(
                 }
                 Log.i(TAG, "Restore canonico v2 (merge) OK, chiave canonica=$wonCanonical")
             }
-            root.has("snapshot") -> restoreLegacyAndroid(root)
+            root.has("snapshot") -> restoreLegacyAndroid(root, pub)
             root.has("v") && root.has("tables") ->
                 throw Exception("Backup v1 created by the web app: update the web app, create a new backup, then retry")
             else -> throw Exception("Unrecognised backup format")
@@ -300,6 +304,7 @@ class BackupRepository @Inject constructor(
         "saved_contacts" to listOf("pubkey"),
         "hidden_messages" to listOf("messageId", "ownerPubkey"),
         "calls" to listOf("callId", "conversationId", "peerPubkey", "direction", "outcome", "media", "startedAt", "durationSec"),
+        "pinned_messages" to listOf("conversationId", "targetId", "pinned", "updatedAt", "pinnedBy"),
     )
 
     /**
@@ -322,6 +327,7 @@ class BackupRepository @Inject constructor(
         val saved = rowsAsEntities(tables, "saved_contacts", SavedContactEntity::class.java)
         val hidden = rowsAsEntities(tables, "hidden_messages", HiddenMessageEntity::class.java)
         val calls = rowsAsEntities(tables, "calls", CallRecordEntity::class.java)
+        val pinned = rowsAsEntities(tables, "pinned_messages", PinnedMessageEntity::class.java)
 
         databaseHolder.get().withTransaction {
             messages?.let { messageDao.insertAllBackup(it) }
@@ -346,8 +352,22 @@ class BackupRepository @Inject constructor(
                 }
                 if (merged.isNotEmpty()) callHistoryDao.upsertAll(merged)
             }
+            pinned?.let { incomingPins ->
+                val toUpsert = mutableListOf<PinnedMessageEntity>()
+                for (remote in incomingPins) {
+                    val cleanTarget = remote.targetId.trim()
+                    if (remote.conversationId.isBlank() || cleanTarget.isEmpty() ||
+                        cleanTarget.length > com.flectos.data.repository.PinnedMessageRepository.MAX_TARGET_ID_LEN
+                    ) continue
+                    val existing = pinnedMessageDao.get(remote.conversationId, cleanTarget)
+                    if (com.flectos.data.repository.PinnedMessageRepository.shouldApply(existing, remote.pinned, remote.updatedAt)) {
+                        toUpsert.add(remote.copy(targetId = cleanTarget))
+                    }
+                }
+                if (toUpsert.isNotEmpty()) pinnedMessageDao.upsertAll(toUpsert)
+            }
         }
-        val rows = listOfNotNull(messages, contacts, profiles, groups, members, keys, blocked, deleted, timers, saved, hidden, calls).sumOf { it.size }
+        val rows = listOfNotNull(messages, contacts, profiles, groups, members, keys, blocked, deleted, timers, saved, hidden, calls, pinned).sumOf { it.size }
         Log.i(TAG, "Merge canonico: $rows righe")
     }
 
@@ -407,7 +427,7 @@ class BackupRepository @Inject constructor(
      * da R8 (mancava la keep rule): il rescue riconosce le tabelle anche sotto
      * nomi obfuscati. Le righe v1 sono STRINGHE JSON di entity Room.
      */
-    private suspend fun restoreLegacyAndroid(root: JsonObject) {
+    private suspend fun restoreLegacyAndroid(root: JsonObject, expectedPubkey: String) {
         val fv = runCatching { root.get("formatVersion")?.takeIf { !it.isJsonNull }?.asInt }
             .getOrNull() ?: BackupSnapshot.LEGACY_FORMAT_VERSION
         if (fv > BackupSnapshot.LEGACY_FORMAT_VERSION) {
@@ -415,6 +435,10 @@ class BackupRepository @Inject constructor(
         }
         val snapshot = root.get("snapshot")?.takeIf { it.isJsonObject }?.asJsonObject
             ?: throw Exception("Envelope without 'snapshot'")
+        val snapshotPubkey = extractLegacySnapshotPubkey(snapshot)
+        if (snapshotPubkey == null || snapshotPubkey != expectedPubkey.lowercase()) {
+            throw Exception("The backup belongs to another identity: restore refused")
+        }
         val tables = legacyTablesFrom(snapshot)
             ?: throw Exception("Snapshot without 'tables'")
 
@@ -532,7 +556,25 @@ class BackupRepository @Inject constructor(
 
     companion object {
         // Versione schema Room corrente. Da tenere in sync con AppDatabase.
-        const val DB_VERSION = 20
+        const val DB_VERSION = 26
         private val HEX64 = Regex("^[0-9a-fA-F]{64}$")
+
+        /** Extracts lowercase hex64 pubkey from a legacy v1 snapshot, supporting R8-obfuscated field names. */
+        internal fun extractLegacySnapshotPubkey(snapshot: JsonObject): String? {
+            val plain = snapshot.get("pubkey")
+                ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
+                ?.asString
+                ?.trim()
+                ?.lowercase()
+            if (plain != null && HEX64.matches(plain)) return plain
+            val hexCandidates = snapshot.entrySet().mapNotNull { (_, value) ->
+                value.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
+                    ?.asString
+                    ?.trim()
+                    ?.takeIf { HEX64.matches(it) }
+                    ?.lowercase()
+            }
+            return hexCandidates.singleOrNull()
+        }
     }
 }

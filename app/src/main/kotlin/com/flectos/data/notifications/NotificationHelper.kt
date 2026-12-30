@@ -24,7 +24,6 @@ import com.flectos.data.push.PushSettings
 import com.flectos.domain.crypto.KeyManager
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
-import kotlin.math.absoluteValue
 
 @Singleton
 class NotificationHelper internal constructor(
@@ -77,6 +76,8 @@ class NotificationHelper internal constructor(
 
         fun isValidPubkey(id: String): Boolean = PUBKEY_REGEX.matches(id)
         fun isValidGroupId(id: String): Boolean = GROUP_ID_REGEX.matches(id)
+        internal fun notificationIdFor(conversationId: String): Int =
+            conversationId.hashCode() and 0x7fffffff
     }
 
     private data class CachedNotifMessage(
@@ -217,7 +218,7 @@ class NotificationHelper internal constructor(
         )
 
         // Tag = conversationId → una notifica per conversazione (le nuove sostituiscono).
-        manager.notify(conversationId, conversationId.hashCode().absoluteValue, notification)
+        manager.notify(conversationId, notificationIdFor(conversationId), notification)
         _messageNotificationCount.incrementAndGet()
         updateMessageSummary()
     }
@@ -376,7 +377,7 @@ class NotificationHelper internal constructor(
     /** Cancella la notifica di una specifica conversazione e aggiorna il riepilogo. */
     fun cancelMessageNotification(conversationId: String) {
         conversationHistory.remove(conversationId)
-        manager.cancel(conversationId, conversationId.hashCode().absoluteValue)
+        manager.cancel(conversationId, notificationIdFor(conversationId))
         updateMessageSummary()
     }
 

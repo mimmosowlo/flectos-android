@@ -18,11 +18,13 @@ import kotlinx.coroutines.flow.update
 import okhttp3.*
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedDeque
+import java.util.concurrent.Semaphore
 import javax.inject.Inject
 import javax.inject.Singleton
 
 private const val TAG = "NostrWS"
 private const val NORMAL_CLOSURE = 1000
+private const val MAX_INFLIGHT_MESSAGES = 128
 private const val MAX_RETRY_DELAY_MS = 32_000L
 private const val INITIAL_RETRY_MS = 1_000L
 // Timeout del fetch NIP-65 per il kind:0: breve di proposito. Il path primario
@@ -291,6 +293,7 @@ class NostrRelayConnection(
     private val authWaitBeforeSubsMs: Long = AUTH_WAIT_BEFORE_SUBS_MS,
 ) {
     private var ws: WebSocket? = null
+    private val inflightMessages = Semaphore(MAX_INFLIGHT_MESSAGES)
     /** Fallimenti consecutivi dall'ultima connessione riuscita. Guida il backoff. */
     @Volatile private var consecutiveFailures = 0
     /**
@@ -520,7 +523,16 @@ class NostrRelayConnection(
             }
             override fun onMessage(webSocket: WebSocket, text: String) {
                 if (stale()) return
-                scope.launch { handleMessage(text) }
+                if (!frameAmmesso(text.length)) {
+                    onLog("frame ignored: ${text.length} chars (limit $MAX_FRAME_CHARS)")
+                    return
+                }
+                if (!inflightMessages.tryAcquire()) {
+                    onLog("frame dropped: backpressure ($MAX_INFLIGHT_MESSAGES in-flight)")
+                    return
+                }
+                val job = scope.launch { handleMessage(text) }
+                job.invokeOnCompletion { inflightMessages.release() }
             }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 synchronized(this@NostrRelayConnection) {

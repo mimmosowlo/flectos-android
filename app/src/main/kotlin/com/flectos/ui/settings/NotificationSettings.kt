@@ -112,7 +112,18 @@ class NotificationSettingsViewModel @Inject constructor(
         }
     }
 
-    fun hasDistributor(): Boolean = controller.distributors().isNotEmpty()
+    private val _hasDistributor = MutableStateFlow(false)
+    val hasDistributor: StateFlow<Boolean> = _hasDistributor.asStateFlow()
+
+    init {
+        refreshDistributors()
+    }
+
+    fun refreshDistributors() {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            _hasDistributor.value = runCatching { controller.distributors().isNotEmpty() }.getOrDefault(false)
+        }
+    }
 
     fun setMode(mode: PushMode, activity: Activity?) {
         if (_busy.value || mode == settings.mode.value) return
@@ -155,13 +166,14 @@ fun NotificationSettingsCard(viewModel: NotificationSettingsViewModel = hiltView
     val context = LocalContext.current
     val activity = context.findActivity()
     val lifecycleOwner = LocalLifecycleOwner.current
-    val hasDistributor = viewModel.hasDistributor()
+    val hasDistributor by viewModel.hasDistributor.collectAsState()
     var showManualDirectBatteryDialog by rememberSaveable { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 viewModel.refreshBatteryOptimization()
+                viewModel.refreshDistributors()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)

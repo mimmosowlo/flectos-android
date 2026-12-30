@@ -1,6 +1,7 @@
 package com.flectos.ui.chat
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -40,6 +41,11 @@ fun NewGroupScreen(
     val createError by groupViewModel.createError.collectAsState()
     val createdGroupId by groupViewModel.createdGroupId.collectAsState()
     val showExternalAvatars by groupViewModel.showExternalAvatars.collectAsState()
+    val candidateContacts by groupViewModel.candidateContactsForGroup.collectAsState()
+    val contactNames = remember(candidateContacts) { candidateContacts.toMap() }
+    val availableContacts = remember(candidateContacts, memberPubkeys) {
+        candidateContacts.filter { (pk, _) -> pk !in memberPubkeys }
+    }
 
     LaunchedEffect(createdGroupId) {
         createdGroupId?.let { id ->
@@ -75,207 +81,260 @@ fun NewGroupScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .imePadding()
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Spacer(Modifier.height(8.dp))
-
-            // Foto del gruppo (opzionale)
-            GroupPicturePicker(
-                picture = picture,
-                name = name,
-                uploading = uploadingPicture,
-                showExternalAvatars = showExternalAvatars,
-                onPick = { bytes, mime, fileName ->
-                    groupViewModel.uploadGroupPicture(bytes, mime, fileName) { url -> if (url != null) picture = url }
-                },
-                onRemove = { picture = null },
-                modifier = Modifier.align(Alignment.CenterHorizontally)
-            )
-
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text(stringResource(R.string.group_name_label)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            // Tipo: piccolo / grande
-            Text(
-                stringResource(R.string.group_type),
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                FilterChip(
-                    selected = !isLarge,
-                    onClick = { isLarge = false },
-                    label = { Text(stringResource(R.string.group_kind_small_hint)) },
-                    modifier = Modifier.weight(1f)
-                )
-                FilterChip(
-                    selected = isLarge,
-                    onClick = { isLarge = true },
-                    label = { Text(stringResource(R.string.group_kind_large_hint)) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
+                item(key = "picture") {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        GroupPicturePicker(
+                            picture = picture,
+                            name = name,
+                            uploading = uploadingPicture,
+                            showExternalAvatars = showExternalAvatars,
+                            onPick = { bytes, mime, fileName ->
+                                groupViewModel.uploadGroupPicture(bytes, mime, fileName) { url -> if (url != null) picture = url }
+                            },
+                            onRemove = { picture = null }
+                        )
+                    }
+                }
 
-            // Accesso: chiuso / aperto
-            Text(
-                stringResource(R.string.group_access),
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                FilterChip(
-                    selected = !isOpen,
-                    onClick = { isOpen = false },
-                    label = { Text(stringResource(R.string.group_closed)) },
-                    modifier = Modifier.weight(1f)
-                )
-                FilterChip(
-                    selected = isOpen,
-                    onClick = { isOpen = true },
-                    label = { Text(stringResource(R.string.group_open)) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
+                item(key = "name") {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text(stringResource(R.string.group_name_label)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
 
-            // Campo aggiunta membri
-            Text(
-                stringResource(R.string.group_members_header, memberPubkeys.size),
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = memberInput,
-                    onValueChange = { memberInput = it; memberError = null },
-                    label = { Text(stringResource(R.string.contacts_add_hint)) },
-                    isError = memberError != null,
-                    supportingText = memberError?.let { id -> { Text(stringResource(id)) } },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(
-                    enabled = !resolving,
-                    onClick = {
-                        val trimmed = memberInput.trim()
-                        if (trimmed.isNotEmpty() && !resolving) {
-                            resolving = true
-                            memberError = null
-                            groupViewModel.resolveMember(trimmed) { hex ->
-                                resolving = false
-                                when {
-                                    hex == null -> memberError = R.string.conv_input_invalid
-                                    hex in memberPubkeys -> memberError = R.string.group_member_already_added
-                                    else -> {
-                                        memberPubkeys = memberPubkeys + hex
-                                        memberInput = ""
+                item(key = "type") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            stringResource(R.string.group_type),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            FilterChip(
+                                selected = !isLarge,
+                                onClick = { isLarge = false },
+                                label = { Text(stringResource(R.string.group_kind_small_hint)) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            FilterChip(
+                                selected = isLarge,
+                                onClick = { isLarge = true },
+                                label = { Text(stringResource(R.string.group_kind_large_hint)) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+
+                item(key = "access") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            stringResource(R.string.group_access),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            FilterChip(
+                                selected = !isOpen,
+                                onClick = { isOpen = false },
+                                label = { Text(stringResource(R.string.group_closed)) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            FilterChip(
+                                selected = isOpen,
+                                onClick = { isOpen = true },
+                                label = { Text(stringResource(R.string.group_open)) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+
+                item(key = "member_input") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            stringResource(R.string.group_members_header, memberPubkeys.size),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = memberInput,
+                                onValueChange = { memberInput = it; memberError = null },
+                                label = { Text(stringResource(R.string.contacts_add_hint)) },
+                                isError = memberError != null,
+                                supportingText = memberError?.let { id -> { Text(stringResource(id)) } },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                enabled = !resolving,
+                                onClick = {
+                                    val trimmed = memberInput.trim()
+                                    if (trimmed.isNotEmpty() && !resolving) {
+                                        resolving = true
+                                        memberError = null
+                                        groupViewModel.resolveMember(trimmed) { hex ->
+                                            resolving = false
+                                            when {
+                                                hex == null -> memberError = R.string.conv_input_invalid
+                                                hex in memberPubkeys -> memberError = R.string.group_member_already_added
+                                                else -> {
+                                                    memberPubkeys = memberPubkeys + hex
+                                                    memberInput = ""
+                                                }
+                                            }
+                                        }
                                     }
                                 }
+                            ) {
+                                Icon(
+                                    Icons.Default.Add,
+                                    contentDescription = stringResource(R.string.group_add_member),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
                             }
                         }
                     }
-                ) {
-                    Icon(
-                        Icons.Default.Add,
-                        contentDescription = stringResource(R.string.group_add_member),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
                 }
-            }
 
-            // Lista membri aggiunti
-            if (memberPubkeys.isNotEmpty()) {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    items(memberPubkeys) { pubkey ->
+                items(memberPubkeys, key = { "member_$it" }) { pubkey ->
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                contactNames[pubkey] ?: com.flectos.domain.crypto.NpubUtils.npubShort(pubkey),
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            IconButton(
+                                onClick = { memberPubkeys = memberPubkeys - pubkey },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = stringResource(R.string.common_remove),
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (availableContacts.isNotEmpty()) {
+                    item(key = "pick_header") {
+                        Text(
+                            stringResource(R.string.group_pick_from_contacts),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                    items(availableContacts, key = { "pick_${it.first}" }) { (pk, displayName) ->
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier.fillMaxWidth()
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    memberError = null
+                                    memberPubkeys = memberPubkeys + pk
+                                }
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    com.flectos.domain.crypto.NpubUtils.npubShort(pubkey),
-                                    style = MaterialTheme.typography.bodySmall,
+                                    displayName,
+                                    style = MaterialTheme.typography.bodyMedium,
                                     modifier = Modifier.weight(1f),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
-                                IconButton(
-                                    onClick = { memberPubkeys = memberPubkeys - pubkey },
-                                    modifier = Modifier.size(48.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.Close,
-                                        contentDescription = stringResource(R.string.common_remove),
-                                        modifier = Modifier.size(16.dp),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+                                Icon(
+                                    Icons.Default.Add,
+                                    contentDescription = stringResource(R.string.group_add_member),
+                                    modifier = Modifier.size(18.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
                             }
                         }
                     }
                 }
-            } else {
-                Spacer(Modifier.weight(1f))
             }
 
-            if (createError) {
-                Text(
-                    stringResource(R.string.group_create_failed),
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(bottom = 8.dp),
-                )
-            }
-            Button(
-                // Si esce dalla schermata solo a gruppo creato: uscendo prima, il
-                // ViewModel veniva distrutto e la creazione troncata (A-UX-2).
-                onClick = {
-                    groupViewModel.createGroup(name, picture, memberPubkeys, groupType, access)
-                },
-                enabled = canCreate && !creating && !uploadingPicture,
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 16.dp)
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
-                if (creating) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        // Il colore del testo accanto: il pulsante qui è disabilitato.
-                        color = LocalContentColor.current,
+                if (createError) {
+                    Text(
+                        stringResource(R.string.group_create_failed),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(bottom = 8.dp),
                     )
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.group_create_in_progress))
-                } else {
-                    Text(stringResource(R.string.group_create_action))
+                }
+                Button(
+                    // Si esce dalla schermata solo a gruppo creato: uscendo prima, il
+                    // ViewModel veniva distrutto e la creazione troncata (A-UX-2).
+                    onClick = {
+                        groupViewModel.createGroup(name, picture, memberPubkeys, groupType, access)
+                    },
+                    enabled = canCreate && !creating && !uploadingPicture,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (creating) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            // Il colore del testo accanto: il pulsante qui è disabilitato.
+                            color = LocalContentColor.current,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.group_create_in_progress))
+                    } else {
+                        Text(stringResource(R.string.group_create_action))
+                    }
                 }
             }
         }

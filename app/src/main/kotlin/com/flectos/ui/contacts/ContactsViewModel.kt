@@ -44,6 +44,9 @@ class ContactsViewModel @Inject constructor(
      * prodotta: cambiando lingua con l'errore a schermo, l'errore non
      * cambierebbe. Vedi la nota su `LoginUiState.Error`.
      */
+    private val _adding = MutableStateFlow(false)
+    val adding: StateFlow<Boolean> = _adding
+
     private val _addError = MutableStateFlow<Int?>(null)
     val addError: StateFlow<Int?> = _addError
 
@@ -68,21 +71,28 @@ class ContactsViewModel @Inject constructor(
     fun clearAddError() { _addError.value = null }
 
     /** Aggiunge un contatto da npub / hex / NIP-05 (nome@dominio). */
-    fun addContact(input: String) {
+    fun addContact(input: String, onAdded: () -> Unit = {}) {
+        if (_adding.value) return
         viewModelScope.launch {
+            _adding.value = true
             _addError.value = null
-            val t = input.trim()
-            val pubkey: String? = when {
-                t.matches(Regex("^[0-9a-fA-F]{64}$")) -> t.lowercase()
-                t.startsWith("npub1") -> runCatching { Bech32.decode(t).takeIf { it.length == 64 } }.getOrNull()
-                t.contains("@") -> nip05Verifier.lookup(t)
-                else -> null
+            try {
+                val t = input.trim()
+                val pubkey: String? = when {
+                    t.matches(Regex("^[0-9a-fA-F]{64}$")) -> t.lowercase()
+                    t.startsWith("npub1") -> runCatching { Bech32.decode(t).takeIf { it.length == 64 } }.getOrNull()
+                    t.contains("@") -> nip05Verifier.lookup(t)
+                    else -> null
+                }
+                if (pubkey == null) {
+                    _addError.value = R.string.contacts_add_invalid
+                    return@launch
+                }
+                savedContactRepository.save(pubkey)
+                onAdded()
+            } finally {
+                _adding.value = false
             }
-            if (pubkey == null) {
-                _addError.value = R.string.contacts_add_invalid
-                return@launch
-            }
-            savedContactRepository.save(pubkey)
         }
     }
 

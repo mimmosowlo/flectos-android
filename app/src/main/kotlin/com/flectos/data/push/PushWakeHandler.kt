@@ -22,7 +22,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -33,6 +36,17 @@ internal object PushWakePolicy {
     const val MAX_SYNC_MS = 12_000L
     const val EOSE_GRACE_MS = 4_000L
     const val POST_NOTIFY_BURST_MS = 1_500L
+    const val FALLBACK_RING_COOLDOWN_MS = 60_000L
+
+    fun isFallbackRingAllowed(
+        nowElapsedMs: Long,
+        lastRingElapsedMs: Long,
+        cooldownMs: Long = FALLBACK_RING_COOLDOWN_MS,
+    ): Boolean {
+        if (lastRingElapsedMs <= 0L) return true
+        val delta = nowElapsedMs - lastRingElapsedMs
+        return delta < 0L || delta >= cooldownMs
+    }
 
     fun evaluate(
         elapsedMs: Long,
@@ -91,6 +105,8 @@ class PushWakeHandler @Inject constructor(
     private val wsClient: NostrWebSocketClient,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val wakeMutex = Mutex()
+    private val lastFallbackRingAtMs = AtomicLong(0L)
 
     suspend fun onWake(isCall: Boolean) {
         if (!keyManager.hasKeys()) return
@@ -101,23 +117,32 @@ class PushWakeHandler @Inject constructor(
         if (appState.isForeground) return
         if (isCall && !callSettings.current().callsEnabled) return
 
-        if (!dbOpener.openIfAllowed()) {
-            Log.d(TAG, "sveglia con database chiuso (isCall=$isCall): notifica di risveglio")
-            if (isCall) triggerLockedIncomingFallback("db_locked") else notificationHelper.showWakeNotification()
-            return
-        }
+        wakeMutex.withLock {
+            if (appState.isForeground) return
+            if (!dbOpener.openIfAllowed()) {
+                Log.d(TAG, "sveglia con database chiuso (isCall=$isCall): notifica di risveglio")
+                if (isCall) triggerLockedIncomingFallback("db_locked") else notificationHelper.showWakeNotification()
+                return
+            }
 
-        if (isCall) {
-            relaySession.wakeForPush()
-            val fgsStarted = NostrWebSocketService.wake(context, isCall = true)
-            waitForCallInPlace(fgsStarted)
-            return
-        }
+            if (isCall) {
+                relaySession.wakeForPush()
+                val fgsStarted = NostrWebSocketService.wake(context, isCall = true)
+                waitForCallInPlace(fgsStarted)
+                return
+            }
 
-        syncMessageInPlace()
+            syncMessageInPlace()
+        }
     }
 
     private fun triggerLockedIncomingFallback(reason: String) {
+        val now = SystemClock.elapsedRealtime()
+        if (!PushWakePolicy.isFallbackRingAllowed(now, lastFallbackRingAtMs.get())) {
+            wsClient.logRelay("call-wake", "call wake $reason -> fallback ring suppressed (cooldown)")
+            return
+        }
+        lastFallbackRingAtMs.set(now)
         wsClient.logRelay("call-wake", "call wake $reason -> fallback ring")
         callNotifier.showLockedIncomingCall()
         callRinger.startIncoming(

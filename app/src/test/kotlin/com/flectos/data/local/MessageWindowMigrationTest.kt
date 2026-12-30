@@ -66,7 +66,8 @@ class MessageWindowMigrationTest {
             dao.insertAllBackup(saved)
             val rows = dao.observeMessageWindow(messageWindowQuery("chat", MessageWindowAnchor.Latest)).first()
             assertEquals(saved, rows)
-            assertEquals(20, com.flectos.data.backup.BackupRepository.DB_VERSION)
+            assertEquals(26, com.flectos.data.backup.BackupRepository.DB_VERSION)
+            assertEquals(sql.version, com.flectos.data.backup.BackupRepository.DB_VERSION)
         } finally { db.close(); context.deleteDatabase(filename) }
     }
 }

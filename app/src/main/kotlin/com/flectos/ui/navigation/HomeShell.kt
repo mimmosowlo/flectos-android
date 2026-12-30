@@ -45,9 +45,9 @@ import com.flectos.ui.conversations.ConversationListScreen
 import com.flectos.ui.settings.SettingsScreen
 import com.flectos.ui.update.UpdateBanner
 
-// Shell "home" con bottom NavBar Material 3 persistente (Chat · Rubrica ·
-// Impostazioni), come da mockup di restyle. Le tre schermate sono tab dentro un
-// unico Scaffold; chat, gruppi e le sotto-pagine (NIP-05, profilo, login/aggiungi
+// Shell "home" con bottom NavBar Material 3 persistente (Chat · Chiamate ·
+// Rubrica · Impostazioni). Le quattro schermate sono tab dentro un unico
+// Scaffold; chat, gruppi e le sotto-pagine (NIP-05, profilo, login/aggiungi
 // account) restano push a schermo pieno gestite da FlectosNavHost.
 
 /**

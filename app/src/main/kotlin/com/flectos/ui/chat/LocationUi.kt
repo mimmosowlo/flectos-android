@@ -179,6 +179,7 @@ fun LocationCard(content: String, isOwn: Boolean, textColor: Color) {
     val grid = textColor.copy(alpha = 0.12f)
     val radiusLabel = geo.uncertainty?.let { formatRadius(it) }
     val defaultLocationLabel = stringResource(R.string.location_default_label)
+    val coordinatesLabel = stringResource(R.string.clip_label_coordinates)
 
     Surface(
         shape = MaterialTheme.shapes.medium,
@@ -192,7 +193,12 @@ fun LocationCard(content: String, isOwn: Boolean, textColor: Color) {
                 val lon = String.format(Locale.US, "%.6f", geo.lon)
                 val q = Uri.encode(label ?: defaultLocationLabel)
                 val uri = Uri.parse("geo:$lat,$lon?q=$lat,$lon($q)")
-                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                val started = runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }.isSuccess
+                if (!started) {
+                    val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+                    cm?.setPrimaryClip(android.content.ClipData.newPlainText(coordinatesLabel, "$lat, $lon"))
+                    android.widget.Toast.makeText(context, R.string.location_no_maps_app, android.widget.Toast.LENGTH_SHORT).show()
+                }
             }
     ) {
         Column {

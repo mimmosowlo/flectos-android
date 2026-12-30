@@ -7,6 +7,8 @@ internal const val RELAY_LOG_DISK_CAP = 200
 private const val RELAY_LOG_FILE = "relay-diag.log"
 
 private val INBOX_PUBKEY_PATH = Regex("/[0-9a-fA-F]{64}")
+private val URL_QUERY_OR_FRAGMENT = Regex("[?#].*$")
+private val EMBEDDED_WS_URL_QUERY = Regex("(wss?://[^\\s?#]+)[?#][^\\s]*", RegexOption.IGNORE_CASE)
 private val SUB_HEX_SUFFIX = Regex("\\b(dm-inbox|dm-profiles|call-history|call|mute|contacts|nicknames|group-msgs|backup-ptr|nip65-prof|drive-[^-\\s]+)-[0-9a-fA-F]{8,}\\b")
 private val DRIVE_NUMERIC_SUB = Regex("\\b(drive)--?\\d+\\b")
 
@@ -20,12 +22,14 @@ internal fun redactRelayLog(url: String, msg: String): Pair<String, String> {
         .replace('\n', ' ')
         .replace('\r', ' ')
         .replace('\t', ' ')
+        .replace(URL_QUERY_OR_FRAGMENT, "")
         .replace(INBOX_PUBKEY_PATH, "/<inbox>")
         .trim()
     val cleanMsg = msg
         .replace('\n', ' ')
         .replace('\r', ' ')
         .replace('\t', ' ')
+        .replace(EMBEDDED_WS_URL_QUERY, "$1")
         .replace(SUB_HEX_SUFFIX) { m -> "${m.groupValues[1]}-<redacted>" }
         .replace(DRIVE_NUMERIC_SUB) { m -> "${m.groupValues[1]}-<redacted>" }
         .trim()

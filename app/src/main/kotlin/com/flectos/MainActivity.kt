@@ -225,6 +225,8 @@ class MainActivity : AppCompatActivity() {
         // Gli stessi veli di enableEdgeToEdge() per la navigazione a tre tasti.
         private val SCRIM_NAV_CHIARO = android.graphics.Color.argb(0xe6, 0xFF, 0xFF, 0xFF)
         private val SCRIM_NAV_SCURO = android.graphics.Color.argb(0x80, 0x1b, 0x1b, 0x1b)
+        private val PUBKEY_HEX_REGEX = Regex("^[0-9a-f]{64}$")
+        private val GROUP_UUID_REGEX = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
     }
 
     /**
@@ -413,11 +415,11 @@ class MainActivity : AppCompatActivity() {
                 val value = AmberSignerUtil.extractEventOrResult(result.data)
                 if (value != null) req.deferred.complete(value)
                 else req.deferred.completeExceptionally(
-                    IllegalStateException("Amber non ha restituito un risultato per ${req.op}")
+                    IllegalStateException(getString(R.string.amber_error_no_result, req.op.name))
                 )
             } else {
                 req.deferred.completeExceptionally(
-                    IllegalStateException("Operazione ${req.op} annullata in Amber")
+                    IllegalStateException(getString(R.string.amber_error_cancelled, req.op.name))
                 )
             }
         }
@@ -879,8 +881,9 @@ class MainActivity : AppCompatActivity() {
         // AMBER_PENDING_ID ("amber_pending") non corrisponde a nessuno dei due pattern
         // → viene scartato qui, e l'app si apre sulla lista conversazioni.
         val chat = intent?.getStringExtra(NotificationHelper.EXTRA_OPEN_CHAT) ?: return
-        val isPubkey = chat.matches(Regex("^[0-9a-f]{64}$"))
-        val isGroupId = chat.matches(Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"))
+        intent.removeExtra(NotificationHelper.EXTRA_OPEN_CHAT)
+        val isPubkey = chat.matches(PUBKEY_HEX_REGEX)
+        val isGroupId = chat.matches(GROUP_UUID_REGEX)
         if (!isPubkey && !isGroupId) return
         _openChat.value = chat
     }
@@ -888,14 +891,14 @@ class MainActivity : AppCompatActivity() {
     private fun dispatchToAmber(req: AmberSignerRequest) {
         if (pending != null) {
             req.deferred.completeExceptionally(
-                IllegalStateException("Un'altra operazione Amber è già in corso")
+                IllegalStateException(getString(R.string.amber_error_busy))
             )
             return
         }
         val pkg  = signerManager.signerPackage()
         val user = signerManager.userPubkeyHex()
         if (user == null) {
-            req.deferred.completeExceptionally(IllegalStateException("Nessuna pubkey utente"))
+            req.deferred.completeExceptionally(IllegalStateException(getString(R.string.amber_error_no_pubkey)))
             return
         }
         val intent = when (req.op) {

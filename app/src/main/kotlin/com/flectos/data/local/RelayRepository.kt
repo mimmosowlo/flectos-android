@@ -21,6 +21,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -553,10 +554,15 @@ class RelayRepository @Inject constructor(
         val cached = mutedCache[norm]
         if (cached != null) return conversationId in cached
         val loadedSet = runCatching {
-            runBlocking { mutedConversations(norm).first() }
-        }.getOrDefault(emptySet())
-        mutedCache[norm] = loadedSet
-        return conversationId in loadedSet
+            runBlocking(Dispatchers.IO) {
+                withTimeoutOrNull(2_000L) { mutedConversations(norm).first() }
+            }
+        }.getOrNull()
+        if (loadedSet != null) {
+            mutedCache[norm] = loadedSet
+            return conversationId in loadedSet
+        }
+        return false
     }
 
     fun verifiedContacts(pubkeyHex: String): Flow<Set<String>> =

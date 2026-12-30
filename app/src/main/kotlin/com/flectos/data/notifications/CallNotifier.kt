@@ -16,7 +16,6 @@ import com.flectos.data.calls.CallActionReceiver
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.math.absoluteValue
 
 /**
  * Notifiche delle chiamate.
@@ -192,7 +191,7 @@ class CallNotifier @Inject constructor(
         val n = buildMissed(peerName, peerPubkey)
         // Id derivato dalla pubkey: due perse dallo stesso contatto si
         // sostituiscono invece di accumularsi.
-        notifica(MISSED_BASE_ID + peerPubkey.hashCode().absoluteValue % 1000, n)
+        notifica(MISSED_BASE_ID + ((peerPubkey.hashCode() and 0x7fffffff) % 1000), n)
     }
 
     internal fun buildMissed(peerName: String, peerPubkey: String): Notification =

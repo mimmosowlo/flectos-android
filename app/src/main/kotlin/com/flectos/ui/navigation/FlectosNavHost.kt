@@ -30,6 +30,8 @@ import com.flectos.ui.profile.ProfileEditScreen
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
+private val GROUP_UUID_REGEX = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
 @Composable
 fun FlectosNavHost(
     loginViewModel: LoginViewModel = hiltViewModel(),
@@ -62,7 +64,7 @@ fun FlectosNavHost(
     LaunchedEffect(chatToOpen, isLoggedIn, navigabile) {
         val target = chatToOpen
         if (target != null && isLoggedIn && navigabile) {
-            val isGroupId = target.matches(Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"))
+            val isGroupId = target.matches(GROUP_UUID_REGEX)
             if (isGroupId) {
                 navController.navigate("group/$target") { launchSingleTop = true }
             } else {

@@ -59,7 +59,8 @@ data class BackupSnapshot(
         val CANONICAL_TABLES = listOf(
             "messages", "contacts", "profiles", "groups", "group_members",
             "group_keys", "blocked_users", "deleted_messages",
-            "ephemeral_timers", "saved_contacts", "hidden_messages", "calls"
+            "ephemeral_timers", "saved_contacts", "hidden_messages", "calls",
+            "pinned_messages",
         )
 
         /** Limite hard sulla taglia: ~32 MB. Il DB locale è tipicamente <5 MB. */

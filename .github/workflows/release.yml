@@ -47,6 +47,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Verify gradle-wrapper.jar SHA-256
+        run: |
+          set -euo pipefail
+          echo "cb0da6751c2b753a16ac168bb354870ebb1e162e9083f116729cec9c781156b8  gradle/wrapper/gradle-wrapper.jar" | sha256sum -c -
+
       # Il refname finisce dentro comandi di shell più sotto. Un refname Git può
       # contenere `$`, backtick, `(`, `)`, `;`, `|`, `&` e virgolette: sono
       # vietati solo spazio, `~ ^ : ? * [ \`, i caratteri di controllo, `..` e
@@ -166,6 +171,30 @@ jobs:
              "app/build/outputs/apk/release/flectos-$REF_NAME-direct-play.apk"
           mv app/build/outputs/apk/directFoss/release/app-directFoss-release.apk \
              "app/build/outputs/apk/release/flectos-$REF_NAME-direct-foss.apk"
+
+      - name: Verify APK REQUEST_INSTALL_PACKAGES permissions
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          AAPT2="$(find "$ANDROID_SDK_ROOT/build-tools" -name aapt2 | sort -V | tail -n 1)"
+          if [ -z "$AAPT2" ]; then
+            echo "aapt2 not found under $ANDROID_SDK_ROOT/build-tools" >&2
+            exit 1
+          fi
+          DIR="app/build/outputs/apk/release"
+          for apk in "flectos-$REF_NAME.apk" "flectos-$REF_NAME-foss.apk"; do
+            if "$AAPT2" dump permissions "$DIR/$apk" | grep -q "android.permission.REQUEST_INSTALL_PACKAGES"; then
+              echo "Unexpected REQUEST_INSTALL_PACKAGES in store APK: $apk" >&2
+              exit 1
+            fi
+          done
+          for apk in "flectos-$REF_NAME-direct-play.apk" "flectos-$REF_NAME-direct-foss.apk"; do
+            if ! "$AAPT2" dump permissions "$DIR/$apk" | grep -q "android.permission.REQUEST_INSTALL_PACKAGES"; then
+              echo "Missing REQUEST_INSTALL_PACKAGES in direct APK: $apk" >&2
+              exit 1
+            fi
+          done
 
       # Checksum pubblicati insieme agli APK: chi installa da Obtainium, da /beta
       # o a mano può verificare di avere il file uscito da questa build.
@@ -360,6 +389,10 @@ jobs:
           # Il bucket R2 e' in giurisdizione EU (`*.eu.r2.cloudflarestorage.com`);
           # R2_ENDPOINT (opzionale) permette di sovrascrivere l'endpoint senza toccare il workflow.
           ENDPOINT="${R2_ENDPOINT:-https://${R2_ACCOUNT_ID}.eu.r2.cloudflarestorage.com}"
+          case "$ENDPOINT" in
+            https://*) ;;
+            *) echo "Invalid R2 endpoint (https:// required): $ENDPOINT" >&2; exit 1 ;;
+          esac
           DIR="app/build/outputs/apk/release"
           # `put-object` (singola PUT, R2 supporta fino a 5 GB) evita CreateMultipartUpload.
           aws s3api put-object \

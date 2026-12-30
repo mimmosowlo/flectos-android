@@ -8,7 +8,6 @@ import com.flectos.R
 import com.flectos.data.push.NotificationContent
 import com.flectos.data.push.PushSettings
 import java.io.File
-import kotlin.math.absoluteValue
 import kotlinx.coroutines.runBlocking
 import com.flectos.util.TestAndroidKeyStoreRule
 import org.junit.Assert.assertEquals
@@ -263,7 +262,7 @@ class AndroidAutoNotificationTest {
         assertEquals(listOf("Msg 1", "Msg 2"), beforeStyle.messages.map { it.text.toString() })
 
         // Simula lo swipe utente senza passare da helper.cancelMessageNotification.
-        manager.cancel(dmPubkey, dmPubkey.hashCode().absoluteValue)
+        manager.cancel(dmPubkey, NotificationHelper.notificationIdFor(dmPubkey))
 
         helper.showMessageNotification(dmPubkey, "Alice", preview = "Msg 3", timestampMs = 3000L)
         val afterDismiss = manager.activeNotifications.firstOrNull { it.tag == dmPubkey }?.notification

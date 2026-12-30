@@ -1282,7 +1282,7 @@ private fun MessageBubble(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
-                                    if (url.startsWith("https://")) {
+                                    if (url.startsWith("https://", ignoreCase = true)) {
                                         runCatching { uriHandler.openUri(url) }
                                     }
                                 }
@@ -1307,19 +1307,22 @@ private fun MessageBubble(
                         if (Geohash.parseGeoUri(message.content) != null) {
                             LocationCard(message.content, isOwn, textColor)
                         } else {
+                            val highlightedText = remember(annotated, highlightQuery, isOwn) {
+                                highlightSearchQuery(annotated, highlightQuery, isOwn)
+                            }
                             // Solo il testo è selezionabile fuori dalla modalità selezione:
                             // media, controlli e la bolla stessa restano fuori, per non
                             // degradare scroll, long-press e multi-selezione.
                             if (selectionMode) {
                                 Text(
-                                    text = highlightSearchQuery(annotated, highlightQuery, isOwn),
+                                    text = highlightedText,
                                     color = textColor,
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
                             } else {
                                 SelectionContainer {
                                     Text(
-                                        text = highlightSearchQuery(annotated, highlightQuery, isOwn),
+                                        text = highlightedText,
                                         color = textColor,
                                         style = MaterialTheme.typography.bodyMedium,
                                     )

@@ -793,6 +793,10 @@ fun GroupChatScreen(
 
     // Dialog profilo Nostr (click sul nome mittente di un membro)
     profilePubkey?.let { pk ->
+        val pendingIdentityChange by remember(pk) {
+            groupViewModel.observePendingIdentityChange(pk)
+        }.collectAsState(initial = null)
+        val isSelf = pk == groupViewModel.myPublicKey
         ProfileDialog(
             pubkey = pk,
             profile = memberProfiles[pk],
@@ -816,6 +820,8 @@ fun GroupChatScreen(
             onToggleBlock = { groupViewModel.toggleBlock(pk) },
             isVerified = pk.lowercase() in verifiedPubkeys,
             onToggleVerified = { groupViewModel.toggleVerified(pk) },
+            pendingIdentityChange = if (!isSelf) pendingIdentityChange else null,
+            onAcknowledgeIdentityChange = if (!isSelf) { { groupViewModel.acknowledgeIdentityChange(pk) } } else null,
             isContact = pk in savedContactPubkeys,
             onToggleContact = { groupViewModel.toggleSaveContact(pk) }
         )
@@ -1128,27 +1134,22 @@ private fun GroupMessageBubble(
                                         .annotateMarkdown(linkColor)
                                         .highlightMentions(mentionNames, mentionColor, mentionBg)
                                 }
+                                val highlightedText = remember(formatted, highlightQuery, isOwn) {
+                                    highlightSearchQuery(formatted, highlightQuery, isOwn)
+                                }
                                 // Solo il testo è selezionabile fuori dalla modalità selezione:
                                 // media, controlli e la bolla stessa restano fuori, per non
                                 // degradare scroll, long-press e multi-selezione.
                                 if (selectionMode) {
                                     Text(
-                                        text = highlightSearchQuery(
-                                            formatted,
-                                            highlightQuery,
-                                            isOwn,
-                                        ),
+                                        text = highlightedText,
                                         color = textColor,
                                         style = MaterialTheme.typography.bodyMedium,
                                     )
                                 } else {
                                     SelectionContainer {
                                         Text(
-                                            text = highlightSearchQuery(
-                                                formatted,
-                                                highlightQuery,
-                                                isOwn,
-                                            ),
+                                            text = highlightedText,
                                             color = textColor,
                                             style = MaterialTheme.typography.bodyMedium,
                                         )

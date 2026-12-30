@@ -76,9 +76,10 @@ fun ContactsScreen(
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(Modifier.width(8.dp))
+                val adding by viewModel.adding.collectAsState()
                 Button(
-                    onClick = { if (input.isNotBlank()) { viewModel.addContact(input); input = "" } },
-                    enabled = input.isNotBlank()
+                    onClick = { if (input.isNotBlank() && !adding) viewModel.addContact(input) { input = "" } },
+                    enabled = input.isNotBlank() && !adding
                 ) { Text(stringResource(R.string.contacts_add)) }
             }
             if (addError != null) {

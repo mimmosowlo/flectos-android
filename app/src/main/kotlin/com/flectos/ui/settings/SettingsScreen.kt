@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
@@ -429,8 +430,9 @@ fun SettingsScreen(
                 if (relayLog.isEmpty()) {
                     Text(stringResource(R.string.settings_relay_log_empty))
                 } else {
+                    val reversedRelayLog = remember(relayLog) { relayLog.asReversed() }
                     LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
-                        items(relayLog.asReversed()) { e ->
+                        itemsIndexed(reversedRelayLog, key = { idx, e -> "${e.ts}_$idx" }) { _, e ->
                             Column(Modifier.padding(vertical = 3.dp)) {
                                 Text(
                                     "${fmt.format(java.util.Date(e.ts))}  ${e.url.removePrefix("wss://").take(42)}",

@@ -17,7 +17,7 @@ private fun AnnotatedString.Builder.appendInlineMarkdown(text: String, linkColor
     var i = 0
     while (i < text.length) {
         when {
-            text.startsWith("https://", i) || text.startsWith("http://", i) -> {
+            text.startsWith("https://", i, ignoreCase = true) || text.startsWith("http://", i, ignoreCase = true) -> {
                 var end = i
                 while (end < text.length && !text[end].isWhitespace()) end++
                 val raw = text.substring(i, end)
@@ -48,7 +48,7 @@ private fun AnnotatedString.Builder.appendInlineMarkdown(text: String, linkColor
             text[i] == '*' -> {
                 val end = text.indexOf('*', i + 1)
                 val inner = if (end != -1) text.substring(i + 1, end) else null
-                if (end != -1 && inner != null && !inner.contains("://") && !inner.contains(' ')) {
+                if (end != -1 && inner != null && inner.isNotEmpty() && !inner.startsWith(' ') && !inner.endsWith(' ') && !inner.contains("://") && !inner.contains('\n')) {
                     withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(inner) }
                     i = end + 1
                 } else {

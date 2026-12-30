@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.asImageBitmap
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
@@ -66,8 +67,8 @@ fun LoginScreen(
 
     val nsecState = rememberTextFieldState()
     var nsecVisible by remember { mutableStateOf(false) }
-    var showImportField by remember { mutableStateOf(false) }
-    var showRemoteSigner by remember { mutableStateOf(false) }
+    var showImportField by rememberSaveable { mutableStateOf(false) }
+    var showRemoteSigner by rememberSaveable { mutableStateOf(false) }
 
     val amberInstalled = remember { AmberSignerUtil.isAmberInstalled(context) }
 
@@ -314,7 +315,7 @@ internal fun RemoteSignerPanel(
     onStartNostrConnect: () -> Unit,
     onCancelNostrConnect: () -> Unit
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     val tabs = listOf("bunker://", "nostrconnect://")
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
@@ -532,6 +533,7 @@ private fun NewIdentityBackupScreen(
                     IconButton(onClick = {
                         copiaSegretoNegliAppunti(context, "nsec", nsec)
                         copied = true
+                        scope.launch { delay(2000); copied = false }
                     }) {
                         Icon(
                             Icons.Default.ContentCopy,
@@ -594,7 +596,7 @@ private fun NewIdentityBackupScreen(
 // termini Nostr a chi arriva senza saperne nulla, senza ingombrare la schermata.
 @Composable
 private fun LoginHelp() {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
@@ -640,6 +642,10 @@ private fun LoginHelp() {
                     HelpRow(
                         stringResource(R.string.auth_help_remote_title),
                         stringResource(R.string.auth_help_remote_body)
+                    )
+                    HelpRow(
+                        stringResource(R.string.auth_help_passkey_title),
+                        stringResource(R.string.auth_help_passkey_body)
                     )
                 }
             }

@@ -969,6 +969,7 @@
     <string name="clip_label_relay_log">Relay log</string>
     <string name="clip_label_crash">Crash log</string>
     <string name="clip_label_drive_link">Drive link</string>
+    <string name="clip_label_coordinates">Coordinates</string>
     <string name="sat_amount">%1$d sat</string>
     <string name="settings_drive_title">Drive</string>
 
@@ -1173,7 +1174,10 @@
     <string name="conv_archive">Archive chat</string>
     <string name="conv_unarchive">Unarchive chat</string>
     <string name="conv_requests_entry_title">Message requests</string>
-    <string name="conv_requests_entry_subtitle">%1$d from people not in your contacts</string>
+    <plurals name="conv_requests_entry_subtitle">
+        <item quantity="one">%1$d from someone not in your contacts</item>
+        <item quantity="other">%1$d from people not in your contacts</item>
+    </plurals>
     <string name="conv_requests_list_hint">Messages from people not in your address book. Open a request to accept or block it.</string>
     <string name="conv_draft_prefix">Draft:</string>
     <string name="conv_mark_unread">Mark as unread</string>
@@ -1310,6 +1314,18 @@
     <string name="nip05_status_verifying_cd">%1$s, verifying</string>
     <string name="profile_change_banner">Change banner image</string>
     <string name="profile_change_avatar">Change avatar image</string>
+    <!-- ── Tier 2 UX, safety & localization ─────────────────────────────── -->
+    <string name="amber_error_no_result">Amber did not return a result for %1$s</string>
+    <string name="amber_error_cancelled">Operation %1$s cancelled in Amber</string>
+    <string name="amber_error_busy">Another Amber operation is already in progress</string>
+    <string name="amber_error_no_pubkey">No user pubkey available</string>
+    <string name="profile_discard_title">Discard changes?</string>
+    <string name="profile_discard_message">You have unsaved profile changes. Leave without saving?</string>
+    <string name="profile_discard_confirm">Discard</string>
+    <string name="group_pick_from_contacts">Pick from contacts</string>
+    <string name="location_no_maps_app">No maps app found: coordinates copied</string>
+    <string name="auth_help_passkey_title">Sign in with Passkey</string>
+    <string name="auth_help_passkey_body">Use a passkey synced in your password manager to unlock your encrypted NIP-78 backup with one tap across devices.</string>
 </resources>
 
 

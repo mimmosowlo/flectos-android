@@ -119,7 +119,7 @@ class DirectAppUpdater @Inject constructor(
         if (!force) {
             if (!_autoCheckEnabled.value) return
             val lastCheck = prefs.getLong(KEY_LAST_CHECK_MS, 0L)
-            if (System.currentTimeMillis() - lastCheck < AUTO_CHECK_INTERVAL_MS) return
+            if (UpdateManifestParser.shouldThrottleAutoCheck(System.currentTimeMillis(), lastCheck, AUTO_CHECK_INTERVAL_MS)) return
         }
         if (!opMutex.tryLock()) return
         try {

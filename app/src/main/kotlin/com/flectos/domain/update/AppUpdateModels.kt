@@ -157,6 +157,9 @@ object UpdateManifestParser {
             uri.userInfo == null
     }
 
+    fun shouldThrottleAutoCheck(nowMs: Long, lastCheckMs: Long, intervalMs: Long): Boolean =
+        lastCheckMs > 0L && nowMs >= lastCheckMs && (nowMs - lastCheckMs) < intervalMs
+
     fun verifyArchiveMetadata(
         archivePackageName: String?,
         archiveVersionCode: Long,

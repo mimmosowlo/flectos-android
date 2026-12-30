@@ -25,6 +25,12 @@ interface PinnedMessageDao {
     @Upsert
     suspend fun upsert(entry: PinnedMessageEntity)
 
+    @Upsert
+    suspend fun upsertAll(entries: List<PinnedMessageEntity>)
+
+    @Query("SELECT * FROM pinned_messages")
+    suspend fun getAll(): List<PinnedMessageEntity>
+
     @Query(
         "SELECT * FROM pinned_messages " +
             "WHERE conversationId = :conversationId AND targetId = :targetId LIMIT 1"

@@ -41,4 +41,15 @@ class AmberTrustedPackagesTest {
         assertFalse(AmberSignerUtil.matchesPinnedCert(emptyList()))
         assertFalse(AmberSignerUtil.matchesPinnedCert(listOf("0".repeat(64))))
     }
+
+    @Test
+    fun `encodeSignEventUriPayload escapes only hash fragment separator`() {
+        val plain = """{"kind":1,"content":"hello world","tags":[]}"""
+        assertEquals(plain, AmberSignerUtil.encodeSignEventUriPayload(plain))
+        val withHash = """{"kind":1,"content":"hi #nostr","tags":[["#p","abc"]]}"""
+        assertEquals(
+            """{"kind":1,"content":"hi %23nostr","tags":[["%23p","abc"]]}""",
+            AmberSignerUtil.encodeSignEventUriPayload(withHash),
+        )
+    }
 }

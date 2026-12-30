@@ -906,6 +906,7 @@
     <string name="clip_label_relay_log">Registro dei relay</string>
     <string name="clip_label_crash">Registro degli errori</string>
     <string name="clip_label_drive_link">Link del Drive</string>
+    <string name="clip_label_coordinates">Coordinate</string>
     <string name="sat_amount">%1$d sat</string>
     <string name="settings_drive_title">Drive</string>
 
@@ -1092,7 +1093,11 @@
     <string name="conv_archive">Archivia chat</string>
     <string name="conv_unarchive">Rimuovi dall’archivio</string>
     <string name="conv_requests_entry_title">Richieste di messaggio</string>
-    <string name="conv_requests_entry_subtitle">%1$d da chi non è in rubrica</string>
+    <plurals name="conv_requests_entry_subtitle">
+        <item quantity="one">%1$d da chi non è in rubrica</item>
+        <item quantity="many">%1$d da chi non è in rubrica</item>
+        <item quantity="other">%1$d da chi non è in rubrica</item>
+    </plurals>
     <string name="conv_requests_list_hint">Messaggi ricevuti da chi non è nella tua rubrica. Apri una richiesta per accettarla o bloccarla.</string>
     <string name="conv_draft_prefix">Bozza:</string>
     <string name="conv_mark_unread">Segna come non letta</string>
@@ -1229,6 +1234,18 @@
     <string name="nip05_status_verifying_cd">%1$s, verifica in corso</string>
     <string name="profile_change_banner">Cambia immagine banner</string>
     <string name="profile_change_avatar">Cambia immagine avatar</string>
+    <!-- ── Tier 2 UX, sicurezza e localizzazione ────────────────────────── -->
+    <string name="amber_error_no_result">Amber non ha restituito un risultato per %1$s</string>
+    <string name="amber_error_cancelled">Operazione %1$s annullata in Amber</string>
+    <string name="amber_error_busy">Un’altra operazione Amber è già in corso</string>
+    <string name="amber_error_no_pubkey">Nessuna pubkey utente disponibile</string>
+    <string name="profile_discard_title">Annullare le modifiche?</string>
+    <string name="profile_discard_message">Hai modifiche al profilo non salvate. Uscire senza salvare?</string>
+    <string name="profile_discard_confirm">Annulla modifiche</string>
+    <string name="group_pick_from_contacts">Scegli dai contatti</string>
+    <string name="location_no_maps_app">Nessuna app mappe trovata: coordinate copiate</string>
+    <string name="auth_help_passkey_title">Accedi con Passkey</string>
+    <string name="auth_help_passkey_body">Usa una passkey salvata nel tuo gestore di password per sbloccare il backup cifrato NIP-78 con un tocco su più dispositivi.</string>
 </resources>
 
 

@@ -1,6 +1,8 @@
 package com.flectos.data.push
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -102,5 +104,23 @@ class PushWakePolicyTest {
                 inboxEoseSeen = false,
             ),
         )
+    }
+
+    @Test
+    fun `isFallbackRingAllowed enforces cooldown and tolerates reboot clock reset`() {
+        assertTrue(PushWakePolicy.isFallbackRingAllowed(nowElapsedMs = 5_000L, lastRingElapsedMs = 0L))
+        assertFalse(
+            PushWakePolicy.isFallbackRingAllowed(
+                nowElapsedMs = 10_000L + PushWakePolicy.FALLBACK_RING_COOLDOWN_MS - 1L,
+                lastRingElapsedMs = 10_000L,
+            ),
+        )
+        assertTrue(
+            PushWakePolicy.isFallbackRingAllowed(
+                nowElapsedMs = 10_000L + PushWakePolicy.FALLBACK_RING_COOLDOWN_MS,
+                lastRingElapsedMs = 10_000L,
+            ),
+        )
+        assertTrue(PushWakePolicy.isFallbackRingAllowed(nowElapsedMs = 2_000L, lastRingElapsedMs = 50_000L))
     }
 }

@@ -30,4 +30,19 @@ class ChatMarkdownTest {
         assertEquals(1, mentionSpans.size)
         assertEquals("@Alice", highlighted.text.substring(mentionSpans[0].start, mentionSpans[0].end))
     }
+
+    @Test
+    fun annotateMarkdown_supportsUppercaseHttpsAndMultiWordItalicWithoutMathFalsePositives() {
+        val upper = "Visit HTTPS://Example.com/path".annotateMarkdown(Color.Blue)
+        val links = upper.getLinkAnnotations(0, upper.length)
+        assertEquals(1, links.size)
+        assertEquals("HTTPS://Example.com/path", upper.text.substring(links[0].start, links[0].end))
+
+        val multiWord = "*multi word italic*".annotateMarkdown(Color.Blue)
+        assertEquals("multi word italic", multiWord.text)
+        assertTrue(multiWord.spanStyles.any { it.item.fontStyle == FontStyle.Italic && it.start == 0 && it.end == multiWord.length })
+
+        val math = "2 * 3 * 4".annotateMarkdown(Color.Blue)
+        assertTrue(math.spanStyles.none { it.item.fontStyle == FontStyle.Italic })
+    }
 }

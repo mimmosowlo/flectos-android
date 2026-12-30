@@ -7,7 +7,7 @@ Funzionalità principali:
 - Condivisione diretta da altre app Android (file, foto, testi e link)
 - Messaggi fissati (pinnati) sincronizzati tra dispositivi in chat e gruppi
 - Bozze automatiche cifrate in locale, verifica identità tramite codice QR o numero di sicurezza e stato di consegna per relay
-- Drive personale cifrato (Blossom) con cifratura AES-GCM lato client
+- Drive personale cifrato (Blossom) con cifratura AES-GCM lato client e accesso opzionale da più dispositivi
 - Database locale cifrato a riposo con SQLCipher e chiave protetta da Android Keystore, più blocco biometrico
 - Notifiche privacy-safe con supporto UnifiedPush nella build FOSS (zero Google Play Services, zero Firebase, zero tracker)
 - Supporto a signer esterni (Amber NIP-55 e bunker NIP-46)

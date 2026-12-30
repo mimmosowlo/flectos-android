@@ -657,8 +657,6 @@ fun ConversationListScreen(
                                 profiles[invite.senderPubkey],
                                 invite.senderPubkey,
                             ),
-                            inviterPicture = profiles[invite.senderPubkey]?.picture,
-                            showExternalAvatars = showExternalAvatars,
                             onAccept = { viewModel.acceptPendingInvite(invite.groupId, invite.senderPubkey) },
                             onDecline = { viewModel.declinePendingInvite(invite.groupId, invite.senderPubkey) },
                         )
@@ -2357,8 +2355,6 @@ internal fun formatTimestamp(epochSeconds: Long): String {
 private fun PendingInviteItem(
     invite: PendingGroupInviteEntity,
     inviterName: String,
-    inviterPicture: String?,
-    showExternalAvatars: Boolean,
     onAccept: () -> Unit,
     onDecline: () -> Unit,
 ) {
@@ -2451,12 +2447,6 @@ private fun PendingInviteItem(
             }
         }
     }
-
-    // Riferimento silenzioso a inviterPicture/showExternalAvatars per future
-    // estensioni UI (mostrare avatar dell'invitante). Soppressi per ora: il gate
-    // avatars è già presente ma il layout attuale è name-based.
-    @Suppress("UNUSED_EXPRESSION") inviterPicture
-    @Suppress("UNUSED_EXPRESSION") showExternalAvatars
 }
 
 @Composable
@@ -2574,7 +2564,7 @@ private fun MessageRequestsBannerRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = stringResource(R.string.conv_requests_entry_subtitle, count),
+                text = pluralStringResource(R.plurals.conv_requests_entry_subtitle, count, count),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
                 maxLines = 1,
