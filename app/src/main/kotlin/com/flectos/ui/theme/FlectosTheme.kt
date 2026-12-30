@@ -44,7 +44,7 @@ private val LightColorScheme = lightColorScheme(
     surfaceVariant = Color(0xFFECE4FB),
     onSurfaceVariant = Color(0xFF5F5670),
     outline = Color(0xFF8776A6),
-    outlineVariant = Color(0xFFE6DCF7),
+    outlineVariant = Color(0xFFE5DAF7),
 )
 
 private val DarkColorScheme = darkColorScheme(
@@ -60,12 +60,12 @@ private val DarkColorScheme = darkColorScheme(
     onTertiary = Color(0xFF10032B),
     background = Color(0xFF000000),
     onBackground = Color(0xFFF5F5F7),
-    surface = Color(0xFF0A0A0A),
+    surface = Color(0xFF09090D),
     onSurface = Color(0xFFF5F5F7),
-    surfaceVariant = Color(0xFF1C1723),
+    surfaceVariant = Color(0xFF171320),
     onSurfaceVariant = Color(0xFFA99FBB),
     outline = Color(0xFF786A90),
-    outlineVariant = Color(0xFF1F1F1F),
+    outlineVariant = Color(0xFF251E33),
 )
 
 // Corner coerenti col linguaggio del brand (bolle/card arrotondate, campi pill).
@@ -97,7 +97,11 @@ fun FlectosTheme(
     // Prima leggevano isSystemInDarkTheme(), e con un tema forzato diverso dal
     // sistema il testo finiva su uno sfondo pensato per l'altro tema, fino a un
     // contrasto di 1,4:1 (audit 2026-12-05, A-UX-3).
-    CompositionLocalProvider(LocalFlectosDark provides darkTheme) {
+    val reducedMotion = rememberSystemReducedMotion()
+    CompositionLocalProvider(
+        LocalFlectosDark provides darkTheme,
+        LocalReducedMotion provides reducedMotion,
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = FlectosTypography,

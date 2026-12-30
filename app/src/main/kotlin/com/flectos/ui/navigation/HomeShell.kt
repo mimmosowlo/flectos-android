@@ -4,6 +4,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,9 +20,12 @@ import androidx.compose.material.icons.outlined.Contacts
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,11 +35,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.flectos.R
 import com.flectos.ui.calls.CallsScreen
@@ -43,6 +49,8 @@ import com.flectos.ui.calls.CallsViewModel
 import com.flectos.ui.contacts.ContactsScreen
 import com.flectos.ui.conversations.ConversationListScreen
 import com.flectos.ui.settings.SettingsScreen
+import com.flectos.ui.theme.FlectosMotion
+import com.flectos.ui.theme.LocalReducedMotion
 import com.flectos.ui.update.UpdateBanner
 
 // Shell "home" con bottom NavBar Material 3 persistente (Chat · Chiamate ·
@@ -102,43 +110,75 @@ fun HomeShell(
 
     Scaffold(
         bottomBar = {
-            NavigationBar {
-                HomeTab.entries.forEach { t ->
-                    val selected = t == tab
-                    // Si risolve UNA volta per voce: la stessa frase serve
-                    // all'etichetta e alla descrizione dell'icona, e leggerla
-                    // due volte vorrebbe dire poterla cambiare in un posto solo.
-                    val etichetta = stringResource(t.labelRes)
-                    val missedCd = if (t == HomeTab.CALLS && unreadMissedCalls > 0) {
-                        "$etichetta, ${pluralStringResource(R.plurals.nav_calls_missed_cd, unreadMissedCalls, unreadMissedCalls)}"
-                    } else {
-                        null
-                    }
-                    NavigationBarItem(
-                        selected = selected,
-                        onClick = { tab = t },
-                        modifier = if (missedCd != null) {
-                            Modifier.semantics { contentDescription = missedCd }
+            val reducedMotion = LocalReducedMotion.current
+            Column {
+                HorizontalDivider(
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                )
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 0.dp,
+                ) {
+                    HomeTab.entries.forEach { t ->
+                        val selected = t == tab
+                        val iconScale by animateFloatAsState(
+                            targetValue = if (selected && !reducedMotion) 1.08f else 1f,
+                            animationSpec = FlectosMotion.springSnappy(),
+                            label = "nav_icon_scale_${t.name}",
+                        )
+                        // Si risolve UNA volta per voce: la stessa frase serve
+                        // all'etichetta e alla descrizione dell'icona, e leggerla
+                        // due volte vorrebbe dire poterla cambiare in un posto solo.
+                        val etichetta = stringResource(t.labelRes)
+                        val missedCd = if (t == HomeTab.CALLS && unreadMissedCalls > 0) {
+                            "$etichetta, ${pluralStringResource(R.plurals.nav_calls_missed_cd, unreadMissedCalls, unreadMissedCalls)}"
                         } else {
-                            Modifier
-                        },
-                        icon = {
-                            if (t == HomeTab.CALLS && unreadMissedCalls > 0) {
-                                BadgedBox(
-                                    badge = {
-                                        Badge {
-                                            Text(if (unreadMissedCalls > 99) "99+" else unreadMissedCalls.toString())
-                                        }
-                                    }
-                                ) {
-                                    Icon(if (selected) t.filled else t.outlined, contentDescription = null)
-                                }
+                            null
+                        }
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = { tab = t },
+                            colors = NavigationBarItemDefaults.colors(
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                            ),
+                            modifier = if (missedCd != null) {
+                                Modifier.semantics { contentDescription = missedCd }
                             } else {
-                                Icon(if (selected) t.filled else t.outlined, contentDescription = null)
-                            }
-                        },
-                        label = { Text(etichetta) },
-                    )
+                                Modifier
+                            },
+                            icon = {
+                                val iconModifier = Modifier.graphicsLayer {
+                                    scaleX = iconScale
+                                    scaleY = iconScale
+                                }
+                                if (t == HomeTab.CALLS && unreadMissedCalls > 0) {
+                                    BadgedBox(
+                                        badge = {
+                                            Badge {
+                                                Text(if (unreadMissedCalls > 99) "99+" else unreadMissedCalls.toString())
+                                            }
+                                        }
+                                    ) {
+                                        Icon(
+                                            if (selected) t.filled else t.outlined,
+                                            contentDescription = null,
+                                            modifier = iconModifier,
+                                        )
+                                    }
+                                } else {
+                                    Icon(
+                                        if (selected) t.filled else t.outlined,
+                                        contentDescription = null,
+                                        modifier = iconModifier,
+                                    )
+                                }
+                            },
+                            label = { Text(etichetta) },
+                        )
+                    }
                 }
             }
         }

@@ -38,6 +38,12 @@ object FlectosBrand {
         Brush.linearGradient(
             colors = if (dark) listOf(DarkStart, DarkEnd) else listOf(LightStart, LightEnd),
         )
+
+    /** Bordo sottile Obsidian & Violet per card e pillole. */
+    @Composable
+    @ReadOnlyComposable
+    fun subtleBorder(dark: Boolean = LocalFlectosDark.current): Color =
+        if (dark) Color(0x2EA855F7) else Color(0x247C3AED)
 }
 
 /** Colori semantici ad alto contrasto (WCAG AA) adattati al tema corrente. */

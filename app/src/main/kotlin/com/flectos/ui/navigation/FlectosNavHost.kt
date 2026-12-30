@@ -1,5 +1,12 @@
 package com.flectos.ui.navigation
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,6 +34,8 @@ import com.flectos.ui.chat.NewGroupScreen
 import com.flectos.ui.drive.DriveScreen
 import com.flectos.ui.nip05.Nip05Screen
 import com.flectos.ui.profile.ProfileEditScreen
+import com.flectos.ui.theme.FlectosMotion
+import com.flectos.ui.theme.LocalReducedMotion
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -101,9 +110,30 @@ fun FlectosNavHost(
         if (!isStartupReady) {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
         } else if (!isAppLocked && !sopraTelefonoBloccato) {
+            val reducedMotion = LocalReducedMotion.current
             NavHost(
                 navController = navController,
-                startDestination = if (isLoggedIn) "home" else "login"
+                startDestination = if (isLoggedIn) "home" else "login",
+                enterTransition = {
+                    if (reducedMotion) EnterTransition.None
+                    else fadeIn(tween(220, easing = FlectosMotion.OutExpo)) +
+                        slideInHorizontally(tween(240, easing = FlectosMotion.OutExpo)) { it / 7 }
+                },
+                exitTransition = {
+                    if (reducedMotion) ExitTransition.None
+                    else fadeOut(tween(170)) +
+                        slideOutHorizontally(tween(220, easing = FlectosMotion.OutQuart)) { -it / 10 }
+                },
+                popEnterTransition = {
+                    if (reducedMotion) EnterTransition.None
+                    else fadeIn(tween(200, easing = FlectosMotion.OutExpo)) +
+                        slideInHorizontally(tween(240, easing = FlectosMotion.OutExpo)) { -it / 10 }
+                },
+                popExitTransition = {
+                    if (reducedMotion) ExitTransition.None
+                    else fadeOut(tween(170)) +
+                        slideOutHorizontally(tween(220, easing = FlectosMotion.OutQuart)) { it / 7 }
+                },
             ) {
                 composable("login") {
                     LoginScreen(onLoginSuccess = {
