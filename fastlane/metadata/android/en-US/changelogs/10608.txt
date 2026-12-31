@@ -1,0 +1,1 @@
+- Use the new flagship 3D Obsidian & Violet brand icon in the chat top bar and login screen chip for full visual consistency with the app launcher icon.
