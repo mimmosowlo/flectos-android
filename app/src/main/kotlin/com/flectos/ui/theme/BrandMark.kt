@@ -1,9 +1,10 @@
 package com.flectos.ui.theme
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -12,12 +13,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.flectos.R
 
 // ---------------------------------------------------------------------------
 // Marchio orbitale Flectos — due ellissi ruotate + satellite, come da mockup.
@@ -28,8 +31,6 @@ import androidx.compose.ui.unit.dp
 
 private val MarkRing = Color(0xFFF5F5F7)
 private val MarkAccent = Color(0xFFA855F7)
-private val ChipBgStart = Color(0xFF160E26)
-private val ChipBgEnd = Color(0xFF08070B)
 private val ChipBorder = Color(0x38A855F7)
 
 @Composable
@@ -70,10 +71,14 @@ fun FlectosLogoChip(size: Dp, corner: Dp = size / 3) {
         modifier = Modifier
             .size(size)
             .clip(shape)
-            .background(Brush.radialGradient(colors = listOf(ChipBgStart, ChipBgEnd)))
             .border(width = 1.dp, color = ChipBorder, shape = shape),
         contentAlignment = Alignment.Center,
     ) {
-        FlectosMark(Modifier.size(size * 0.64f))
+        Image(
+            painter = painterResource(R.drawable.flectos_brand_icon),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
     }
 }

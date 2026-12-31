@@ -357,7 +357,7 @@ fun ConversationListScreen(
                         )
                     } else {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            FlectosLogoChip(size = 30.dp, corner = 15.dp)
+                            FlectosLogoChip(size = 32.dp, corner = 9.dp)
                             Spacer(Modifier.width(10.dp))
                             Text(stringResource(R.string.app_name), fontWeight = FontWeight.Bold)
                         }
